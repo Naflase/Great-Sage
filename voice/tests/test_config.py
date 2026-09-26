@@ -1,0 +1,31 @@
+import json
+
+from voice.config import ROOT, load_settings
+
+
+def test_defaults_when_file_missing(tmp_path):
+    s = load_settings(tmp_path / "absent.json")
+    assert s.voicevox_url == "http://127.0.0.1:50021"
+    assert s.host == "127.0.0.1" and s.port == 8765
+    assert s.voice.speaker == 30 and s.voice.speed == 0.95 and s.voice.intonation == 0.8
+    assert s.voice.effect == 1.0 and s.voice.use_rvc is True and s.voice.pitch == 0
+    assert s.listen.language == "fr"
+    assert s.rvc_dir == str(ROOT / "voices/rvc")
+
+
+def test_file_overrides_and_ignores_unknown_keys(tmp_path):
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({
+        "confirmation": "risque",
+        "voice_service": {
+            "port": 9000,
+            "unknown": 1,
+            "voice": {"speaker": 14, "pitch": -2, "bogus": True},
+            "listen": {"silence_ms": 900},
+        },
+    }), encoding="utf-8")
+    s = load_settings(p)
+    assert s.port == 9000
+    assert s.voice.speaker == 14 and s.voice.pitch == -2 and s.voice.speed == 0.95
+    assert s.listen.silence_ms == 900 and s.listen.language == "fr"
+    assert not hasattr(s, "unknown")
