@@ -68,7 +68,8 @@ export const fakeBrain: BrainPort = {
           ? { status: "failure", jp: "告。失敗しました。", fr: "Le projet ne compile pas : 2 erreurs de type.", chips: ["2 erreurs"] }
           : execution
           ? { status: "success", jp: "告。成功しました。テストを三件修正しました。", fr: "3 tests corrigés, 14/14 réussis.", chips: ["3 tests", "14/14 ✓"] }
-          : { status: "success", jp: "解。ファイルは四十二件です。", fr: "Le projet contient 42 fichiers.", chips: ["42 fichiers", "0 modification"] },
+          : { status: "success", jp: "解。ファイルは四十二件です。", fr: "Le projet contient 42 fichiers.", chips: ["42 fichiers", "0 modification"],
+            apprentissages: { faits: ["tu travailles sur un projet TypeScript"], projet: "Projet Node/TypeScript : sources dans src/, tests avec npm test.", lecon: null } },
       });
     })();
     return { stop: () => { stopped = true; onEvent({ type: "stopped" }); } };

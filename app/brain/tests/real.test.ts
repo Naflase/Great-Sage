@@ -30,6 +30,9 @@ describe.skipIf(!process.env.RUN_CLAUDE)("runTask with the real Agent SDK", () =
     expect(outcome.mode).toBe("analyse");
     expect(outcome.summary.jp).toMatch(/^[告解]。/);
     expect(outcome.summary.fr).toMatch(/2|deux/);
+    // the learning section comes back well-formed (usually empty)
+    expect(outcome.summary.apprentissages).toBeDefined();
+    expect(Array.isArray(outcome.summary.apprentissages!.faits)).toBe(true);
     expect(events.some((e) => e.type === "tool")).toBe(true);
     // must run on the claude.ai subscription, never on a billed API key
     expect(events).toContainEqual(expect.objectContaining({ type: "session", apiKeySource: "none" }));

@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
 import { loadAppSettings, saveConfirmation, voiceCredit } from "../core/appSettings.js";
-import { type BrainPort, type GrowthPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
+import { type BrainPort, type GrowthPort, type MemoryPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import type { HeardLogEntry } from "../core/voiceLog.js";
@@ -19,6 +19,8 @@ import { appendFileSync, mkdirSync, openSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
+import { loadMemory, saveMemory } from "../core/memoryStore.js";
+import type { MemoryKind } from "../core/knowledge.js";
 import { findApp } from "./apps.js";
 import { withToolPaths } from "./macos.js";
 import { sendTo } from "./send.js";
@@ -73,6 +75,29 @@ function openVoiceLog(): void {
   voiceLogWin.on("closed", () => { voiceLogWin = null; });
   void voiceLogWin.loadFile(join(here, "../ui/voicelog.html"));
   app.focus({ steal: true }); // menu-bar app: bring the window to the front
+}
+
+/** Menu ◇ → Mémoire… : what the Sage remembers, each item can be forgotten. */
+let memoireWin: BrowserWindow | null = null;
+let memorySource: { snapshot(): unknown } | null = null;
+function openMemoire(): void {
+  if (memoireWin) {
+    memoireWin.show();
+    memoireWin.focus();
+    return;
+  }
+  memoireWin = new BrowserWindow({
+    width: 860, height: 640, title: "Mémoire — Grand Sage", backgroundColor: "#0a1220",
+    webPreferences: { preload: join(here, "memoirePreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  memoireWin.on("closed", () => { memoireWin = null; });
+  memoireWin.webContents.once("did-finish-load", () => sendMemory());
+  void memoireWin.loadFile(join(here, "../ui/memoire.html"));
+  app.focus({ steal: true });
+}
+function sendMemory(): void {
+  const view = memorySource?.snapshot();
+  if (view) sendTo(memoireWin, "memoire-view", view);
 }
 
 function logHeard(entry: HeardLogEntry): void {
@@ -139,6 +164,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: "Toujours demander", type: "radio", checked: current === "toujours", click: choose("toujours") },
         { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
       ] },
+      { label: "Mémoire…", click: openMemoire },
       { label: "Debug", submenu: [{ label: "Log voix", click: openVoiceLog }] },
       { type: "separator" },
       { label: "Recharger", click: reload },
@@ -188,8 +214,8 @@ async function main(): Promise<void> {
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
-    run: (command, confirmer, onEvent, preferences, context) =>
-      runTask({ command, settings: loadBrainSettings(), confirmer, onEvent, preferences, resume: context }),
+    run: (command, confirmer, onEvent, preferences, context, memory) =>
+      runTask({ command, settings: loadBrainSettings(), confirmer, onEvent, preferences, resume: context, memory }),
   };
 
   let escapeOn = false;
@@ -218,12 +244,25 @@ async function main(): Promise<void> {
     findApp: (name) => findApp(name),
     lookupSite: FAKE ? fakeLookupSite : (name) => lookupSite(name),
   };
+  // Fake mode never touches the user's real memory.
+  const memoryFile = FAKE ? process.env.SAGE_MEMORY_FILE ?? join(tmpdir(), "sage-fake-memoire.json")
+    : join(ROOT, "data", "memoire.json");
+  const loadedMemory = loadMemory(memoryFile);
+  const memory: MemoryPort = {
+    load: () => loadedMemory.data,
+    save: (m) => saveMemory(memoryFile, m),
+    warning: loadedMemory.warning,
+    get projectDir() { return loadBrainSettings().projectDir; },
+  };
   const orch = new Orchestrator(voice, ui, brain, {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     open: (target) => void openTarget(target, openDeps),
     growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
+    memory, onMemoryChanged: () => sendMemory(),
   });
 
+  memorySource = { snapshot: () => orch.memorySnapshot() };
+  if (FAKE && process.env.SAGE_MEMOIRE === "1") openMemoire(); // end-to-end test of the Mémoire window
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
   fakeVoice?.onHeard(onHeard);
   realVoice?.onHeard(onHeard);
@@ -233,6 +272,8 @@ async function main(): Promise<void> {
 
   ipcMain.on("speech-ended", (_e, id) => orch.speechDone(String(id)));
   ipcMain.on("click", (_e, id, ok) => orch.dispatch({ type: "click", id: String(id), ok: ok === true }));
+  ipcMain.on("memoire-forget", (_e, kind, id) => orch.forgetMemoryItem(String(kind) as MemoryKind, String(id)));
+  ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory());
   ipcMain.on("voicelog-copy", (_e, text) => clipboard.writeText(String(text)));
   ipcMain.on("interactive", (_e, on) => win.setIgnoreMouseEvents(on !== true, { forward: true }));
 

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' 'unsafe-inline'" />
+    <title>Mémoire — Grand Sage</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; background: #0a1220; color: #d8f6f2; font: 14px -apple-system, "Hiragino Sans", sans-serif; }
+      header { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #0f1b2e; border-bottom: 1px solid #1f3a4f; }
+      header h1 { margin: 0 auto 0 0; font: 700 15px "Hiragino Mincho ProN", serif; letter-spacing: 1px; color: #7fe8dc; }
+      header p { margin: 0; color: #7b93a8; font-size: 12px; }
+      main { padding: 6px 16px 20px; }
+      h2 { margin: 18px 0 6px; font: 700 13px Menlo, monospace; letter-spacing: 2px; color: #7fe8dc; }
+      ul { list-style: none; margin: 0; padding: 0; }
+      li { display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; border-bottom: 1px solid #13243a; }
+      li .texte { flex: 1; overflow-wrap: anywhere; white-space: pre-wrap; }
+      li.auto .texte::before { content: "✦ "; color: #ffd27a; }
+      li.vide { color: #6d8499; font-style: italic; }
+      button { background: #173049; color: #d8f6f2; border: 1px solid #2c5673; border-radius: 6px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+      button:hover { background: #1f4263; }
+      #tout[data-armed="1"] { background: #5a1520; border-color: #ff5a6e; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>記憶 · MÉMOIRE</h1>
+      <p>✦ = appris seul · tout reste sur ce Mac</p>
+      <button id="tout" type="button">Tout oublier</button>
+    </header>
+    <main>
+      <h2>FAITS SUR TOI</h2><ul id="faits"></ul>
+      <h2>PROJETS</h2><ul id="projets"></ul>
+      <h2>LEÇONS</h2><ul id="lecons"></ul>
+      <h2>HABITUDES (14 DERNIERS JOURS)</h2><ul id="habitudes"></ul>
+    </main>
+    <script src="memoire.js"></script>
+  </body>
+</html>
