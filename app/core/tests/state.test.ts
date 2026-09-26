@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrainEvent } from "../../brain/events.js";
-import { API_KEY_WARNING, INITIAL, MAX_TOOLS, reduce, toView } from "../state.js";
+import { API_KEY_WARNING, INITIAL, MAX_TOOLS, reduce, toView, wantsEscape } from "../state.js";
 import type { Effect, Heard, Input, SageState } from "../types.js";
 
 const heard = (h: Partial<Heard>): Input => ({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
@@ -71,13 +71,13 @@ describe("reduce", () => {
     expect(a.state.phase).toBe("confirmation");
     expect(a.effects).toEqual([{ type: "say", id: "s2", jp: "問。この操作を実行してもよろしいですか？",
       fr: "Confirmez-vous ? opération git irréversible — Bash c1" }]);
-    const b = run([heard({ text: "Oui", confirm: "yes" })], a.state);
+    const b = run([{ type: "speechEnded", id: "s2" }, heard({ text: "Oui", confirm: "yes" })], a.state);
     expect(b.effects).toEqual([{ type: "answer", id: "c1", ok: true }]);
     expect(b.state.phase).toBe("travail");
   });
 
   it("answers from the panel buttons", () => {
-    const a = run([confirmEvent("c1"), { type: "click", ok: false }], working());
+    const a = run([confirmEvent("c1"), { type: "click", id: "c1", ok: false }], working());
     expect(a.effects.at(-1)).toEqual({ type: "answer", id: "c1", ok: false });
   });
 
@@ -92,11 +92,11 @@ describe("reduce", () => {
   it("queues two confirmations and answers them in order", () => {
     const a = run([confirmEvent("c1"), confirmEvent("c2", "continue")], working());
     expect(a.effects.filter((e) => e.type === "say")).toHaveLength(1); // only the first question is asked
-    const b = run([heard({ confirm: "no" })], a.state);
+    const b = run([{ type: "speechEnded", id: "s2" }, heard({ confirm: "no" })], a.state);
     expect(b.effects[0]).toEqual({ type: "answer", id: "c1", ok: false });
     expect(b.effects[1]).toMatchObject({ type: "say", jp: "問。処理に時間がかかっています。続けますか？" });
     expect(b.state.phase).toBe("confirmation");
-    const c = run([heard({ confirm: "yes" })], b.state);
+    const c = run([{ type: "speechEnded", id: "s3" }, heard({ confirm: "yes" })], b.state);
     expect(c.effects).toEqual([{ type: "answer", id: "c2", ok: true }]);
     expect(c.state.phase).toBe("travail");
   });
@@ -150,9 +150,47 @@ describe("reduce", () => {
 
   it("toView exposes the confirmation on screen", () => {
     const s = run([confirmEvent("c1"), confirmEvent("c2")], working()).state;
-    const v = toView(s, { jp: "問。", fr: "?" }, false);
+    const v = toView(s, { jp: "問。", fr: "?" }, false, true);
     expect(v.confirm?.id).toBe("c1");
     expect(v.voiceOnline).toBe(false);
+    expect(v.micOnline).toBe(true);
     expect(v.subtitle).toEqual({ jp: "問。", fr: "?" });
+  });
+});
+
+
+describe("review fixes", () => {
+  const asking = () => run([confirmEvent("c1")], working()).state; // question spoken as s2
+
+  it("a click answers only the confirmation that is on screen", () => {
+    expect(run([{ type: "click", id: "c9", ok: true }], asking()).effects).toEqual([]);
+    expect(run([{ type: "click", id: "c1", ok: true }], asking()).effects).toEqual([{ type: "answer", id: "c1", ok: true }]);
+  });
+
+  it("a spoken answer counts only after the question has been heard", () => {
+    expect(run([heard({ confirm: "yes" })], asking()).effects).toEqual([]);
+    expect(run([{ type: "speechEnded", id: "s1" }, heard({ confirm: "yes" })], asking()).effects).toEqual([]);
+    expect(run([{ type: "speechEnded", id: "s2" }, heard({ confirm: "yes" })], asking()).effects)
+      .toEqual([{ type: "answer", id: "c1", ok: true }]);
+  });
+
+  it("a refused or timed-out action is not counted as done", () => {
+    const tool = brain({ type: "tool", tool: "Bash", detail: "Bash c1" }); // the SDK announces the call before asking
+    const refused = run([tool, confirmEvent("c1"), { type: "click", id: "c1", ok: false }, brain({ type: "stopped" })], working());
+    expect(refused.state.tools).toEqual([{ detail: "Bash c1", denied: true }]);
+    expect(refused.effects.at(-1)).toMatchObject({ fr: "Arrêté. Aucune action effectuée." });
+    const timedOut = run([tool, confirmEvent("c1"), brain({ type: "confirmed", id: "c1", ok: false })], working());
+    expect(timedOut.state.tools).toEqual([{ detail: "Bash c1", denied: true }]);
+  });
+
+  it("a policy denial marks the announced line instead of adding a second one", () => {
+    const { state } = run([brain({ type: "tool", tool: "Edit", detail: "Edit a.ts" }),
+      brain({ type: "denied", tool: "Edit", detail: "Edit a.ts", reason: "x" })], working());
+    expect(state.tools).toEqual([{ detail: "Edit a.ts", denied: true }]);
+  });
+
+  it("Escape is captured only when the user expects it", () => {
+    expect(["veille", "reflexion", "travail"].map((p) => wantsEscape(p as never))).toEqual([false, false, false]);
+    expect(["ecoute", "confirmation", "annonce"].map((p) => wantsEscape(p as never))).toEqual([true, true, true]);
   });
 });

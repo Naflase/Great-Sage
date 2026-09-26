@@ -5,6 +5,7 @@ import type { Heard } from "../core/types.js";
 /** Offline voice for SAGE_FAKE=1: no audio (subtitles only), phrases injected with emit(). */
 export class FakeVoice implements VoicePort {
   readonly online = false;
+  readonly micOnline = false;
   private cbs: Array<(h: Heard) => void> = [];
   start(): void {}
   stop(): void {}

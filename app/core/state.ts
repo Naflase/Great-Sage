@@ -1,13 +1,13 @@
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
-import type { Effect, Input, SageState, View } from "./types.js";
+import type { Effect, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
 
 export const MAX_TOOLS = 12;
 export const API_KEY_WARNING = "Attention : Claude Code utilise une clé API (facturée), pas ton abonnement.";
 
 export const INITIAL: SageState = {
-  phase: "veille", command: "", mode: null, tools: [], confirms: [], outcome: null, announceId: null, warning: null,
-  speakSeq: 0,
+  phase: "veille", command: "", mode: null, tools: [], confirms: [], outcome: null, announceId: null, askedId: null,
+  asked: false, warning: null, speakSeq: 0,
 };
 
 type Result = { state: SageState; effects: Effect[] };
@@ -27,13 +27,31 @@ const start = (s: SageState, command: string, before: Effect[] = []): Result => 
   effects: [...before, { type: "startTask", command }],
 });
 
+/** Escape is only taken from other apps while the user is talking to the Sage, not during a long task. */
+export const wantsEscape = (phase: Phase) => phase === "ecoute" || phase === "confirmation" || phase === "annonce";
+
+/** The SDK announces a tool call before asking: a refused or denied call marks that line instead of counting as done. */
+function markDenied(tools: ToolLine[], detail: string): ToolLine[] | null {
+  for (let i = tools.length - 1; i >= 0; i--) {
+    if (tools[i].detail === detail && !tools[i].denied) return tools.map((t, k) => (k === i ? { ...t, denied: true } : t));
+  }
+  return null;
+}
+
+/** Speak the question for `c`; spoken answers count only once it has been heard in full. */
+function ask(s: SageState, c: PendingConfirm): [SageState, Effect] {
+  const [state, eff] = say(s, confirmLine(c));
+  return [{ ...state, askedId: eff.id, asked: false }, eff];
+}
+
 function answer(s: SageState, ok: boolean): Result {
   const [current, ...queued] = s.confirms;
   if (!current) return { state: s, effects: [] };
   const effects: Effect[] = [{ type: "answer", id: current.id, ok }];
-  let state: SageState = { ...s, confirms: queued, phase: queued.length ? "confirmation" : "travail" };
+  const tools = ok ? s.tools : markDenied(s.tools, current.detail) ?? s.tools;
+  let state: SageState = { ...s, tools, confirms: queued, phase: queued.length ? "confirmation" : "travail", askedId: null, asked: false };
   if (queued.length) {
-    const [next, e] = say(state, confirmLine(queued[0]));
+    const [next, e] = ask(state, queued[0]);
     state = next;
     effects.push(e);
   }
@@ -53,7 +71,8 @@ function onBrain(s: SageState, e: BrainEvent): Result {
     case "tool":
     case "denied": {
       if (!ACTIVE.has(s.phase)) return same;
-      const tools = [...s.tools, { detail: e.detail, denied: e.type === "denied" }].slice(-MAX_TOOLS);
+      const marked = e.type === "denied" ? markDenied(s.tools, e.detail) : null;
+      const tools = marked ?? [...s.tools, { detail: e.detail, denied: e.type === "denied" }].slice(-MAX_TOOLS);
       return { state: { ...s, tools }, effects: [] };
     }
     case "confirm": {
@@ -61,17 +80,19 @@ function onBrain(s: SageState, e: BrainEvent): Result {
       const c = { id: e.id, kind: e.kind, detail: e.detail, reason: e.reason };
       const confirms = [...s.confirms, c];
       if (s.phase === "confirmation") return { state: { ...s, confirms }, effects: [] };
-      const [state, eff] = say({ ...s, confirms, phase: "confirmation" }, confirmLine(c));
+      const [state, eff] = ask({ ...s, confirms, phase: "confirmation" }, c);
       return { state, effects: [eff] };
     }
     case "confirmed": {
       const index = s.confirms.findIndex((c) => c.id === e.id);
       if (index < 0) return same; // already answered by the user
       const confirms = s.confirms.filter((c) => c.id !== e.id);
-      let state: SageState = { ...s, confirms, phase: confirms.length ? "confirmation" : s.phase === "confirmation" ? "travail" : s.phase };
+      const tools = e.ok ? s.tools : markDenied(s.tools, s.confirms[index].detail) ?? s.tools;
+      let state: SageState = { ...s, tools, confirms, phase: confirms.length ? "confirmation" : s.phase === "confirmation" ? "travail" : s.phase };
+      if (index === 0) state = { ...state, askedId: null, asked: false };
       const effects: Effect[] = [];
       if (index === 0 && confirms.length) {
-        const [next, eff] = say(state, confirmLine(confirms[0]));
+        const [next, eff] = ask(state, confirms[0]);
         state = next;
         effects.push(eff);
       }
@@ -106,9 +127,10 @@ export function reduce(s: SageState, input: Input): Result {
       const [state, eff] = say(rest(s), REPEAT);
       return { state, effects: [eff] };
     }
-    case "click":
-      return s.phase === "confirmation" ? answer(s, input.ok) : same;
+    case "click": // the id ties the click to the question the user actually saw
+      return s.phase === "confirmation" && s.confirms[0]?.id === input.id ? answer(s, input.ok) : same;
     case "speechEnded":
+      if (input.id === s.askedId) return { state: { ...s, asked: true }, effects: [] };
       return s.phase === "annonce" && input.id === s.announceId ? { state: rest(s), effects: [] } : same;
     case "brain":
       return onBrain(s, input.event);
@@ -116,7 +138,7 @@ export function reduce(s: SageState, input: Input): Result {
       const h = input.heard;
       if (ACTIVE.has(s.phase)) {
         if (h.wake && h.stop) return { state: s, effects: [{ type: "stopTask" }] };
-        if (s.phase === "confirmation" && h.confirm) return answer(s, h.confirm === "yes");
+        if (s.phase === "confirmation" && h.confirm && s.asked) return answer(s, h.confirm === "yes");
         return same; // one task at a time; a stray "oui" approves nothing
       }
       if (s.phase === "ecoute") {
@@ -133,7 +155,7 @@ export function reduce(s: SageState, input: Input): Result {
   }
 }
 
-export const toView = (s: SageState, subtitle: Line | null, voiceOnline: boolean): View => ({
+export const toView = (s: SageState, subtitle: Line | null, voiceOnline: boolean, micOnline: boolean): View => ({
   phase: s.phase, mode: s.mode, command: s.command, tools: s.tools, confirm: s.confirms[0] ?? null, outcome: s.outcome,
-  subtitle, warning: s.warning, voiceOnline,
+  subtitle, warning: s.warning, voiceOnline, micOnline,
 });

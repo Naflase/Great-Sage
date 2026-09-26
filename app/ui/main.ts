@@ -5,7 +5,7 @@ export interface SageBridge {
   onView(cb: (view: View) => void): void;
   onPlay(cb: (p: { id: string; url: string | null; ms: number }) => void): void;
   speechEnded(id: string): void;
-  click(ok: boolean): void;
+  click(id: string, ok: boolean): void;
   setInteractive(on: boolean): void;
 }
 
@@ -20,15 +20,24 @@ const audio = document.getElementById("voice") as HTMLAudioElement;
 let current: string | null = null;
 let fallback: ReturnType<typeof setTimeout> | undefined;
 let interactive = false;
+let confirmId: string | null = null;
+
+/** The window lets clicks through to other apps, except while the pointer is over the confirmation box. */
+function setInteractive(on: boolean): void {
+  if (on === interactive) return;
+  interactive = on;
+  window.sage.setInteractive(on);
+}
 
 window.sage.onView((view) => {
   render(document, view);
-  const wanted = view.phase === "confirmation"; // clicks go through the window except for the Oui/Non buttons
-  if (wanted !== interactive) {
-    interactive = wanted;
-    window.sage.setInteractive(wanted);
-  }
+  confirmId = view.confirm?.id ?? null;
+  if (!confirmId) setInteractive(false);
 });
+
+const box = document.getElementById("confirm")!;
+box.addEventListener("mouseenter", () => setInteractive(confirmId !== null));
+box.addEventListener("mouseleave", () => setInteractive(false));
 
 window.sage.onPlay(({ id, url, ms }) => {
   current = id;
@@ -51,5 +60,8 @@ window.sage.onPlay(({ id, url, ms }) => {
   audio.play().catch(byTime);
 });
 
-document.getElementById("yes")!.addEventListener("click", () => window.sage.click(true));
-document.getElementById("no")!.addEventListener("click", () => window.sage.click(false));
+const answer = (ok: boolean) => () => {
+  if (confirmId) window.sage.click(confirmId, ok); // the id ties the click to the question on screen
+};
+document.getElementById("yes")!.addEventListener("click", answer(true));
+document.getElementById("no")!.addEventListener("click", answer(false));

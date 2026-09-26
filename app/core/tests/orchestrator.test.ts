@@ -12,6 +12,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const listening: boolean[] = [];
   const voice: VoicePort = {
     online: opts.online ?? true,
+    micOnline: opts.online ?? true,
     speak: async (id, text) => { spoken.push(text); return voice.online ? { path: `/tmp/${id}.wav`, duration: 1.5 } : null; },
     setListening: (on) => { listening.push(on); },
   };
@@ -56,6 +57,8 @@ describe("Orchestrator", () => {
     const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "Bash git push", reason: "git" }, new AbortController().signal);
     t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash git push", reason: "git" });
     expect(t.views.at(-1)?.confirm?.id).toBe("c1");
+    await tick(); // the question is synthesized and played
+    t.orch.speechDone(t.plays.at(-1)!.id);
     t.hear({ text: "oui", confirm: "yes" });
     expect(await answer).toBe(true);
     expect(t.orch.phase).toBe("travail");
@@ -109,5 +112,27 @@ describe("Orchestrator", () => {
     const t = setup();
     t.orch.refresh();
     expect(t.views.at(-1)?.phase).toBe("veille");
+  });
+});
+
+
+describe("review fixes", () => {
+  it("the mic comes back only after the newest phrase, never after an older one", async () => {
+    const t = setup();
+    t.hear({ wake: true, command: "corrige" });
+    t.task.emit({ type: "mode", mode: "execution" }); // s1: acknowledgement
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" }); // s2: question
+    await tick();
+    t.listening.length = 0;
+    t.orch.speechDone("s1"); // the acknowledgement ends while the question is still to be played
+    expect(t.listening).toEqual([]);
+    t.orch.speechDone("s2");
+    expect(t.listening).toEqual([true]);
+  });
+
+  it("tells the screen when the microphone is unavailable", () => {
+    const t = setup({ online: false });
+    t.orch.refresh();
+    expect(t.views.at(-1)?.micOnline).toBe(false);
   });
 });

@@ -24,7 +24,7 @@ button { pointer-events: auto; }
 #mini { right: 28px; bottom: 28px; width: 120px; height: 120px; perspective: 600px; opacity: .85; transition: opacity .3s, transform .3s; }
 #sage[data-phase="ecoute"] #mini { opacity: 1; transform: scale(1.25); }
 #sage[data-phase="ecoute"] #mini .halo { animation: pulse .8s ease-in-out infinite; }
-#sage[data-voice="off"] #mini::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 3px;
+#sage[data-voice="off"] #mini::after, #sage[data-mic="off"] #mini::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 3px;
   background: #ff6b7d; transform: rotate(-35deg); }
 #sage[data-phase="reflexion"] #mini, #sage[data-phase="annonce"] #mini { opacity: 0; }
 

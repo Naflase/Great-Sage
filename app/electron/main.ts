@@ -5,6 +5,7 @@ import { ROOT, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
 import { loadAppSettings, saveConfirmation, voiceCredit } from "../core/appSettings.js";
 import { type BrainPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
+import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { FakeVoice, fakeBrain } from "./fake.js";
@@ -12,12 +13,15 @@ import { startVoiceService } from "./voiceProcess.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
+// Module scope: a Tray held only by a local variable is garbage-collected and vanishes from the menu bar.
+let tray: Tray | null = null;
 
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
   const win = new BrowserWindow({
     ...workArea, transparent: true, frame: false, hasShadow: false, resizable: false, movable: false, alwaysOnTop: true,
     skipTaskbar: true, show: false, backgroundColor: "#00000000",
+    acceptFirstMouse: true, // macOS: the first click on Oui/Non must reach the button, not just activate the window
     webPreferences: { preload: join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.setAlwaysOnTop(true, "screen-saver");
@@ -54,6 +58,11 @@ function buildTray(onQuit: () => void, speaker: number): Tray {
 }
 
 async function main(): Promise<void> {
+  // A second copy would share the voice service and run every command (and every "oui") twice.
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
   await app.whenReady();
   app.dock?.hide();
   const settings = loadAppSettings();
@@ -77,7 +86,7 @@ async function main(): Promise<void> {
 
   let escapeOn = false;
   const onPhase = (phase: Phase) => {
-    const want = phase !== "veille"; // only steal Escape while the Sage is active
+    const want = wantsEscape(phase); // never steal Escape from other apps during a long task
     if (want && !escapeOn) escapeOn = globalShortcut.register("Escape", () => orch.dispatch({ type: "escape" }));
     if (!want && escapeOn) {
       globalShortcut.unregister("Escape");
@@ -94,7 +103,7 @@ async function main(): Promise<void> {
   fakeVoice?.start();
 
   ipcMain.on("speech-ended", (_e, id) => orch.speechDone(String(id)));
-  ipcMain.on("click", (_e, ok) => orch.dispatch({ type: "click", ok: ok === true }));
+  ipcMain.on("click", (_e, id, ok) => orch.dispatch({ type: "click", id: String(id), ok: ok === true }));
   ipcMain.on("interactive", (_e, on) => win.setIgnoreMouseEvents(on !== true, { forward: true }));
 
   if (!globalShortcut.register(settings.hotkey, () => orch.dispatch({ type: "hotkey" }))) {
@@ -111,7 +120,7 @@ async function main(): Promise<void> {
     realVoice?.stop();
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
   });
-  buildTray(quit, settings.speaker);
+  tray = buildTray(quit, settings.speaker);
 
   win.webContents.once("did-finish-load", () => {
     orch.refresh();

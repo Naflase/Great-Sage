@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { _electron as electron } from "playwright";
@@ -23,6 +24,18 @@ describe.skipIf(!process.env.RUN_E2E)("Grand Sage app (fake mode)", () => {
     expect(await page.textContent("#result-title")).toBe("解析完了。");
     await page.screenshot({ path: join(OUT, "2-annonce.png") });
     await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 15_000 });
+    await app.close();
+  }, 60_000);
+
+  it("a second copy quits at once instead of running every command twice", async () => {
+    const { app } = await launch("analyse ce projet");
+    const electronPath = (await import("electron")).default as unknown as string;
+    const second = spawn(electronPath, [APP], { env: { ...process.env, SAGE_FAKE: "1" }, stdio: "ignore" });
+    const code = await new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(() => { second.kill(); reject(new Error("second instance kept running")); }, 15_000);
+      second.once("exit", (c) => { clearTimeout(timer); resolve(c); });
+    });
+    expect(code).toBe(0);
     await app.close();
   }, 60_000);
 

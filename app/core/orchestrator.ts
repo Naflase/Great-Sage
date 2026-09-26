@@ -8,6 +8,8 @@ export interface VoicePort {
   speak(id: string, text: string): Promise<{ path: string; duration: number } | null>;
   setListening(on: boolean): void;
   readonly online: boolean;
+  /** The service is up and its microphone started (spec §7: otherwise the mini core is crossed out). */
+  readonly micOnline: boolean;
 }
 
 export interface UiPort {
@@ -33,6 +35,7 @@ export class Orchestrator {
   private task: { stop(): void } | null = null;
   private pending = new Map<string, (ok: boolean) => void>();
   private listenTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastSayId: string | null = null;
 
   constructor(private readonly voice: VoicePort, private readonly ui: UiPort, private readonly brain: BrainPort,
     private readonly opts: OrchestratorOptions) {}
@@ -42,7 +45,7 @@ export class Orchestrator {
   }
 
   refresh(): void {
-    this.ui.render(toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online));
+    this.ui.render(toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online, this.voice.micOnline));
   }
 
   dispatch(input: Input): void {
@@ -56,7 +59,7 @@ export class Orchestrator {
 
   /** Called by the screen when a phrase finished playing (or its subtitle time elapsed). */
   speechDone(id: string): void {
-    this.voice.setListening(true);
+    if (id === this.lastSayId) this.voice.setListening(true); // an older phrase ending must not reopen the mic
     this.dispatch({ type: "speechEnded", id });
   }
 
@@ -98,6 +101,7 @@ export class Orchestrator {
 
   private async say(id: string, line: Line): Promise<void> {
     this.subtitle = line;
+    this.lastSayId = id;
     this.voice.setListening(false); // the Sage must not hear itself
     const spoken = await this.voice.speak(id, line.jp).catch(() => null);
     const ms = spoken ? Math.round(spoken.duration * 1000) : Math.max(2500, line.fr.length * 60);

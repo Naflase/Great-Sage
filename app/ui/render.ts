@@ -16,6 +16,7 @@ export function render(doc: Document, v: View): void {
   root.dataset.phase = v.phase;
   root.dataset.mode = v.mode ?? "";
   root.dataset.voice = v.voiceOnline ? "on" : "off";
+  root.dataset.mic = v.micOnline ? "on" : "off";
   root.dataset.confirm = v.confirm ? "on" : "off";
 
   const exec = v.mode === "execution";

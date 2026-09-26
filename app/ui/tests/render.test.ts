@@ -6,7 +6,7 @@ import type { View } from "../../core/types.js";
 import { render } from "../render.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
-const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null, voiceOnline: true };
+const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null, voiceOnline: true, micOnline: true };
 const $ = (id: string) => document.getElementById(id)!;
 const SUMMARY = { status: "success" as const, jp: "解。", fr: "Fait.", chips: ["2 fichiers", "0 modification"] };
 
@@ -21,6 +21,8 @@ describe("render", () => {
     expect($("panel-title").textContent).toBe("実行中 · EXÉCUTION");
     expect($("badge").textContent).toBe("MODIFICATION AUTORISÉE");
     expect($("notice-jp").textContent).toBe("実行");
+    render(document, { ...base, micOnline: false });
+    expect($("sage").dataset.mic).toBe("off");
   });
 
   it("lists tools as text, denied ones marked", () => {

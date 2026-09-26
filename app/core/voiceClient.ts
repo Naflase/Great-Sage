@@ -47,6 +47,10 @@ export class VoiceClient {
     return this.status.connected;
   }
 
+  get micOnline(): boolean {
+    return this.status.connected && this.status.listening;
+  }
+
   start(): void {
     this.stopped = false;
     this.open();

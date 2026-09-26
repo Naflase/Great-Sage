@@ -33,6 +33,9 @@ export interface SageState {
   confirms: PendingConfirm[];
   outcome: TaskOutcome | null;
   announceId: string | null;
+  /** Speech id of the confirmation question on screen, and whether it has been fully spoken. */
+  askedId: string | null;
+  asked: boolean;
   warning: string | null;
   speakSeq: number;
 }
@@ -41,7 +44,7 @@ export type Input =
   | { type: "heard"; heard: Heard }
   | { type: "hotkey" }
   | { type: "escape" }
-  | { type: "click"; ok: boolean }
+  | { type: "click"; id: string; ok: boolean }
   | { type: "brain"; event: BrainEvent }
   | { type: "speechEnded"; id: string }
   | { type: "listenTimeout" };
@@ -64,4 +67,5 @@ export interface View {
   subtitle: { jp: string; fr: string } | null;
   warning: string | null;
   voiceOnline: boolean;
+  micOnline: boolean;
 }
