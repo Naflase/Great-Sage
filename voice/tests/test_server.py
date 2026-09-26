@@ -55,7 +55,8 @@ async def test_ready_then_speak(tmp_path):
         await ws.send(json.dumps({"type": "speak", "id": "a1", "text": "了。"}))
         msg = await recv(ws)
         assert msg["type"] == "spoken" and msg["id"] == "a1" and msg["duration"] == 0.5
-        assert msg["path"].endswith("a1.wav")
+        name = msg["path"].rsplit("/", 1)[-1]
+        assert name.startswith("a1-") and name.endswith(".wav")
     ws_server.close()
 
 
@@ -131,4 +132,32 @@ async def test_heard_from_listener_thread_is_broadcast(tmp_path):
         msg = await recv(ws)
         assert msg == {"type": "heard", "text": "Grand Sage, analyse", "wake": True, "command": "analyse",
                        "stop": False, "confirm": None}
+    ws_server.close()
+
+
+async def test_same_id_twice_gets_distinct_files(tmp_path):
+    """Review I-4: a reused id must not overwrite audio the app may still be playing."""
+    _, ws_server, url = await started(tmp_path)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ws.send(json.dumps({"type": "speak", "id": "dup", "text": "一。"}))
+        first = (await recv(ws))["path"]
+        await ws.send(json.dumps({"type": "speak", "id": "dup", "text": "二。"}))
+        second = (await recv(ws))["path"]
+    assert first != second
+    ws_server.close()
+
+
+async def test_speech_cache_is_pruned(tmp_path):
+    """Review I-4: the WAV cache must not grow forever."""
+    server = VoiceServer(FakeSpeaker(), tmp_path, keep=3)
+    ws_server = await server.start("127.0.0.1", 0)
+    url = f"ws://127.0.0.1:{ws_server.sockets[0].getsockname()[1]}"
+    async with connect(url) as ws:
+        await recv(ws)
+        for i in range(5):
+            await ws.send(json.dumps({"type": "speak", "id": f"p{i}", "text": "了。"}))
+            last = (await recv(ws))["path"]
+    wavs = list(tmp_path.glob("*.wav"))
+    assert len(wavs) == 3 and any(str(w) == last for w in wavs)
     ws_server.close()

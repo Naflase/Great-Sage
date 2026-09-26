@@ -21,9 +21,11 @@ def _safe_id(raw) -> str:
 class VoiceServer:
     """WebSocket front of the voice service. Protocol: voice/README.md."""
 
-    def __init__(self, speaker, cache_dir: Path, listener=None, status: Callable[[], dict] | None = None):
+    def __init__(self, speaker, cache_dir: Path, listener=None, status: Callable[[], dict] | None = None,
+                 keep: int = 50):
         self.speaker = speaker
         self.cache_dir = cache_dir
+        self.keep = keep
         self.listener = listener
         self.status = status or (lambda: {"voicevox": False, "rvc": False, "listening": False})
         self.clients: set = set()
@@ -47,7 +49,8 @@ class VoiceServer:
 
     async def _speak(self, ws, msg: dict) -> None:
         raw_id = msg.get("id")
-        out = self.cache_dir / f"{_safe_id(raw_id)}.wav"
+        # unique name: a reused id must not overwrite a file the app may still be playing
+        out = self.cache_dir / f"{_safe_id(raw_id)}-{uuid.uuid4().hex[:8]}.wav"
         async with self._speak_lock:
             try:
                 result = await asyncio.to_thread(self.speaker.speak, str(msg.get("text", "")), out)
@@ -57,6 +60,7 @@ class VoiceServer:
             except Exception as e:  # never let one request kill the service
                 await self._send(ws, {"type": "error", "id": raw_id, "message": f"erreur de synthèse: {e}"})
                 return
+            self._prune(keep_path=result.path)
         await self._send(ws, {"type": "spoken", "id": raw_id, "path": str(result.path),
                               "duration": result.duration, "voice": result.voice, "warnings": result.warnings})
 
@@ -89,9 +93,15 @@ class VoiceServer:
                 if not t.done():
                     await t
 
+    def _prune(self, keep_path: Path | None = None) -> None:
+        wavs = sorted(self.cache_dir.glob("*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in [w for w in wavs if w != keep_path][max(0, self.keep - 1):]:
+            old.unlink(missing_ok=True)
+
     async def start(self, host: str, port: int):
         self.loop = asyncio.get_running_loop()
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._prune()
         return await serve(self.handler, host, port)
 
     async def serve(self, host: str, port: int) -> None:

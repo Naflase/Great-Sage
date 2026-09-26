@@ -69,9 +69,14 @@ class VoicevoxEngine:
             if self.process.poll() is not None:
                 return False
             time.sleep(0.5)
+        self.stop()  # never leave a half-started engine holding the port
         return False
 
-    def stop(self) -> None:
+    def stop(self, timeout: float = 5.0) -> None:
         if self.process and self.process.poll() is None:
             self.process.terminate()
-            self.process.wait(timeout=10)
+            try:
+                self.process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()

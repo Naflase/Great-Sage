@@ -13,3 +13,8 @@ prototypes/sage-screens/renders/
 prototypes/sage-screens/snapshots/
 prototypes/sage-screens/node_modules/
 .DS_Store
+
+# python bytecode
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -79,3 +79,27 @@ def test_engine_already_running_does_not_start_process(fake_server):
 def test_engine_missing_binary_returns_false():
     engine = VoicevoxEngine("/does/not/exist", VoicevoxClient("http://127.0.0.1:9", 30, 0.95, 0.8), start_timeout=1)
     assert engine.ensure_running() is False
+
+
+def _script(tmp_path, body):
+    path = tmp_path / "run"
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_engine_start_timeout_kills_half_started_process(tmp_path):
+    """Review I-3: a slow start must not leave an orphan engine behind."""
+    engine = VoicevoxEngine(_script(tmp_path, "sleep 30"), VoicevoxClient("http://127.0.0.1:9", 30, 0.95, 0.8),
+                            start_timeout=1)
+    assert engine.ensure_running() is False
+    assert engine.process is not None and engine.process.poll() is not None
+
+
+def test_stop_kills_engine_that_ignores_sigterm(tmp_path):
+    engine = VoicevoxEngine(_script(tmp_path, "trap '' TERM\nwhile true; do sleep 1; done"),
+                            VoicevoxClient("http://127.0.0.1:9", 30, 0.95, 0.8))
+    import subprocess
+    engine.process = subprocess.Popen([engine.run_path])
+    engine.stop(timeout=1)
+    assert engine.process.poll() is not None

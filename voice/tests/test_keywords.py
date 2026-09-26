@@ -43,3 +43,12 @@ def test_command_containing_stop_word_later_is_not_stop():
 def test_parse_confirmation(text, answer):
     assert parse_confirmation(text) == answer
     assert classify(text).confirm == answer
+
+
+@pytest.mark.parametrize("text", [
+    "Ne valide pas.", "Ne confirme surtout pas", "Je ne suis pas d'accord", "Pas d'accord",
+    "n'y va pas", "ok stop", "Attends", "jamais",
+])
+def test_negated_or_hesitant_answers_are_no(text):
+    """A refusal must never authorize an action (review finding C-1)."""
+    assert parse_confirmation(text) == "no"

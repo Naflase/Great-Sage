@@ -1,7 +1,8 @@
 import numpy as np
+import pytest
 
 from voice.config import ListenSettings
-from voice.listen import Listener, Segmenter
+from voice.listen import Listener, Segmenter, text_from_result
 
 FRAME = 512  # 32 ms at 16 kHz
 
@@ -86,3 +87,78 @@ def test_paused_listener_emits_nothing():
     listener.resume()
     run(listener, [0.9] * 20 + [0.0] * 10)
     assert len(heard) == 1
+
+
+class FlakyTranscriber:
+    def __init__(self):
+        self.calls = 0
+
+    def transcribe(self, audio):
+        self.calls += 1
+        if self.calls == 1:
+            raise RuntimeError("mlx exploded")
+        return "Grand Sage, analyse"
+
+
+def test_worker_survives_transcriber_exception():
+    """Review I-1: one failing transcription must not kill listening forever."""
+    heard = []
+    listener = Listener(ListenSettings(silence_ms=320), heard.append, vad=FakeVad(), transcriber=FlakyTranscriber())
+    for p in [0.9] * 20 + [0.0] * 10 + [0.9] * 20 + [0.0] * 10:
+        listener._handle(np.full(FRAME, p, dtype=np.float32))
+    assert listener.last_error == "mlx exploded"
+    assert len(heard) == 1 and heard[0].wake
+
+
+def audio_block(value=0.9):
+    return np.full((FRAME, 1), value, dtype=np.float32)
+
+
+def test_frames_captured_while_paused_are_dropped():
+    """Review I-2: the Sage's own voice must not be queued while listening is off."""
+    listener, _ = make_listener("x")
+    listener.pause()
+    listener._on_audio(audio_block(), FRAME, None, None)
+    assert listener._frames.qsize() == 0
+
+
+def test_resume_drains_backlog():
+    listener, _ = make_listener("x")
+    for _ in range(3):
+        listener._on_audio(audio_block(), FRAME, None, None)
+    listener.pause()
+    listener.resume()
+    assert listener._frames.qsize() == 0
+
+
+def test_frame_queue_is_bounded():
+    listener, _ = make_listener("x")
+    for _ in range(1000):
+        listener._on_audio(audio_block(), FRAME, None, None)
+    assert listener._frames.qsize() <= 160
+
+
+@pytest.mark.parametrize("text", ["Grand Sage, Raphael, Claude Code.", "Raphael.", "Claude Code"])
+def test_hint_echo_is_discarded(text):
+    """Review I-5: Whisper regurgitating its vocabulary hint is not the user speaking."""
+    listener, heard = make_listener(text)
+    run(listener, [0.9] * 20 + [0.0] * 10)
+    assert heard == []
+
+
+def test_bare_wake_word_is_not_treated_as_echo():
+    listener, heard = make_listener("Grand Sage.")
+    run(listener, [0.9] * 20 + [0.0] * 10)
+    assert len(heard) == 1 and heard[0].wake and heard[0].command == ""
+
+
+def test_text_from_result_drops_non_speech_segments():
+    result = {"text": "Grand Sage merci", "segments": [
+        {"text": " Grand Sage", "no_speech_prob": 0.1, "avg_logprob": -0.3},
+        {"text": " merci", "no_speech_prob": 0.9, "avg_logprob": -1.5},
+    ]}
+    assert text_from_result(result) == "Grand Sage"
+
+
+def test_text_from_result_without_segments():
+    assert text_from_result({"text": "  oui "}) == "oui"

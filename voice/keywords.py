@@ -5,7 +5,8 @@ from dataclasses import dataclass
 # "Grand Sage" and common Whisper mis-hearings; the command keeps the user's original wording.
 _WAKE = re.compile(r"\bgr(?:and|an|ant)s?[\s,\-]*sages?\b[\s,.:;!?\-]*", re.IGNORECASE)
 _STOP = re.compile(r"^(?:stop|arrete(?: toi)?|halte|tais toi)\b")
-_NO = re.compile(r"\b(?:non|annule|annuler|pas question|refuse)\b")
+# Any negation or hesitation counts as a refusal: "ne valide pas" must never read as "valide".
+_NO = re.compile(r"\b(?:non|annule|annuler|refuse|pas|ne|n|jamais|attends|attend|stop|arrete)\b")
 _YES = re.compile(r"\b(?:oui|vas y|ok|okay|d accord|confirme|fais le|go|valide)\b")
 
 
