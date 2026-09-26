@@ -6,7 +6,7 @@ import type { View } from "../../core/types.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
 const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null,
-  warning: null, voiceOnline: true, micOnline: true };
+  warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null };
 const calls: Array<[string, unknown[]]> = [];
 let pushView: (v: View) => void = () => {};
 

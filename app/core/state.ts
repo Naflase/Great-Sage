@@ -1,5 +1,8 @@
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
+import type { GrowthView } from "./growth.js";
+import { siteReason } from "./growthLines.js";
+import { matchGrowthCommand } from "./memory.js";
 import { matchQuick, quickLine } from "./quick.js";
 import type { Effect, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
 
@@ -8,7 +11,7 @@ export const API_KEY_WARNING = "Attention : Claude Code utilise une clé API (fa
 
 export const INITIAL: SageState = {
   phase: "veille", command: "", mode: null, tools: [], confirms: [], outcome: null, announceId: null, askedId: null,
-  asked: false, warning: null, speakSeq: 0,
+  asked: false, celebration: null, warning: null, speakSeq: 0,
 };
 
 type Result = { state: SageState; effects: Effect[] };
@@ -29,6 +32,10 @@ function say(s: SageState, line: Line): [SageState, Effect & { type: "say" }] {
 const rest = (s: SageState): SageState => ({ ...INITIAL, speakSeq: s.speakSeq, warning: s.warning });
 
 function start(s: SageState, command: string, ctx: ReduceContext, before: Effect[] = []): Result {
+  const growth = matchGrowthCommand(command);
+  if (growth) { // handled by the app; the orchestrator answers with an "announce" or "siteFound" input
+    return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "growth", command: growth }] };
+  }
   const quick = ctx.shortcuts ? matchQuick(command, ctx.shortcuts) : null;
   if (quick) { // opened at once, no Claude task; the acknowledgement is a short announcement
     const [state, eff] = say({ ...rest(s), phase: "annonce" }, quickLine(quick.name));
@@ -59,7 +66,11 @@ function answer(s: SageState, ok: boolean): Result {
   if (!current) return { state: s, effects: [] };
   const effects: Effect[] = [{ type: "answer", id: current.id, ok }];
   const tools = ok ? s.tools : markDenied(s.tools, current.detail) ?? s.tools;
-  let state: SageState = { ...s, tools, confirms: queued, phase: queued.length ? "confirmation" : "travail", askedId: null, asked: false };
+  let state: SageState = {
+    ...s, tools, confirms: queued, askedId: null, asked: false,
+    // a site confirmation belongs to a growth command: back to thinking until its result is announced
+    phase: queued.length ? "confirmation" : current.id.startsWith("site:") ? "reflexion" : "travail",
+  };
   if (queued.length) {
     const [next, e] = ask(state, queued[0]);
     state = next;
@@ -144,6 +155,17 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       return s.phase === "annonce" && input.id === s.announceId ? { state: rest(s), effects: [] } : same;
     case "brain":
       return onBrain(s, input.event);
+    case "announce": {
+      if (s.phase === "travail" || s.phase === "confirmation" || s.phase === "ecoute") return same;
+      const [state, eff] = say({ ...rest(s), phase: "annonce", celebration: input.celebration }, input.line);
+      return { state: { ...state, announceId: eff.id }, effects: [eff] };
+    }
+    case "siteFound": {
+      if (s.phase !== "reflexion") return same;
+      const c = { id: `site:${input.name}`, kind: "action" as const, detail: input.url, reason: siteReason(input.name) };
+      const [state, eff] = ask({ ...s, phase: "confirmation", confirms: [c] }, c);
+      return { state, effects: [eff] };
+    }
     case "heard": {
       const h = input.heard;
       if (ACTIVE.has(s.phase)) {
@@ -165,7 +187,8 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
   }
 }
 
-export const toView = (s: SageState, subtitle: Line | null, voiceOnline: boolean, micOnline: boolean): View => ({
+export const toView = (s: SageState, subtitle: Line | null, voiceOnline: boolean, micOnline: boolean,
+  growth: GrowthView | null = null): View => ({
   phase: s.phase, mode: s.mode, command: s.command, tools: s.tools, confirm: s.confirms[0] ?? null, outcome: s.outcome,
-  subtitle, warning: s.warning, voiceOnline, micOnline,
+  subtitle, warning: s.warning, voiceOnline, micOnline, celebration: s.celebration, growth,
 });

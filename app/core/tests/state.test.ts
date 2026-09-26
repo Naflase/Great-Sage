@@ -222,3 +222,48 @@ describe("quick commands", () => {
       .toEqual([{ type: "startTask", command: "ouvre youtube et cherche des chats" }]);
   });
 });
+
+
+describe("growth", () => {
+  it("a growth phrase is handled by the app, not by Claude", () => {
+    const { state, effects } = run([heard({ wake: true, command: "retiens que je travaille en TypeScript" })]);
+    expect(effects).toEqual([{ type: "growth", command: { kind: "retiens", texte: "je travaille en TypeScript" } }]);
+    expect(state.phase).toBe("reflexion");
+  });
+
+  it("an announcement is spoken, can celebrate, and ends in veille", () => {
+    const thinking = run([heard({ wake: true, command: "où en est ta croissance ?" })]).state;
+    const a = run([{ type: "announce", line: { jp: "告。", fr: "12 %" }, celebration: { kind: "croissance" } }], thinking);
+    expect(a.state.phase).toBe("annonce");
+    expect(a.state.celebration).toEqual({ kind: "croissance" });
+    expect(a.effects).toEqual([{ type: "say", id: "s1", jp: "告。", fr: "12 %" }]);
+    expect(run([{ type: "speechEnded", id: "s1" }], a.state).state).toMatchObject({ phase: "veille", celebration: null });
+  });
+
+  it("announcements never interrupt a running task", () => {
+    expect(run([{ type: "announce", line: { jp: "告。", fr: "x" }, celebration: { kind: "skill", nom: "解析者 · Analyste" } }], working()).effects)
+      .toEqual([]);
+  });
+
+  it("a found site asks for confirmation, and the answer returns to thinking for the result", () => {
+    const thinking = run([heard({ wake: true, command: "ajoute le site Netflix à mes raccourcis" })]).state;
+    const asked = run([{ type: "siteFound", name: "Netflix", url: "https://www.netflix.com" }], thinking);
+    expect(asked.state.phase).toBe("confirmation");
+    expect(asked.state.confirms).toEqual([{ id: "site:Netflix", kind: "action", detail: "https://www.netflix.com",
+      reason: "ajouter le site Netflix à tes raccourcis" }]);
+    const answered = run([{ type: "click", id: "site:Netflix", ok: true }], asked.state);
+    expect(answered.effects).toEqual([{ type: "answer", id: "site:Netflix", ok: true }]);
+    expect(answered.state.phase).toBe("reflexion");
+  });
+
+  it("a site found after the user moved on is ignored", () => {
+    expect(run([{ type: "siteFound", name: "Netflix", url: "https://www.netflix.com" }]).effects).toEqual([]);
+  });
+
+  it("toView carries the growth view and the celebration", () => {
+    const g = { points: 1, objectif: 10, ratio: 0.1, stage: 0 as const, evolved: false, skills: [], preferences: [], journal: [] };
+    const v = toView(INITIAL, null, true, true, g);
+    expect(v.growth).toBe(g);
+    expect(v.celebration).toBeNull();
+  });
+});

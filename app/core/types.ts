@@ -1,5 +1,8 @@
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
 import type { Mode } from "../brain/policy.js";
+import type { GrowthView } from "./growth.js";
+import type { Line } from "./lines.js";
+import type { GrowthCommand } from "./memory.js";
 
 /** A phrase heard by the voice service (voice/README.md). */
 export interface Heard {
@@ -24,6 +27,9 @@ export interface PendingConfirm {
   reason: string;
 }
 
+/** What an announcement shows besides the subtitle. */
+export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution" } | { kind: "croissance" };
+
 export interface SageState {
   phase: Phase;
   command: string;
@@ -36,6 +42,7 @@ export interface SageState {
   /** Speech id of the confirmation question on screen, and whether it has been fully spoken. */
   askedId: string | null;
   asked: boolean;
+  celebration: Celebration | null;
   warning: string | null;
   speakSeq: number;
 }
@@ -47,7 +54,9 @@ export type Input =
   | { type: "click"; id: string; ok: boolean }
   | { type: "brain"; event: BrainEvent }
   | { type: "speechEnded"; id: string }
-  | { type: "listenTimeout" };
+  | { type: "listenTimeout" }
+  | { type: "announce"; line: Line; celebration: Celebration | null }
+  | { type: "siteFound"; name: string; url: string };
 
 export type Effect =
   | { type: "startTask"; command: string }
@@ -55,7 +64,8 @@ export type Effect =
   | { type: "answer"; id: string; ok: boolean }
   | { type: "say"; id: string; jp: string; fr: string }
   | { type: "listenTimer"; on: boolean }
-  | { type: "open"; target: string };
+  | { type: "open"; target: string }
+  | { type: "growth"; command: GrowthCommand };
 
 /** Everything the screen needs. */
 export interface View {
@@ -69,4 +79,6 @@ export interface View {
   warning: string | null;
   voiceOnline: boolean;
   micOnline: boolean;
+  celebration: Celebration | null;
+  growth: GrowthView | null;
 }
