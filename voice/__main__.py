@@ -1,0 +1,71 @@
+"""python -m voice [--no-listen] [--say TEXTE] [--settings PATH]"""
+from voice.env import apply_env_fixes
+
+apply_env_fixes()  # must run before torch / faiss are imported anywhere
+
+import argparse  # noqa: E402
+import asyncio  # noqa: E402
+import json  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from voice.config import load_settings  # noqa: E402
+from voice.listen import Listener  # noqa: E402
+from voice.rvc import RvcConverter  # noqa: E402
+from voice.server import VoiceServer  # noqa: E402
+from voice.speak import Speaker  # noqa: E402
+from voice.voicevox import VoicevoxClient, VoicevoxEngine  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="voice", description="Service voix du Grand Sage")
+    parser.add_argument("--no-listen", action="store_true", help="ne pas ouvrir le micro")
+    parser.add_argument("--say", metavar="TEXTE", help="prononcer une phrase puis quitter")
+    parser.add_argument("--settings", metavar="PATH", help="chemin de settings.json")
+    args = parser.parse_args(argv)
+
+    settings = load_settings(Path(args.settings) if args.settings else None)
+    v = settings.voice
+    client = VoicevoxClient(settings.voicevox_url, v.speaker, v.speed, v.intonation)
+    engine = VoicevoxEngine(settings.voicevox_engine, client)
+    if not engine.ensure_running():
+        print("[voice] VOICEVOX indisponible, la voix de secours Kyoko sera utilisée", file=sys.stderr)
+    rvc = RvcConverter(Path(settings.rvc_dir), pitch=v.pitch)
+    speaker = Speaker(v, client, engine=engine, rvc=rvc)
+    cache = Path(settings.cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
+
+    if args.say:
+        result = speaker.speak(args.say, cache / "say.wav")
+        print(json.dumps({"path": str(result.path), "duration": result.duration, "voice": result.voice,
+                          "warnings": result.warnings}, ensure_ascii=False))
+        subprocess.run(["afplay", str(result.path)], check=False)
+        return 0
+
+    server = VoiceServer(speaker, cache)
+    listener = None
+    if not args.no_listen:
+        try:
+            listener = Listener(settings.listen, server.on_heard)
+            listener.start()
+        except Exception as e:
+            print(f"[voice] micro indisponible, réveil par raccourci uniquement: {e}", file=sys.stderr)
+            listener = None
+    server.listener = listener
+    server.status = lambda: {"voicevox": client.is_alive(), "rvc": rvc.available(),
+                             "listening": bool(listener and not listener.paused)}
+    print(f"[voice] prêt sur ws://{settings.host}:{settings.port}", file=sys.stderr)
+    try:
+        asyncio.run(server.serve(settings.host, settings.port))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if listener:
+            listener.stop()
+        engine.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

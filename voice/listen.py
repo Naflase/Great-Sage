@@ -68,15 +68,21 @@ class SileroVad:
         return float(self._model(self._torch.from_numpy(frame), RATE).item())
 
 
+# Whisper has no prior for the rare phrase "Grand Sage" (heard as "de Vansage"). The hint must be a plain
+# word list: example sentences get hallucinated on silence (false wake + command).
+WAKE_HINT = "Grand Sage, Raphael, Claude Code."
+
+
 class Transcriber:
-    def __init__(self, model: str, language: str):
-        self.model, self.language = model, language
+    def __init__(self, model: str, language: str, hint: str = WAKE_HINT):
+        self.model, self.language, self.hint = model, language, hint
 
     def transcribe(self, audio: np.ndarray) -> str:
         import mlx_whisper
 
         result = mlx_whisper.transcribe(audio.astype(np.float32), path_or_hf_repo=self.model,
-                                        language=self.language, condition_on_previous_text=False)
+                                        language=self.language, condition_on_previous_text=False,
+                                        initial_prompt=self.hint)
         return str(result.get("text", "")).strip()
 
 
