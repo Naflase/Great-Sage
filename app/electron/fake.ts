@@ -39,7 +39,7 @@ export const fakeBrain: BrainPort = {
       await wait(800);
       emit({ type: "tool", tool: "Glob", detail: "Glob **/*" });
       await wait(300);
-      emit({ type: "tool", tool: "Read", detail: "Read package.json" });
+      emit({ type: "tool", tool: "Read", detail: "Read package.json", file: "/fake/package.json" });
       if (execution) {
         await wait(300);
         emit({ type: "tool", tool: "Bash", detail: "Bash npm test" });
@@ -61,3 +61,9 @@ export const fakeBrain: BrainPort = {
     return { stop: () => { stopped = true; onEvent({ type: "stopped" }); } };
   },
 };
+
+/** Fake site lookup for demos: only a few well-known sites. */
+export async function fakeLookupSite(name: string): Promise<string | null> {
+  const known: Record<string, string> = { netflix: "https://www.netflix.com", github: "https://github.com" };
+  return known[name.toLowerCase()] ?? null;
+}

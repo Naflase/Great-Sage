@@ -5,18 +5,23 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
 import { loadAppSettings, saveConfirmation, voiceCredit } from "../core/appSettings.js";
-import { type BrainPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
+import { type BrainPort, type GrowthPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import { VoiceClient } from "../core/voiceClient.js";
-import { FakeVoice, fakeBrain } from "./fake.js";
+import { FakeVoice, fakeBrain, fakeLookupSite } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
+import { tmpdir } from "node:os";
+import { lookupSite } from "../brain/lookup.js";
+import { loadGrowth, saveGrowth } from "../core/growthStore.js";
+import { findApp } from "./apps.js";
+import { goldCrystalPng } from "./trayIcon.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
 // Module scope: a Tray held only by a local variable is garbage-collected and vanishes from the menu bar.
-let tray: Tray | null = null;
+let tray: (Tray & { refreshMenu(): void }) | null = null;
 
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
@@ -34,10 +39,16 @@ function createOverlay(): BrowserWindow {
   return win;
 }
 
-function buildTray(onQuit: () => void, speaker: number): Tray {
+function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
-  tray.setTitle("◇");
   const refresh = () => {
+    if (evolved()) {
+      tray.setImage(nativeImage.createFromBuffer(goldCrystalPng(18), { scaleFactor: 1 }));
+      tray.setTitle("");
+    } else {
+      tray.setImage(nativeImage.createEmpty());
+      tray.setTitle("◇");
+    }
     const current = loadBrainSettings().confirmation;
     const choose = (value: "toujours" | "risque") => () => {
       saveConfirmation(value);
@@ -46,6 +57,7 @@ function buildTray(onQuit: () => void, speaker: number): Tray {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: "Grand Sage", enabled: false },
       { type: "separator" },
+      { label: "Croissance", click: onGrowth },
       { label: "Confirmation", submenu: [
         { label: "Toujours demander", type: "radio", checked: current === "toujours", click: choose("toujours") },
         { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
@@ -56,7 +68,7 @@ function buildTray(onQuit: () => void, speaker: number): Tray {
     ]));
   };
   refresh();
-  return tray;
+  return Object.assign(tray, { refreshMenu: refresh });
 }
 
 async function main(): Promise<void> {
@@ -83,7 +95,8 @@ async function main(): Promise<void> {
     play: (id, audioPath, ms) => win.webContents.send("play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
-    run: (command, confirmer, onEvent) => runTask({ command, settings: loadBrainSettings(), confirmer, onEvent }),
+    run: (command, confirmer, onEvent, preferences) =>
+      runTask({ command, settings: loadBrainSettings(), confirmer, onEvent, preferences }),
   };
 
   let escapeOn = false;
@@ -100,9 +113,22 @@ async function main(): Promise<void> {
     openApp: (name: string) => new Promise<void>((resolve, reject) =>
       execFile("open", ["-a", name], (err) => (err ? reject(err) : resolve()))), // no shell: the name is one argument
   };
+  // Fake mode (demos, end-to-end tests) never touches the user's real progression.
+  const growthFile = FAKE ? process.env.SAGE_GROWTH_FILE ?? join(tmpdir(), "sage-fake-croissance.json")
+    : join(ROOT, "data", "croissance.json");
+  const loaded = loadGrowth(growthFile);
+  const growth: GrowthPort = {
+    load: () => loaded.data,
+    save: (d) => saveGrowth(growthFile, d),
+    objectif: FAKE && process.env.SAGE_OBJECTIF ? Number(process.env.SAGE_OBJECTIF) : settings.objectif,
+    warning: loaded.warning,
+    findApp: (name) => findApp(name),
+    lookupSite: FAKE ? fakeLookupSite : (name) => lookupSite(name),
+  };
   const orch = new Orchestrator(voice, ui, brain, {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     open: (target) => void openTarget(target, openDeps),
+    growth, onEvolved: () => tray?.refreshMenu(),
   });
 
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
@@ -130,10 +156,11 @@ async function main(): Promise<void> {
     realVoice?.stop();
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
   });
-  tray = buildTray(quit, settings.speaker);
+  tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved);
 
   win.webContents.once("did-finish-load", () => {
     orch.refresh();
+    orch.flushAnnouncements();
     const demo = process.env.SAGE_DEMO;
     if (fakeVoice && demo) {
       setTimeout(() => fakeVoice.emit({ text: `Grand Sage, ${demo}`, wake: true, command: demo }), 500);
