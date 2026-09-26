@@ -116,3 +116,29 @@ def test_voicevox_unrecoverable_falls_back_to_kyoko(tmp_path):
 def test_empty_text_raises(tmp_path):
     with pytest.raises(SpeakError):
         Speaker(VoiceSettings(), FakeClient(tmp_path)).speak("   ", tmp_path / "o.wav")
+
+
+def test_signature_changes_with_voice_settings_and_model(tmp_path):
+    class Rvc(FakeRvc):
+        sig = "model-a"
+
+        def signature(self):
+            return self.sig
+
+    rvc = Rvc()
+    s = Speaker(VoiceSettings(), FakeClient(tmp_path), rvc=rvc)
+    first = s.signature()
+    assert first == Speaker(VoiceSettings(), FakeClient(tmp_path), rvc=rvc).signature()
+    assert Speaker(VoiceSettings(speed=1.2), FakeClient(tmp_path), rvc=rvc).signature() != first
+    rvc.sig = "model-b"
+    assert s.signature() != first
+
+
+def test_rvc_signature_follows_the_model_files(tmp_path):
+    from voice.rvc import RvcConverter
+    conv = RvcConverter(tmp_path)
+    assert conv.signature() == ""
+    (tmp_path / "voix.pth").write_bytes(b"a")
+    one = conv.signature()
+    (tmp_path / "voix.pth").write_bytes(b"ab")
+    assert one and conv.signature() != one

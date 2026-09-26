@@ -1,7 +1,8 @@
+import json
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -56,6 +57,13 @@ class Speaker:
     def __init__(self, voice: VoiceSettings, client, engine=None, rvc=None,
                  kyoko: Callable[[str, Path], None] = say_kyoko):
         self.voice, self.client, self.engine, self.rvc, self.kyoko = voice, client, engine, rvc, kyoko
+
+    def signature(self) -> str:
+        """Everything that changes how a phrase sounds: voice settings and the RVC model."""
+        rvc = ""
+        if self.voice.use_rvc and self.rvc is not None and hasattr(self.rvc, "signature"):
+            rvc = self.rvc.signature()
+        return json.dumps({"voice": asdict(self.voice), "rvc": rvc}, sort_keys=True)
 
     def _voicevox_to(self, text: str, dst: Path, work: Path) -> None:
         parts = []

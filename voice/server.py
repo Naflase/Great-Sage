@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import re
 import uuid
@@ -31,6 +32,7 @@ class VoiceServer:
         self.clients: set = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self._speak_lock = asyncio.Lock()
+        self.phrases_dir = cache_dir / "phrases"
 
     async def _send(self, ws, message: dict) -> None:
         try:
@@ -47,8 +49,52 @@ class VoiceServer:
         if self.loop is not None:
             asyncio.run_coroutine_threadsafe(self._broadcast({"type": "heard", **asdict(heard)}), self.loop)
 
+    def _phrase_path(self, text: str) -> Path:
+        signature = getattr(self.speaker, "signature", lambda: "")()
+        key = hashlib.sha256(f"{signature}\n{text}".encode()).hexdigest()[:24]
+        return self.phrases_dir / f"{key}.wav"
+
+    def _prepared(self, text: str) -> dict | None:
+        """A phrase prepared in advance with the current voice: spoken at once, no synthesis."""
+        wav = self._phrase_path(text)
+        try:
+            meta = json.loads(wav.with_suffix(".json").read_text())
+        except (OSError, ValueError):
+            return None
+        return {"path": str(wav), "duration": meta["duration"], "voice": meta["voice"], "warnings": []} if wav.exists() else None
+
+    async def _prepare(self, ws, msg: dict) -> None:
+        texts = list(dict.fromkeys(t.strip() for t in msg.get("texts") or [] if isinstance(t, str) and t.strip()))
+        self.phrases_dir.mkdir(parents=True, exist_ok=True)
+        keep: set[Path] = set()
+        for text in texts:
+            async with self._speak_lock:  # released between phrases: a real request never waits for the whole list
+                wav = self._phrase_path(text)
+                keep.add(wav)
+                if self._prepared(text):
+                    continue
+                tmp = self.phrases_dir / f"tmp-{uuid.uuid4().hex[:8]}.wav"
+                try:
+                    result = await asyncio.to_thread(self.speaker.speak, text, tmp)
+                except Exception:  # a phrase that cannot be prepared is simply synthesized when needed
+                    tmp.unlink(missing_ok=True)
+                    continue
+                if result.warnings:  # degraded voice (Kyoko, no RVC): never kept as the phrase
+                    tmp.unlink(missing_ok=True)
+                    continue
+                tmp.replace(wav)
+                wav.with_suffix(".json").write_text(json.dumps({"duration": result.duration, "voice": result.voice}))
+        for old in self.phrases_dir.iterdir():
+            if old.with_suffix(".wav") not in keep:
+                old.unlink(missing_ok=True)
+        await self._send(ws, {"type": "prepared", "count": len(texts)})
+
     async def _speak(self, ws, msg: dict) -> None:
         raw_id = msg.get("id")
+        ready = self._prepared(str(msg.get("text", "")).strip())
+        if ready:
+            await self._send(ws, {"type": "spoken", "id": raw_id, **ready})
+            return
         # unique name: a reused id must not overwrite a file the app may still be playing
         out = self.cache_dir / f"{_safe_id(raw_id)}-{uuid.uuid4().hex[:8]}.wav"
         async with self._speak_lock:
@@ -78,6 +124,8 @@ class VoiceServer:
                 kind = msg.get("type")
                 if kind == "speak":
                     tasks.append(asyncio.create_task(self._speak(ws, msg)))
+                elif kind == "prepare":
+                    tasks.append(asyncio.create_task(self._prepare(ws, msg)))
                 elif kind == "listen":
                     if self.listener is not None:
                         (self.listener.resume if msg.get("enabled") else self.listener.pause)()

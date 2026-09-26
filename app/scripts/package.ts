@@ -1,4 +1,6 @@
 // Builds "Grand Sage.app" for this Mac and installs it in /Applications (npm run package).
+//   --no-install      build only (the menu "Mettre à jour" builds while the Sage keeps running)
+//   --install-only    install the last build, after --wait-pid <pid> has exited; --open reopens it
 // The app carries the interface and the brain; the voice runtime, settings.json and data/ stay in this project folder.
 import { packager } from "@electron/packager";
 import { execFileSync } from "node:child_process";
@@ -29,7 +31,41 @@ function makeIcon(): string {
 /** Only files the running app needs: compiled code, production node_modules and package.json. */
 const KEEP = /^\/(package\.json$|dist(\/|$)|node_modules(\/|$))/;
 
+const flag = (name: string) => process.argv.includes(name);
+const BUILT = join(OUT, `${NAME}-darwin-${process.arch === "arm64" ? "arm64" : "x64"}`, `${NAME}.app`);
+
+async function waitForExit(pid: number, timeoutMs = 60_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return; // gone
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`le Grand Sage (pid ${pid}) ne s'est pas fermé : rien n'est remplacé.`);
+}
+
+function install(bundle: string): void {
+  if (existsSync(INSTALLED)) {
+    const id = execFileSync("defaults", ["read", `${INSTALLED}/Contents/Info`, "CFBundleIdentifier"], { encoding: "utf8" }).trim();
+    if (id !== BUNDLE_ID) throw new Error(`${INSTALLED} existe déjà et n'est pas le Grand Sage (${id}) : rien n'est remplacé.`);
+    rmSync(INSTALLED, { recursive: true, force: true });
+  }
+  execFileSync("ditto", [bundle, INSTALLED]);
+  process.stdout.write(`Installé : ${INSTALLED}\n`);
+}
+
 async function main(): Promise<void> {
+  if (flag("--install-only")) {
+    const i = process.argv.indexOf("--wait-pid");
+    if (i >= 0) await waitForExit(Number(process.argv[i + 1]));
+    if (!existsSync(BUILT)) throw new Error(`aucune version construite dans ${BUILT}`);
+    install(BUILT);
+    if (flag("--open")) execFileSync("open", [INSTALLED]);
+    return;
+  }
   mkdirSync(OUT, { recursive: true });
   const [appPath] = await packager({
     dir: APP_DIR,
@@ -55,14 +91,8 @@ async function main(): Promise<void> {
   execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle]);
   process.stdout.write(`Construit : ${bundle}\n`);
 
-  if (process.argv.includes("--no-install")) return;
-  if (existsSync(INSTALLED)) {
-    const id = execFileSync("defaults", ["read", `${INSTALLED}/Contents/Info`, "CFBundleIdentifier"], { encoding: "utf8" }).trim();
-    if (id !== BUNDLE_ID) throw new Error(`${INSTALLED} existe déjà et n'est pas le Grand Sage (${id}) : rien n'est remplacé.`);
-    rmSync(INSTALLED, { recursive: true, force: true });
-  }
-  execFileSync("ditto", [bundle, INSTALLED]);
-  process.stdout.write(`Installé : ${INSTALLED}\n`);
+  if (flag("--no-install")) return;
+  install(bundle);
 }
 
 main().catch((err) => {

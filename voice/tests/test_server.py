@@ -161,3 +161,104 @@ async def test_speech_cache_is_pruned(tmp_path):
     wavs = list(tmp_path.glob("*.wav"))
     assert len(wavs) == 3 and any(str(w) == last for w in wavs)
     ws_server.close()
+
+
+class CountingSpeaker(FakeSpeaker):
+    """Counts syntheses per text; its signature stands for the voice settings + RVC model."""
+
+    def __init__(self, sig="v1", warnings=None):
+        super().__init__()
+        self.sig, self.warn, self.texts = sig, warnings or [], []
+
+    def signature(self):
+        return self.sig
+
+    def speak(self, text, out):
+        self.texts.append(text)
+        r = super().speak(text, out)
+        return SpeakResult(path=r.path, duration=r.duration, voice="voicevox+rvc", warnings=list(self.warn))
+
+
+async def prepare(ws, texts):
+    await ws.send(json.dumps({"type": "prepare", "texts": texts}))
+    msg = await recv(ws)
+    assert msg == {"type": "prepared", "count": len(texts)}
+
+
+async def speak(ws, id_, text):
+    await ws.send(json.dumps({"type": "speak", "id": id_, "text": text}))
+    return await recv(ws)
+
+
+async def test_prepared_phrase_is_spoken_from_cache_without_new_synthesis(tmp_path):
+    speaker = CountingSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["了。解析を開始します。", "問。もう一度お願いします。"])
+        assert speaker.texts == ["了。解析を開始します。", "問。もう一度お願いします。"]
+        a = await speak(ws, "s1", "了。解析を開始します。")
+        b = await speak(ws, "s2", "了。解析を開始します。")
+        assert speaker.texts == ["了。解析を開始します。", "問。もう一度お願いします。"]  # no new synthesis
+        assert a["type"] == b["type"] == "spoken" and a["path"] == b["path"] and a["voice"] == "voicevox+rvc"
+        assert "/phrases/" in a["path"] and a["duration"] == 0.5
+    ws_server.close()
+
+
+async def test_unprepared_text_is_synthesized_each_time(tmp_path):
+    speaker = CountingSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await speak(ws, "s1", "告。三件です。")
+        await speak(ws, "s2", "告。三件です。")
+    assert speaker.texts == ["告。三件です。", "告。三件です。"]
+    ws_server.close()
+
+
+async def test_preparing_again_skips_ready_phrases_and_drops_stale_ones(tmp_path):
+    speaker = CountingSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。", "二。"])
+        await prepare(ws, ["一。"])
+        assert speaker.texts == ["一。", "二。"]
+        assert len(list((tmp_path / "phrases").glob("*.wav"))) == 1
+    ws_server.close()
+
+
+async def test_a_new_voice_prepares_the_phrases_again(tmp_path):
+    speaker = CountingSpeaker(sig="v1")
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+        speaker.sig = "v2"  # other RVC model or voice settings
+        msg = await speak(ws, "s1", "一。")
+        assert speaker.texts == ["一。", "一。"] and "/phrases/" not in msg["path"]
+        await prepare(ws, ["一。"])
+        assert speaker.texts == ["一。", "一。", "一。"]
+    ws_server.close()
+
+
+async def test_a_degraded_voice_is_never_kept_as_a_prepared_phrase(tmp_path):
+    speaker = CountingSpeaker(warnings=["rvc: échec"])
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+        await speak(ws, "s1", "一。")
+    assert speaker.texts == ["一。", "一。"]
+    ws_server.close()
+
+
+async def test_prepare_ignores_malformed_texts(tmp_path):
+    speaker = CountingSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ws.send(json.dumps({"type": "prepare", "texts": ["一。", 3, "", None]}))
+        assert (await recv(ws)) == {"type": "prepared", "count": 1}
+    assert speaker.texts == ["一。"]
+    ws_server.close()

@@ -19,6 +19,8 @@ export const confirmLine = (c: PendingConfirm): Line =>
 
 export const REPEAT: Line = { jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" };
 export const NEW_CONVERSATION: Line = { jp: "了。新しい会話を始めます。", fr: "Compris, nouvelle conversation." };
+export const RELOAD: Line = { jp: "了。再起動します。", fr: "Compris, je me recharge." };
+export const UPDATE_FAILED: Line = { jp: "告。更新に失敗しました。", fr: "La mise à jour a échoué : je garde la version actuelle." };
 
 /** `actions` = tool calls actually performed (not denied), announced after a stop (spec §5). */
 export function outcomeLine(o: TaskOutcome, actions: number): Line {

@@ -30,6 +30,13 @@ class RvcConverter:
     def available(self) -> bool:
         return find_model(self.model_dir) is not None
 
+    def signature(self) -> str:
+        """Identity of the model files: a new or edited model changes it (prepared phrases are redone)."""
+        found = find_model(self.model_dir)
+        if found is None:
+            return ""
+        return "|".join(f"{p.name}:{p.stat().st_size}:{p.stat().st_mtime_ns}" for p in found if p is not None)
+
     def _load(self, pth: Path, index: Path | None):
         key = (pth, pth.stat().st_mtime, index)
         if self._rvc is not None and self._loaded_key == key:

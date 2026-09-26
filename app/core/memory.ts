@@ -7,7 +7,8 @@ export type GrowthCommand =
   | { kind: "ajouteApp"; name: string }
   | { kind: "ajouteSite"; name: string }
   | { kind: "croissance" }
-  | { kind: "nouvelle" };
+  | { kind: "nouvelle" }
+  | { kind: "recharge" };
 
 // The remembered text keeps the user's own wording, so these run on the original sentence.
 const RETIENS = /^\s*(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)(.+?)[\s.!]*$/i;
@@ -31,6 +32,7 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
   const n = norm(command);
   if (/^(?:qu est ce que tu sais|que sais tu|que sais-tu)(?: (?:sur|de) moi)?$/.test(n)) return { kind: "sais" };
   if (/^(?:ou en est|montre|montre moi|quelle est) ta croissance$/.test(n)) return { kind: "croissance" };
+  if (/^(?:recharge|redemarre)(?: toi)?$/.test(n)) return { kind: "recharge" };
   if (/^(?:nouvelle conversation|nouveau sujet|(?:on )?change(?:ons)? de sujet)$/.test(n)) return { kind: "nouvelle" };
   return null;
 }

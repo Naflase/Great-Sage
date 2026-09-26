@@ -6,7 +6,7 @@ import {
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   skillLine,
 } from "./growthLines.js";
-import { type Line, NEW_CONVERSATION } from "./lines.js";
+import { type Line, NEW_CONVERSATION, RELOAD } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
@@ -64,6 +64,8 @@ export interface OrchestratorOptions {
   now?: () => number;
   /** Debug ▸ Log voix: every heard phrase, what was understood and what the Sage did. */
   onHeardLog?: (entry: HeardLogEntry) => void;
+  /** "Grand Sage, recharge-toi": restart the app once the announcement is over. */
+  onReload?: () => void;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -87,6 +89,7 @@ export class Orchestrator {
   /** Last finished task's conversation, kept in memory only (a restart starts afresh). */
   private conversation: (ConversationContext & { at: number }) | null = null;
   private continued = false;
+  private reloadPending = false;
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -168,12 +171,17 @@ export class Orchestrator {
     }
   }
 
-  private announce(line: Line, celebration: Celebration | null = null): void {
+  /** Also used by the app for its own messages (a failed update). */
+  announce(line: Line, celebration: Celebration | null = null): void {
     this.dispatch({ type: "announce", line, celebration });
   }
 
   private growthCommand(cmd: GrowthCommand): void {
     const g = this.opts.growth;
+    if (cmd.kind === "recharge") {
+      this.reloadPending = true;
+      return this.announce(RELOAD);
+    }
     if (cmd.kind === "nouvelle") {
       this.conversation = null;
       return this.announce(NEW_CONVERSATION);
@@ -248,6 +256,11 @@ export class Orchestrator {
     for (const e of effects) this.run(e);
     this.refresh();
     if (this.state.phase !== before) this.opts.onPhase?.(this.state.phase);
+    if (this.state.phase === "veille" && this.reloadPending) {
+      this.reloadPending = false;
+      this.opts.onReload?.();
+      return;
+    }
     if (this.state.phase === "veille") this.flushAnnouncements();
   }
 

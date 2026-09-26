@@ -19,12 +19,15 @@ describe("matchGrowthCommand", () => {
     ["Nouvelle conversation.", { kind: "nouvelle" }],
     ["on change de sujet", { kind: "nouvelle" }],
     ["nouveau sujet", { kind: "nouvelle" }],
+    ["recharge-toi", { kind: "recharge" }],
+    ["Redémarre-toi.", { kind: "recharge" }],
+    ["recharge", { kind: "recharge" }],
   ])("%s", (command, expected) => {
     expect(matchGrowthCommand(command)).toEqual(expected);
   });
 
   it.each(["retiens", "analyse ce projet", "ajoute un test", "oublie", "lance YouTube", "ajoute Spotify", "",
-    "résume la nouvelle conversation Discord"])(
+    "résume la nouvelle conversation Discord", "recharge la page", "redémarre le serveur"])(
     "%s is not a growth command", (command) => {
       expect(matchGrowthCommand(command)).toBeNull();
     });

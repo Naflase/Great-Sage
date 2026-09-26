@@ -10,17 +10,23 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 |---|---|
 | client → service | `{"type":"speak","id":"<id>","text":"<japonais>"}` |
 | client → service | `{"type":"listen","enabled":true\|false}` — couper le micro pendant que le Sage parle |
+| client → service | `{"type":"prepare","texts":["<japonais>", …]}` — phrases fixes à préparer d'avance (une par une, sans bloquer les `speak`) |
 | client → service | `{"type":"ping"}` |
 | service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion |
 | service → client | `{"type":"spoken","id","path","duration","voice","warnings":[...]}` |
 | service → client | `{"type":"heard","text","wake","command","stop","confirm"}` à chaque phrase entendue |
 | service → client | `{"type":"error","id":"<id ou null>","message":"<français>"}` |
+| service → client | `{"type":"prepared","count":n}` quand les phrases demandées sont prêtes |
 | service → client | `{"type":"pong"}` |
 
 Le service ne décide rien : il signale ce qu'il entend. C'est l'application qui
 interprète `heard` selon son état (réveil, commande après un « Grand Sage » seul,
 réponse de confirmation). L'application joue elle-même le WAV (`path`) pour
 synchroniser l'animation, et envoie `listen:false` pendant la lecture.
+
+Une phrase préparée est prononcée sans nouvelle synthèse (`runtime/cache/speech/phrases/`). Elle est refaite
+automatiquement si les réglages de voix ou le modèle RVC changent ; une voix dégradée (Kyoko, sans RVC) n'est
+jamais gardée comme phrase préparée.
 
 `voice` vaut `voicevox+rvc`, `voicevox` (pas de modèle RVC ou échec RVC) ou
 `kyoko` (VOICEVOX indisponible) ; `warnings` explique chaque repli.

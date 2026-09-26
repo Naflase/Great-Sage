@@ -27,6 +27,8 @@ export interface VoiceClientOptions {
   connect?: (url: string) => SocketLike;
   retryMs?: number;
   speakTimeoutMs?: number;
+  /** Fixed phrases the service prepares in advance, so they are spoken at once. */
+  prepare?: string[];
 }
 
 const OFFLINE: VoiceStatus = { connected: false, voicevox: false, rvc: false, listening: false };
@@ -96,9 +98,12 @@ export class VoiceClient {
   }
 
   setListening(on: boolean): void {
-    if (!this.socket || !this.online) return;
+    if (this.online) this.send({ type: "listen", enabled: on });
+  }
+
+  private send(message: object): void {
     try {
-      this.socket.send(JSON.stringify({ type: "listen", enabled: on }));
+      this.socket?.send(JSON.stringify(message));
     } catch {
       // the close handler will mark us offline
     }
@@ -141,6 +146,7 @@ export class VoiceClient {
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") {
       this.setStatus({ connected: true, voicevox: m.voicevox === true, rvc: m.rvc === true, listening: m.listening === true });
+      if (this.opts.prepare?.length) this.send({ type: "prepare", texts: this.opts.prepare });
     } else if (m.type === "heard") {
       const h: Heard = {
         text: String(m.text ?? ""), wake: m.wake === true, command: String(m.command ?? ""), stop: m.stop === true,

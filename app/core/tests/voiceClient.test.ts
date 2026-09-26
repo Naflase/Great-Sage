@@ -14,7 +14,7 @@ class FakeSocket implements SocketLike {
   receive(msg: object) { this.onmessage?.({ data: JSON.stringify(msg) }); }
 }
 
-function setup(opts: { retryMs?: number; speakTimeoutMs?: number } = {}) {
+function setup(opts: { retryMs?: number; speakTimeoutMs?: number; prepare?: string[] } = {}) {
   const sockets: FakeSocket[] = [];
   const client = new VoiceClient("ws://test", { ...opts, connect: () => { const s = new FakeSocket(); sockets.push(s); return s; } });
   client.start();
@@ -90,5 +90,19 @@ describe("VoiceClient", () => {
     const count = sockets.length;
     await tick(30);
     expect(sockets.length).toBe(count);
+  });
+});
+
+describe("prepared phrases", () => {
+  it("asks the service to prepare the fixed phrases each time it (re)connects", () => {
+    const { sockets, ready } = setup({ prepare: ["了。", "問。"], retryMs: 1 });
+    ready();
+    expect(sockets[0].sent).toContainEqual({ type: "prepare", texts: ["了。", "問。"] });
+  });
+
+  it("sends nothing to prepare when there is no list", () => {
+    const { sockets, ready } = setup();
+    ready();
+    expect(sockets[0].sent.filter((m) => m.type === "prepare")).toEqual([]);
   });
 });

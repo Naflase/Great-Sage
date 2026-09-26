@@ -10,7 +10,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
 function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
-  now?: () => number; onHeardLog?: (e: HeardLogEntry) => void } = {}) {
+  now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -35,7 +35,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
     growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now,
-    onHeardLog: opts.onHeardLog });
+    onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
@@ -508,5 +508,28 @@ describe("voice log", () => {
     const t = setup({ onHeardLog: (e) => log.push(e) });
     t.orch.dispatch({ type: "hotkey" });
     expect(log).toEqual([]);
+  });
+});
+
+describe("reload by voice", () => {
+  it("\"recharge-toi\" says so, then reloads once the phrase has been heard", async () => {
+    let reloads = 0;
+    const t = setup({ onReload: () => { reloads++; } });
+    t.hear({ wake: true, command: "recharge-toi" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("了。再起動します。");
+    expect(reloads).toBe(0); // not before the announcement has been spoken
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    expect(reloads).toBe(1);
+    expect(t.task.command).toBe(""); // no Claude task
+  });
+
+  it("reloads anyway when the announcement is cut by Escape", async () => {
+    let reloads = 0;
+    const t = setup({ onReload: () => { reloads++; } });
+    t.hear({ wake: true, command: "recharge-toi" });
+    await tick();
+    t.orch.dispatch({ type: "escape" });
+    expect(reloads).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 import { BrowserWindow, Menu, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT, loadBrainSettings } from "../brain/settings.js";
@@ -10,10 +10,12 @@ import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import type { HeardLogEntry } from "../core/voiceLog.js";
 import { VoiceClient } from "../core/voiceClient.js";
+import { PREPARED_PHRASES } from "../core/phrases.js";
+import { UPDATE_FAILED } from "../core/lines.js";
 import { FakeVoice, fakeBrain, fakeLookupSite } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, openSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
@@ -77,7 +79,44 @@ function logHeard(entry: HeardLogEntry): void {
   sendTo(voiceLogWin, "heard-log", entry);
 }
 
-function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean): Tray & { refreshMenu(): void } {
+/** Restart with the current settings.json (menu "Recharger" or "Grand Sage, recharge-toi"). */
+function reload(): void {
+  app.relaunch();
+  app.quit();
+}
+
+/**
+ * Menu "Mettre à jour": rebuilds Grand Sage.app from the project while the Sage keeps running; on success a detached
+ * helper waits for this app to quit, installs the new version and reopens it. On failure nothing is replaced.
+ */
+let updating = false;
+function update(onFailed: () => void, refresh: () => void): void {
+  if (updating) return;
+  updating = true;
+  refresh();
+  const appDir = join(ROOT, "app");
+  mkdirSync(LOG_DIR, { recursive: true });
+  const logFd = openSync(join(LOG_DIR, "sage.log"), "a");
+  log("[update] construction de la nouvelle version…\n");
+  const build = spawn("npm", ["run", "package", "--", "--no-install"], { cwd: appDir, stdio: ["ignore", logFd, logFd] });
+  const done = (ok: boolean) => {
+    if (!ok) {
+      updating = false;
+      refresh();
+      log("[update] échec, version actuelle conservée\n");
+      return onFailed();
+    }
+    const helper = spawn("npx", ["tsx", "scripts/package.ts", "--install-only", "--wait-pid", String(process.pid), "--open"],
+      { cwd: appDir, detached: true, stdio: ["ignore", logFd, logFd] });
+    helper.unref();
+    app.quit();
+  };
+  build.once("error", () => done(false));
+  build.once("exit", (code) => done(code === 0));
+}
+
+function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean,
+  onUpdateFailed: () => void): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
   const refresh = () => {
     if (evolved()) {
@@ -101,6 +140,13 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
       ] },
       { label: "Debug", submenu: [{ label: "Log voix", click: openVoiceLog }] },
+      { type: "separator" },
+      { label: "Recharger", click: reload },
+      ...(app.isPackaged ? [{ // rebuilds from the project folder: only meaningful for the installed app
+        label: updating ? "Mise à jour en cours…" : "Mettre à jour", enabled: !updating,
+        click: () => update(onUpdateFailed, refresh),
+      }] : []),
+      { type: "separator" },
       { label: `Voix : ${voiceCredit(speaker)}`, enabled: false },
       ...(app.isPackaged ? [{ // only the installed Grand Sage.app can be a login item, not the development build
         label: "Ouvrir au démarrage", type: "checkbox" as const, checked: app.getLoginItemSettings().openAtLogin,
@@ -133,7 +179,7 @@ async function main(): Promise<void> {
     command: settings.python, args: ["-m", "voice"], cwd: ROOT, log,
   });
   const fakeVoice = FAKE ? new FakeVoice() : null;
-  const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`);
+  const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, { prepare: PREPARED_PHRASES });
   const voice = fakeVoice ?? realVoice!;
 
   const ui: UiPort = {
@@ -175,7 +221,7 @@ async function main(): Promise<void> {
   const orch = new Orchestrator(voice, ui, brain, {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     open: (target) => void openTarget(target, openDeps),
-    growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard,
+    growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
   });
 
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
@@ -204,7 +250,7 @@ async function main(): Promise<void> {
     realVoice?.stop();
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
   });
-  tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved);
+  tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED));
 
   win.webContents.once("did-finish-load", () => {
     orch.refresh();
