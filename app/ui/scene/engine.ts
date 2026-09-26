@@ -116,7 +116,7 @@ export class SceneEngine {
       if (p !== null) { alpha = 1 - p; scale = 1 - 0.3 * p; }
     }
     const t = v.reduced ? 0 : this.clock();
-    const frame: Frame = { t, theme: v.theme, scene: v.scene, alpha, scale, effectStart: this.effectStart };
+    const frame: Frame = { t, theme: v.theme, scene: v.scene, alpha, scale, effectStart: this.effectStart, reduced: v.reduced };
     this.deps.drawer.draw(frame);
   }
 }

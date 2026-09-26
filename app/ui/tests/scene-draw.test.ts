@@ -68,6 +68,16 @@ describe("CanvasDrawer", () => {
     expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(14);
   });
 
+  it("with reduced motion only the latest file shows its name", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1440, 900, 1);
+    let scene = EMPTY_SCENE;
+    for (const f of ["a.ts", "b.ts", "c.ts"]) scene = sceneAdd(scene, { tool: "Read", detail: `Read ${f}`, target: f });
+    d.draw(frame({ t: 0, scene, reduced: true }));
+    expect(log.filter((l) => l[0] === "fillText" && /^[abc]\.ts$/.test(l[1])).map((l) => l[1])).toEqual(["c.ts"]);
+  });
+
   it("uses our own words and plates", () => {
     expect(BAND_WORDS).toContain("Sapientia · Memoria · Veritas · Lumen");
     expect(PLATES).toEqual(["叡智解析演算", "記憶観測並列"]);

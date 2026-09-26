@@ -36,7 +36,7 @@ describe("sceneAdd", () => {
   it("a read file becomes a node on its orbit", () => {
     const s = add(EMPTY_SCENE, "Read", "src/app.ts");
     expect(s.items).toEqual([{ id: 1, kind: "file", key: "f:src/app.ts", label: "src/app.ts", ring: 2,
-      angle: angleOf("src/app.ts"), status: "read", detail: "Read src/app.ts" }]);
+      angle: angleOf("src/app.ts"), status: "read", detail: "Read src/app.ts", details: ["Read src/app.ts"] }]);
   });
 
   it("reading then editing the same file keeps one node, now edited, moved to the end", () => {
@@ -85,6 +85,13 @@ describe("sceneDeny", () => {
     s = add(s, "Read", "a.ts", "Read a.ts");
     s = sceneDeny(s, "Read .env");
     expect(s.items.map((i) => i.status)).toEqual(["denied", "read"]);
+  });
+
+  it("a refusal still reaches the file when it was read again meanwhile (parallel calls)", () => {
+    let s = add(EMPTY_SCENE, "Edit", "src/a.ts", "Edit src/a.ts");
+    s = add(s, "Read", "src/a.ts", "Read src/a.ts");
+    s = sceneDeny(s, "Edit src/a.ts");
+    expect(s.items[0].status).toBe("denied");
   });
 
   it("a refusal that matches nothing changes nothing", () => {

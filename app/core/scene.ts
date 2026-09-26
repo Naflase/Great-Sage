@@ -11,8 +11,10 @@ export interface SceneItem {
   /** Radians in [0, 2π[, stable for a given path. */
   angle: number;
   status: SceneStatus;
-  /** Panel line of the last event that touched it, used to match refusals. */
+  /** Panel line of the last event that touched it. */
   detail: string;
+  /** Panel lines of its recent events: a refusal may concern an earlier one (parallel calls). */
+  details: string[];
 }
 
 export interface SceneEffect {
@@ -82,16 +84,16 @@ export function sceneAdd(s: Scene, e: { tool: string; detail: string; target?: s
   const status: SceneStatus = EDIT.has(e.tool) ? "edit" : existing?.status === "edit" ? "edit" : "read";
   const id = existing?.id ?? s.seq + 1;
   const item: SceneItem = existing
-    ? { ...existing, status, detail: e.detail }
+    ? { ...existing, status, detail: e.detail, details: [...existing.details, e.detail].slice(-4) }
     : { id, kind: web ? "web" : "file", key, label: labelOf(target), ring: web ? 4 : ringOf(target),
-      angle: angleOf(target), status, detail: e.detail };
+      angle: angleOf(target), status, detail: e.detail, details: [e.detail] };
   const items = [...s.items.filter((i) => i.key !== key), item].slice(-MAX_SCENE_ITEMS);
   return { ...s, items, seq: existing ? s.seq : id };
 }
 
 export function sceneDeny(s: Scene, detail: string): Scene {
   for (let k = s.items.length - 1; k >= 0; k--) {
-    if (s.items[k].detail === detail && s.items[k].status !== "denied") {
+    if (s.items[k].details.includes(detail) && s.items[k].status !== "denied") {
       return { ...s, items: s.items.map((i, n) => (n === k ? { ...i, status: "denied" } : i)) };
     }
   }

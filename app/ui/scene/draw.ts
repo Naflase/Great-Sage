@@ -12,6 +12,8 @@ export interface Frame {
   scale: number;
   /** Effect id → time (s) it appeared. */
   effectStart: ReadonlyMap<number, number>;
+  /** Reduced motion: time stands still, so only the latest file shows its name. */
+  reduced?: boolean;
 }
 
 export interface Surface { canvas: { width: number; height: number }; ctx: CanvasRenderingContext2D }
@@ -331,7 +333,8 @@ export class CanvasDrawer implements Drawer {
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
       ctx.setLineDash([]);
       this.drawNode(ctx, item, x, y, color, f.theme, s);
-      if (f.t - this.lit.get(key)! < LABEL_SECONDS) {
+      const labelled = f.reduced ? i === f.scene.items.length - 1 : f.t - this.lit.get(key)! < LABEL_SECONDS;
+      if (labelled) {
         // files of one folder sit together: names go on the outer side, each on its own line
         const left = x < cx;
         const lx = x + (left ? -16 : 16) * s, ly = y + 5 * s + ((item.id % 3) - 1) * 20 * s;
