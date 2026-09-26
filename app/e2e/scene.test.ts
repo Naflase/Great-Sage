@@ -1,0 +1,38 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { _electron as electron } from "playwright";
+import { describe, expect, it } from "vitest";
+
+const APP = join(import.meta.dirname, "..");
+const OUT = join(import.meta.dirname, "out");
+
+// Fake mode (no voice, no Claude). `npm run build` first.
+describe.skipIf(!process.env.RUN_E2E)("work scene (fake mode)", () => {
+  async function launch(evolved: boolean) {
+    mkdirSync(OUT, { recursive: true });
+    const growth = join(mkdtempSync(join(tmpdir(), "sage-scene-")), "croissance.json");
+    writeFileSync(growth, JSON.stringify({ version: 1, points: evolved ? 100_000 : 0, evolution: evolved ? "2026-09-27T00:00:00.000Z" : null }));
+    const app = await electron.launch({ args: [APP, `--user-data-dir=${mkdtempSync(join(tmpdir(), "sage-e2e-"))}`],
+      env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: "analyse ce projet", SAGE_GROWTH_FILE: growth } });
+    return { app, page: await app.firstWindow() };
+  }
+
+  for (const [name, evolved] of [["grand-sage", false], ["raphael", true]] as const) {
+    it(`draws the ${name} scene while working, then stops at rest`, async () => {
+      const { app, page } = await launch(evolved);
+      await page.waitForSelector('#sage[data-phase="travail"][data-anim="on"]', { timeout: 10_000 });
+      await page.waitForTimeout(2500); // a few files lit up
+      await page.screenshot({ path: join(OUT, `scene-${name}.png`) });
+      await page.locator("#mini").screenshot({ path: join(OUT, `mini-${name}.png`) });
+      const raw = await page.getAttribute("#sage", "data-frame-ms");
+      expect(raw).not.toBeNull(); // a missing measure must not pass as 0 ms
+      const frameMs = Number(raw);
+      console.log(`[scene] ${name}: ${frameMs} ms par image`);
+      expect(frameMs).toBeLessThan(16);
+      await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 20_000 });
+      expect(await page.getAttribute("#sage", "data-anim")).toBe("off");
+      await app.close();
+    }, 60_000);
+  }
+});

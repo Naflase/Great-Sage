@@ -56,6 +56,18 @@ describe("CanvasDrawer", () => {
     expect(log.some((l) => l[0] === "fillText" && l[1] === "a.ts")).toBe(true);
   });
 
+  it("files of the same folder, lit together, get their names on different lines", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1440, 900, 1);
+    let scene = sceneAdd(EMPTY_SCENE, { tool: "Read", detail: "Read package.json", target: "package.json" });
+    scene = sceneAdd(scene, { tool: "Read", detail: "Read README.md", target: "README.md" });
+    d.draw(frame({ scene }));
+    const ys = log.filter((l) => l[0] === "fillText" && (l[1] === "package.json" || l[1] === "README.md")).map((l) => Number(l[3]));
+    expect(ys).toHaveLength(2);
+    expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(14);
+  });
+
   it("uses our own words and plates", () => {
     expect(BAND_WORDS).toContain("Sapientia · Memoria · Veritas · Lumen");
     expect(PLATES).toEqual(["叡智解析演算", "記憶観測並列"]);

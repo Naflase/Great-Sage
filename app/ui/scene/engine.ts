@@ -33,6 +33,7 @@ export class SceneEngine {
   private readonly started: number;
   private frozen = 0;
   private fadeFrom: number | null = null;
+  private avg = 0;
   private readonly effectStart = new Map<number, number>();
   private readonly raf: (cb: () => void) => number;
   private readonly caf: (id: number) => void;
@@ -97,7 +98,10 @@ export class SceneEngine {
 
   private readonly tick = () => {
     this.frame = 0;
+    const t0 = this.now();
     this.paint();
+    this.avg = this.avg * 0.9 + (this.now() - t0) * 0.1; // rolling average of the drawing time
+    this.deps.root.dataset.frameMs = String(Math.round(this.avg));
     this.schedule();
   };
 

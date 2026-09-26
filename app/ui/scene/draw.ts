@@ -332,10 +332,14 @@ export class CanvasDrawer implements Drawer {
       ctx.setLineDash([]);
       this.drawNode(ctx, item, x, y, color, f.theme, s);
       if (f.t - this.lit.get(key)! < LABEL_SECONDS) {
+        // files of one folder sit together: names go on the outer side, each on its own line
+        const left = x < cx;
+        const lx = x + (left ? -16 : 16) * s, ly = y + 5 * s + ((item.id % 3) - 1) * 20 * s;
         ctx.font = `${15 * s}px Menlo, monospace`;
+        ctx.textAlign = left ? "right" : "left";
         ctx.lineWidth = 4 * s; ctx.strokeStyle = P.labelStroke; ctx.fillStyle = P.label;
-        ctx.strokeText(item.label, x + 16 * s, y + 5 * s);
-        ctx.fillText(item.label, x + 16 * s, y + 5 * s); // canvas text: never interpreted as HTML
+        ctx.strokeText(item.label, lx, ly);
+        ctx.fillText(item.label, lx, ly); // canvas text: never interpreted as HTML
       }
       ctx.restore();
     });

@@ -36,21 +36,32 @@ export const fakeBrain: BrainPort = {
       await wait(300);
       emit({ type: "session", apiKeySource: "none", sessionId: "fake-session" });
       emit({ type: "mode", mode: execution ? "execution" : "analyse" });
-      await wait(800);
-      emit({ type: "tool", tool: "Glob", detail: "Glob **/*" });
-      await wait(300);
-      emit({ type: "tool", tool: "Read", detail: "Read package.json", file: "/fake/package.json" });
+      const steps: Array<[string, string, string?]> = [
+        ["Glob", "Glob **/*"],
+        ["Read", "Read package.json", "package.json"],
+        ["Read", "Read README.md", "README.md"],
+        ["Read", "Read src/app.ts", "src/app.ts"],
+        ["Grep", 'Grep "formatDate"'],
+        ["Read", "Read src/utils/date.ts", "src/utils/date.ts"],
+        ["Read", "Read src/utils/log.ts", "src/utils/log.ts"],
+        ["WebFetch", "WebFetch developer.mozilla.org", "developer.mozilla.org"],
+        ["Read", "Read tests/date.test.ts", "tests/date.test.ts"],
+      ];
+      for (const [tool, detail, target] of steps) {
+        await wait(350);
+        emit({ type: "tool", tool, detail, ...(target ? { target } : {}), ...(tool === "Read" ? { file: `/fake/${target}` } : {}) });
+      }
       if (execution) {
         await wait(300);
         emit({ type: "tool", tool: "Bash", detail: "Bash npm test" });
+        emit({ type: "tool", tool: "Edit", detail: "Edit src/utils/date.ts", target: "src/utils/date.ts" });
         const req = { id: "c1", kind: "action" as const, tool: "Edit", detail: "Edit src/utils/date.ts", reason: "modification de fichier" };
         emit({ type: "confirm", ...req });
         const ok = await confirmer(req, new AbortController().signal);
         emit({ type: "confirmed", id: "c1", ok });
-        if (ok) emit({ type: "tool", tool: "Edit", detail: "Edit src/utils/date.ts" });
-        else emit({ type: "denied", tool: "Edit", detail: "Edit src/utils/date.ts", reason: "refusé" });
+        if (!ok) emit({ type: "denied", tool: "Edit", detail: "Edit src/utils/date.ts", reason: "refusé" });
       }
-      await wait(400);
+      await wait(1200);
       emit({
         type: "done", mode: execution ? "execution" : "analyse", estimatedCostUsd: 0,
         summary: execution

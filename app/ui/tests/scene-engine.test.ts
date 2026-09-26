@@ -104,6 +104,12 @@ describe("SceneEngine", () => {
     t.step();
     expect(t.frames.at(-1)!.effectStart.size).toBe(0);
   });
+  it("reports the average drawing time per frame", () => {
+    const t = setup();
+    t.engine.update(v("travail"));
+    t.step(); t.step(); t.step();
+    expect(Number(t.root.dataset.frameMs)).toBeGreaterThanOrEqual(0);
+  });
 });
 
 describe("sceneViewOf", () => {
