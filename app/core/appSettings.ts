@@ -8,6 +8,8 @@ export interface AppSettings {
   python: string;
   voicePort: number;
   speaker: number;
+  /** Quick commands: display name → "https://…" or "app:<Name>" (settings.json app.raccourcis). */
+  shortcuts: Record<string, string>;
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -16,7 +18,10 @@ export const APP_DEFAULTS: AppSettings = {
   python: resolve(ROOT, "runtime/rvc-venv/bin/python"),
   voicePort: 8765,
   speaker: 30,
+  shortcuts: { YouTube: "https://www.youtube.com", Discord: "app:Discord" },
 };
+
+const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
 
 const SETTINGS = resolve(ROOT, "settings.json");
 
@@ -39,6 +44,10 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
   if (typeof a.python === "string" && a.python) s.python = resolve(ROOT, a.python);
   if (typeof vs.port === "number") s.voicePort = vs.port;
   if (typeof vs.voice?.speaker === "number") s.speaker = vs.voice.speaker;
+  if (a.raccourcis && typeof a.raccourcis === "object") {
+    s.shortcuts = Object.fromEntries(Object.entries(a.raccourcis as Record<string, unknown>)
+      .filter((e): e is [string, string] => typeof e[1] === "string" && VALID_TARGET.test(e[1])));
+  }
   return s;
 }
 

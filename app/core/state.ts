@@ -1,5 +1,6 @@
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
+import { matchQuick, quickLine } from "./quick.js";
 import type { Effect, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
 
 export const MAX_TOOLS = 12;
@@ -12,6 +13,11 @@ export const INITIAL: SageState = {
 
 type Result = { state: SageState; effects: Effect[] };
 
+/** What the pure reducer needs from the settings. */
+export interface ReduceContext {
+  shortcuts?: Record<string, string>;
+}
+
 const ACTIVE = new Set(["reflexion", "travail", "confirmation"]);
 
 function say(s: SageState, line: Line): [SageState, Effect & { type: "say" }] {
@@ -22,10 +28,14 @@ function say(s: SageState, line: Line): [SageState, Effect & { type: "say" }] {
 /** Back to rest, keeping the speech counter and the credential warning. */
 const rest = (s: SageState): SageState => ({ ...INITIAL, speakSeq: s.speakSeq, warning: s.warning });
 
-const start = (s: SageState, command: string, before: Effect[] = []): Result => ({
-  state: { ...rest(s), phase: "reflexion", command },
-  effects: [...before, { type: "startTask", command }],
-});
+function start(s: SageState, command: string, ctx: ReduceContext, before: Effect[] = []): Result {
+  const quick = ctx.shortcuts ? matchQuick(command, ctx.shortcuts) : null;
+  if (quick) { // opened at once, no Claude task; the acknowledgement is a short announcement
+    const [state, eff] = say({ ...rest(s), phase: "annonce" }, quickLine(quick.name));
+    return { state: { ...state, announceId: eff.id }, effects: [...before, { type: "open", target: quick.target }, eff] };
+  }
+  return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "startTask", command }] };
+}
 
 /** Escape is only taken from other apps while the user is talking to the Sage, not during a long task. */
 export const wantsEscape = (phase: Phase) => phase === "ecoute" || phase === "confirmation" || phase === "annonce";
@@ -108,7 +118,7 @@ function onBrain(s: SageState, e: BrainEvent): Result {
   }
 }
 
-export function reduce(s: SageState, input: Input): Result {
+export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Result {
   const same: Result = { state: s, effects: [] };
   switch (input.type) {
     case "hotkey":
@@ -144,12 +154,12 @@ export function reduce(s: SageState, input: Input): Result {
       if (s.phase === "ecoute") {
         if (h.wake && h.stop) return { state: rest(s), effects: [{ type: "listenTimer", on: false }] };
         const command = (h.wake ? h.command : h.text).trim();
-        return command ? start(s, command, [{ type: "listenTimer", on: false }]) : same;
+        return command ? start(s, command, ctx, [{ type: "listenTimer", on: false }]) : same;
       }
       if (!h.wake) return same;
       if (h.stop) return s.phase === "annonce" ? { state: rest(s), effects: [] } : same;
       const command = h.command.trim();
-      if (command) return start(s, command);
+      if (command) return start(s, command, ctx);
       return { state: { ...rest(s), phase: "ecoute" }, effects: [{ type: "listenTimer", on: true }] };
     }
   }

@@ -27,6 +27,9 @@ button { pointer-events: auto; }
 #sage[data-voice="off"] #mini::after, #sage[data-mic="off"] #mini::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 3px;
   background: #ff6b7d; transform: rotate(-35deg); }
 #sage[data-phase="reflexion"] #mini, #sage[data-phase="annonce"] #mini { opacity: 0; }
+/* quick command ("lance YouTube"): only the mini core and the subtitle, no full-screen stage */
+#sage[data-phase="annonce"][data-outcome="none"] #mini { opacity: 1; }
+#sage[data-phase="annonce"][data-outcome="none"] #stage { opacity: 0; }
 
 /* ---- form B: the Sage's stage (thinking, announcement) ---- */
 #stage { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }

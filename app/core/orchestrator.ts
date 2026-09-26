@@ -26,6 +26,9 @@ export interface BrainPort {
 export interface OrchestratorOptions {
   listenTimeoutMs: number;
   onPhase?: (phase: Phase) => void;
+  /** Quick commands ("lance YouTube") and how to open their target. */
+  shortcuts?: Record<string, string>;
+  open?: (target: string) => void;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -50,7 +53,7 @@ export class Orchestrator {
 
   dispatch(input: Input): void {
     const before = this.state.phase;
-    const { state, effects } = reduce(this.state, input);
+    const { state, effects } = reduce(this.state, input, { shortcuts: this.opts.shortcuts });
     this.state = state;
     // A new conversation (listening or a new request) must not show the previous answer's subtitle.
     if (state.phase !== before && (state.phase === "ecoute" || state.phase === "reflexion")) this.subtitle = null;
@@ -97,6 +100,9 @@ export class Orchestrator {
         return;
       case "say":
         void this.say(e.id, { jp: e.jp, fr: e.fr });
+        return;
+      case "open":
+        this.opts.open?.(e.target);
         return;
     }
   }

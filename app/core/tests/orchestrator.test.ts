@@ -27,9 +27,11 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
     },
   };
   const phases: string[] = [];
-  const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p) });
+  const opened: string[] = [];
+  const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
+    shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); } });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
-  return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear };
+  return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
 
 describe("Orchestrator", () => {
@@ -171,5 +173,17 @@ describe("bug: the previous request shows for a few seconds", () => {
     t.orch.dispatch({ type: "hotkey" });
     expect(t.views.at(-1)!.phase).toBe("ecoute");
     expect(t.views.at(-1)!.subtitle).toBeNull();
+  });
+});
+
+
+describe("quick commands", () => {
+  it("opens YouTube without starting Claude", async () => {
+    const t = setup();
+    t.hear({ wake: true, command: "lance-moi YouTube" });
+    await tick();
+    expect(t.opened).toEqual(["https://www.youtube.com"]);
+    expect(t.task.command).toBe("");
+    expect(t.spoken).toEqual(["了。YouTubeを開きます。"]);
   });
 });

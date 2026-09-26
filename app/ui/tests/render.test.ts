@@ -61,6 +61,13 @@ describe("render", () => {
     expect($("result-title").textContent).toBe("停止");
   });
 
+  it("marks a quick command's acknowledgement (no outcome) so the stage stays hidden", () => {
+    render(document, { ...base, phase: "annonce", subtitle: { jp: "了。", fr: "Compris." } });
+    expect($("sage").dataset.outcome).toBe("none");
+    render(document, { ...base, phase: "annonce", outcome: { type: "stopped" } });
+    expect($("sage").dataset.outcome).toBe("stopped");
+  });
+
   it("shows subtitles and warnings, and clears them", () => {
     render(document, { ...base, phase: "reflexion", subtitle: { jp: "了。", fr: "Compris." }, warning: "Attention" });
     expect($("sub-jp").textContent).toBe("了。");

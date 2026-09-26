@@ -25,6 +25,10 @@
   "app": {
     "hotkey": "CommandOrControl+Shift+Space",
     "listenTimeoutMs": 8000,
-    "python": "runtime/rvc-venv/bin/python"
+    "python": "runtime/rvc-venv/bin/python",
+    "raccourcis": {
+      "YouTube": "https://www.youtube.com",
+      "Discord": "app:Discord"
+    }
   }
 }

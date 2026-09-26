@@ -1,0 +1,22 @@
+import type { Line } from "./lines.js";
+
+/** Lowercase, no accents, punctuation (hyphens, apostrophes) as spaces. */
+const norm = (text: string) =>
+  text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ").trim();
+
+// "lance-moi YouTube", "ouvre le site YouTube", "ouvre l'application Discord"… and nothing more in the sentence.
+const OPEN = /^(?:lance|lancer|ouvre|ouvrir|demarre|demarrer)(?: moi)?(?: (?:le|la|l|les))?(?: (?:site|application|appli|app))?(?: (?:de|d))? (.+)$/;
+
+/** A shortcut from the user's list, or null (the request then goes to Claude). */
+export function matchQuick(command: string, shortcuts: Record<string, string>): { name: string; target: string } | null {
+  const m = OPEN.exec(norm(command));
+  if (!m) return null;
+  const wanted = m[1].replace(/ /g, "");
+  for (const [name, target] of Object.entries(shortcuts)) {
+    if (norm(name).replace(/ /g, "") === wanted) return { name, target };
+  }
+  return null;
+}
+
+export const quickLine = (name: string): Line => ({ jp: `了。${name}を開きます。`, fr: `Compris. J'ouvre ${name}.` });

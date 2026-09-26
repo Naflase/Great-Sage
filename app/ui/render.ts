@@ -18,6 +18,7 @@ export function render(doc: Document, v: View): void {
   root.dataset.voice = v.voiceOnline ? "on" : "off";
   root.dataset.mic = v.micOnline ? "on" : "off";
   root.dataset.confirm = v.confirm ? "on" : "off";
+  root.dataset.outcome = v.outcome?.type ?? "none";
 
   const exec = v.mode === "execution";
   setText(doc, "notice-jp", exec ? "実行" : "解析");

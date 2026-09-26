@@ -1,4 +1,5 @@
-import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen } from "electron";
+import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
+import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT, loadBrainSettings } from "../brain/settings.js";
@@ -9,6 +10,7 @@ import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { FakeVoice, fakeBrain } from "./fake.js";
+import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -93,7 +95,15 @@ async function main(): Promise<void> {
       escapeOn = false;
     }
   };
-  const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: settings.listenTimeoutMs, onPhase });
+  const openDeps = {
+    openUrl: (url: string) => shell.openExternal(url),
+    openApp: (name: string) => new Promise<void>((resolve, reject) =>
+      execFile("open", ["-a", name], (err) => (err ? reject(err) : resolve()))), // no shell: the name is one argument
+  };
+  const orch = new Orchestrator(voice, ui, brain, {
+    listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
+    open: (target) => void openTarget(target, openDeps),
+  });
 
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
   fakeVoice?.onHeard(onHeard);

@@ -51,7 +51,7 @@ describe("app settings", () => {
     writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
       app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
     expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
-      voicePort: 9000, speaker: 14 });
+      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts });
   });
 
   it("a malformed file falls back to defaults when reading", () => {
@@ -77,5 +77,20 @@ describe("app settings", () => {
   it("names the VOICEVOX voice for the credit", () => {
     expect(voiceCredit(30)).toBe("VOICEVOX:No.7");
     expect(voiceCredit(999)).toBe("VOICEVOX:speaker 999");
+  });
+});
+
+
+describe("quick shortcuts settings", () => {
+  it("defaults to YouTube and Discord", () => {
+    expect(APP_DEFAULTS.shortcuts).toEqual({ YouTube: "https://www.youtube.com", Discord: "app:Discord" });
+  });
+
+  it("reads the user's list and drops anything that is not an https site or an app name", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ app: { raccourcis: {
+      Gmail: "https://mail.google.com", Spotify: "app:Spotify", Evil: "javascript:alert(1)", Local: "file:///etc/passwd",
+      Shell: "app:Terminal; rm -rf ~", Http: "http://insecure.example", Nombre: 3 } } }));
+    expect(loadAppSettings(p).shortcuts).toEqual({ Gmail: "https://mail.google.com", Spotify: "app:Spotify" });
   });
 });

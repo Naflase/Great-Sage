@@ -194,3 +194,31 @@ describe("review fixes", () => {
     expect(["ecoute", "confirmation", "annonce"].map((p) => wantsEscape(p as never))).toEqual([true, true, true]);
   });
 });
+
+
+describe("quick commands", () => {
+  const ctx = { shortcuts: { YouTube: "https://www.youtube.com", Discord: "app:Discord" } };
+
+  it("opens a shortcut at once instead of starting a Claude task", () => {
+    const { state, effects } = reduce(INITIAL, heard({ wake: true, command: "lance-moi YouTube" }), ctx);
+    expect(effects).toEqual([
+      { type: "open", target: "https://www.youtube.com" },
+      { type: "say", id: "s1", jp: "了。YouTubeを開きます。", fr: "Compris. J'ouvre YouTube." },
+    ]);
+    expect(state.phase).toBe("annonce");
+    expect(state.outcome).toBeNull();
+    expect(reduce(state, { type: "speechEnded", id: "s1" }, ctx).state.phase).toBe("veille");
+  });
+
+  it("works after the wake word alone", () => {
+    const listening = reduce(INITIAL, heard({ wake: true, command: "" }), ctx).state;
+    const { effects } = reduce(listening, heard({ text: "Ouvre Discord." }), ctx);
+    expect(effects).toEqual([{ type: "listenTimer", on: false }, { type: "open", target: "app:Discord" },
+      { type: "say", id: "s1", jp: "了。Discordを開きます。", fr: "Compris. J'ouvre Discord." }]);
+  });
+
+  it("anything else still goes to Claude", () => {
+    expect(reduce(INITIAL, heard({ wake: true, command: "ouvre youtube et cherche des chats" }), ctx).effects)
+      .toEqual([{ type: "startTask", command: "ouvre youtube et cherche des chats" }]);
+  });
+});

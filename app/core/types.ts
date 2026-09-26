@@ -54,7 +54,8 @@ export type Effect =
   | { type: "stopTask" }
   | { type: "answer"; id: string; ok: boolean }
   | { type: "say"; id: string; jp: string; fr: string }
-  | { type: "listenTimer"; on: boolean };
+  | { type: "listenTimer"; on: boolean }
+  | { type: "open"; target: string };
 
 /** Everything the screen needs. */
 export interface View {
