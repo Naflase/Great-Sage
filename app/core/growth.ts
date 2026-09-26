@@ -13,7 +13,7 @@ export interface GrowthData {
   compteurs: { analyses: number; executions: number; confirmations: number; taches: number };
   fichiers: string[];
   competences: Array<{ id: string; date: string }>;
-  preferences: Array<{ texte: string; date: string }>;
+  preferences: Array<{ texte: string; date: string; origine?: "voix" | "auto" }>;
   raccourcis: Record<string, string>;
   evolution: string | null;
 }
@@ -23,7 +23,7 @@ export const EMPTY_GROWTH: GrowthData = {
   fichiers: [], competences: [], preferences: [], raccourcis: {}, evolution: null,
 };
 
-export const POINTS = { fichier: 1, analyse: 10, execution: 25, preference: 50, competence: 100 } as const;
+export const POINTS = { fichier: 1, analyse: 10, execution: 25, preference: 50, competence: 100, apprentissage: 20 } as const;
 export const JOURNAL_MAX = 500;
 
 export interface SkillDef {
@@ -104,6 +104,19 @@ export function learn(d: GrowthData, texte: string, objectif: number, now: strin
   if (!t || d.preferences.some((p) => key(p.texte) === key(t))) return { ...nothing(d), added: false };
   const data = add({ ...d, preferences: [...d.preferences, { texte: t, date: now }] }, "préférence", POINTS.preference, now);
   return { ...settle(data, objectif, now), added: true };
+}
+
+/** A fact Claude noticed by itself (spec mémoire §4): marked "auto", worth less than a dictated one. */
+export function learnAuto(d: GrowthData, texte: string, objectif: number, now: string): Gain & { added: boolean } {
+  const t = texte.trim().replace(/[.!]+$/, "");
+  if (!t || d.preferences.some((p) => key(p.texte) === key(t))) return { ...nothing(d), added: false };
+  const data = add({ ...d, preferences: [...d.preferences, { texte: t, date: now, origine: "auto" as const }] },
+    "apprentissage", POINTS.apprentissage, now);
+  return { ...settle(data, objectif, now), added: true };
+}
+
+export function reward(d: GrowthData, source: string, points: number, objectif: number, now: string): Gain {
+  return settle(add(d, source, points, now), objectif, now);
 }
 
 /** Removes the preference sharing the most words (3+ letters) with `texte`; points are kept. */

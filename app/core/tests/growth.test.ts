@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_GROWTH, type GrowthData, addShortcut, forget, growthView, learn, record } from "../growth.js";
+import { EMPTY_GROWTH, type GrowthData, addShortcut, forget, growthView, learn, record, learnAuto, reward } from "../growth.js";
 
 const NOW = "2026-09-26T12:00:00.000Z";
 const OBJ = 100_000;
@@ -133,5 +133,19 @@ describe("growthView", () => {
     const at = (points: number) => growthView({ ...EMPTY_GROWTH, points }, 100).stage;
     expect([at(0), at(25), at(50), at(75), at(99)]).toEqual([0, 1, 2, 3, 3]);
     expect(growthView({ ...EMPTY_GROWTH, points: 100, evolution: NOW }, 100)).toMatchObject({ stage: 4, evolved: true, ratio: 1 });
+  });
+});
+
+describe("learning by itself", () => {
+  it("an auto-learned fact is marked and earns 20 points", () => {
+    const r = learnAuto(EMPTY_GROWTH, "tu travailles en TypeScript", 100_000, "2026-09-27T10:00:00.000Z");
+    expect(r.added).toBe(true);
+    expect(r.data.preferences).toEqual([{ texte: "tu travailles en TypeScript", date: "2026-09-27T10:00:00.000Z", origine: "auto" }]);
+    expect(r.data.points).toBe(20);
+    expect(learnAuto(r.data, "Tu travailles en TypeScript.", 100_000, "x").added).toBe(false);
+  });
+
+  it("rewards a lesson", () => {
+    expect(reward(EMPTY_GROWTH, "leçon", 20, 100_000, "x").data.points).toBe(20);
   });
 });

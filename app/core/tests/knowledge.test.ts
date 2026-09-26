@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
+import { recordHabit } from "../habits.js";
+import { MAX_LECONS, forgetAll, forgetItem, forgetLesson, learnFrom, memoryContext, memoryView, undoLearning } from "../knowledge.js";
+import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
+
+const NOW = "2026-09-27T10:00:00.000Z";
+const P = "/Users/me/projet";
+const learned = (over: object = {}) => ({ faits: [], projet: null, lecon: null, ...over });
+
+describe("learnFrom", () => {
+  it("keeps facts, lesson and project summary, earning points for facts and lessons", () => {
+    const r = learnFrom(EMPTY_MEMORY, EMPTY_GROWTH, learned({ faits: ["tu travailles en TypeScript"], projet: "Projet Node.", lecon: "utiliser pnpm test" }), P, 100_000, NOW);
+    expect(r.gain.data.preferences).toEqual([{ texte: "tu travailles en TypeScript", date: NOW, origine: "auto" }]);
+    expect(r.gain.data.points).toBe(40);
+    expect(r.memory.lecons).toEqual([{ texte: "utiliser pnpm test", projet: P, date: NOW }]);
+    expect(r.memory.projets[P]).toEqual({ resume: "Projet Node.", maj: NOW });
+    expect(r.record).toEqual({ faits: ["tu travailles en TypeScript"], lecon: "utiliser pnpm test", projet: { dir: P, before: null } });
+  });
+
+  it("learns nothing from an empty or filtered-out section", () => {
+    const r = learnFrom(EMPTY_MEMORY, EMPTY_GROWTH, learned({ faits: ["le mot de passe est hunter2"] }), P, 100_000, NOW);
+    expect(r.record).toBeNull();
+    expect(r.gain.data).toBe(EMPTY_GROWTH);
+    expect(r.memory).toBe(EMPTY_MEMORY);
+  });
+
+  it("keeps at most 50 lessons and 100 facts, dropping the oldest auto facts first", () => {
+    let mem: MemoryData = EMPTY_MEMORY;
+    let growth: GrowthData = { ...EMPTY_GROWTH, preferences: [{ texte: "dicté", date: "0" }] };
+    for (let i = 0; i < 120; i++) {
+      const r = learnFrom(mem, growth, learned({ faits: [`fait numero ${i} unique${i}`], lecon: `lecon numero ${i} unique${i}` }), P, 1e9, NOW);
+      mem = r.memory;
+      growth = r.gain.data;
+    }
+    expect(mem.lecons).toHaveLength(MAX_LECONS);
+    expect(growth.preferences).toHaveLength(100);
+    expect(growth.preferences[0].texte).toBe("dicté"); // dictated preferences are kept
+  });
+});
+
+describe("undo, forget and context", () => {
+  it("undoLearning removes what was just learned and restores the previous project summary", () => {
+    const first = learnFrom(EMPTY_MEMORY, EMPTY_GROWTH, learned({ projet: "Ancien résumé." }), P, 100_000, NOW);
+    const second = learnFrom(first.memory, first.gain.data, learned({ faits: ["tu aimes Rust"], projet: "Nouveau résumé.", lecon: "tester avant" }), P, 100_000, NOW);
+    const back = undoLearning(second.memory, second.gain.data, second.record!);
+    expect(back.growth.preferences).toEqual([]);
+    expect(back.memory.lecons).toEqual([]);
+    expect(back.memory.projets[P].resume).toBe("Ancien résumé.");
+    const none = undoLearning(first.memory, first.gain.data, first.record!);
+    expect(none.memory.projets[P]).toBeUndefined();
+  });
+
+  it("forgetLesson removes the closest lesson", () => {
+    const mem = { ...EMPTY_MEMORY, lecons: [{ texte: "utiliser pnpm pour les tests", projet: null, date: "d" }, { texte: "ne pas modifier .env", projet: null, date: "d" }] };
+    const r = forgetLesson(mem, "que les tests se lancent avec pnpm");
+    expect(r.removed).toBe("utiliser pnpm pour les tests");
+    expect(r.memory.lecons.map((l) => l.texte)).toEqual(["ne pas modifier .env"]);
+    expect(forgetLesson(mem, "rien à voir").removed).toBeNull();
+  });
+
+  it("gives Claude the current project's summary, its lessons first, and the strongest habits", () => {
+    let habitudes = {};
+    for (const d of [21, 22, 23]) habitudes = recordHabit(habitudes, "app:Discord", "Discord", new Date(2026, 8, d, 9));
+    const mem: MemoryData = {
+      version: 1, projets: { [P]: { resume: "Projet Node.", maj: "d" }, "/autre": { resume: "Autre.", maj: "d" } },
+      lecons: [{ texte: "générale", projet: null, date: "1" }, { texte: "autre projet", projet: "/autre", date: "2" }, { texte: "d'ici", projet: P, date: "3" }],
+      habitudes,
+    };
+    expect(memoryContext(mem, P, new Date(2026, 8, 23, 12))).toEqual({
+      projet: "Projet Node.", lecons: ["d'ici", "générale"], habitudes: ["Discord · le matin · en semaine (3 fois en 14 jours)"],
+    });
+    expect(memoryContext(EMPTY_MEMORY, P, new Date())).toEqual({ lecons: [], habitudes: [] });
+  });
+});
+
+describe("memory window", () => {
+  const growth: GrowthData = { ...EMPTY_GROWTH, preferences: [{ texte: "dicté", date: "d" }, { texte: "appris", date: "d", origine: "auto" }] };
+  const mem: MemoryData = { ...EMPTY_MEMORY, projets: { [P]: { resume: "R", maj: "d" } }, lecons: [{ texte: "L", projet: P, date: "d" }] };
+
+  it("lists facts (auto marked), projects, lessons and habits", () => {
+    expect(memoryView(mem, growth, new Date())).toEqual({
+      faits: [{ id: "dicté", texte: "dicté", auto: false }, { id: "appris", texte: "appris", auto: true }],
+      projets: [{ id: P, resume: "R" }], lecons: [{ id: "L", texte: "L", projet: P }], habitudes: [],
+    });
+  });
+
+  it("forgets one item or everything", () => {
+    expect(forgetItem(mem, growth, "fait", "appris").growth.preferences.map((p) => p.texte)).toEqual(["dicté"]);
+    expect(forgetItem(mem, growth, "projet", P).memory.projets).toEqual({});
+    expect(forgetItem(mem, growth, "lecon", "L").memory.lecons).toEqual([]);
+    expect(forgetItem(mem, growth, "lecon", "absent").memory).toBe(mem);
+    const all = forgetAll(mem, growth);
+    expect(all.memory).toEqual(EMPTY_MEMORY);
+    expect(all.growth.preferences).toEqual([]);
+    expect(all.growth.points).toBe(growth.points); // knowledge earned stays
+  });
+});
