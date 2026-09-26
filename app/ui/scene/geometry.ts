@@ -5,8 +5,13 @@ export type Theme = "sage" | "raphael";
 /** Scene coordinates are thousandths: `s` converts them to pixels, the centre sits left of the panel. */
 export interface Layout { w: number; h: number; cx: number; cy: number; s: number }
 
+/** Width taken on the right by the execution panel (right: 40px; width: 620px) and its margin. */
+export const PANEL_SPACE = 680;
+
+/** The scene fills the space left of the panel: nothing it draws may slip under the panel. */
 export function layout(w: number, h: number): Layout {
-  return { w, h, cx: w * 0.4, cy: h * 0.5, s: Math.min(h, w * 0.62) / 1000 };
+  const free = Math.max(300, w - PANEL_SPACE);
+  return { w, h, cx: free / 2, cy: h * 0.5, s: Math.min(h, free) / 1000 };
 }
 
 /** Orbits 1–3 (depth) and 4 (beyond: the web), in scene units. */

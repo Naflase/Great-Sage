@@ -1,19 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { RADII, TILT, fadeOf, itemPosition, layout, mulberry32 } from "../scene/geometry.js";
+import { PANEL_SPACE, RADII, TILT, fadeOf, itemPosition, layout, mulberry32 } from "../scene/geometry.js";
 import { PALETTES } from "../scene/themes.js";
 
 describe("scene geometry", () => {
-  it("centres the scene at 40 % of the width, scaled on the height", () => {
+  it("centres the scene in the space left of the panel, scaled to fit it", () => {
     const L = layout(2000, 1000);
-    expect(L).toEqual({ w: 2000, h: 1000, cx: 800, cy: 500, s: 1 });
-    expect(layout(1000, 1000).s).toBeCloseTo(0.62);
+    expect(L).toEqual({ w: 2000, h: 1000, cx: (2000 - PANEL_SPACE) / 2, cy: 500, s: 1 });
+    for (const [w, h] of [[1512, 944], [1728, 1080], [1280, 800], [2560, 1440]]) {
+      const M = layout(w, h);
+      for (const theme of ["sage", "raphael"] as const) {
+        expect(M.cx + (RADII[theme][3] + 20) * M.s).toBeLessThanOrEqual(w - PANEL_SPACE); // web orbit clear of the panel
+      }
+      expect(M.cx + 470 * M.s).toBeLessThanOrEqual(w - PANEL_SPACE); // Raphael's outer calligraphy band
+      expect(500 * M.s).toBeLessThanOrEqual(h / 2);
+    }
   });
 
   it("places items on the orbit of their ring, tilted for the Great Sage", () => {
     const L = layout(2000, 1000);
-    expect(itemPosition({ ring: 1, angle: 0 }, L, "raphael")).toEqual({ x: 800 + RADII.raphael[0], y: 500 });
+    expect(itemPosition({ ring: 1, angle: 0 }, L, "raphael")).toEqual({ x: L.cx + RADII.raphael[0], y: 500 });
     const p = itemPosition({ ring: 3, angle: Math.PI / 2 }, L, "sage");
-    expect(p.x).toBeCloseTo(800);
+    expect(p.x).toBeCloseTo(L.cx);
     expect(p.y).toBeCloseTo(500 + RADII.sage[2] * TILT.sage[2]);
     expect(RADII.sage[3]).toBeGreaterThan(RADII.sage[2]);
     expect(RADII.raphael[3]).toBeGreaterThan(RADII.raphael[2]);

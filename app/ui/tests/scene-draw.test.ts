@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_SCENE, sceneAdd } from "../../core/scene.js";
 import { BAND_WORDS, CanvasDrawer, PLATES, type Surface } from "../scene/draw.js";
+import { PANEL_SPACE, layout } from "../scene/geometry.js";
 
 /** Records every canvas call; any method exists and gradients accept colour stops. */
 function fakeSurface(log: string[][] = []): Surface {
@@ -12,7 +13,7 @@ function fakeSurface(log: string[][] = []): Surface {
       if (prop.startsWith("create")) return () => gradient;
       return (...args: unknown[]) => { log.push([prop, ...args.map(String)]); };
     },
-    set(target, prop: string, value) { target[prop] = value; return true; },
+    set(target, prop: string, value) { target[prop] = value; if (prop === "textAlign") log.push(["textAlign", String(value)]); return true; },
   });
   return { canvas: { width: 0, height: 0 }, ctx: ctx as unknown as CanvasRenderingContext2D };
 }
@@ -65,7 +66,7 @@ describe("CanvasDrawer", () => {
     d.draw(frame({ scene }));
     const ys = log.filter((l) => l[0] === "fillText" && (l[1] === "package.json" || l[1] === "README.md")).map((l) => Number(l[3]));
     expect(ys).toHaveLength(2);
-    expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(14);
+    expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(15 * layout(1440, 900).s); // at least one line of text
   });
 
   it("with reduced motion only the latest file shows its name", () => {
@@ -76,6 +77,20 @@ describe("CanvasDrawer", () => {
     for (const f of ["a.ts", "b.ts", "c.ts"]) scene = sceneAdd(scene, { tool: "Read", detail: `Read ${f}`, target: f });
     d.draw(frame({ t: 0, scene, reduced: true }));
     expect(log.filter((l) => l[0] === "fillText" && /^[abc]\.ts$/.test(l[1])).map((l) => l[1])).toEqual(["c.ts"]);
+  });
+
+  it("a name that would run under the panel is written on the other side of its node", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1512, 944, 1);
+    const item = { id: 1, kind: "web" as const, key: "w:developer.mozilla.org", label: "developer.mozilla.org", ring: 4 as const,
+      angle: 0, status: "read" as const, detail: "", details: [] };
+    d.draw(frame({ scene: { items: [item], effects: [], seq: 1 } }));
+    const i = log.findIndex((l) => l[0] === "fillText" && l[1] === "developer.mozilla.org");
+    const align = log.slice(0, i).filter((l) => l[0] === "textAlign").at(-1)?.[1];
+    const x = Number(log[i][2]);
+    const end = align === "right" ? x : x + "developer.mozilla.org".length * 10;
+    expect(end).toBeLessThanOrEqual(1512 - PANEL_SPACE);
   });
 
   it("uses our own words and plates", () => {

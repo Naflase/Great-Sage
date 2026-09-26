@@ -1,5 +1,5 @@
 import type { Scene, SceneItem } from "../../core/scene.js";
-import { type Layout, RADII, TILT, type Theme, fadeOf, itemPosition, layout, mulberry32 } from "./geometry.js";
+import { type Layout, PANEL_SPACE, RADII, TILT, type Theme, fadeOf, itemPosition, layout, mulberry32 } from "./geometry.js";
 import { PALETTES, type Palette } from "./themes.js";
 
 export interface Frame {
@@ -336,9 +336,10 @@ export class CanvasDrawer implements Drawer {
       const labelled = f.reduced ? i === f.scene.items.length - 1 : f.t - this.lit.get(key)! < LABEL_SECONDS;
       if (labelled) {
         // files of one folder sit together: names go on the outer side, each on its own line
-        const left = x < cx;
-        const lx = x + (left ? -16 : 16) * s, ly = y + 5 * s + ((item.id % 3) - 1) * 20 * s;
         ctx.font = `${15 * s}px Menlo, monospace`;
+        // …and never under the panel: a right-hand name that would reach it goes left of its node
+        const left = x < cx || x + 16 * s + ctx.measureText(item.label).width > this.L.w - PANEL_SPACE;
+        const lx = x + (left ? -16 : 16) * s, ly = y + 5 * s + ((item.id % 3) - 1) * 20 * s;
         ctx.textAlign = left ? "right" : "left";
         ctx.lineWidth = 4 * s; ctx.strokeStyle = P.labelStroke; ctx.fillStyle = P.label;
         ctx.strokeText(item.label, lx, ly);
