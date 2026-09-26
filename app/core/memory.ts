@@ -9,7 +9,9 @@ export type GrowthCommand =
   | { kind: "croissance" }
   | { kind: "nouvelle" }
   | { kind: "recharge" }
-  | { kind: "heure" };
+  | { kind: "heure" }
+  | { kind: "oublieCa" }
+  | { kind: "projetSais" };
 
 // The remembered text keeps the user's own wording, so these run on the original sentence.
 const RETIENS = /^\s*(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)(.+?)[\s.!]*$/i;
@@ -31,6 +33,10 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
     return site ? { kind: "ajouteSite", name } : { kind: "ajouteApp", name };
   }
   const n = norm(command);
+  if (/^(?:oublie|efface) (?:ca|cela|ceci)$/.test(n)) return { kind: "oublieCa" };
+  if (/^(?:qu est ce que tu as appris|qu as tu appris|que sais tu|qu est ce que tu sais) (?:sur|de) (?:ce|mon|le) projet$/.test(n)) {
+    return { kind: "projetSais" };
+  }
   if (/^(?:qu est ce que tu sais|que sais tu|que sais-tu)(?: (?:sur|de) moi)?$/.test(n)) return { kind: "sais" };
   if (/^(?:ou en est|montre|montre moi|quelle est) ta croissance$/.test(n)) return { kind: "croissance" };
   if (/^(?:quelle heure est il|quelle heure il est|il est quelle heure|tu as l heure|t as l heure)$/.test(n)) return { kind: "heure" };

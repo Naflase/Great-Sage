@@ -1,4 +1,5 @@
 import type { GrowthView } from "./growth.js";
+import type { LearnedRecord } from "./knowledge.js";
 import type { Line } from "./lines.js";
 
 const fmt = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
@@ -26,3 +27,19 @@ export const EVOLUTION_LINE: Line = { jp: "告。進化が完了しました。�
 export const corruptLine = (warning: string): Line => ({ jp: "告。成長データを初期化しました。", fr: warning });
 export const SAVE_FAILED: Line = { jp: "告。成長データを保存できませんでした。", fr: "Impossible d'enregistrer la progression (data/croissance.json)." };
 export const alreadyShortcutLine = (name: string): Line => ({ jp: "告。既に登録されています。", fr: `${name} est déjà dans tes raccourcis.` });
+
+export const LEARNED_JP = "告。新しい知識を記憶しました。";
+export function learnedLine(r: LearnedRecord): Line {
+  const parts: string[] = [];
+  if (r.faits.length) parts.push(`J'ai retenu : ${r.faits.map((f) => `« ${f} »`).join(" ; ")}.`);
+  if (r.lecon) parts.push(`Leçon : « ${r.lecon} ».`);
+  if (r.projet) parts.push(parts.length ? "Et j'ai mis à jour ce que je sais du projet." : "J'ai mis à jour ce que je sais du projet.");
+  return { jp: LEARNED_JP, fr: parts.join(" ") };
+}
+export const FORGOT_LAST: Line = { jp: "了。忘れました。", fr: "Compris, j'ai oublié ce que je venais d'apprendre." };
+export const NOTHING_RECENT: Line = { jp: "告。最近の記憶はありません。", fr: "Je n'ai rien appris récemment à oublier." };
+export const projectLine = (resume: string | undefined): Line => resume
+  ? { jp: "告。このプロジェクトについて記憶しています。", fr: resume }
+  : { jp: "告。このプロジェクトについての記憶はありません。", fr: "Je ne sais encore rien de ce projet." };
+export const memoryCorruptLine = (warning: string): Line => ({ jp: "告。記憶データを初期化しました。", fr: warning });
+export const MEMORY_SAVE_FAILED: Line = { jp: "告。記憶を保存できませんでした。", fr: "Impossible d'enregistrer la mémoire (data/memoire.json)." };

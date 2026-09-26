@@ -24,6 +24,10 @@ describe("matchGrowthCommand", () => {
     ["Redémarre-toi.", { kind: "recharge" }],
     ["recharge", { kind: "recharge" }],
     ["quelle heure est-il ?", { kind: "heure" }],
+    ["oublie ça", { kind: "oublieCa" }],
+    ["Efface ça.", { kind: "oublieCa" }],
+    ["qu'est-ce que tu as appris sur ce projet ?", { kind: "projetSais" }],
+    ["que sais-tu de ce projet", { kind: "projetSais" }],
     ["Il est quelle heure", { kind: "heure" }],
     ["tu as l'heure ?", { kind: "heure" }],
   ])("%s", (command, expected) => {
@@ -32,7 +36,7 @@ describe("matchGrowthCommand", () => {
 
   it.each(["retiens", "analyse ce projet", "ajoute un test", "oublie", "lance YouTube", "ajoute Spotify", "",
     "résume la nouvelle conversation Discord", "recharge la page", "redémarre le serveur",
-    "à quelle heure est la réunion dans le calendrier"])(
+    "à quelle heure est la réunion dans le calendrier", "oublie ça dans le fichier"])(
     "%s is not a growth command", (command) => {
       expect(matchGrowthCommand(command)).toBeNull();
     });

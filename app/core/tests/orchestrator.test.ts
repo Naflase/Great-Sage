@@ -2,15 +2,18 @@ import { describe, expect, it } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH } from "../growth.js";
-import { type BrainPort, type ConversationContext, type GrowthPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
+import { type BrainPort, type ConversationContext, type GrowthPort, type MemoryPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
 import type { HeardLogEntry } from "../voiceLog.js";
+import type { MemoryContext } from "../../brain/prompt.js";
+import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
 function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
-  now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void } = {}) {
+  now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void; memory?: MemoryPort;
+  onMemoryChanged?: () => void } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -23,10 +26,11 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const plays: Array<{ id: string; path: string | null; ms: number }> = [];
   const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms) => plays.push({ id, path, ms }) };
   const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false,
-    preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined };
+    preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined,
+    memory: undefined as MemoryContext | undefined };
   const brain: BrainPort = {
-    run: (command, confirmer, onEvent, preferences, context) => {
-      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context });
+    run: (command, confirmer, onEvent, preferences, context, memory) => {
+      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory });
       return { stop: () => { task.stopped = true; } };
     },
   };
@@ -34,7 +38,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const opened: string[] = [];
   const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
-    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now,
+    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged,
     onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
@@ -552,5 +556,122 @@ describe("Rapport", () => {
     t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
     await tick();
     expect(t.views.at(-1)?.subtitle).toEqual({ jp: "解。二つです。", fr: "Réponse : Il y en a deux." });
+  });
+});
+
+describe("learned memory", () => {
+  function withMemory(seed: Partial<MemoryData> = {}, now = () => 0) {
+    const growthStore = { data: { ...EMPTY_GROWTH }, saves: 0 };
+    const memStore = { data: { ...EMPTY_MEMORY, ...seed } as MemoryData, saves: 0 };
+    const growth: GrowthPort = {
+      load: () => growthStore.data, save: (d) => { growthStore.data = d; growthStore.saves++; }, objectif: 100_000, warning: null,
+      findApp: () => null, lookupSite: async () => null,
+    };
+    const memory: MemoryPort = { load: () => memStore.data, save: (m) => { memStore.data = m; memStore.saves++; }, warning: null, projectDir: "/p" };
+    let changed = 0;
+    const t = setup({ growth, memory, now, onMemoryChanged: () => { changed++; } });
+    return { ...t, growthStore, memStore, changed: () => changed };
+  }
+  const learnedTask = async (t: ReturnType<typeof setup>, apprentissages: object, status: "success" | "failure" = "success") => {
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status, apprentissages } as never, estimatedCostUsd: 0 });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id); // the task's announcement ends
+    await tick();
+  };
+
+  it("learns at the end of a task, announces it and passes it to the next task", async () => {
+    const t = withMemory();
+    t.hear({ wake: true, command: "analyse ce projet" });
+    await learnedTask(t, { faits: ["tu travailles en TypeScript"], projet: "Projet Node.", lecon: null });
+    expect(t.spoken.at(-1)).toBe("告。新しい知識を記憶しました。");
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("« tu travailles en TypeScript »");
+    expect(t.growthStore.data.preferences).toEqual([expect.objectContaining({ texte: "tu travailles en TypeScript", origine: "auto" })]);
+    expect(t.memStore.data.projets["/p"].resume).toBe("Projet Node.");
+    expect(t.changed()).toBeGreaterThan(0);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "corrige les tests" });
+    expect(t.task.preferences).toEqual(["tu travailles en TypeScript"]);
+    expect(t.task.memory).toMatchObject({ projet: "Projet Node." });
+  });
+
+  it("a failed task can still teach a lesson, nothing else", async () => {
+    const t = withMemory();
+    t.hear({ wake: true, command: "lance les tests" });
+    await learnedTask(t, { faits: ["tu aimes Rust"], projet: null, lecon: "les tests se lancent avec pnpm test" }, "failure");
+    expect(t.memStore.data.lecons.map((l) => l.texte)).toEqual(["les tests se lancent avec pnpm test"]);
+    expect(t.growthStore.data.preferences).toEqual([]);
+  });
+
+  it("« oublie ça » within 2 minutes takes it back; later, there is nothing recent", async () => {
+    let clock = 0;
+    const t = withMemory({}, () => clock);
+    t.hear({ wake: true, command: "analyse" });
+    await learnedTask(t, { faits: ["tu aimes Rust"], projet: null, lecon: null });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    clock = 60_000;
+    t.hear({ wake: true, command: "oublie ça" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("了。忘れました。");
+    expect(t.growthStore.data.preferences).toEqual([]);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "oublie ça" }); // twice: nothing left to take back
+    await tick();
+    expect(t.spoken.at(-1)).toBe("告。最近の記憶はありません。");
+  });
+
+  it("« oublie ça » after 2 minutes erases nothing", async () => {
+    let clock = 0;
+    const t = withMemory({}, () => clock);
+    t.hear({ wake: true, command: "analyse" });
+    await learnedTask(t, { faits: ["tu aimes Rust"], projet: null, lecon: null });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    clock = 121_000;
+    t.hear({ wake: true, command: "oublie ça" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("告。最近の記憶はありません。");
+    expect(t.growthStore.data.preferences).toHaveLength(1);
+  });
+
+  it("« oublie que » also looks in the lessons; « qu'as-tu appris sur ce projet » reads the summary", async () => {
+    const t = withMemory({ lecons: [{ texte: "ne pas modifier .env", projet: "/p", date: "d" }], projets: { "/p": { resume: "Projet Node.", maj: "d" } } });
+    t.hear({ wake: true, command: "oublie que il ne faut pas modifier .env" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("了。忘れました。");
+    expect(t.memStore.data.lecons).toEqual([]);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "qu'est-ce que tu as appris sur ce projet" });
+    await tick();
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Projet Node.");
+  });
+
+  it("observes habits from tasks and quick commands", async () => {
+    const t = withMemory({}, () => new Date(2026, 8, 27, 9).getTime());
+    t.hear({ wake: true, command: "lance YouTube" });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "analyse ce projet" });
+    expect(Object.keys(t.memStore.data.habitudes).sort()).toEqual(["site:youtube.com", "tache:analyse ce projet"]);
+  });
+
+  it("the memory window can list, forget one item or everything, even during a task", async () => {
+    const t = withMemory({ lecons: [{ texte: "L", projet: null, date: "d" }] });
+    expect(t.orch.memorySnapshot()?.lecons).toEqual([{ id: "L", texte: "L", projet: null }]);
+    t.orch.forgetMemoryItem("lecon", "L");
+    expect(t.memStore.data.lecons).toEqual([]);
+    t.hear({ wake: true, command: "analyse" });
+    t.orch.forgetAllMemory();
+    await learnedTask(t, { faits: ["tu aimes Rust"], projet: null, lecon: null });
+    expect(t.growthStore.data.preferences.map((p) => p.texte)).toEqual(["tu aimes Rust"]);
+  });
+
+  it("a malformed learning section changes nothing", async () => {
+    const t = withMemory();
+    t.hear({ wake: true, command: "analyse" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.memStore.saves).toBe(1); // only the habit of the command
+    expect(t.growthStore.data.preferences).toEqual([]);
   });
 });
