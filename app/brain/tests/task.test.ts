@@ -67,7 +67,7 @@ describe("runTask", () => {
     const o = q.calls[0].options!;
     expect(o.settingSources).toEqual([]);
     expect(o.cwd).toBe(P);
-    expect(o.tools).toEqual(["Read", "Glob", "Grep", "LS", "TodoWrite"]);
+    expect(o.tools).toEqual(["Read", "Glob", "Grep", "TodoWrite"]);
     expect(o.permissionMode).toBe("default");
     expect(o.outputFormat?.type).toBe("json_schema");
     expect(o.systemPrompt).toMatchObject({ type: "preset", preset: "claude_code" });
@@ -94,7 +94,9 @@ describe("runTask", () => {
   it("gives Exécution the full Claude Code toolset", async () => {
     const { q, handle } = setup({ mode: "execution", script: async function* () { yield resultSuccess(SUMMARY); } });
     await handle.done;
-    expect(q.calls[0].options!.tools).toEqual({ type: "preset", preset: "claude_code" });
+    // explicit list: no CronCreate / Artifact / RemoteTrigger / PushNotification / Agent / AskUserQuestion…
+    expect(q.calls[0].options!.tools).toEqual(
+      ["Read", "Glob", "Grep", "TodoWrite", "Edit", "Write", "NotebookEdit", "Bash", "TaskStop", "WebFetch", "WebSearch"]);
   });
 
   it("denies writes in Analyse and reports it", async () => {
@@ -211,4 +213,26 @@ describe("parseSummary", () => {
     "rejects %j", (value) => {
       expect(parseSummary(value)).toBeNull();
     });
+});
+
+
+describe("review fix: long-task check after the task ends", () => {
+  it("emits nothing after the terminal event and never re-arms", async () => {
+    const asked: string[] = [];
+    const { events, handle } = setup({
+      mode: "execution",
+      settings: { longTaskMs: 20 },
+      confirmer: (req) => { asked.push(req.kind); return new Promise<boolean>(() => {}); },
+      script: async function* () {
+        await new Promise((r) => setTimeout(r, 60)); // the "continue?" question is pending when the task ends
+        yield resultSuccess(SUMMARY);
+      },
+    });
+    await handle.done;
+    await new Promise((r) => setTimeout(r, 120));
+    const end = events.findIndex((e) => e.type === "done");
+    expect(end).toBeGreaterThan(-1);
+    expect(events.slice(end + 1)).toEqual([]);
+    expect(asked).toEqual(["continue"]);
+  });
 });

@@ -3,7 +3,7 @@ import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, withTimeout } from "./confirm.js";
 import { describeTool } from "./describe.js";
 import type { BrainEvent, Summary, TaskOutcome } from "./events.js";
-import { type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
+import { EXECUTION_TOOLS, type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
 import { sageInstructions } from "./prompt.js";
 import type { BrainSettings } from "./settings.js";
 
@@ -58,15 +58,25 @@ export function runTask(o: RunTaskOptions): TaskHandle {
   const run: QueryFn = o.query ?? sdkQuery;
   const abort = new AbortController();
   const confirm = withTimeout(o.confirmer, o.settings.confirmTimeoutMs);
-  const emit = (e: BrainEvent) => o.onEvent(e);
-  const finish = (e: TaskOutcome): TaskOutcome => (emit(e), e);
+  // Confirmations still pending when the task ends are cancelled through this controller.
+  const confirmAbort = new AbortController();
+  let finished = false;
+  const emit = (e: BrainEvent) => {
+    if (!finished) o.onEvent(e); // the terminal event is always the last one
+  };
+  const finish = (e: TaskOutcome): TaskOutcome => {
+    emit(e);
+    finished = true;
+    confirmAbort.abort();
+    return e;
+  };
   let stopped = false;
   let seq = 0;
 
   const ask = async (kind: "action" | "continue", tool: string, detail: string, reason: string) => {
     const id = `c${++seq}`;
     emit({ type: "confirm", id, kind, tool, detail, reason });
-    const ok = await confirm({ id, kind, tool, detail, reason }, abort.signal);
+    const ok = await confirm({ id, kind, tool, detail, reason }, AbortSignal.any([abort.signal, confirmAbort.signal]));
     emit({ type: "confirmed", id, ok });
     return ok;
   };
@@ -99,8 +109,11 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       };
 
       const armLongTaskCheck = () => {
+        if (finished) return;
         timer = setTimeout(async () => {
-          if (await ask("continue", "", "", "tâche en cours depuis longtemps")) armLongTaskCheck();
+          const keepGoing = await ask("continue", "", "", "tâche en cours depuis longtemps");
+          if (finished) return; // the task ended while the question was pending
+          if (keepGoing) armLongTaskCheck();
           else stop();
         }, o.settings.longTaskMs);
       };
@@ -117,7 +130,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           settingSources: [], // user "always allow" rules must not bypass the Sage's confirmation
           permissionMode: "default",
           canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
-          tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : { type: "preset", preset: "claude_code" },
+          tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS],
           systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
         },
@@ -150,7 +163,9 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       if (stopped) return finish({ type: "stopped" });
       return finish({ type: "failed", reason: `Erreur : ${err instanceof Error ? err.message : String(err)}` });
     } finally {
+      finished = true;
       clearTimeout(timer);
+      confirmAbort.abort();
     }
   })();
 
