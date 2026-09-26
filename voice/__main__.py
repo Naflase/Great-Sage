@@ -24,6 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-listen", action="store_true", help="ne pas ouvrir le micro")
     parser.add_argument("--say", metavar="TEXTE", help="prononcer une phrase puis quitter")
     parser.add_argument("--settings", metavar="PATH", help="chemin de settings.json")
+    parser.add_argument("--debug-audio", metavar="DIR", nargs="?", const="runtime/cache/heard",
+                        help="enregistrer chaque phrase découpée + transcription brute (diagnostic)")
     args = parser.parse_args(argv)
     # Until the event loop takes over, SIGTERM exits through the finally blocks (engine cleanup).
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -51,7 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         server = VoiceServer(speaker, cache)
         if not args.no_listen:
             try:
-                listener = Listener(settings.listen, server.on_heard)
+                debug_dir = Path(args.debug_audio) if args.debug_audio else None
+                listener = Listener(settings.listen, server.on_heard, debug_dir=debug_dir)
                 listener.start()
             except Exception as e:
                 print(f"[voice] micro indisponible, réveil par raccourci uniquement: {e}", file=sys.stderr)

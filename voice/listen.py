@@ -1,5 +1,8 @@
+import json
 import queue
 import sys
+import wave
+from pathlib import Path
 import threading
 from collections import deque
 from typing import Callable
@@ -95,6 +98,7 @@ def text_from_result(result: dict) -> str:
 class Transcriber:
     def __init__(self, model: str, language: str, hint: str = WAKE_HINT):
         self.model, self.language, self.hint = model, language, hint
+        self.last_raw = ""  # unfiltered Whisper text, for --debug-audio
 
     def transcribe(self, audio: np.ndarray) -> str:
         import mlx_whisper
@@ -102,14 +106,18 @@ class Transcriber:
         result = mlx_whisper.transcribe(audio.astype(np.float32), path_or_hf_repo=self.model,
                                         language=self.language, condition_on_previous_text=False,
                                         initial_prompt=self.hint)
+        self.last_raw = str(result.get("text", ""))
         return text_from_result(result)
 
 
 class Listener:
     """Microphone → VAD → Whisper → classify → on_heard(Heard). Frames are processed on a worker thread."""
 
-    def __init__(self, settings: ListenSettings, on_heard: Callable[[Heard], None], vad=None, transcriber=None):
+    def __init__(self, settings: ListenSettings, on_heard: Callable[[Heard], None], vad=None, transcriber=None,
+                 debug_dir: Path | None = None):
         self.on_heard = on_heard
+        self.debug_dir = debug_dir
+        self._debug_count = 0
         self.vad = vad
         self.transcriber = transcriber or Transcriber(settings.model, settings.language)
         self.segmenter = Segmenter(threshold=settings.threshold, silence_ms=settings.silence_ms)
@@ -151,8 +159,26 @@ class Listener:
         if utterance is None:
             return
         text = (self.transcriber.transcribe(utterance) or "").strip()
+        if self.debug_dir is not None:
+            self._record(utterance, text)
         if text and not self.paused and not is_hint_echo(text):
             self.on_heard(classify(text))
+
+    def _record(self, utterance: np.ndarray, text: str) -> None:
+        self.debug_dir.mkdir(parents=True, exist_ok=True)
+        self._debug_count += 1
+        name = f"{self._debug_count:04d}.wav"
+        with wave.open(str(self.debug_dir / name), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            w.writeframes((np.clip(utterance, -1, 1) * 32767).astype(np.int16).tobytes())
+        heard = classify(text)
+        entry = {"file": name, "seconds": round(len(utterance) / RATE, 2), "text": text,
+                 "raw": getattr(self.transcriber, "last_raw", text), "wake": heard.wake, "command": heard.command,
+                 "echo_filtered": bool(text) and is_hint_echo(text)}
+        with open(self.debug_dir / "heard.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     def _handle(self, frame: np.ndarray) -> None:
         try:

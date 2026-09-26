@@ -162,3 +162,20 @@ def test_text_from_result_drops_non_speech_segments():
 
 def test_text_from_result_without_segments():
     assert text_from_result({"text": "  oui "}) == "oui"
+
+
+def test_debug_dir_records_each_utterance_and_raw_transcript(tmp_path):
+    """Diagnosing real-mic misses needs the exact audio and the unfiltered Whisper output."""
+    import json
+    import wave
+
+    heard = []
+    listener = Listener(ListenSettings(silence_ms=320), heard.append, vad=FakeVad(),
+                        transcriber=FakeTranscriber("Analyse ce projet."), debug_dir=tmp_path)
+    run(listener, [0.9] * 20 + [0.0] * 10)
+    wavs = sorted(tmp_path.glob("*.wav"))
+    assert len(wavs) == 1
+    with wave.open(str(wavs[0])) as w:
+        assert w.getframerate() == 16000 and w.getnframes() > 0
+    log = [json.loads(line) for line in (tmp_path / "heard.jsonl").read_text().splitlines()]
+    assert log[0]["file"] == wavs[0].name and log[0]["text"] == "Analyse ce projet." and log[0]["wake"] is False
