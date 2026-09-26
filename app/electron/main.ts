@@ -184,7 +184,7 @@ async function main(): Promise<void> {
 
   const ui: UiPort = {
     canConfirm: true,
-    render: (view) => sendTo(win, "view", view),
+    render: (view) => sendTo(win, "view", { ...view, animations: settings.animations }),
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {

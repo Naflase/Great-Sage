@@ -51,7 +51,7 @@ describe("app settings", () => {
     writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
       app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
     expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
-      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif });
+      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet" });
   });
 
   it("a malformed file falls back to defaults when reading", () => {
@@ -104,5 +104,16 @@ describe("growth objective", () => {
     expect(loadAppSettings(p).objectif).toBe(5000);
     writeFileSync(p, JSON.stringify({ croissance: { objectif: -1 } }));
     expect(loadAppSettings(p).objectif).toBe(100_000);
+  });
+});
+
+describe("animations setting", () => {
+  it("reads app.animations, defaulting to complet", () => {
+    const file = join(tmp(), "settings.json");
+    writeFileSync(file, JSON.stringify({ app: { animations: "reduit" } }));
+    expect(loadAppSettings(file).animations).toBe("reduit");
+    writeFileSync(file, JSON.stringify({ app: { animations: "n'importe quoi" } }));
+    expect(loadAppSettings(file).animations).toBe("complet");
+    expect(APP_DEFAULTS.animations).toBe("complet");
   });
 });

@@ -1,5 +1,6 @@
 import type { View } from "../core/types.js";
 import { render } from "./render.js";
+import { mountScene, sceneViewOf } from "./scene/engine.js";
 
 export interface SageBridge {
   onView(cb: (view: View) => void): void;
@@ -17,6 +18,8 @@ declare global {
 
 const root = document.getElementById("sage")!;
 const audio = document.getElementById("voice") as HTMLAudioElement;
+const scene = mountScene(document.getElementById("scene") as HTMLCanvasElement, root);
+const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let current: string | null = null;
 let fallback: ReturnType<typeof setTimeout> | undefined;
 let interactive = false;
@@ -31,6 +34,7 @@ function setInteractive(on: boolean): void {
 
 window.sage.onView((view) => {
   render(document, view);
+  scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));
   confirmId = view.confirm?.id ?? null;
   if (!confirmId) setInteractive(false);
 });

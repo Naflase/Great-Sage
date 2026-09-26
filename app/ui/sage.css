@@ -4,6 +4,9 @@ html, body { margin: 0; width: 100%; height: 100%; background: transparent; over
 #sage { position: fixed; inset: 0; pointer-events: none; }
 button { pointer-events: auto; }
 
+/* ---- work scene (canvas, spec animations §2): drawn only while the Sage works ---- */
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
 /* ---- the core (shared by the mini core and the stage) ---- */
 .core { position: absolute; }
 .core .halo { position: absolute; inset: 0; border-radius: 50%;
@@ -39,7 +42,8 @@ button { pointer-events: auto; }
   radial-gradient(ellipse 25% 25% at 62% 72%, rgba(210,170,70,.15), transparent 70%), rgba(3,8,20,.9); }
 #big { left: 50%; top: 50%; width: 560px; height: 560px; margin: -280px 0 0 -280px; perspective: 1400px; }
 #stage .speaker { position: absolute; left: 48px; top: 36px; font: 18px Menlo, monospace; letter-spacing: 8px; color: rgba(200,255,250,.8); }
-#sage[data-phase="reflexion"] #stage, #sage[data-phase="annonce"] #stage { opacity: 1; }
+/* while the Sage works the canvas scene replaces the stage; the stage returns for the announcement */
+#sage[data-phase="annonce"] #stage { opacity: 1; }
 #sage[data-phase="annonce"] #big { transform: scale(.75) translateY(90px); }
 #result { position: absolute; left: 50%; top: 70px; width: 820px; margin-left: -410px; text-align: center; display: none; }
 #sage[data-phase="annonce"] #result { display: block; }

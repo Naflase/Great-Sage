@@ -12,6 +12,8 @@ export interface AppSettings {
   shortcuts: Record<string, string>;
   /** Points needed to evolve into Raphael (settings.json croissance.objectif). */
   objectif: number;
+  /** settings.json app.animations: "reduit" keeps the work scene and the orb still. */
+  animations: "complet" | "reduit";
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -22,6 +24,7 @@ export const APP_DEFAULTS: AppSettings = {
   speaker: 30,
   shortcuts: { YouTube: "https://www.youtube.com", Discord: "app:Discord" },
   objectif: 100_000,
+  animations: "complet",
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -51,6 +54,7 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
     s.shortcuts = Object.fromEntries(Object.entries(a.raccourcis as Record<string, unknown>)
       .filter((e): e is [string, string] => typeof e[1] === "string" && VALID_TARGET.test(e[1])));
   }
+  if (a.animations === "complet" || a.animations === "reduit") s.animations = a.animations;
   const c = data.croissance ?? {};
   if (typeof c.objectif === "number" && c.objectif > 0) s.objectif = c.objectif;
   return s;
