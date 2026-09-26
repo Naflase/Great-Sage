@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MEMORISED, knowledgeLine, progressLine, skillLine } from "../growthLines.js";
-import { timeLine } from "../lines.js";
+import { labelled, timeLine } from "../lines.js";
 import { matchGrowthCommand } from "../memory.js";
 
 describe("matchGrowthCommand", () => {
@@ -36,6 +36,19 @@ describe("matchGrowthCommand", () => {
     "%s is not a growth command", (command) => {
       expect(matchGrowthCommand(command)).toBeNull();
     });
+});
+
+describe("labelled", () => {
+  it.each([
+    [{ jp: "告。成功しました。", fr: "3 tests corrigés." }, "Rapport : 3 tests corrigés."],
+    [{ jp: "解。二つです。", fr: "Il y en a deux." }, "Réponse : Il y en a deux."],
+    [{ jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" }, "Question : Pouvez-vous répéter ?"],
+    [{ jp: "了。解析を開始します。", fr: "Compris. Lancement de l'analyse." }, "Compris. Lancement de l'analyse."],
+    [{ jp: "告。x", fr: "Rapport : déjà là." }, "Rapport : déjà là."],
+    [{ jp: "Bonjour", fr: "Bonjour" }, "Bonjour"],
+  ])("%o → %s", (line, fr) => {
+    expect(labelled(line)).toEqual({ ...line, fr });
+  });
 });
 
 describe("time line", () => {

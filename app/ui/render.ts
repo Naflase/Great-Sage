@@ -68,6 +68,13 @@ export function render(doc: Document, v: View): void {
     return span;
   }));
 
+  // every report opens with a card, like the Sage's announcements: 告 → 報告 · RAPPORT, 解 → 解答 · RÉPONSE
+  const first = v.phase === "annonce" ? v.subtitle?.jp.slice(0, 2) : "";
+  const report = first === "告。" ? "rapport" : first === "解。" ? "reponse" : "";
+  root.dataset.report = report;
+  setText(doc, "report-jp", report === "reponse" ? "解答" : report ? "報告" : "");
+  setText(doc, "report-fr", report === "reponse" ? "RÉPONSE" : report ? "RAPPORT" : "");
+
   setText(doc, "sub-jp", v.subtitle?.jp ?? "");
   setText(doc, "sub-fr", v.subtitle?.fr ?? "");
   setText(doc, "warning", v.warning ?? "");

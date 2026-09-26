@@ -85,7 +85,7 @@ describe("Orchestrator", () => {
     t.task.emit({ type: "failed", reason: "Erreur : réseau" });
     await tick();
     expect(t.plays.every((p) => p.path === null && p.ms >= 2500)).toBe(true);
-    expect(t.views.at(-1)?.subtitle).toEqual({ jp: "告。失敗しました。", fr: "Erreur : réseau" });
+    expect(t.views.at(-1)?.subtitle).toEqual({ jp: "告。失敗しました。", fr: "Rapport : Erreur : réseau" });
     expect(t.views.at(-1)?.voiceOnline).toBe(false);
     t.orch.speechDone(t.plays.at(-1)!.id);
     expect(t.orch.phase).toBe("veille");
@@ -541,5 +541,16 @@ describe("time", () => {
     await tick();
     expect(t.spoken.at(-1)).toBe("告。現在、23時45分です。");
     expect(t.task.command).toBe("");
+  });
+});
+
+describe("Rapport", () => {
+  it("the announcement subtitle starts like the Sage speaks: 告 Rapport, 解 Réponse", async () => {
+    const t = setup();
+    t.hear({ wake: true, command: "analyse" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.views.at(-1)?.subtitle).toEqual({ jp: "解。二つです。", fr: "Réponse : Il y en a deux." });
   });
 });

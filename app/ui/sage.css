@@ -84,6 +84,34 @@ button { pointer-events: auto; }
 #yes { background: var(--cyan); color: var(--ink); }
 #no { background: #3a4760; color: #fff; }
 
+/* ---- 報告 · RAPPORT card: opens every report (original frame: corner brackets, glyph rulers, glitch-in) ---- */
+#report { --c: #7fe8dc; display: none; position: absolute; left: 50%; bottom: 190px; transform: translateX(-50%);
+  min-width: 260px; padding: 10px 34px 12px; text-align: center; background: rgba(6, 18, 30, .72);
+  background-image: linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)),
+    linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)),
+    linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c));
+  background-repeat: no-repeat;
+  background-size: 18px 2px, 2px 18px, 18px 2px, 2px 18px, 18px 2px, 2px 18px, 18px 2px, 2px 18px;
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  box-shadow: 0 0 34px rgba(80, 220, 210, .25); }
+#sage[data-phase="annonce"]:not([data-report=""]) #report { display: block; animation: report-in .75s steps(1, end) both, report-open .45s ease-out both; }
+#report .ruler { height: 4px; margin: 0 -14px; opacity: .6;
+  background: repeating-linear-gradient(90deg, var(--c) 0 2px, transparent 2px 7px, var(--c) 7px 8px, transparent 8px 16px); }
+#report-jp { display: block; margin-top: 6px; font: 800 44px "Hiragino Mincho ProN", serif; letter-spacing: 8px; color: #fff;
+  text-shadow: 0 0 14px var(--c); }
+#report-fr { display: block; margin-bottom: 6px; font: 700 13px Menlo, monospace; letter-spacing: 6px; color: var(--c); }
+@keyframes report-open { from { clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0 0 0 0); } }
+/* glitch: brief red / cyan split while the card appears */
+@keyframes report-in {
+  0% { filter: drop-shadow(-4px 0 #ff3b6b) drop-shadow(4px 0 #3bf0ff); }
+  20% { filter: drop-shadow(3px 0 #ff3b6b) drop-shadow(-3px 0 #3bf0ff); transform: translateX(calc(-50% + 3px)); }
+  40% { filter: drop-shadow(-2px 0 #ff3b6b) drop-shadow(2px 0 #3bf0ff); transform: translateX(calc(-50% - 2px)); }
+  60% { filter: none; transform: translateX(-50%); }
+  100% { filter: none; transform: translateX(-50%); }
+}
+#sage[data-theme="raphael"] #report { --c: #ffd27a; box-shadow: 0 0 34px rgba(230, 170, 50, .3); }
+#sage[data-result="failure"] #report { --c: #ff5a6e; box-shadow: 0 0 34px rgba(255, 60, 80, .35); }
+
 /* ---- subtitles and warnings ---- */
 #subtitle { position: absolute; left: 0; right: 0; bottom: 70px; text-align: center; text-shadow: 0 0 12px #000, 0 0 3px #000; }
 #sub-jp { font-size: 40px; font-weight: 800; }

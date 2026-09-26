@@ -6,7 +6,7 @@ import {
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   skillLine,
 } from "./growthLines.js";
-import { type Line, NEW_CONVERSATION, RELOAD, timeLine } from "./lines.js";
+import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
@@ -359,7 +359,7 @@ export class Orchestrator {
   }
 
   private async say(id: string, line: Line): Promise<void> {
-    this.subtitle = line;
+    this.subtitle = labelled(line);
     this.lastSayId = id;
     this.voice.setListening(false); // the Sage must not hear itself
     const spoken = await this.voice.speak(id, line.jp).catch(() => null);

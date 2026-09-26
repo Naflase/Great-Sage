@@ -99,6 +99,24 @@ describe("render", () => {
     expect($("sage").dataset.outcome).toBe("stopped");
   });
 
+  it("opens every report with a 報告 · RAPPORT card, and answers with 解答 · RÉPONSE", () => {
+    render(document, { ...base, phase: "annonce", subtitle: { jp: "告。成功しました。", fr: "Rapport : fait." } });
+    expect($("sage").dataset.report).toBe("rapport");
+    expect($("report-jp").textContent).toBe("報告");
+    expect($("report-fr").textContent).toBe("RAPPORT");
+    render(document, { ...base, phase: "annonce", subtitle: { jp: "解。二つです。", fr: "Réponse : deux." } });
+    expect($("sage").dataset.report).toBe("reponse");
+    expect($("report-jp").textContent).toBe("解答");
+    expect($("report-fr").textContent).toBe("RÉPONSE");
+  });
+
+  it("no card outside announcements, nor for a plain acknowledgement", () => {
+    render(document, { ...base, phase: "confirmation", subtitle: { jp: "問。よろしいですか？", fr: "Question : ok ?" } });
+    expect($("sage").dataset.report).toBe("");
+    render(document, { ...base, phase: "annonce", subtitle: { jp: "了。起動します。", fr: "Compris." } });
+    expect($("sage").dataset.report).toBe("");
+  });
+
   it("shows subtitles and warnings, and clears them", () => {
     render(document, { ...base, phase: "reflexion", subtitle: { jp: "了。", fr: "Compris." }, warning: "Attention" });
     expect($("sub-jp").textContent).toBe("了。");
