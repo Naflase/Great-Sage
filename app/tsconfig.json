@@ -1,12 +1,26 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ]
   },
-  "include": ["brain/**/*.ts"]
+  "include": [
+    "brain/**/*.ts",
+    "core/**/*.ts",
+    "ui/**/*.ts",
+    "electron/**/*.ts",
+    "electron/**/*.cts",
+    "e2e/**/*.ts"
+  ]
 }

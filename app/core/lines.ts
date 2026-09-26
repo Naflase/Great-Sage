@@ -1,0 +1,27 @@
+import type { TaskOutcome } from "../brain/events.js";
+import type { Mode } from "../brain/policy.js";
+import type { PendingConfirm } from "./types.js";
+
+export interface Line {
+  jp: string;
+  fr: string;
+}
+
+export const ackLine = (mode: Mode): Line =>
+  mode === "analyse"
+    ? { jp: "了。解析を開始します。", fr: "Compris. Lancement de l'analyse." }
+    : { jp: "了。実行を開始します。", fr: "Compris. Lancement de l'exécution." };
+
+export const confirmLine = (c: PendingConfirm): Line =>
+  c.kind === "continue"
+    ? { jp: "問。処理に時間がかかっています。続けますか？", fr: "La tâche est longue. Voulez-vous continuer ?" }
+    : { jp: "問。この操作を実行してもよろしいですか？", fr: `Confirmez-vous ? ${c.reason} — ${c.detail}` };
+
+export const REPEAT: Line = { jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" };
+
+/** `actions` = tool calls actually performed (not denied), announced after a stop (spec §5). */
+export function outcomeLine(o: TaskOutcome, actions: number): Line {
+  if (o.type === "done") return { jp: o.summary.jp, fr: o.summary.fr };
+  if (o.type === "failed") return { jp: "告。失敗しました。", fr: o.reason };
+  return { jp: "了。停止しました。", fr: actions ? `Arrêté. ${actions} action(s) déjà effectuée(s).` : "Arrêté. Aucune action effectuée." };
+}

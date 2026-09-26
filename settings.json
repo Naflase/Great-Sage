@@ -21,5 +21,10 @@
     "maxTurns": 40,
     "confirmTimeoutMs": 30000,
     "longTaskMs": 600000
+  },
+  "app": {
+    "hotkey": "CommandOrControl+Shift+Space",
+    "listenTimeoutMs": 8000,
+    "python": "runtime/rvc-venv/bin/python"
   }
 }

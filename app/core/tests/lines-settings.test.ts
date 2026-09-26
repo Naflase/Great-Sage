@@ -1,0 +1,81 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { ROOT, rootFrom } from "../../brain/settings.js";
+import { APP_DEFAULTS, loadAppSettings, saveConfirmation, voiceCredit } from "../appSettings.js";
+import { REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "app-"));
+const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
+
+describe("lines", () => {
+  it("acknowledges each mode in Japanese with a French subtitle", () => {
+    expect(ackLine("analyse")).toEqual({ jp: "了。解析を開始します。", fr: "Compris. Lancement de l'analyse." });
+    expect(ackLine("execution")).toEqual({ jp: "了。実行を開始します。", fr: "Compris. Lancement de l'exécution." });
+  });
+
+  it("asks confirmations with the reason and the action", () => {
+    expect(confirmLine({ id: "c1", kind: "action", detail: "Bash git push", reason: "opération git irréversible" }))
+      .toEqual({ jp: "問。この操作を実行してもよろしいですか？", fr: "Confirmez-vous ? opération git irréversible — Bash git push" });
+    expect(confirmLine({ id: "c2", kind: "continue", detail: "", reason: "" }).jp).toBe("問。処理に時間がかかっています。続けますか？");
+  });
+
+  it("announces outcomes", () => {
+    expect(outcomeLine({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0.1 }, 3))
+      .toEqual({ jp: "解。二つです。", fr: "Il y en a deux." });
+    expect(outcomeLine({ type: "failed", reason: "Erreur : réseau" }, 0)).toEqual({ jp: "告。失敗しました。", fr: "Erreur : réseau" });
+    expect(outcomeLine({ type: "stopped" }, 2)).toEqual({ jp: "了。停止しました。", fr: "Arrêté. 2 action(s) déjà effectuée(s)." });
+    expect(outcomeLine({ type: "stopped" }, 0).fr).toBe("Arrêté. Aucune action effectuée.");
+    expect(REPEAT).toEqual({ jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" });
+  });
+});
+
+describe("repo root", () => {
+  it("is found from sources and from the compiled dist/ folder", () => {
+    expect(rootFrom("/repo/app/brain")).toBe("/repo");
+    expect(rootFrom("/repo/app/dist/brain")).toBe("/repo");
+    expect(ROOT).toBe(resolve(import.meta.dirname, "../../.."));
+  });
+});
+
+describe("app settings", () => {
+  it("defaults", () => {
+    expect(loadAppSettings(join(tmp(), "absent.json"))).toEqual(APP_DEFAULTS);
+    expect(APP_DEFAULTS.hotkey).toBe("CommandOrControl+Shift+Space");
+    expect(APP_DEFAULTS.python).toBe(resolve(ROOT, "runtime/rvc-venv/bin/python"));
+  });
+
+  it("reads the app section and the voice service port/speaker", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
+      app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
+    expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
+      voicePort: 9000, speaker: 14 });
+  });
+
+  it("a malformed file falls back to defaults when reading", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, "{ pas du json");
+    expect(loadAppSettings(p)).toEqual(APP_DEFAULTS);
+  });
+
+  it("saveConfirmation only changes brain.confirmation", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ voice_service: { port: 8765 }, brain: { confirmation: "toujours", maxTurns: 40 } }));
+    saveConfirmation("risque", p);
+    expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ voice_service: { port: 8765 }, brain: { confirmation: "risque", maxTurns: 40 } });
+  });
+
+  it("saveConfirmation refuses to overwrite a malformed file", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, "{ pas du json");
+    expect(() => saveConfirmation("risque", p)).toThrow();
+    expect(readFileSync(p, "utf8")).toBe("{ pas du json");
+  });
+
+  it("names the VOICEVOX voice for the credit", () => {
+    expect(voiceCredit(30)).toBe("VOICEVOX:No.7");
+    expect(voiceCredit(999)).toBe("VOICEVOX:speaker 999");
+  });
+});

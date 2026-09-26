@@ -1,8 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+/** Repo root from this file's folder: app/brain in sources, app/dist/brain once compiled for Electron. */
+export function rootFrom(dir: string): string {
+  return resolve(dir, basename(dirname(dir)) === "dist" ? "../../.." : "../..");
+}
+
+export const ROOT = rootFrom(dirname(fileURLToPath(import.meta.url)));
 
 export type Confirmation = "toujours" | "risque";
 
