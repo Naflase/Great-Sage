@@ -58,3 +58,24 @@ describe("withTimeout", () => {
     expect(await withTimeout(sloppy, 1000)(REQ, signal())).toBe(false);
   });
 });
+
+import { toolTarget } from "../describe.js";
+
+describe("toolTarget", () => {
+  const P = "/Users/me/projet";
+  it.each([
+    ["Read", { file_path: `${P}/src/app.ts` }, "src/app.ts"],
+    ["Edit", { file_path: `${P}/package.json` }, "package.json"],
+    ["Write", { file_path: "/etc/hosts" }, "/etc/hosts"],
+    ["MultiEdit", { file_path: `${P}/a/b/c.ts` }, "a/b/c.ts"],
+    ["NotebookEdit", { notebook_path: `${P}/n.ipynb` }, "n.ipynb"],
+    ["WebFetch", { url: "https://developer.mozilla.org/fr/docs/Web" }, "developer.mozilla.org"],
+    ["WebSearch", { query: "  formatDate en TypeScript avec un fuseau horaire et des millisecondes  " }, "formatDate en TypeScript avec un fuseau…"],
+  ])("%s → %s", (tool, input, expected) => {
+    expect(toolTarget(tool, input as Record<string, unknown>, P)).toBe(expected);
+  });
+  it.each([["Bash", { command: "ls" }], ["Grep", { pattern: "x" }], ["Read", {}], ["WebFetch", { url: "pas une url" }], ["WebSearch", { query: " " }]])(
+    "%s %o has no target", (tool, input) => {
+      expect(toolTarget(tool, input as Record<string, unknown>, P)).toBeUndefined();
+    });
+});

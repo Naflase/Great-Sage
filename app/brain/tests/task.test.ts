@@ -47,7 +47,7 @@ describe("runTask", () => {
     expect(events).toEqual([
       { type: "mode", mode: "analyse" },
       { type: "tool", tool: "Glob", detail: "Glob **/*" },
-      { type: "tool", tool: "Read", detail: "Read package.json", file: `${P}/package.json` },
+      { type: "tool", tool: "Read", detail: "Read package.json", file: `${P}/package.json`, target: "package.json" },
       { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0.07 },
     ]);
     expect(outcome).toEqual(events.at(-1));

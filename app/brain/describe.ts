@@ -34,3 +34,28 @@ export function describeTool(tool: string, input: Record<string, unknown>, proje
       return tool;
   }
 }
+
+/** What the work scene places: a project-relative path, a web host or a short search query. */
+export function toolTarget(tool: string, input: Record<string, unknown>, projectDir: string): string | undefined {
+  switch (tool) {
+    case "Read":
+    case "Write":
+    case "Edit":
+    case "MultiEdit":
+      return shortPath(input.file_path, projectDir) || undefined;
+    case "NotebookEdit":
+      return shortPath(input.notebook_path, projectDir) || undefined;
+    case "WebFetch":
+      try {
+        return new URL(String(input.url ?? "")).host || undefined;
+      } catch {
+        return undefined;
+      }
+    case "WebSearch": {
+      const q = String(input.query ?? "").replace(/\s+/g, " ").trim();
+      return q ? (q.length > 40 ? q.slice(0, 39) + "…" : q) : undefined;
+    }
+    default:
+      return undefined;
+  }
+}

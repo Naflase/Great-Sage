@@ -13,7 +13,8 @@ export interface Summary {
 export type BrainEvent =
   | { type: "session"; apiKeySource: string; /** to continue this conversation later */ sessionId?: string }
   | { type: "mode"; mode: Mode }
-  | { type: "tool"; tool: string; detail: string; /** absolute path, for Read */ file?: string }
+  | { type: "tool"; tool: string; detail: string; /** absolute path, for Read */ file?: string;
+    /** what the scene shows: project-relative path, web host or search query */ target?: string }
   | { type: "denied"; tool: string; detail: string; reason: string }
   | { type: "confirm"; id: string; kind: "action" | "continue"; tool: string; detail: string; reason: string }
   | { type: "confirmed"; id: string; ok: boolean }

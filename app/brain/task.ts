@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { type CanUseTool, type SDKResultMessage, query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, withTimeout } from "./confirm.js";
-import { describeTool } from "./describe.js";
+import { describeTool, toolTarget } from "./describe.js";
 import type { BrainEvent, Summary, TaskOutcome } from "./events.js";
 import { EXECUTION_TOOLS, type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
 import { sageInstructions } from "./prompt.js";
@@ -148,8 +148,9 @@ export function runTask(o: RunTaskOptions): TaskHandle {
               const input = block.input as Record<string, unknown>;
               const file = block.name === "Read" && typeof input.file_path === "string"
                 ? resolve(o.settings.projectDir, input.file_path) : undefined;
+              const target = toolTarget(block.name, input, o.settings.projectDir);
               emit({ type: "tool", tool: block.name, detail: describeTool(block.name, input, o.settings.projectDir),
-                ...(file ? { file } : {}) });
+                ...(file ? { file } : {}), ...(target ? { target } : {}) });
             }
           }
         } else if (m.type === "system" && m.subtype === "init") {
