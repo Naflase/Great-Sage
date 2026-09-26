@@ -15,6 +15,20 @@ describe("render", () => {
     document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
   });
 
+  it("draws the miniature of the current theme, once per theme", () => {
+    render(document, base);
+    const mini = $("mini");
+    expect(mini.dataset.theme).toBe("sage");
+    expect(mini.querySelector("svg")).not.toBeNull();
+    const first = mini.firstElementChild;
+    render(document, { ...base, phase: "ecoute" });
+    expect(mini.firstElementChild).toBe(first); // not rebuilt on every view
+    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, skills: [], preferences: [], journal: [] } as View["growth"] });
+    expect(mini.dataset.theme).toBe("raphael");
+    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, skills: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
+    expect(mini.dataset.still).toBe("on");
+  });
+
   it("reflects phase, mode and voice status on the root", () => {
     render(document, { ...base, phase: "travail", mode: "execution", voiceOnline: false });
     expect($("sage").dataset).toMatchObject({ phase: "travail", mode: "execution", voice: "off", confirm: "off" });

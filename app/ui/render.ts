@@ -1,4 +1,5 @@
 import type { View } from "../core/types.js";
+import { miniSvg } from "./mini.js";
 
 const RESULT_TITLES = {
   analyse: ["解析完了。", "Analysis complete."],
@@ -82,6 +83,14 @@ export function render(doc: Document, v: View): void {
   const g = v.growth;
   root.dataset.theme = g?.evolved ? "raphael" : "sage";
   root.dataset.stage = String(g?.stage ?? 0);
+  const mini = doc.getElementById("mini");
+  const theme = g?.evolved ? "raphael" : "sage";
+  const still = v.animations === "reduit" ? "on" : "off";
+  if (mini && (mini.dataset.theme !== theme || mini.dataset.still !== still)) {
+    mini.innerHTML = miniSvg(theme, still === "on"); // static markup built by the app, never user text
+    mini.dataset.theme = theme;
+    mini.dataset.still = still;
+  }
   root.dataset.celebration = v.celebration?.kind ?? "";
   setText(doc, "speaker", g?.evolved ? "智慧之王 · RAPHAEL" : "大賢者 · GREAT SAGE");
   const [jp, fr] = v.celebration?.kind === "skill" ? v.celebration.nom.split(" · ") : ["", ""];

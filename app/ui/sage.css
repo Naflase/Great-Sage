@@ -26,9 +26,23 @@ button { pointer-events: auto; }
 /* ---- form A: mini core, always present ---- */
 #mini { right: 28px; bottom: 28px; width: 120px; height: 120px; perspective: 600px; opacity: .85; transition: opacity .3s, transform .3s; }
 #sage[data-phase="ecoute"] #mini { opacity: 1; transform: scale(1.25); }
-#sage[data-phase="ecoute"] #mini .halo { animation: pulse .8s ease-in-out infinite; }
-#sage[data-voice="off"] #mini::after, #sage[data-mic="off"] #mini::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 3px;
-  background: #ff6b7d; transform: rotate(-35deg); }
+#mini svg { width: 100%; height: 100%; overflow: visible; }
+#mini .spin { transform-origin: 60px 60px; animation: mini-spin var(--t, 20s) linear infinite; }
+#mini .rev { animation-direction: reverse; }
+#mini .breathe { transform-origin: 60px 60px; animation: mini-breathe 3.2s ease-in-out infinite; }
+#mini .ripple { display: none; transform-origin: 60px 60px; }
+#sage[data-phase="ecoute"] #mini .spin { animation-duration: calc(var(--t, 20s) / 4); }
+#sage[data-phase="ecoute"] #mini .breathe { animation-duration: .9s; }
+#sage[data-phase="ecoute"] #mini .ripple { display: block; animation: mini-ripple 1.6s ease-out infinite; }
+#sage[data-phase="ecoute"] #mini .ripple.late { animation-delay: .8s; }
+#sage[data-voice="off"] #mini svg, #sage[data-mic="off"] #mini svg { filter: grayscale(.85) brightness(.75); opacity: .8; }
+#sage[data-voice="off"] #mini::after, #sage[data-mic="off"] #mini::after { content: ""; position: absolute; left: 12%; right: 12%; top: 50%; height: 3px;
+  background: #ff5a6e; transform: rotate(-35deg); border-radius: 2px; box-shadow: 0 0 6px #ff5a6e; }
+#mini[data-still="on"] * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { #mini * { animation: none !important; } }
+@keyframes mini-spin { to { transform: rotate(360deg); } }
+@keyframes mini-breathe { 50% { transform: scale(1.08); opacity: .85; } }
+@keyframes mini-ripple { 0% { transform: scale(.45); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
 #sage[data-phase="reflexion"] #mini, #sage[data-phase="annonce"] #mini { opacity: 0; }
 /* quick command ("lance YouTube"): only the mini core and the subtitle, no full-screen stage */
 #sage[data-phase="annonce"][data-outcome="none"] #mini { opacity: 1; }
