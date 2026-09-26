@@ -21,6 +21,24 @@ export interface Palette {
   feather: string;
 }
 
+/** A failed announcement: the same structures, all in red (the failure stays red after the evolution too). */
+export const FAILURE_TINT: Partial<Palette> = {
+  veil: "rgba(14, 3, 5, 0.86)",
+  clouds: [["rgba(200, 30, 50, 0.45)", 0.45, 0.5, 0.4], ["rgba(120, 10, 30, 0.45)", 0.3, 0.7, 0.3]],
+  rays: ["#ffffff", "#ff8a95", "#ff5a6e"],
+  rings: ["#ff5a6e", "#ff8a95"],
+  frame: "#ff5a6e",
+  deep: "#4a0d14",
+  tiles: ["#ff5a6e", "#ff8a95"],
+  core: ["#ffffff", "#ffe0e3", "rgba(255, 90, 110, 0.75)", "rgba(255, 40, 60, 0)"],
+  node: "#ffd6da",
+  wave: "#ffb3ba",
+  feather: "#ff8a95",
+};
+
+export const paletteOf = (theme: Theme, failure = false): Palette =>
+  failure ? { ...PALETTES[theme], ...FAILURE_TINT } : PALETTES[theme];
+
 export const PALETTES: Record<Theme, Palette> = {
   sage: {
     veil: "rgba(2, 8, 14, 0.82)",

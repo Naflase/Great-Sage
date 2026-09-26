@@ -35,6 +35,7 @@ describe.skipIf(!process.env.RUN_E2E)("growth (fake mode)", () => {
     const file = growthFile({});
     const { app, page } = await launch(file, 10);
     await page.waitForSelector('#sage[data-celebration="evolution"]', { timeout: 20_000 });
+    await page.waitForTimeout(1500); // middle of the sequence: the white flash between the two worlds
     await page.screenshot({ path: join(OUT, "6-evolution.png") });
     await page.waitForSelector('#sage[data-phase="veille"][data-theme="raphael"]', { timeout: 20_000 });
     await page.screenshot({ path: join(OUT, "7-raphael-veille.png") });

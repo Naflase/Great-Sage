@@ -52,6 +52,9 @@ button { pointer-events: auto; }
 /* quick command ("lance YouTube"): only the mini core and the subtitle, no full-screen stage */
 #sage[data-phase="annonce"][data-outcome="none"] #mini { opacity: 1; }
 #sage[data-phase="annonce"][data-outcome="none"] #stage { opacity: 0; }
+/* with the canvas scene, the old crystal, nebula and evolution rings give way to it (kept as the fallback) */
+#sage[data-scene="on"] #big, #sage[data-scene="on"] #stage .nebula,
+#sage[data-scene="on"] #evolution .gold-ring, #sage[data-scene="on"] #evolution .diamond { display: none; }
 
 /* ---- form B: the Sage's stage (thinking, announcement) ---- */
 #stage { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }
@@ -134,6 +137,8 @@ button { pointer-events: auto; }
   60% { filter: none; transform: translateX(-50%); }
   100% { filter: none; transform: translateX(-50%); }
 }
+/* the evolution has its own title card (智慧之王 · RAPHAEL): no report card over it */
+#sage[data-celebration="evolution"] #report { display: none !important; }
 #sage[data-theme="raphael"] #report { --c: #ffd27a; box-shadow: 0 0 34px rgba(230, 170, 50, .3); }
 #sage[data-result="failure"] #report { --c: #ff5a6e; box-shadow: 0 0 34px rgba(255, 60, 80, .35); }
 

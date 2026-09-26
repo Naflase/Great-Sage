@@ -9,12 +9,12 @@ const OUT = join(import.meta.dirname, "out");
 
 // Fake mode (no voice, no Claude). `npm run build` first.
 describe.skipIf(!process.env.RUN_E2E)("work scene (fake mode)", () => {
-  async function launch(evolved: boolean) {
+  async function launch(evolved: boolean, demo = "analyse ce projet") {
     mkdirSync(OUT, { recursive: true });
     const growth = join(mkdtempSync(join(tmpdir(), "sage-scene-")), "croissance.json");
     writeFileSync(growth, JSON.stringify({ version: 1, points: evolved ? 100_000 : 0, evolution: evolved ? "2026-09-27T00:00:00.000Z" : null }));
     const app = await electron.launch({ args: [APP, `--user-data-dir=${mkdtempSync(join(tmpdir(), "sage-e2e-"))}`],
-      env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: "analyse ce projet", SAGE_GROWTH_FILE: growth } });
+      env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: demo, SAGE_GROWTH_FILE: growth } });
     return { app, page: await app.firstWindow() };
   }
 
@@ -30,9 +30,21 @@ describe.skipIf(!process.env.RUN_E2E)("work scene (fake mode)", () => {
       const frameMs = Number(raw);
       console.log(`[scene] ${name}: ${frameMs} ms par image`);
       expect(frameMs).toBeLessThan(16);
+      await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
+      await page.waitForTimeout(900); // settled behind the announcement
+      expect(await page.getAttribute("#sage", "data-anim")).toBe("on");
+      await page.screenshot({ path: join(OUT, `annonce-${name}.png`) });
       await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 20_000 });
       expect(await page.getAttribute("#sage", "data-anim")).toBe("off");
       await app.close();
     }, 60_000);
   }
+
+  it("a failed task is announced over a red scene", async () => {
+    const { app, page } = await launch(false, "vérifie que le projet échoue");
+    await page.waitForSelector('#sage[data-phase="annonce"][data-result="failure"]', { timeout: 20_000 });
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: join(OUT, "annonce-echec.png") });
+    await app.close();
+  }, 60_000);
 });

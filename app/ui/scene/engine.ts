@@ -3,7 +3,17 @@ import type { Phase, View } from "../../core/types.js";
 import { CanvasDrawer, type Drawer, type Frame, browserSurface } from "./draw.js";
 import type { Theme } from "./geometry.js";
 
-export interface SceneView { phase: Phase; theme: Theme; scene: Scene; reduced: boolean }
+export interface SceneView {
+  phase: Phase;
+  theme: Theme;
+  scene: Scene;
+  reduced: boolean;
+  /** The announcement of a task or a celebration: the scene settles behind it (not for quick commands). */
+  announce?: boolean;
+  failure?: boolean;
+  /** The evolution celebration: Great Sage dissolves into Raphael. */
+  evolution?: boolean;
+}
 
 export interface EngineDeps {
   drawer: Drawer;
@@ -14,15 +24,22 @@ export interface EngineDeps {
 }
 
 export const FADE_MS = 600;
+/** Shorter than the evolution phrase, so the sequence ends before the announcement does. */
+export const EVOLUTION_MS = 3000;
 export const CONFIRM_ALPHA = 0.35;
 const LOOPING = new Set<Phase>(["reflexion", "travail"]);
 
 export function sceneViewOf(view: View, prefersReduced: boolean): SceneView {
+  const o = view.outcome;
+  const announcing = view.phase === "annonce";
   return {
     phase: view.phase,
     theme: view.growth?.evolved ? "raphael" : "sage",
     scene: view.scene ?? EMPTY_SCENE,
     reduced: prefersReduced || view.animations === "reduit",
+    announce: announcing && (o !== null || view.celebration !== null),
+    failure: announcing && (o?.type === "failed" || (o?.type === "done" && o.summary.status === "failure")),
+    evolution: announcing && view.celebration?.kind === "evolution",
   };
 }
 
@@ -33,6 +50,7 @@ export class SceneEngine {
   private readonly started: number;
   private frozen = 0;
   private fadeFrom: number | null = null;
+  private evolutionFrom: number | null = null;
   private avg = 0;
   private readonly effectStart = new Map<number, number>();
   private readonly raf: (cb: () => void) => number;
@@ -57,13 +75,17 @@ export class SceneEngine {
 
   update(v: SceneView): void {
     const before = this.view?.phase;
+    const wasEvolving = this.view?.evolution === true;
     this.view = v;
     const t = this.clock();
     const ids = new Set(v.scene.effects.map((e) => e.id));
     for (const id of ids) if (!this.effectStart.has(id)) this.effectStart.set(id, t);
     for (const id of this.effectStart.keys()) if (!ids.has(id)) this.effectStart.delete(id);
+    // settling from the work view into the announcement (a celebration from rest appears already settled)
     if (v.phase === "annonce" && before && before !== "annonce" && (LOOPING.has(before) || before === "confirmation")) this.fadeFrom = this.now();
     if (v.phase !== "annonce") this.fadeFrom = null;
+    if (v.evolution && !wasEvolving) this.evolutionFrom = this.now();
+    if (!v.evolution) this.evolutionFrom = null;
     this.schedule();
   }
 
@@ -73,16 +95,22 @@ export class SceneEngine {
     return this.frozen;
   }
 
-  private fading(): number | null {
-    if (this.fadeFrom === null) return null;
-    const p = (this.now() - this.fadeFrom) / FADE_MS;
-    return p < 1 ? p : null;
+  /** 0 = work view … 1 = settled behind the announcement. */
+  private settled(): number {
+    if (this.view?.reduced || this.fadeFrom === null) return 1;
+    return Math.min(1, (this.now() - this.fadeFrom) / FADE_MS);
+  }
+
+  private evolution(): number | undefined {
+    if (this.evolutionFrom === null) return undefined;
+    if (this.view?.reduced) return 1;
+    return Math.min(1, (this.now() - this.evolutionFrom) / EVOLUTION_MS);
   }
 
   private shouldLoop(): boolean {
     const v = this.view;
     if (!v || v.reduced) return false;
-    return LOOPING.has(v.phase) || (v.phase === "annonce" && this.fading() !== null);
+    return LOOPING.has(v.phase) || (v.phase === "annonce" && v.announce === true);
   }
 
   private schedule(): void {
@@ -108,15 +136,13 @@ export class SceneEngine {
   private paint(): void {
     const v = this.view;
     if (!v) return;
-    let alpha = 0, scale = 1;
+    let alpha = 0, announce = 0;
     if (LOOPING.has(v.phase)) alpha = 1;
     else if (v.phase === "confirmation") alpha = CONFIRM_ALPHA;
-    else if (v.phase === "annonce") {
-      const p = this.fading();
-      if (p !== null) { alpha = 1 - p; scale = 1 - 0.3 * p; }
-    }
+    else if (v.phase === "annonce" && v.announce) { alpha = 1; announce = this.settled(); }
     const t = v.reduced ? 0 : this.clock();
-    const frame: Frame = { t, theme: v.theme, scene: v.scene, alpha, scale, effectStart: this.effectStart, reduced: v.reduced };
+    const frame: Frame = { t, theme: v.theme, scene: v.scene, alpha, scale: 1, effectStart: this.effectStart, reduced: v.reduced,
+      announce, failure: v.failure === true, evolution: this.evolution() };
     this.deps.drawer.draw(frame);
   }
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { EMPTY_SCENE, sceneAdd } from "../../core/scene.js";
 import type { View } from "../../core/types.js";
 import type { Frame } from "../scene/draw.js";
-import { CONFIRM_ALPHA, FADE_MS, SceneEngine, mountScene, sceneViewOf } from "../scene/engine.js";
+import { CONFIRM_ALPHA, EVOLUTION_MS, FADE_MS, SceneEngine, mountScene, sceneViewOf } from "../scene/engine.js";
 
 function setup() {
   const frames: Frame[] = [];
@@ -54,20 +54,65 @@ describe("SceneEngine", () => {
     expect(t.frames.at(-1)!.t).toBe(dim.t); // frozen
   });
 
-  it("shrinks and fades for the announcement, then stops", () => {
+  it("the announcement keeps the scene, settling it in 0.6 s and turning until rest", () => {
     const t = setup();
     t.engine.update(v("travail"));
     t.step();
-    t.engine.update(v("annonce"));
+    t.engine.update(v("annonce", { announce: true }));
     t.step(FADE_MS / 2);
     const mid = t.frames.at(-1)!;
-    expect(mid.alpha).toBeGreaterThan(0);
-    expect(mid.alpha).toBeLessThan(1);
-    expect(mid.scale).toBeLessThan(1);
+    expect(mid.alpha).toBe(1);
+    expect(mid.announce).toBeCloseTo(0.5, 1);
     t.step(FADE_MS);
     t.step(16);
+    expect(t.frames.at(-1)!.announce).toBe(1);
+    expect(t.engine.running).toBe(true); // rays keep turning while the Sage speaks
+    t.engine.update(v("veille"));
     expect(t.engine.running).toBe(false);
     expect(t.frames.at(-1)!.alpha).toBe(0);
+  });
+
+  it("a quick command's announcement shows no scene", () => {
+    const t = setup();
+    t.engine.update(v("annonce"));
+    expect(t.engine.running).toBe(false);
+    expect(t.frames.at(-1)!.alpha).toBe(0);
+  });
+
+  it("a celebration shown from rest appears already settled", () => {
+    const t = setup();
+    t.engine.update(v("annonce", { announce: true }));
+    t.step();
+    expect(t.frames.at(-1)!.announce).toBe(1);
+  });
+
+  it("passes a failure on, so the scene turns red", () => {
+    const t = setup();
+    t.engine.update(v("travail"));
+    t.engine.update(v("annonce", { announce: true, failure: true }));
+    t.step();
+    expect(t.frames.at(-1)!.failure).toBe(true);
+  });
+
+  it("plays the evolution once, over 4 s, then stays settled", () => {
+    const t = setup();
+    t.engine.update(v("annonce", { announce: true, evolution: true, theme: "raphael" }));
+    t.step(EVOLUTION_MS / 2);
+    expect(t.frames.at(-1)!.evolution).toBeCloseTo(0.5, 1);
+    t.engine.update(v("annonce", { announce: true, evolution: true, theme: "raphael" })); // same celebration: no restart
+    t.step(EVOLUTION_MS);
+    expect(t.frames.at(-1)!.evolution).toBe(1);
+    t.engine.update(v("veille"));
+    t.engine.update(v("travail", { theme: "raphael" }));
+    t.step();
+    expect(t.frames.at(-1)!.evolution).toBeUndefined();
+  });
+
+  it("reduced motion shows the settled announcement and the end of the evolution, still", () => {
+    const t = setup();
+    t.engine.update(v("annonce", { announce: true, evolution: true, reduced: true }));
+    expect(t.pending()).toBe(0);
+    expect(t.frames.at(-1)).toMatchObject({ alpha: 1, announce: 1, evolution: 1 });
   });
 
   it("a resize at rest resizes the drawer and repaints once", () => {
@@ -116,10 +161,24 @@ describe("sceneViewOf", () => {
   const base = { phase: "travail", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
     voiceOnline: true, micOnline: true, celebration: null, growth: null } as View;
   it("uses Raphael once evolved, and reduces motion by setting or by macOS", () => {
-    expect(sceneViewOf(base, false)).toEqual({ phase: "travail", theme: "sage", scene: EMPTY_SCENE, reduced: false });
+    expect(sceneViewOf(base, false)).toEqual({ phase: "travail", theme: "sage", scene: EMPTY_SCENE, reduced: false,
+      announce: false, failure: false, evolution: false });
     expect(sceneViewOf({ ...base, growth: { evolved: true } as View["growth"] }, false).theme).toBe("raphael");
     expect(sceneViewOf({ ...base, animations: "reduit" }, false).reduced).toBe(true);
     expect(sceneViewOf(base, true).reduced).toBe(true);
+  });
+
+  it("shows the scene behind task and celebration announcements, not behind quick commands", () => {
+    const annonce = { ...base, phase: "annonce" as const };
+    expect(sceneViewOf(annonce, false).announce).toBe(false); // "lance YouTube"
+    const done = { ...annonce, outcome: { type: "done", mode: "analyse", summary: { status: "success", jp: "", fr: "", chips: [] }, estimatedCostUsd: 0 } } as View;
+    expect(sceneViewOf(done, false)).toMatchObject({ announce: true, failure: false });
+    const partial = { ...done, outcome: { ...done.outcome, summary: { status: "failure", jp: "", fr: "", chips: [] } } } as View;
+    expect(sceneViewOf(partial, false).failure).toBe(true);
+    expect(sceneViewOf({ ...annonce, outcome: { type: "failed", reason: "x" } }, false).failure).toBe(true);
+    expect(sceneViewOf({ ...annonce, celebration: { kind: "skill", nom: "x" } }, false).announce).toBe(true);
+    expect(sceneViewOf({ ...annonce, celebration: { kind: "evolution" } }, false)).toMatchObject({ announce: true, evolution: true });
+    expect(sceneViewOf({ ...base, outcome: { type: "failed", reason: "x" } }, false).announce).toBe(false); // not while working
   });
 });
 

@@ -13,7 +13,7 @@ function fakeSurface(log: string[][] = []): Surface {
       if (prop.startsWith("create")) return () => gradient;
       return (...args: unknown[]) => { log.push([prop, ...args.map(String)]); };
     },
-    set(target, prop: string, value) { target[prop] = value; if (prop === "textAlign") log.push(["textAlign", String(value)]); return true; },
+    set(target, prop: string, value) { target[prop] = value; if (prop === "textAlign" || prop === "strokeStyle" || prop === "fillStyle") log.push([prop, String(value)]); return true; },
   });
   return { canvas: { width: 0, height: 0 }, ctx: ctx as unknown as CanvasRenderingContext2D };
 }
@@ -91,6 +91,37 @@ describe("CanvasDrawer", () => {
     const x = Number(log[i][2]);
     const end = align === "right" ? x : x + "developer.mozilla.org".length * 10;
     expect(end).toBeLessThanOrEqual(1512 - PANEL_SPACE);
+  });
+
+  it("a failed announcement turns the scene red", () => {
+    for (const theme of ["sage", "raphael"] as const) {
+      const log: string[][] = [];
+      const d = new CanvasDrawer(fakeSurface(log), () => null);
+      d.resize(1440, 900, 1);
+      d.draw(frame({ theme, announce: 1, failure: true }));
+      const strokes = log.filter((l) => l[0] === "strokeStyle").map((l) => l[1]);
+      expect(strokes).toContain("#ff5a6e");
+      expect(strokes).not.toContain(theme === "sage" ? "#6ff5e8" : "#ffc94a");
+    }
+  });
+
+  it("the announcement fades the files away", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1440, 900, 1);
+    d.draw(frame({ announce: 1, scene: sceneAdd(EMPTY_SCENE, { tool: "Read", detail: "Read a.ts", target: "a.ts" }) }));
+    expect(log.some((l) => l[0] === "fillText" && l[1] === "a.ts")).toBe(false);
+  });
+
+  it("mid-evolution draws both worlds and a white flash", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1440, 900, 1);
+    d.draw(frame({ theme: "raphael", announce: 1, evolution: 0.5 }));
+    const strokes = log.filter((l) => l[0] === "strokeStyle").map((l) => l[1]);
+    expect(strokes).toContain("#6ff5e8"); // Great Sage gyroscope, dissolving
+    expect(log.some((l) => l[0] === "fillText" && l[1] === "叡")).toBe(true); // Raphael's plates, appearing
+    expect(log.some((l) => l[0] === "fillStyle" && l[1] === "#ffffff")).toBe(true); // flash
   });
 
   it("uses our own words and plates", () => {

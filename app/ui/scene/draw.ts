@@ -1,6 +1,6 @@
 import type { Scene, SceneItem } from "../../core/scene.js";
 import { type Layout, PANEL_SPACE, RADII, TILT, type Theme, fadeOf, itemPosition, layout, mulberry32 } from "./geometry.js";
-import { PALETTES, type Palette } from "./themes.js";
+import { type Palette, paletteOf } from "./themes.js";
 
 export interface Frame {
   /** Seconds since the engine started (frozen during a confirmation). */
@@ -14,6 +14,12 @@ export interface Frame {
   effectStart: ReadonlyMap<number, number>;
   /** Reduced motion: time stands still, so only the latest file shows its name. */
   reduced?: boolean;
+  /** 0 = work view … 1 = settled behind the announcement (files gone, core lower and centred). */
+  announce?: number;
+  /** The announcement of a failure: everything turns red. */
+  failure?: boolean;
+  /** 0 … 1 through the evolution: the Great Sage dissolves in a white flash into Raphael. */
+  evolution?: number;
 }
 
 export interface Surface { canvas: { width: number; height: number }; ctx: CanvasRenderingContext2D }
@@ -46,7 +52,8 @@ function poly(n: number, r: number, rot: number, sy = 1): Array<[number, number]
 export class CanvasDrawer implements Drawer {
   private L: Layout = layout(1, 1);
   private dpr = 1;
-  private sprites: Sprites | null = null;
+  /** Per theme and tint ("sage", "raphael:failure"…), for the current size. */
+  private sprites = new Map<string, Sprites>();
   private readonly rays: Ray[];
   private readonly tiles: Tile[];
   private readonly feathers: Feather[];
@@ -71,7 +78,7 @@ export class CanvasDrawer implements Drawer {
     this.target.canvas.height = Math.round(h * dpr);
     this.dpr = dpr;
     this.L = layout(w, h);
-    this.sprites = null; // recomputed for the new size
+    this.sprites.clear(); // recomputed for the new size
   }
 
   draw(f: Frame): void {
@@ -79,28 +86,74 @@ export class CanvasDrawer implements Drawer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.L.w, this.L.h);
     if (f.alpha <= 0) return;
-    const P = PALETTES[f.theme];
-    const sp = this.ensure(f.theme, P);
-    const { cx, cy } = this.L;
+    const failure = f.failure === true && f.evolution === undefined;
+    const P = paletteOf(f.theme, failure);
+    const sp = this.ensure(f.theme, failure);
+    const { cx, cy, w, h } = this.L;
+    const a = f.announce ?? 0;
     ctx.save();
     ctx.globalAlpha = f.alpha;
-    if (sp.veil) ctx.drawImage(sp.veil.canvas as CanvasImageSource, 0, 0, this.L.w, this.L.h);
-    else { ctx.fillStyle = P.veil; ctx.fillRect(0, 0, this.L.w, this.L.h); }
-    ctx.translate(cx, cy);
-    ctx.scale(f.scale, f.scale);
+    if (sp.veil) ctx.drawImage(sp.veil.canvas as CanvasImageSource, 0, 0, w, h);
+    else { ctx.fillStyle = P.veil; ctx.fillRect(0, 0, w, h); }
+    // behind the announcement the core moves to the centre of the screen, a little lower and smaller
+    const k = f.scale * (1 - 0.25 * a);
+    ctx.translate(cx + (w / 2 - cx) * a, cy + h * 0.1 * a);
+    ctx.scale(k, k);
     ctx.translate(-cx, -cy);
-    this.drawRays(ctx, f.t, P);
-    if (f.theme === "sage") this.drawSage(ctx, f.t, P, sp);
-    else this.drawRaphael(ctx, f.t, P, sp);
-    this.drawEffects(ctx, f, P);
-    this.drawItems(ctx, f, P);
+    if (f.evolution === undefined) {
+      this.drawRays(ctx, f.t, P);
+      if (f.theme === "sage") this.drawSage(ctx, f.t, P, sp);
+      else this.drawRaphael(ctx, f.t, P, sp);
+    } else {
+      this.drawEvolution(ctx, f.t, f.evolution);
+    }
+    if (a < 1) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - a; // the files fade away as the announcement takes over
+      this.drawEffects(ctx, f, P);
+      this.drawItems(ctx, f, P);
+      ctx.restore();
+    }
     ctx.restore();
+    const flash = f.evolution === undefined ? 0 : Math.max(0, 1 - Math.abs(f.evolution - 0.5) / 0.12);
+    if (flash > 0) {
+      ctx.save();
+      ctx.globalAlpha = flash * 0.85 * f.alpha;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+  }
+
+  /** Great Sage spins up, its rings widen and dissolve in a white flash; Raphael's diamond grows from the centre. */
+  private drawEvolution(ctx: CanvasRenderingContext2D, t: number, e: number): void {
+    const clamp = (x: number) => Math.min(1, Math.max(0, x));
+    const sageA = e < 0.35 ? 1 : 1 - clamp((e - 0.35) / 0.2);
+    const sageK = e < 0.35 ? 1 : 1 + (e - 0.35) * 4;
+    const rapA = clamp((e - 0.45) / 0.3);
+    const rapK = 0.2 + 0.8 * clamp((e - 0.45) / 0.4);
+    const spin = t * (1 + 3 * clamp(e / 0.35));
+    const { cx, cy } = this.L;
+    const layer = (alpha: number, k: number, draw: () => void) => {
+      if (alpha <= 0) return;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-cx, -cy);
+      draw();
+      ctx.restore();
+    };
+    const sage = paletteOf("sage"), raphael = paletteOf("raphael");
+    layer(sageA, sageK, () => { this.drawRays(ctx, spin, sage); this.drawSage(ctx, spin, sage, this.ensure("sage", false)); });
+    layer(rapA, rapK, () => { this.drawRays(ctx, t, raphael); this.drawRaphael(ctx, t, raphael, this.ensure("raphael", false)); });
   }
 
   // ---- sprites (drawn once per theme and size) ----
 
-  private ensure(theme: Theme, P: Palette): Sprites {
-    if (this.sprites?.theme === theme) return this.sprites;
+  private ensure(theme: Theme, failure: boolean): Sprites {
+    const key = `${theme}${failure ? ":failure" : ""}`;
+    const cached = this.sprites.get(key);
+    if (cached) return cached;
+    const P = paletteOf(theme, failure);
     const { w, h, s } = this.L;
     const veil = this.make(w, h);
     if (veil) {
@@ -130,8 +183,9 @@ export class CanvasDrawer implements Drawer {
       ? [[455, 46, P.rings[0], 0.75], [395, 34, P.rings[1], 0.45], [330, 22, P.rings[0], 0.6]].map(([r, size, color, alpha]) =>
         this.band(Number(r) * s, Number(size) * s, String(color), Number(alpha)))
       : [];
-    this.sprites = { theme, veil, core, bands };
-    return this.sprites;
+    const made: Sprites = { theme, veil, core, bands };
+    this.sprites.set(key, made);
+    return made;
   }
 
   /** A ring of calligraphy (our own Latin words), outlined with a soft glow. */

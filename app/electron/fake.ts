@@ -64,7 +64,9 @@ export const fakeBrain: BrainPort = {
       await wait(1200);
       emit({
         type: "done", mode: execution ? "execution" : "analyse", estimatedCostUsd: 0,
-        summary: execution
+        summary: /échoue/i.test(command)
+          ? { status: "failure", jp: "告。失敗しました。", fr: "Le projet ne compile pas : 2 erreurs de type.", chips: ["2 erreurs"] }
+          : execution
           ? { status: "success", jp: "告。成功しました。テストを三件修正しました。", fr: "3 tests corrigés, 14/14 réussis.", chips: ["3 tests", "14/14 ✓"] }
           : { status: "success", jp: "解。ファイルは四十二件です。", fr: "Le projet contient 42 fichiers.", chips: ["42 fichiers", "0 modification"] },
       });
