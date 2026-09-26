@@ -80,7 +80,7 @@ Toujours précédé de : « Ce sont des informations pour mieux travailler — j
 
 ## 6. Habitudes (observation locale)
 
-- À chaque commande vocale traitée (commande rapide, tâche, phrase de croissance), l'application enregistre une **clé** normalisée (application/site ouvert, ou commande de tâche réduite à ses mots significatifs) avec la date.
+- À chaque commande vocale traitée (commande rapide, tâche ; les phrases de croissance et de mémoire ne sont pas des habitudes), l'application enregistre une **clé** normalisée (application/site ouvert, ou commande de tâche réduite à ses mots significatifs) avec la date.
 - Seules les dates des **14 derniers jours** sont gardées ; 200 clés au plus.
 - Une clé est une **habitude** si elle apparaît ≥ 3 fois en 14 jours. Son libellé décrit le moment dominant : « Discord · le matin · en semaine », « « lance les tests » · l'après-midi ».
 - Rien n'est proposé ni déclenché.
