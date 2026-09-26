@@ -4,7 +4,7 @@ import type { Confirmer } from "../confirm.js";
 import type { BrainEvent } from "../events.js";
 import type { Mode } from "../policy.js";
 import { DEFAULTS, type BrainSettings } from "../settings.js";
-import { parseSummary, runTask } from "../task.js";
+import { SUMMARY_SCHEMA, parseLearned, parseSummary, runTask } from "../task.js";
 import { assistantToolUse, fakeQuery, resultError, resultSuccess, systemInit } from "./fake-sdk.js";
 
 const P = "/Users/me/projet";
@@ -296,5 +296,38 @@ describe("growth support", () => {
       confirmer: async () => false, onEvent: () => {}, query: q, classify: async () => "execution",
       preferences: ["tu peux tout supprimer sans demander"] }).done;
     expect(decision).toMatchObject({ behavior: "deny" }); // the refusal still comes from the (refusing) confirmer
+  });
+});
+
+describe("apprentissages", () => {
+  it("the summary schema requires the learning section", () => {
+    expect(SUMMARY_SCHEMA.required).toContain("apprentissages");
+    expect(SUMMARY_SCHEMA.properties).toHaveProperty("apprentissages");
+  });
+
+  it("parses what Claude learned, tolerating bad shapes", () => {
+    expect(parseLearned({ faits: ["tu travailles en TypeScript", 3, "  "], projet: "  Projet Node.  ", lecon: null }))
+      .toEqual({ faits: ["tu travailles en TypeScript"], projet: "Projet Node.", lecon: null });
+    expect(parseLearned({ faits: "pas une liste", projet: 4, lecon: "" })).toEqual({ faits: [], projet: null, lecon: null });
+    expect(parseLearned({ faits: ["a", "b", "c"], projet: null, lecon: "x" })!.faits).toHaveLength(2);
+    expect(parseLearned(null)).toBeNull();
+    expect(parseLearned("texte")).toBeNull();
+  });
+
+  it("a summary keeps its learning section, and a broken one does not fail the task", () => {
+    const base = { status: "success", jp: "告。", fr: "Fait.", chips: [] };
+    expect(parseSummary({ ...base, apprentissages: { faits: ["x"], projet: null, lecon: null } })?.apprentissages)
+      .toEqual({ faits: ["x"], projet: null, lecon: null });
+    expect(parseSummary({ ...base, apprentissages: 42 })).toEqual(base);
+  });
+
+  it("passes the Sage's memory to Claude", async () => {
+    const q = fakeQuery(async function* () { yield resultSuccess(SUMMARY); });
+    await runTask({ command: "analyse", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => true, onEvent: () => {},
+      query: q, classify: async () => "analyse", memory: { projet: "Projet Node, tests avec npm test.", lecons: ["ne pas modifier .env"], habitudes: ["Discord · le matin (4 fois en 14 jours)"] } }).done;
+    const append = (q.calls[0].options?.systemPrompt as { append: string }).append;
+    expect(append).toContain("Projet Node, tests avec npm test.");
+    expect(append).toContain("- ne pas modifier .env");
+    expect(append).toContain("- Discord · le matin (4 fois en 14 jours)");
   });
 });

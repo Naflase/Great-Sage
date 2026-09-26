@@ -1,5 +1,12 @@
 import type { Mode } from "./policy.js";
 
+/** What Claude noted as worth remembering at the end of a task (spec mémoire §2). */
+export interface Learned {
+  faits: string[];
+  projet: string | null;
+  lecon: string | null;
+}
+
 export interface Summary {
   status: "success" | "failure";
   /** Spoken aloud (Japanese, starts with 告。 or 解。). */
@@ -8,6 +15,8 @@ export interface Summary {
   fr: string;
   /** 2–4 short French labels for the announcement ("42 fichiers"). */
   chips: string[];
+  /** Filtered by the app before anything is kept (app/core/learning.ts). */
+  apprentissages?: Learned;
 }
 
 export type BrainEvent =

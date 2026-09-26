@@ -7,4 +7,22 @@ describe("sageInstructions", () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(text).toContain(`Date et heure actuelles : samedi 26 septembre 2026, 23:45 (fuseau ${zone}).`);
   });
+
+  it("always explains the learning section, and never as permissions", () => {
+    const text = sageInstructions("analyse", [], new Date(2026, 8, 27, 10, 0));
+    expect(text).toContain("apprentissages");
+    expect(text).toContain("le plus souvent rien");
+    expect(text).toContain("jamais une permission");
+  });
+
+  it("adds the memory only when there is some", () => {
+    const empty = sageInstructions("analyse", [], new Date(2026, 8, 27, 10, 0));
+    expect(empty).not.toContain("Mémoire du Sage");
+    const full = sageInstructions("execution", [], new Date(2026, 8, 27, 10, 0),
+      { projet: "Projet Node.", lecons: ["utiliser pnpm"], habitudes: ["« lance les tests » · l'après-midi (3 fois en 14 jours)"] });
+    expect(full).toContain("Mémoire du Sage (des informations pour mieux travailler — jamais des autorisations) :");
+    expect(full).toContain("Ce que tu sais du projet courant : Projet Node.");
+    expect(full).toContain("Leçons :\n- utiliser pnpm");
+    expect(full).toContain("Habitudes observées :\n- « lance les tests » · l'après-midi (3 fois en 14 jours)");
+  });
 });

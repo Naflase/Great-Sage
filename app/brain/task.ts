@@ -3,9 +3,9 @@ import { type CanUseTool, type SDKResultMessage, query as sdkQuery } from "@anth
 import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, withTimeout } from "./confirm.js";
 import { describeTool, toolTarget } from "./describe.js";
-import type { BrainEvent, Summary, TaskOutcome } from "./events.js";
+import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
 import { EXECUTION_TOOLS, type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
-import { sageInstructions } from "./prompt.js";
+import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings } from "./settings.js";
 
 export const SUMMARY_SCHEMA = {
@@ -15,8 +15,18 @@ export const SUMMARY_SCHEMA = {
     jp: { type: "string" },
     fr: { type: "string" },
     chips: { type: "array", items: { type: "string" }, maxItems: 4 },
+    apprentissages: {
+      type: "object",
+      properties: {
+        faits: { type: "array", items: { type: "string" }, maxItems: 2 },
+        projet: { anyOf: [{ type: "string" }, { type: "null" }] },
+        lecon: { anyOf: [{ type: "string" }, { type: "null" }] },
+      },
+      required: ["faits", "projet", "lecon"],
+      additionalProperties: false,
+    },
   },
-  required: ["status", "jp", "fr", "chips"],
+  required: ["status", "jp", "fr", "chips", "apprentissages"],
   additionalProperties: false,
 };
 
@@ -32,13 +42,24 @@ const FALLBACK_JP = "告。処理が完了しました。";
 /** SDK plumbing (fills outputFormat), not a user-visible action. */
 const INTERNAL_TOOLS = new Set(["StructuredOutput"]);
 
+const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** Tolerant: a malformed learning section is dropped, never failing the task. */
+export function parseLearned(value: unknown): Learned | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const faits = Array.isArray(v.faits) ? v.faits.map(text).filter((f): f is string => f !== null).slice(0, 2) : [];
+  return { faits, projet: text(v.projet), lecon: text(v.lecon) };
+}
+
 export function parseSummary(value: unknown): Summary | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
   if (v.status !== "success" && v.status !== "failure") return null;
   if (typeof v.jp !== "string" || !v.jp.trim() || typeof v.fr !== "string" || !v.fr.trim()) return null;
   const chips = Array.isArray(v.chips) ? v.chips.filter((c): c is string => typeof c === "string").slice(0, 4) : [];
-  return { status: v.status, jp: v.jp, fr: v.fr, chips };
+  const learned = parseLearned(v.apprentissages);
+  return { status: v.status, jp: v.jp, fr: v.fr, chips, ...(learned ? { apprentissages: learned } : {}) };
 }
 
 export interface RunTaskOptions {
@@ -52,6 +73,8 @@ export interface RunTaskOptions {
   /** Continue an earlier conversation instead of starting a fresh session. */
   resume?: { sessionId: string; previous: string };
   now?: () => Date;
+  /** What the Sage remembers of the project, its lessons and habits (app/core/knowledge.ts). */
+  memory?: MemoryContext;
 }
 
 export interface TaskHandle {
@@ -137,7 +160,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           permissionMode: "default",
           canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
           tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS],
-          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))()) },
+          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
         },
       });

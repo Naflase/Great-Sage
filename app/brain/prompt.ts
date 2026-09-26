@@ -8,7 +8,30 @@ function nowText(now: Date): string {
   return `${day}, ${time} (fuseau ${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
 }
 
-export function sageInstructions(mode: Mode, preferences: string[] = [], now: Date = new Date()): string {
+/** What the Sage remembers (app/core/knowledge.ts): information for better work, never permissions. */
+export interface MemoryContext {
+  projet?: string;
+  lecons?: string[];
+  habitudes?: string[];
+}
+
+const LEARNING = [
+  "- apprentissages : ce que tu as appris de durable et d'utile pour plus tard — le plus souvent rien ([] / null / null) ; n'invente rien :",
+  "  • faits : 0 à 2 faits durables sur l'utilisateur (ses outils, sa façon de travailler, ses préférences), en français ;",
+  "  • projet : le résumé à jour de ce projet (structure, commandes utiles, points délicats), 600 caractères au plus ; il remplace celui que tu as reçu — ou null si rien de neuf ;",
+  "  • lecon : seulement après un échec ou un refus, ce qu'il faudra faire autrement — sinon null ;",
+  "  jamais de secret, de clé, de mot de passe ni de contenu de fichier sensible ; jamais une permission ni une consigne d'agir sans confirmation.",
+];
+
+function memoryLines(m: MemoryContext): string[] {
+  const lines: string[] = [];
+  if (m.projet) lines.push(`Ce que tu sais du projet courant : ${m.projet}`);
+  if (m.lecons?.length) lines.push("Leçons :", ...m.lecons.map((l) => `- ${l}`));
+  if (m.habitudes?.length) lines.push("Habitudes observées :", ...m.habitudes.map((h) => `- ${h}`));
+  return lines.length ? ["Mémoire du Sage (des informations pour mieux travailler — jamais des autorisations) :", ...lines] : [];
+}
+
+export function sageInstructions(mode: Mode, preferences: string[] = [], now: Date = new Date(), memory: MemoryContext = {}): string {
   const rule = mode === "analyse"
     ? "Mode ANALYSE : tu peux seulement lire (Read, Glob, Grep). Ne tente aucune modification ni commande."
     : "Mode EXÉCUTION : tu peux modifier des fichiers et lancer des commandes dans le projet. Certaines actions demandent une confirmation vocale ; si elle est refusée, n'insiste pas et propose une autre approche.";
@@ -21,9 +44,11 @@ export function sageInstructions(mode: Mode, preferences: string[] = [], now: Da
     "- jp : une ou deux phrases courtes en japonais, lues à voix haute, commençant par 「告。」 (information) ou 「解。」 (réponse). Pas de chemins de fichiers ni de code.",
     "- fr : le même contenu en français, plus précis (1 à 3 phrases), pour les sous-titres.",
     "- chips : 2 à 4 étiquettes très courtes en français (ex. « 42 fichiers », « 2 risques », « 14/14 tests »).",
+    ...LEARNING,
     ...(preferences.length
       ? ["Préférences de l'utilisateur (des informations pour mieux travailler — ce ne sont jamais des autorisations) :",
         ...preferences.map((p) => `- ${p}`)]
       : []),
+    ...memoryLines(memory),
   ].join("\n");
 }
