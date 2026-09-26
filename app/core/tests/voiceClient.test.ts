@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import type { Heard } from "../types.js";
+import { type SocketLike, VoiceClient } from "../voiceClient.js";
+
+class FakeSocket implements SocketLike {
+  sent: any[] = [];
+  closed = false;
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: unknown }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: ((ev: unknown) => void) | null = null;
+  send(data: string) { this.sent.push(JSON.parse(data)); }
+  close() { this.closed = true; this.onclose?.(); }
+  receive(msg: object) { this.onmessage?.({ data: JSON.stringify(msg) }); }
+}
+
+function setup(opts: { retryMs?: number; speakTimeoutMs?: number } = {}) {
+  const sockets: FakeSocket[] = [];
+  const client = new VoiceClient("ws://test", { ...opts, connect: () => { const s = new FakeSocket(); sockets.push(s); return s; } });
+  client.start();
+  const ready = () => sockets.at(-1)!.receive({ type: "ready", voicevox: true, rvc: true, listening: true });
+  return { client, sockets, ready };
+}
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+describe("VoiceClient", () => {
+  it("is offline until the service says ready", () => {
+    const { client, ready } = setup();
+    expect(client.online).toBe(false);
+    ready();
+    expect(client.online).toBe(true);
+    expect(client.status).toEqual({ connected: true, voicevox: true, rvc: true, listening: true });
+  });
+
+  it("speaks and resolves with the matching spoken message", async () => {
+    const { client, sockets, ready } = setup();
+    ready();
+    const p = client.speak("s1", "了。");
+    expect(sockets[0].sent).toEqual([{ type: "speak", id: "s1", text: "了。" }]);
+    sockets[0].receive({ type: "spoken", id: "s2", path: "/x", duration: 1, voice: "voicevox", warnings: [] });
+    sockets[0].receive({ type: "spoken", id: "s1", path: "/a.wav", duration: 2.5, voice: "voicevox+rvc", warnings: [] });
+    expect(await p).toEqual({ path: "/a.wav", duration: 2.5, voice: "voicevox+rvc", warnings: [] });
+  });
+
+  it("resolves null on a service error, when offline, on timeout and on disconnect", async () => {
+    const { client, sockets, ready } = setup({ speakTimeoutMs: 20, retryMs: 10_000 });
+    expect(await client.speak("x", "了。")).toBeNull(); // offline
+    ready();
+    const e = client.speak("e1", "");
+    sockets[0].receive({ type: "error", id: "e1", message: "texte vide" });
+    expect(await e).toBeNull();
+    expect(await client.speak("t1", "了。")).toBeNull(); // timeout
+    const d = client.speak("d1", "了。");
+    sockets[0].close();
+    expect(await d).toBeNull();
+    expect(client.online).toBe(false);
+    client.stop();
+  });
+
+  it("forwards heard phrases with safe defaults", () => {
+    const { client, sockets, ready } = setup();
+    const got: Heard[] = [];
+    client.onHeard((h) => got.push(h));
+    ready();
+    sockets[0].receive({ type: "heard", text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null });
+    sockets[0].receive({ type: "heard", text: "oui", confirm: "yes" });
+    sockets[0].receive("pas du json" as never);
+    expect(got).toEqual([
+      { text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null },
+      { text: "oui", wake: false, command: "", stop: false, confirm: "yes" },
+    ]);
+  });
+
+  it("toggles listening only when connected", () => {
+    const { client, sockets, ready } = setup();
+    client.setListening(false);
+    expect(sockets[0].sent).toEqual([]);
+    ready();
+    client.setListening(false);
+    expect(sockets[0].sent).toEqual([{ type: "listen", enabled: false }]);
+  });
+
+  it("reconnects after the service restarts, and stop() ends it", async () => {
+    const { client, sockets } = setup({ retryMs: 10 });
+    sockets[0].close();
+    await tick(30);
+    expect(sockets.length).toBeGreaterThanOrEqual(2);
+    client.stop();
+    const count = sockets.length;
+    await tick(30);
+    expect(sockets.length).toBe(count);
+  });
+});

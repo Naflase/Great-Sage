@@ -1,0 +1,168 @@
+import type { Heard } from "./types.js";
+
+export interface SocketLike {
+  send(data: string): void;
+  close(): void;
+  onopen: (() => void) | null;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onclose: (() => void) | null;
+  onerror: ((ev: unknown) => void) | null;
+}
+
+export interface Spoken {
+  path: string;
+  duration: number;
+  voice: string;
+  warnings: string[];
+}
+
+export interface VoiceStatus {
+  connected: boolean;
+  voicevox: boolean;
+  rvc: boolean;
+  listening: boolean;
+}
+
+export interface VoiceClientOptions {
+  connect?: (url: string) => SocketLike;
+  retryMs?: number;
+  speakTimeoutMs?: number;
+}
+
+const OFFLINE: VoiceStatus = { connected: false, voicevox: false, rvc: false, listening: false };
+
+/** Client of the local voice service (voice/README.md). Every failure resolves to null, never throws. */
+export class VoiceClient {
+  status: VoiceStatus = { ...OFFLINE };
+  private socket: SocketLike | null = null;
+  private pending = new Map<string, (r: Spoken | null) => void>();
+  private heardCbs: Array<(h: Heard) => void> = [];
+  private statusCbs: Array<(s: VoiceStatus) => void> = [];
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private stopped = true;
+
+  constructor(private readonly url: string, private readonly opts: VoiceClientOptions = {}) {}
+
+  get online(): boolean {
+    return this.status.connected;
+  }
+
+  start(): void {
+    this.stopped = false;
+    this.open();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.retry);
+    const s = this.socket;
+    this.socket = null;
+    s?.close();
+    this.setStatus({ ...OFFLINE });
+    this.flush();
+  }
+
+  onHeard(cb: (h: Heard) => void): void {
+    this.heardCbs.push(cb);
+  }
+
+  onStatus(cb: (s: VoiceStatus) => void): void {
+    this.statusCbs.push(cb);
+  }
+
+  speak(id: string, text: string): Promise<Spoken | null> {
+    if (!this.socket || !this.online) return Promise.resolve(null);
+    const socket = this.socket;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve(null);
+      }, this.opts.speakTimeoutMs ?? 30_000);
+      this.pending.set(id, (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      });
+      try {
+        socket.send(JSON.stringify({ type: "speak", id, text }));
+      } catch {
+        this.pending.get(id)?.(null);
+        this.pending.delete(id);
+      }
+    });
+  }
+
+  setListening(on: boolean): void {
+    if (!this.socket || !this.online) return;
+    try {
+      this.socket.send(JSON.stringify({ type: "listen", enabled: on }));
+    } catch {
+      // the close handler will mark us offline
+    }
+  }
+
+  private open(): void {
+    const connect = this.opts.connect ?? ((u: string) => new WebSocket(u) as unknown as SocketLike);
+    let s: SocketLike;
+    try {
+      s = connect(this.url);
+    } catch {
+      this.scheduleRetry();
+      return;
+    }
+    this.socket = s;
+    s.onmessage = (ev) => this.handle(ev.data);
+    s.onerror = () => {};
+    s.onclose = () => {
+      if (this.socket !== s) return;
+      this.socket = null;
+      this.setStatus({ ...OFFLINE });
+      this.flush();
+      this.scheduleRetry();
+    };
+  }
+
+  private scheduleRetry(): void {
+    if (this.stopped) return;
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => this.open(), this.opts.retryMs ?? 2000);
+  }
+
+  private handle(data: unknown): void {
+    let m: Record<string, unknown>;
+    try {
+      m = JSON.parse(String(data));
+    } catch {
+      return;
+    }
+    if (!m || typeof m !== "object") return;
+    if (m.type === "ready") {
+      this.setStatus({ connected: true, voicevox: m.voicevox === true, rvc: m.rvc === true, listening: m.listening === true });
+    } else if (m.type === "heard") {
+      const h: Heard = {
+        text: String(m.text ?? ""), wake: m.wake === true, command: String(m.command ?? ""), stop: m.stop === true,
+        confirm: m.confirm === "yes" || m.confirm === "no" ? m.confirm : null,
+      };
+      for (const cb of this.heardCbs) cb(h);
+    } else if (m.type === "spoken" || m.type === "error") {
+      const id = String(m.id);
+      const resolve = this.pending.get(id);
+      if (!resolve) return;
+      this.pending.delete(id);
+      resolve(m.type === "spoken"
+        ? { path: String(m.path), duration: Number(m.duration) || 0, voice: String(m.voice ?? ""),
+          warnings: Array.isArray(m.warnings) ? m.warnings.map(String) : [] }
+        : null);
+    }
+  }
+
+  private setStatus(s: VoiceStatus): void {
+    this.status = s;
+    for (const cb of this.statusCbs) cb(s);
+  }
+
+  private flush(): void {
+    const all = [...this.pending.values()];
+    this.pending.clear();
+    for (const resolve of all) resolve(null);
+  }
+}
