@@ -61,6 +61,15 @@ describe("render", () => {
     expect($("result-title").textContent).toBe("停止");
   });
 
+  it("a task Claude reports as failed is announced as a failure, not a success", () => {
+    const failed = { ...SUMMARY, status: "failure" as const, chips: ["Discord ouvert", "Message non envoyé"] };
+    render(document, { ...base, phase: "annonce", mode: "execution", outcome: { type: "done", mode: "execution", summary: failed, estimatedCostUsd: 0 } });
+    expect($("result-title").textContent).toBe("失敗");
+    expect($("result-sub").textContent).toBe("Failure");
+    expect($("result").dataset.status).toBe("failure");
+    expect([...$("chips").children].map((c) => c.textContent)).toEqual(["Discord ouvert", "Message non envoyé"]);
+  });
+
   it("marks a quick command's acknowledgement (no outcome) so the stage stays hidden", () => {
     render(document, { ...base, phase: "annonce", subtitle: { jp: "了。", fr: "Compris." } });
     expect($("sage").dataset.outcome).toBe("none");

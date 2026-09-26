@@ -47,7 +47,8 @@ export function render(doc: Document, v: View): void {
   let status = "";
   let chips: string[] = [];
   if (o?.type === "done") {
-    [title, sub] = RESULT_TITLES[o.mode];
+    // Claude reports whether the request was really accomplished: a partial success is a failure.
+    [title, sub] = o.summary.status === "failure" ? ["失敗", "Failure"] : RESULT_TITLES[o.mode];
     status = o.summary.status;
     chips = o.summary.chips;
   } else if (o?.type === "failed") {
