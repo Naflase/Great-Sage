@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { EMPTY_GROWTH, type GrowthData, addShortcut, forget, growthView, learn, record } from "../growth.js";
+
+const NOW = "2026-09-26T12:00:00.000Z";
+const OBJ = 100_000;
+const task = (mode: "analyse" | "execution", success = true, files: string[] = []) => ({ type: "task" as const, mode, success, files });
+
+function times(n: number, d: GrowthData, step: (d: GrowthData) => GrowthData) {
+  for (let i = 0; i < n; i++) d = step(d);
+  return d;
+}
+
+describe("record", () => {
+  it("rewards successful tasks by mode", () => {
+    const a = record(EMPTY_GROWTH, task("analyse"), OBJ, NOW).data;
+    expect(a.points).toBe(10);
+    const e = record(a, task("execution"), OBJ, NOW).data;
+    expect(e.points).toBe(35);
+    expect(e.compteurs).toMatchObject({ analyses: 1, executions: 1, taches: 2 });
+    expect(e.journal.map((j) => [j.source, j.points])).toEqual([["analyse", 10], ["execution", 25]]);
+  });
+
+  it("gives nothing for a failed task", () => {
+    const g = record(EMPTY_GROWTH, task("execution", false, ["/p/a.ts"]), OBJ, NOW);
+    expect(g.data).toEqual(EMPTY_GROWTH);
+  });
+
+  it("counts each file once across tasks", () => {
+    const one = record(EMPTY_GROWTH, task("analyse", true, ["/p/a.ts", "/p/b.ts", "/p/a.ts"]), OBJ, NOW).data;
+    expect(one.points).toBe(12);
+    const two = record(one, task("analyse", true, ["/p/a.ts", "/p/c.ts"]), OBJ, NOW).data;
+    expect(two.points).toBe(12 + 10 + 1);
+    expect(two.fichiers).toEqual(["/p/a.ts", "/p/b.ts", "/p/c.ts"]);
+  });
+
+  it("counts answered confirmations and unlocks Prudence at 10", () => {
+    let unlocked: string[] = [];
+    const d = times(10, EMPTY_GROWTH, (x) => {
+      const g = record(x, { type: "confirmation" }, OBJ, NOW);
+      unlocked = unlocked.concat(g.unlocked.map((u) => u.id));
+      return g.data;
+    });
+    expect(d.compteurs.confirmations).toBe(10);
+    expect(unlocked).toEqual(["prudence"]);
+    expect(d.points).toBe(100);
+  });
+
+  it("unlocks Analyste after 10 successful analyses, once", () => {
+    const nine = times(9, EMPTY_GROWTH, (x) => record(x, task("analyse"), OBJ, NOW).data);
+    const g = record(nine, task("analyse"), OBJ, NOW);
+    expect(g.unlocked).toEqual([{ id: "analyste", nom: "解析者 · Analyste" }]);
+    expect(g.data.points).toBe(100 + 100);
+    expect(record(g.data, task("analyse"), OBJ, NOW).unlocked).toEqual([]);
+  });
+
+  it("evolves exactly once when the objective is reached", () => {
+    const g = record(EMPTY_GROWTH, task("execution"), 20, NOW);
+    expect(g.evolved).toBe(true);
+    expect(g.data.evolution).toBe(NOW);
+    const again = record(g.data, task("execution"), 20, "2026-09-27T00:00:00.000Z");
+    expect(again.evolved).toBe(false);
+    expect(again.data.evolution).toBe(NOW);
+    expect(again.data.points).toBe(50);
+  });
+
+  it("keeps only the last 500 journal entries", () => {
+    const d = times(510, EMPTY_GROWTH, (x) => record(x, task("analyse"), 10_000_000, NOW).data);
+    expect(d.journal).toHaveLength(500);
+  });
+});
+
+describe("learn and forget", () => {
+  it("learns a new preference once", () => {
+    const g = learn(EMPTY_GROWTH, " je travaille en TypeScript ", OBJ, NOW);
+    expect(g.added).toBe(true);
+    expect(g.data.preferences).toEqual([{ texte: "je travaille en TypeScript", date: NOW }]);
+    expect(g.data.points).toBe(50);
+    const again = learn(g.data, "Je travaille en typescript.", OBJ, NOW);
+    expect(again.added).toBe(false);
+    expect(again.data.points).toBe(50);
+  });
+
+  it("unlocks Mémoire at 5 preferences", () => {
+    let d = EMPTY_GROWTH;
+    let unlocked: string[] = [];
+    for (const t of ["a un", "b deux", "c trois", "d quatre", "e cinq"]) {
+      const g = learn(d, `préférence ${t}`, OBJ, NOW);
+      d = g.data;
+      unlocked = unlocked.concat(g.unlocked.map((u) => u.id));
+    }
+    expect(unlocked).toEqual(["memoire"]);
+  });
+
+  it("forgets the closest preference, or nothing", () => {
+    const d = learn(learn(EMPTY_GROWTH, "je travaille en TypeScript", OBJ, NOW).data, "mes tests se lancent avec pnpm", OBJ, NOW).data;
+    const f = forget(d, "que je travaille en typescript");
+    expect(f.removed).toBe("je travaille en TypeScript");
+    expect(f.data.preferences.map((p) => p.texte)).toEqual(["mes tests se lancent avec pnpm"]);
+    expect(forget(d, "le chocolat").removed).toBeNull();
+  });
+});
+
+describe("addShortcut", () => {
+  it("adds a shortcut and unlocks its portal skill once", () => {
+    const g = addShortcut(EMPTY_GROWTH, "Spotify", "app:Spotify", OBJ, NOW);
+    expect(g.added).toBe(true);
+    expect(g.data.raccourcis).toEqual({ Spotify: "app:Spotify" });
+    expect(g.unlocked).toEqual([{ id: "portail:Spotify", nom: "開門 · Spotify" }]);
+    expect(g.data.points).toBe(100);
+    const again = addShortcut(g.data, "Spotify", "app:Spotify", OBJ, NOW);
+    expect(again.added).toBe(false);
+    expect(again.unlocked).toEqual([]);
+  });
+});
+
+describe("growthView", () => {
+  it("reports ratio, stage, skills, preferences and the last 10 gains", () => {
+    let d = times(12, EMPTY_GROWTH, (x) => record(x, task("analyse"), 1000, NOW).data); // 12×10 + 100 = 220
+    d = addShortcut(d, "Spotify", "app:Spotify", 1000, NOW).data; // 320
+    const v = growthView(d, 1000);
+    expect(v.points).toBe(320);
+    expect(v.ratio).toBeCloseTo(0.32);
+    expect(v.stage).toBe(1);
+    expect(v.evolved).toBe(false);
+    expect(v.skills.find((s) => s.id === "analyste")).toMatchObject({ acquise: true, condition: "10 analyses réussies" });
+    expect(v.skills.find((s) => s.id === "executant")?.acquise).toBe(false);
+    expect(v.skills.at(-1)).toEqual({ id: "portail:Spotify", nom: "開門 · Spotify", condition: "raccourci ajouté", acquise: true });
+    expect(v.journal).toHaveLength(10);
+    expect(v.journal[0].source).toBe("compétence portail:Spotify"); // newest first
+  });
+
+  it("stages follow the ratio, and evolution is stage 4", () => {
+    const at = (points: number) => growthView({ ...EMPTY_GROWTH, points }, 100).stage;
+    expect([at(0), at(25), at(50), at(75), at(99)]).toEqual([0, 1, 2, 3, 3]);
+    expect(growthView({ ...EMPTY_GROWTH, points: 100, evolution: NOW }, 100)).toMatchObject({ stage: 4, evolved: true, ratio: 1 });
+  });
+});
