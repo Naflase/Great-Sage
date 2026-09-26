@@ -49,22 +49,6 @@ button { pointer-events: auto; }
 #chips { margin-top: 18px; display: flex; gap: 14px; justify-content: center; }
 #chips span { font: 700 22px Menlo, monospace; padding: 4px 14px; background: var(--white); color: #0b0b0b; }
 
-/* ---- failure: the whole announcement turns red ---- */
-#sage[data-result="failure"] #stage .nebula { background:
-  radial-gradient(ellipse 45% 50% at 30% 60%, rgba(200,30,50,.45), transparent 70%),
-  radial-gradient(ellipse 35% 40% at 72% 38%, rgba(140,20,60,.4), transparent 70%),
-  radial-gradient(ellipse 25% 25% at 62% 72%, rgba(255,90,60,.18), transparent 70%), rgba(20,3,6,.92); }
-#sage[data-result="failure"] .core .halo {
-  background: radial-gradient(circle, rgba(255,235,235,.95) 0%, rgba(255,120,120,.55) 12%, rgba(220,40,60,.25) 30%, transparent 58%); }
-#sage[data-result="failure"] .core .ring { border-color: rgba(255,170,170,.85); outline-color: rgba(255,90,100,.6); }
-#sage[data-result="failure"] .core .gem { background: linear-gradient(135deg, #fff 0%, #ffb3b3 45%, #d62839 100%);
-  filter: drop-shadow(0 0 14px #ff3048); }
-#sage[data-result="failure"] #result-title { color: #ff4d5e; text-shadow: 0 0 24px #ff1f3a, 0 0 4px #000; }
-#sage[data-result="failure"] #result-sub { color: #ff8a95; }
-#sage[data-result="failure"] #chips span { background: #2a0a0f; color: #ffd6da; border: 1px solid #ff4d5e; }
-#sage[data-result="failure"] .speaker { color: rgba(255,170,175,.85); }
-#sage[data-result="failure"] #sub-fr { color: #ffc2c8; }
-
 /* ---- viewfinder notice when the mode is known ---- */
 #notice { position: absolute; left: 50%; top: 50%; width: 1100px; height: 420px; margin: -210px 0 0 -550px; display: none;
   flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(3,6,14,.8); }
@@ -105,3 +89,80 @@ button { pointer-events: auto; }
 #warning { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 8px;
   background: #ffb45f; color: var(--ink); font: 700 14px Menlo, monospace; }
 #warning:empty { display: none; }
+
+/* ---- growth stages ---- */
+.core .r4 { inset: 6%; transform: rotateZ(35deg) rotateX(68deg); animation: spin 22s linear infinite reverse; opacity: 0; }
+#sage[data-stage="1"] .core .r4, #sage[data-stage="2"] .core .r4, #sage[data-stage="3"] .core .r4, #sage[data-stage="4"] .core .r4 { opacity: .8; }
+#sage[data-stage="2"] .core .halo, #sage[data-stage="3"] .core .halo { filter: brightness(1.35); }
+#sage[data-stage="3"] .core .gem { background: linear-gradient(135deg, #fff 0%, #b8fff4 45%, #f5c96b 70%, #3fb7c4 100%); }
+
+/* ---- celebrations ---- */
+/* celebrations are announcements without an outcome: these selectors must out-rank the quick-command rule
+   #sage[data-phase="annonce"][data-outcome="none"] (same ids, two attributes, declared later) */
+#sage[data-phase="annonce"][data-celebration="skill"] #stage, #sage[data-phase="annonce"][data-celebration="evolution"] #stage,
+#sage[data-phase="annonce"][data-celebration="croissance"] #stage { opacity: 1; }
+#sage[data-phase="annonce"][data-celebration="skill"] #mini, #sage[data-phase="annonce"][data-celebration="evolution"] #mini,
+#sage[data-phase="annonce"][data-celebration="croissance"] #mini { opacity: 0; }
+#emblem, #evolution, #growth { display: none; }
+#sage[data-celebration="skill"] #emblem { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center; }
+#emblem .disc { width: 340px; height: 340px; border-radius: 50%; background: #000; border: 4px solid #e2ffff;
+  box-shadow: 0 0 0 16px rgba(0,0,0,.6), 0 0 90px #4ff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+#emblem .tag { font: 700 18px Georgia, serif; letter-spacing: 6px; color: #bff; }
+#emblem-jp { font-size: 84px; font-weight: 900; }
+#emblem-fr { font: 700 24px Georgia, serif; letter-spacing: 4px; color: #cffaff; text-transform: uppercase; }
+#sage[data-celebration="skill"] #big, #sage[data-celebration="croissance"] #big { opacity: .25; }
+
+#sage[data-celebration="evolution"] #evolution { display: block; position: absolute; inset: 0;
+  background: radial-gradient(circle, rgba(255,246,216,.95) 0%, rgba(255,204,90,.7) 12%, rgba(179,90,0,.5) 36%, rgba(26,8,0,.9) 72%); }
+#evolution .gold-ring { position: absolute; left: 50%; top: 50%; border-radius: 50%; }
+#evolution .g1 { width: 620px; height: 620px; margin: -310px; border: 26px dotted rgba(255,190,80,.85); animation: spin 18s linear infinite; }
+#evolution .g2 { width: 480px; height: 480px; margin: -240px; border: 3px solid rgba(255,235,180,.9); outline: 2px dashed rgba(255,200,110,.8); outline-offset: 18px; animation: spin 12s linear infinite reverse; }
+#evolution .diamond { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px; transform: rotate(45deg);
+  border: 5px solid #fff3c4; box-shadow: 0 0 60px #ffd36b, inset 0 0 40px rgba(255,220,140,.6); }
+#evolution .title { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; font-size: 72px; font-weight: 900;
+  letter-spacing: 10px; text-shadow: 0 0 30px #a55200, 0 0 4px #000; }
+
+#sage[data-celebration="croissance"] #growth { display: block; position: absolute; left: 50%; top: 8%; width: 760px; margin-left: -380px;
+  max-height: 76vh; overflow: hidden; padding: 28px 34px; border-radius: 16px; background: rgba(6,14,30,.9); border: 1px solid rgba(127,240,230,.7);
+  font-family: Menlo, monospace; }
+#growth h2 { margin: 0 0 14px; font: 800 26px "Hiragino Mincho ProN", serif; }
+#growth h3 { margin: 16px 0 6px; font: 700 15px Menlo, monospace; color: #7ff0e4; letter-spacing: 2px; }
+#growth ul { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.6; color: #cfe3f0; }
+#growth li.verrouillee { color: #6b7a8a; }
+#growth li.acquise::before { content: "◆ "; color: #7ff0e4; }
+#growth li.verrouillee::before { content: "◇ "; }
+.gauge { height: 14px; border-radius: 7px; background: rgba(127,240,230,.15); overflow: hidden; }
+#gauge-fill { height: 100%; width: 0; background: linear-gradient(90deg, #4fe0d0, #d6fffa); }
+#gauge-text { margin: 8px 0 0; font-size: 16px; }
+
+/* ---- Raphael: gold theme everywhere (a failure stays red: its rules come after) ---- */
+#sage[data-theme="raphael"] .core .halo { background: radial-gradient(circle, rgba(255,250,235,.95) 0%, rgba(255,215,130,.6) 12%, rgba(210,150,40,.25) 30%, transparent 58%); }
+#sage[data-theme="raphael"] .core .ring { border-color: rgba(255,236,190,.85); outline-color: rgba(255,200,110,.6); }
+#sage[data-theme="raphael"] .core .gem { background: linear-gradient(135deg, #fff 0%, #ffe6a3 45%, #c98a12 100%); filter: drop-shadow(0 0 14px #ffc34d); }
+#sage[data-theme="raphael"] #stage .nebula { background:
+  radial-gradient(ellipse 40% 45% at 30% 60%, rgba(200,140,30,.4), transparent 70%),
+  radial-gradient(ellipse 35% 40% at 72% 38%, rgba(160,90,20,.35), transparent 70%),
+  radial-gradient(ellipse 25% 25% at 62% 72%, rgba(255,210,120,.2), transparent 70%), rgba(20,12,3,.9); }
+#sage[data-theme="raphael"] #panel, #sage[data-theme="raphael"] #growth { border-color: rgba(255,210,120,.75); box-shadow: 0 0 40px rgba(220,160,40,.3); }
+#sage[data-theme="raphael"] .gem-icon { background: linear-gradient(135deg, #fffbe8, #ffd36b 55%, #a8700f); box-shadow: 0 0 14px #ffc34d; }
+#sage[data-theme="raphael"] #notice .frame { border-color: rgba(255,220,150,.7); }
+#sage[data-theme="raphael"] #growth h3, #sage[data-theme="raphael"] #growth li.acquise::before { color: #ffd36b; }
+#sage[data-theme="raphael"] #gauge-fill { background: linear-gradient(90deg, #d99a1e, #fff1c2); }
+#sage[data-theme="raphael"] #result[data-status="success"] #result-title { text-shadow: -3px 0 #ff9d2a, 3px 0 #ffe9a8; }
+#sage[data-theme="raphael"] #stage .speaker, #sage[data-theme="raphael"] #sub-fr { color: #ffe3a8; }
+
+/* ---- failure: the whole announcement turns red ---- */
+#sage[data-result="failure"] #stage .nebula { background:
+  radial-gradient(ellipse 45% 50% at 30% 60%, rgba(200,30,50,.45), transparent 70%),
+  radial-gradient(ellipse 35% 40% at 72% 38%, rgba(140,20,60,.4), transparent 70%),
+  radial-gradient(ellipse 25% 25% at 62% 72%, rgba(255,90,60,.18), transparent 70%), rgba(20,3,6,.92); }
+#sage[data-result="failure"] .core .halo {
+  background: radial-gradient(circle, rgba(255,235,235,.95) 0%, rgba(255,120,120,.55) 12%, rgba(220,40,60,.25) 30%, transparent 58%); }
+#sage[data-result="failure"] .core .ring { border-color: rgba(255,170,170,.85); outline-color: rgba(255,90,100,.6); }
+#sage[data-result="failure"] .core .gem { background: linear-gradient(135deg, #fff 0%, #ffb3b3 45%, #d62839 100%);
+  filter: drop-shadow(0 0 14px #ff3048); }
+#sage[data-result="failure"] #result-title { color: #ff4d5e; text-shadow: 0 0 24px #ff1f3a, 0 0 4px #000; }
+#sage[data-result="failure"] #result-sub { color: #ff8a95; }
+#sage[data-result="failure"] #chips span { background: #2a0a0f; color: #ffd6da; border: 1px solid #ff4d5e; }
+#sage[data-result="failure"] .speaker { color: rgba(255,170,175,.85); }
+#sage[data-result="failure"] #sub-fr { color: #ffc2c8; }

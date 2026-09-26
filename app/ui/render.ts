@@ -69,4 +69,28 @@ export function render(doc: Document, v: View): void {
   setText(doc, "sub-jp", v.subtitle?.jp ?? "");
   setText(doc, "sub-fr", v.subtitle?.fr ?? "");
   setText(doc, "warning", v.warning ?? "");
+
+  const g = v.growth;
+  root.dataset.theme = g?.evolved ? "raphael" : "sage";
+  root.dataset.stage = String(g?.stage ?? 0);
+  root.dataset.celebration = v.celebration?.kind ?? "";
+  setText(doc, "speaker", g?.evolved ? "智慧之王 · RAPHAEL" : "大賢者 · GREAT SAGE");
+  const [jp, fr] = v.celebration?.kind === "skill" ? v.celebration.nom.split(" · ") : ["", ""];
+  setText(doc, "emblem-jp", jp);
+  setText(doc, "emblem-fr", fr ?? "");
+  if (g) {
+    const fmt = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
+    setText(doc, "gauge-text", `${fmt(g.points)} / ${fmt(g.objectif)} · ${Math.floor(g.ratio * 100)} %`);
+    const fill = doc.getElementById("gauge-fill");
+    if (fill) fill.style.width = `${+(g.ratio * 100).toFixed(2)}%`;
+    const items = (id: string, rows: Array<[string, string]>) => doc.getElementById(id)?.replaceChildren(...rows.map(([text, cls]) => {
+      const li = doc.createElement("li");
+      li.textContent = text;
+      if (cls) li.className = cls;
+      return li;
+    }));
+    items("skills", g.skills.map((s) => [s.acquise ? s.nom : `${s.nom} — ${s.condition}`, s.acquise ? "acquise" : "verrouillee"]));
+    items("prefs", g.preferences.map((p) => [p, ""]));
+    items("journal", g.journal.map((j) => [`+${j.points} ${j.source}`, ""]));
+  }
 }

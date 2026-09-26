@@ -7,17 +7,27 @@
     <title>Grand Sage</title>
   </head>
   <body>
-    <div id="sage" data-phase="veille" data-mode="" data-voice="on" data-mic="on" data-confirm="off" data-outcome="none" data-result="" data-speaking="off">
-      <div id="mini" class="core"><div class="halo"></div><div class="ring r1"></div><div class="ring r2"></div><div class="gem"></div></div>
+    <div id="sage" data-phase="veille" data-mode="" data-voice="on" data-mic="on" data-confirm="off" data-outcome="none" data-result="" data-theme="sage" data-stage="0" data-celebration="" data-speaking="off">
+      <div id="mini" class="core"><div class="halo"></div><div class="ring r1"></div><div class="ring r2"></div><div class="ring r4"></div><div class="gem"></div></div>
 
       <div id="stage">
         <div class="nebula"></div>
-        <div id="big" class="core"><div class="halo"></div><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="gem"></div></div>
-        <div class="speaker">大賢者 · GREAT SAGE</div>
+        <div id="big" class="core"><div class="halo"></div><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="ring r4"></div><div class="gem"></div></div>
+        <div class="speaker" id="speaker">大賢者 · GREAT SAGE</div>
         <div id="result">
           <div id="result-title"></div>
           <div id="result-sub"></div>
           <div id="chips"></div>
+        </div>
+        <div id="emblem"><div class="disc"><span class="tag">SKILL</span><span id="emblem-jp"></span><span id="emblem-fr"></span></div></div>
+        <div id="evolution"><div class="gold-ring g1"></div><div class="gold-ring g2"></div><div class="diamond"></div><div class="title">智慧之王 · RAPHAEL</div></div>
+        <div id="growth">
+          <h2>成長 · CROISSANCE</h2>
+          <div class="gauge"><div id="gauge-fill"></div></div>
+          <p id="gauge-text"></p>
+          <h3>Compétences</h3><ul id="skills"></ul>
+          <h3>Mémoire</h3><ul id="prefs"></ul>
+          <h3>Derniers gains</h3><ul id="journal"></ul>
         </div>
       </div>
 
