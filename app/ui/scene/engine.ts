@@ -124,6 +124,7 @@ export class SceneEngine {
 /** Creates the scene on the full-screen canvas; null when the canvas has no 2D context. */
 export function mountScene(canvas: HTMLCanvasElement, root: HTMLElement): SceneEngine | null {
   const ctx = canvas.getContext("2d");
+  root.dataset.scene = ctx ? "on" : "off";
   if (!ctx) return null;
   const engine = new SceneEngine({ drawer: new CanvasDrawer({ canvas, ctx }, browserSurface), root });
   const fit = () => engine.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);

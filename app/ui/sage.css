@@ -63,6 +63,8 @@ button { pointer-events: auto; }
 #stage .speaker { position: absolute; left: 48px; top: 36px; font: 18px Menlo, monospace; letter-spacing: 8px; color: rgba(200,255,250,.8); }
 /* while the Sage works the canvas scene replaces the stage; the stage returns for the announcement */
 #sage[data-phase="annonce"] #stage { opacity: 1; }
+/* no canvas (GPU unavailable): the stage shows the Sage is thinking, as before the scene existed */
+#sage[data-scene="off"][data-phase="reflexion"] #stage { opacity: 1; }
 #sage[data-phase="annonce"] #big { transform: scale(.75) translateY(90px); }
 #result { position: absolute; left: 50%; top: 70px; width: 820px; margin-left: -410px; text-align: center; display: none; }
 #sage[data-phase="annonce"] #result { display: block; }

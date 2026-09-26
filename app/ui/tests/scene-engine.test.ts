@@ -127,6 +127,8 @@ describe("mountScene", () => {
   it("returns null without a 2D context, so the Sage works without the scene", () => {
     const canvas = document.createElement("canvas");
     (canvas as unknown as { getContext: () => null }).getContext = () => null;
-    expect(mountScene(canvas, document.createElement("div"))).toBeNull();
+    const root = document.createElement("div");
+    expect(mountScene(canvas, root)).toBeNull();
+    expect(root.dataset.scene).toBe("off"); // the stage takes over while the Sage thinks
   });
 });
