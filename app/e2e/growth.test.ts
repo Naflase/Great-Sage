@@ -16,7 +16,7 @@ describe.skipIf(!process.env.RUN_E2E)("growth (fake mode)", () => {
   }
   async function launch(file: string, objectif: number) {
     mkdirSync(OUT, { recursive: true });
-    const app = await electron.launch({ args: [APP], env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: "analyse ce projet",
+    const app = await electron.launch({ args: [APP, `--user-data-dir=${mkdtempSync(join(tmpdir(), "sage-e2e-"))}`], env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: "analyse ce projet",
       SAGE_GROWTH_FILE: file, SAGE_OBJECTIF: String(objectif) } });
     return { app, page: await app.firstWindow() };
   }

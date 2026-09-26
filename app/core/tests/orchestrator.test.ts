@@ -4,12 +4,13 @@ import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH } from "../growth.js";
 import { type BrainPort, type ConversationContext, type GrowthPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
+import type { HeardLogEntry } from "../voiceLog.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
 function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
-  now?: () => number } = {}) {
+  now?: () => number; onHeardLog?: (e: HeardLogEntry) => void } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -33,7 +34,8 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const opened: string[] = [];
   const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
-    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now });
+    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now,
+    onHeardLog: opts.onHeardLog });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
@@ -485,5 +487,26 @@ describe("conversation memory", () => {
     const t = setup({ now: () => 0 });
     t.hear({ wake: true, command: "analyse" });
     expect(t.views.at(-1)?.continued).toBe(false);
+  });
+});
+
+describe("voice log", () => {
+  it("reports every heard phrase with what was understood and what the Sage did", () => {
+    const log: HeardLogEntry[] = [];
+    const t = setup({ now: () => Date.UTC(2026, 8, 26, 16, 42, 5), onHeardLog: (e) => log.push(e) });
+    t.hear({ text: "on regarde un film" });
+    t.hear({ text: "Grand Sage, analyse ce projet", wake: true, command: "analyse ce projet" });
+    expect(log).toEqual([
+      { at: Date.UTC(2026, 8, 26, 16, 42, 5), text: "on regarde un film", understood: "—", outcome: "ignoré (pas de « Grand Sage »)" },
+      { at: Date.UTC(2026, 8, 26, 16, 42, 5), text: "Grand Sage, analyse ce projet", understood: "éveil ✓ · commande : analyse ce projet",
+        outcome: "tâche lancée" },
+    ]);
+  });
+
+  it("other inputs are not logged", () => {
+    const log: HeardLogEntry[] = [];
+    const t = setup({ onHeardLog: (e) => log.push(e) });
+    t.orch.dispatch({ type: "hotkey" });
+    expect(log).toEqual([]);
   });
 });

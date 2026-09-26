@@ -1,4 +1,4 @@
-import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
+import { BrowserWindow, Menu, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
 import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,6 +8,7 @@ import { loadAppSettings, saveConfirmation, voiceCredit } from "../core/appSetti
 import { type BrainPort, type GrowthPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
+import type { HeardLogEntry } from "../core/voiceLog.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { FakeVoice, fakeBrain, fakeLookupSite } from "./fake.js";
 import { openTarget } from "./open.js";
@@ -54,6 +55,27 @@ function createOverlay(): BrowserWindow {
   return win;
 }
 
+/** Debug ▸ Log voix: a plain window, only alive while open; nothing heard is kept once it is closed. */
+let voiceLogWin: BrowserWindow | null = null;
+function openVoiceLog(): void {
+  if (voiceLogWin) {
+    voiceLogWin.show();
+    voiceLogWin.focus();
+    return;
+  }
+  voiceLogWin = new BrowserWindow({
+    width: 980, height: 520, title: "Log voix — Grand Sage", backgroundColor: "#0a1220",
+    webPreferences: { preload: join(here, "voicelogPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  voiceLogWin.on("closed", () => { voiceLogWin = null; });
+  void voiceLogWin.loadFile(join(here, "../ui/voicelog.html"));
+  app.focus({ steal: true }); // menu-bar app: bring the window to the front
+}
+
+function logHeard(entry: HeardLogEntry): void {
+  if (voiceLogWin && !voiceLogWin.isDestroyed()) voiceLogWin.webContents.send("heard-log", entry);
+}
+
 function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
   const refresh = () => {
@@ -77,6 +99,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: "Toujours demander", type: "radio", checked: current === "toujours", click: choose("toujours") },
         { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
       ] },
+      { label: "Debug", submenu: [{ label: "Log voix", click: openVoiceLog }] },
       { label: `Voix : ${voiceCredit(speaker)}`, enabled: false },
       ...(app.isPackaged ? [{ // only the installed Grand Sage.app can be a login item, not the development build
         label: "Ouvrir au démarrage", type: "checkbox" as const, checked: app.getLoginItemSettings().openAtLogin,
@@ -103,6 +126,7 @@ async function main(): Promise<void> {
   app.dock?.hide();
   const settings = loadAppSettings();
   const win = createOverlay();
+  if (FAKE && process.env.SAGE_VOICELOG === "1") openVoiceLog(); // end-to-end test of Debug ▸ Log voix
 
   const service = FAKE ? null : startVoiceService({
     command: settings.python, args: ["-m", "voice"], cwd: ROOT, log,
@@ -150,7 +174,7 @@ async function main(): Promise<void> {
   const orch = new Orchestrator(voice, ui, brain, {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     open: (target) => void openTarget(target, openDeps),
-    growth, onEvolved: () => tray?.refreshMenu(),
+    growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard,
   });
 
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
@@ -162,6 +186,7 @@ async function main(): Promise<void> {
 
   ipcMain.on("speech-ended", (_e, id) => orch.speechDone(String(id)));
   ipcMain.on("click", (_e, id, ok) => orch.dispatch({ type: "click", id: String(id), ok: ok === true }));
+  ipcMain.on("voicelog-copy", (_e, text) => clipboard.writeText(String(text)));
   ipcMain.on("interactive", (_e, on) => win.setIgnoreMouseEvents(on !== true, { forward: true }));
 
   if (!globalShortcut.register(settings.hotkey, () => orch.dispatch({ type: "hotkey" }))) {

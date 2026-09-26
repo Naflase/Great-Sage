@@ -7,7 +7,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "brain": "tsx brain/cli.ts",
-    "build": "tsc -p tsconfig.build.json && esbuild ui/main.ts --bundle --format=iife --platform=browser --outfile=dist/ui/renderer.js && cp ui/index.html ui/sage.css dist/ui/",
+    "build": "tsc -p tsconfig.build.json && esbuild ui/main.ts --bundle --format=iife --platform=browser --outfile=dist/ui/renderer.js && esbuild ui/voicelog.ts --bundle --format=iife --platform=browser --outfile=dist/ui/voicelog.js && cp ui/index.html ui/sage.css ui/voicelog.html dist/ui/",
     "app": "npm run build && electron .",
     "app:fake": "npm run build && SAGE_FAKE=1 electron .",
     "package": "npm run build && tsx scripts/package.ts"

@@ -11,6 +11,7 @@ import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
+import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 
 export interface VoicePort {
   speak(id: string, text: string): Promise<{ path: string; duration: number } | null>;
@@ -61,6 +62,8 @@ export interface OrchestratorOptions {
   growth?: GrowthPort;
   onEvolved?: () => void;
   now?: () => number;
+  /** Debug ▸ Log voix: every heard phrase, what was understood and what the Sage did. */
+  onHeardLog?: (entry: HeardLogEntry) => void;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -229,9 +232,14 @@ export class Orchestrator {
   }
 
   dispatch(input: Input): void {
-    const before = this.state.phase;
+    const previous = this.state;
+    const before = previous.phase;
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts });
     this.state = state;
+    if (input.type === "heard" && this.opts.onHeardLog) {
+      const h = input.heard;
+      this.opts.onHeardLog({ at: this.now(), text: h.text, understood: understood(h), outcome: heardOutcome(h, previous, state, effects) });
+    }
     // A new conversation (listening or a new request) must not show the previous answer's subtitle.
     if (state.phase !== before && (state.phase === "ecoute" || state.phase === "reflexion")) {
       this.subtitle = null;

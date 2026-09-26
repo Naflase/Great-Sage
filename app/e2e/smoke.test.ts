@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron as electron } from "playwright";
 import { describe, expect, it } from "vitest";
@@ -9,11 +10,13 @@ const OUT = join(import.meta.dirname, "out");
 
 // Real Electron window in fake mode (no voice, no Claude). Run `npm run build` first, then RUN_E2E=1.
 describe.skipIf(!process.env.RUN_E2E)("Grand Sage app (fake mode)", () => {
+  // Own data folder: the single-instance lock of an installed Grand Sage.app (or another test) does not interfere.
   async function launch(demo: string) {
     mkdirSync(OUT, { recursive: true });
-    const app = await electron.launch({ args: [APP], env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: demo } });
+    const dataDir = `--user-data-dir=${mkdtempSync(join(tmpdir(), "sage-e2e-"))}`;
+    const app = await electron.launch({ args: [APP, dataDir], env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: demo } });
     const page = await app.firstWindow();
-    return { app, page };
+    return { app, page, dataDir };
   }
 
   it("runs an analysis from wake word to announcement", async () => {
@@ -28,9 +31,9 @@ describe.skipIf(!process.env.RUN_E2E)("Grand Sage app (fake mode)", () => {
   }, 60_000);
 
   it("a second copy quits at once instead of running every command twice", async () => {
-    const { app } = await launch("analyse ce projet");
+    const { app, dataDir } = await launch("analyse ce projet");
     const electronPath = (await import("electron")).default as unknown as string;
-    const second = spawn(electronPath, [APP], { env: { ...process.env, SAGE_FAKE: "1" }, stdio: "ignore" });
+    const second = spawn(electronPath, [APP, dataDir], { env: { ...process.env, SAGE_FAKE: "1" }, stdio: "ignore" });
     const code = await new Promise<number | null>((resolve, reject) => {
       const timer = setTimeout(() => { second.kill(); reject(new Error("second instance kept running")); }, 15_000);
       second.once("exit", (c) => { clearTimeout(timer); resolve(c); });
