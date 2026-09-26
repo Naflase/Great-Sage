@@ -1,5 +1,5 @@
 import type { View } from "../core/types.js";
-import { miniSvg } from "./mini.js";
+import { miniMarkup } from "./mini.js";
 
 const RESULT_TITLES = {
   analyse: ["解析完了。", "Analysis complete."],
@@ -87,7 +87,7 @@ export function render(doc: Document, v: View): void {
   const theme = g?.evolved ? "raphael" : "sage";
   const still = v.animations === "reduit" ? "on" : "off";
   if (mini && (mini.dataset.theme !== theme || mini.dataset.still !== still)) {
-    mini.innerHTML = miniSvg(theme, still === "on"); // static markup built by the app, never user text
+    mini.innerHTML = miniMarkup(theme); // static markup built by the app, never user text
     mini.dataset.theme = theme;
     mini.dataset.still = still;
   }

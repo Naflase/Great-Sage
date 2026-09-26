@@ -26,12 +26,16 @@ button { pointer-events: auto; }
 /* ---- form A: mini core, always present ---- */
 #mini { right: 28px; bottom: 28px; width: 120px; height: 120px; perspective: 600px; opacity: .85; transition: opacity .3s, transform .3s; }
 #sage[data-phase="ecoute"] #mini { opacity: 1; transform: scale(1.25); }
-#mini svg { width: 100%; height: 100%; overflow: visible; }
-#mini .spin { transform-origin: 60px 60px; animation: mini-spin var(--t, 20s) linear infinite; }
+/* the orb is made of layers moved only by CSS transforms (compositor): no repaint while it turns */
+#mini .orb, #mini .layer { position: absolute; inset: 0; }
+#mini svg { width: 100%; height: 100%; overflow: visible; display: block; }
+#mini .spin { animation: mini-spin var(--t, 20s) linear infinite; will-change: transform; }
 #mini .rev { animation-direction: reverse; }
-#mini .breathe { transform-origin: 60px 60px; animation: mini-breathe 3.2s ease-in-out infinite; }
-#mini .ripple { display: none; transform-origin: 60px 60px; }
+#mini .gyro { animation: mini-gyro var(--g, 8s) ease-in-out infinite; will-change: transform; }
+#mini .breathe { animation: mini-breathe 3.2s ease-in-out infinite; will-change: transform; }
+#mini .ripple { display: none; }
 #sage[data-phase="ecoute"] #mini .spin { animation-duration: calc(var(--t, 20s) / 4); }
+#sage[data-phase="ecoute"] #mini .gyro { animation-duration: calc(var(--g, 8s) / 3); }
 #sage[data-phase="ecoute"] #mini .breathe { animation-duration: .9s; }
 #sage[data-phase="ecoute"] #mini .ripple { display: block; animation: mini-ripple 1.6s ease-out infinite; }
 #sage[data-phase="ecoute"] #mini .ripple.late { animation-delay: .8s; }
@@ -41,6 +45,7 @@ button { pointer-events: auto; }
 #mini[data-still="on"] * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { #mini * { animation: none !important; } }
 @keyframes mini-spin { to { transform: rotate(360deg); } }
+@keyframes mini-gyro { 50% { transform: scaleY(var(--m, .35)); } }
 @keyframes mini-breathe { 50% { transform: scale(1.08); opacity: .85; } }
 @keyframes mini-ripple { 0% { transform: scale(.45); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
 #sage[data-phase="reflexion"] #mini, #sage[data-phase="annonce"] #mini { opacity: 0; }
