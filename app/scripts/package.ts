@@ -14,6 +14,15 @@ const OUT = join(APP_DIR, "release");
 const NAME = "Grand Sage";
 const BUNDLE_ID = "local.grand-sage.app";
 const INSTALLED = `/Applications/${NAME}.app`;
+/** Local signing identity (scripts/make-cert.sh): macOS then keeps the mic / Desktop permissions across updates. */
+const IDENTITY = "Grand Sage (local)";
+
+function signingIdentity(): string {
+  const list = execFileSync("security", ["find-identity", "-p", "codesigning"], { encoding: "utf8" });
+  if (list.includes(`"${IDENTITY}"`)) return IDENTITY;
+  process.stdout.write(`Certificat « ${IDENTITY} » absent (scripts/make-cert.sh) : signature ad hoc, macOS redemandera les autorisations.\n`);
+  return "-";
+}
 
 function makeIcon(): string {
   const set = join(OUT, "icon.iconset");
@@ -35,6 +44,7 @@ const flag = (name: string) => process.argv.includes(name);
 const BUILT = join(OUT, `${NAME}-darwin-${process.arch === "arm64" ? "arm64" : "x64"}`, `${NAME}.app`);
 
 async function waitForExit(pid: number, timeoutMs = 60_000): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0) throw new Error(`--wait-pid invalide : ${pid}`); // 0 would mean "my own group"
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     try {
@@ -87,8 +97,8 @@ async function main(): Promise<void> {
     afterCopy: [({ buildPath }) => writeFileSync(join(buildPath, "sage-root.json"), JSON.stringify({ root: ROOT }))],
   });
   const bundle = join(appPath, `${NAME}.app`);
-  // Local ad-hoc signature: required on Apple Silicon once the bundle has been modified.
-  execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  // Required on Apple Silicon once the bundle has been modified; the local identity keeps permissions stable.
+  execFileSync("codesign", ["--force", "--deep", "--sign", signingIdentity(), bundle]);
   process.stdout.write(`Construit : ${bundle}\n`);
 
   if (flag("--no-install")) return;
