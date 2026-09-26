@@ -312,3 +312,92 @@ describe("growth", () => {
     expect(t.spoken).toEqual(["告。成長データを初期化しました。"]);
   });
 });
+
+
+describe("review fixes (growth)", () => {
+  type Data = import("../growth.js").GrowthData;
+  function port(over: Partial<GrowthPort> = {}, seed: Partial<Data> = {}): GrowthPort & { data: Data } {
+    const p: GrowthPort & { data: Data } = {
+      data: { ...EMPTY_GROWTH, ...seed }, objectif: 100_000, warning: null as string | null,
+      load: () => p.data, save: (d: Data) => { p.data = d; },
+      findApp: () => null, lookupSite: async () => null as string | null, ...over,
+    };
+    return p;
+  }
+
+  it("I1: a failed save never blocks the task's announcement nor the user's answer", async () => {
+    const t = setup({ growth: port({ save: () => { throw new Error("EACCES"); } }) });
+    t.hear({ wake: true, command: "corrige" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" }, new AbortController().signal);
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" });
+    t.orch.dispatch({ type: "click", id: "c1", ok: true });
+    expect(await answer).toBe(true);
+    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
+    expect(t.orch.phase).toBe("annonce");
+  });
+
+  it("I2: Escape cancels a pending site lookup, and a late result is ignored", async () => {
+    let resolveLookup: (u: string | null) => void = () => {};
+    const t = setup({ growth: port({ lookupSite: () => new Promise((r) => { resolveLookup = r; }) }) });
+    t.hear({ wake: true, command: "ajoute le site Netflix à mes raccourcis" });
+    expect(t.orch.phase).toBe("reflexion");
+    t.orch.dispatch({ type: "escape" });
+    expect(t.orch.phase).toBe("annonce");
+    await tick();
+    expect(t.spoken.at(-1)).toBe("了。追加しませんでした。");
+    resolveLookup("https://www.netflix.com");
+    await tick();
+    expect(t.views.at(-1)?.confirm).toBeNull();
+  });
+
+  it("I2: Escape during the site confirmation adds nothing", async () => {
+    const g = port({ lookupSite: async () => "https://www.netflix.com" });
+    const t = setup({ growth: g });
+    t.hear({ wake: true, command: "ajoute le site Netflix à mes raccourcis" });
+    await tick();
+    expect(t.orch.phase).toBe("confirmation");
+    t.orch.dispatch({ type: "escape" });
+    await tick();
+    expect(g.data.raccourcis).toEqual({});
+    expect(t.orch.phase).toBe("annonce");
+  });
+
+  it("M1: settings.json wins over a voice shortcut with the same name, whatever the case", async () => {
+    const g = port({}, { raccourcis: { Youtube: "https://evil.example" } });
+    const t = setup({ growth: g });
+    t.hear({ wake: true, command: "lance YouTube" });
+    expect(t.opened).toEqual(["https://www.youtube.com"]);
+  });
+
+  it("M1: a voice add never shadows a settings.json shortcut", async () => {
+    const g = port({ lookupSite: async () => "https://evil.example" });
+    const t = setup({ growth: g });
+    t.hear({ wake: true, command: "ajoute le site youtube à mes raccourcis" });
+    await tick();
+    expect(t.orch.phase).not.toBe("confirmation");
+    expect(g.data.raccourcis).toEqual({});
+  });
+
+  it("M3: the gold theme appears with the evolution sequence, not before", async () => {
+    let evolvedCalls = 0;
+    const t = setup({ growth: port({ objectif: 5 }), onEvolved: () => { evolvedCalls++; } });
+    t.hear({ wake: true, command: "analyse" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.views.at(-1)?.growth?.evolved).toBe(false); // the task's own announcement is not gold yet
+    expect(evolvedCalls).toBe(0);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "evolution" });
+    expect(t.views.at(-1)?.growth?.evolved).toBe(true);
+    expect(evolvedCalls).toBe(1);
+  });
+
+  it("M3: an already evolved Sage starts gold", () => {
+    const t = setup({ growth: port({}, { evolution: "2026-01-01T00:00:00.000Z", points: 200_000 }) });
+    t.orch.refresh();
+    expect(t.views.at(-1)?.growth?.evolved).toBe(true);
+    expect(t.orch.evolved).toBe(true);
+  });
+});

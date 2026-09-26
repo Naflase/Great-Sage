@@ -164,5 +164,5 @@ button { pointer-events: auto; }
 #sage[data-result="failure"] #result-title { color: #ff4d5e; text-shadow: 0 0 24px #ff1f3a, 0 0 4px #000; }
 #sage[data-result="failure"] #result-sub { color: #ff8a95; }
 #sage[data-result="failure"] #chips span { background: #2a0a0f; color: #ffd6da; border: 1px solid #ff4d5e; }
-#sage[data-result="failure"] .speaker { color: rgba(255,170,175,.85); }
+#sage[data-result="failure"] #stage .speaker { color: rgba(255,170,175,.85); } /* as specific as the gold rule, declared later */
 #sage[data-result="failure"] #sub-fr { color: #ffc2c8; }

@@ -2,11 +2,13 @@ import type { Confirmer } from "../brain/confirm.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Gain, type GrowthData, addShortcut, forget, growthView, learn, record } from "./growth.js";
 import {
-  ALREADY_KNOWN, EVOLUTION_LINE, MEMORISED, NOTHING_TO_FORGET, SITE_NOT_ADDED, appAddedLine, appNotFoundLine,
-  corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine, skillLine,
+  ALREADY_KNOWN, EVOLUTION_LINE, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
+  appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
+  skillLine,
 } from "./growthLines.js";
 import type { Line } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
+import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 
@@ -62,33 +64,53 @@ export class Orchestrator {
   private announcements: Array<{ line: Line; celebration: Celebration | null }> = [];
   private taskFiles: string[] = [];
   private pendingSites = new Map<string, { name: string; url: string }>();
+  /** Token of the site lookup in flight (0 = none): a cancelled or late lookup is ignored. */
+  private siteLookup = 0;
+  private lookupSeq = 0;
+  /** The gold theme appears with the evolution sequence, not before it. */
+  private evolutionShown = false;
+  private saveWarned = false;
 
   constructor(private readonly voice: VoicePort, private readonly ui: UiPort, private readonly brain: BrainPort,
     private readonly opts: OrchestratorOptions) {
     if (opts.growth) {
       this.growthData = opts.growth.load();
+      this.evolutionShown = this.growthData.evolution !== null;
       if (opts.growth.warning) this.announcements.push({ line: corruptLine(opts.growth.warning), celebration: null });
     }
   }
 
   get evolved(): boolean {
-    return this.growthData?.evolution != null;
+    return this.evolutionShown;
   }
 
-  /** Voice shortcuts first, settings.json wins on the same name. */
+  /** settings.json wins: a voice shortcut is dropped when its name (ignoring case and spaces) is already there. */
   private get shortcuts(): Record<string, string> {
-    return { ...(this.growthData?.raccourcis ?? {}), ...(this.opts.shortcuts ?? {}) };
+    const fixed = this.opts.shortcuts ?? {};
+    const taken = new Set(Object.keys(fixed).map(nameKey));
+    const voice = Object.entries(this.growthData?.raccourcis ?? {}).filter(([name]) => !taken.has(nameKey(name)));
+    return { ...Object.fromEntries(voice), ...fixed };
+  }
+
+  private isFixedShortcut(name: string): boolean {
+    return Object.keys(this.opts.shortcuts ?? {}).some((n) => nameKey(n) === nameKey(name));
   }
 
   private get growthViewNow() {
-    return this.growthData && this.opts.growth ? growthView(this.growthData, this.opts.growth.objectif) : null;
+    if (!this.growthData || !this.opts.growth) return null;
+    const v = growthView(this.growthData, this.opts.growth.objectif);
+    return v.evolved && !this.evolutionShown ? { ...v, evolved: false, stage: 3 as const } : v;
   }
 
   /** Plays queued announcements (skills, evolution, warnings) one by one, only while the Sage is at rest. */
   flushAnnouncements(): void {
     if (this.state.phase !== "veille") return;
     const next = this.announcements.shift();
-    if (next) this.dispatch({ type: "announce", line: next.line, celebration: next.celebration });
+    if (!next) return;
+    const reveal = next.celebration?.kind === "evolution";
+    if (reveal) this.evolutionShown = true;
+    this.dispatch({ type: "announce", line: next.line, celebration: next.celebration });
+    if (reveal) this.opts.onEvolved?.();
   }
 
   /** Menu entry "Croissance". */
@@ -97,12 +119,31 @@ export class Orchestrator {
   }
 
   private apply(gain: Gain): void {
+    if (gain.data === this.growthData) return; // nothing earned: no rewrite of the file
     this.growthData = gain.data;
-    this.opts.growth?.save(gain.data);
+    this.save(gain.data);
     for (const u of gain.unlocked) this.announcements.push({ line: skillLine(u.nom), celebration: { kind: "skill", nom: u.nom } });
-    if (gain.evolved) {
-      this.announcements.push({ line: EVOLUTION_LINE, celebration: { kind: "evolution" } });
-      this.opts.onEvolved?.();
+    if (gain.evolved) this.announcements.push({ line: EVOLUTION_LINE, celebration: { kind: "evolution" } });
+  }
+
+  /** A failed save (full disk, locked folder) is announced once and never blocks the Sage. */
+  private save(d: GrowthData): void {
+    try {
+      this.opts.growth?.save(d);
+    } catch {
+      if (!this.saveWarned) {
+        this.saveWarned = true;
+        this.announcements.push({ line: SAVE_FAILED, celebration: null });
+      }
+    }
+  }
+
+  /** Growth bookkeeping must never stop a brain event or an answer from going through. */
+  private safely(work: () => void): void {
+    try {
+      work();
+    } catch {
+      // malformed progression data: the Sage keeps working, nothing is earned
     }
   }
 
@@ -125,7 +166,7 @@ export class Orchestrator {
         const r = forget(d, cmd.texte);
         if (r.removed) {
           this.growthData = r.data;
-          g.save(r.data);
+          this.save(r.data);
         }
         return this.announce(r.removed ? forgotLine(r.removed) : NOTHING_TO_FORGET);
       }
@@ -134,18 +175,25 @@ export class Orchestrator {
       case "croissance":
         return this.announce(progressLine(growthView(d, g.objectif)), { kind: "croissance" });
       case "ajouteApp": {
+        if (this.isFixedShortcut(cmd.name)) return this.announce(alreadyShortcutLine(cmd.name));
         const app = g.findApp(cmd.name);
         if (!app) return this.announce(appNotFoundLine(cmd.name));
         this.apply(addShortcut(d, app, `app:${app}`, g.objectif, now));
         return this.announce(appAddedLine(app));
       }
-      case "ajouteSite":
+      case "ajouteSite": {
+        if (this.isFixedShortcut(cmd.name)) return this.announce(alreadyShortcutLine(cmd.name));
+        const token = ++this.lookupSeq;
+        this.siteLookup = token;
         void g.lookupSite(cmd.name).then((url) => {
+          if (this.siteLookup !== token) return; // cancelled by Escape / "stop", or superseded
+          this.siteLookup = 0;
           if (!url) return this.announce(siteNotFoundLine(cmd.name));
           this.pendingSites.set(`site:${cmd.name}`, { name: cmd.name, url });
           this.dispatch({ type: "siteFound", name: cmd.name, url });
         });
         return;
+      }
     }
   }
 
@@ -186,12 +234,14 @@ export class Orchestrator {
         this.taskFiles = [];
         this.task = this.brain.run(e.command, confirmer, (event) => {
           if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
-          if ((event.type === "done" || event.type === "failed" || event.type === "stopped") && this.growthData && this.opts.growth) {
+          const g = this.opts.growth;
+          if ((event.type === "done" || event.type === "failed" || event.type === "stopped") && this.growthData && g) {
             const mode = event.type === "done" ? event.mode : this.state.mode;
             const success = event.type === "done" && event.summary.status === "success";
+            const data = this.growthData;
             if (mode) {
-              this.apply(record(this.growthData, { type: "task", mode, success, files: this.taskFiles },
-                this.opts.growth.objectif, new Date().toISOString()));
+              this.safely(() => this.apply(record(data, { type: "task", mode, success, files: this.taskFiles },
+                g.objectif, new Date().toISOString())));
             }
           }
           if (event.type === "done" || event.type === "failed" || event.type === "stopped") {
@@ -204,7 +254,14 @@ export class Orchestrator {
         return;
       }
       case "stopTask":
-        this.task?.stop();
+        if (this.task) {
+          this.task.stop();
+        } else if (this.siteLookup) { // Escape / "stop" while looking a site up
+          this.siteLookup = 0;
+          this.announce(SITE_NOT_ADDED);
+        } else if (this.state.phase === "confirmation" && this.state.confirms[0]?.id.startsWith("site:")) {
+          this.dispatch({ type: "click", id: this.state.confirms[0].id, ok: false });
+        }
         return;
       case "answer": {
         const site = this.pendingSites.get(e.id);
@@ -220,8 +277,10 @@ export class Orchestrator {
         }
         const resolve = this.pending.get(e.id);
         this.pending.delete(e.id);
-        if (resolve && this.growthData && this.opts.growth) {
-          this.apply(record(this.growthData, { type: "confirmation" }, this.opts.growth.objectif, new Date().toISOString()));
+        const g = this.opts.growth;
+        const data = this.growthData;
+        if (resolve && data && g) {
+          this.safely(() => this.apply(record(data, { type: "confirmation" }, g.objectif, new Date().toISOString())));
         }
         resolve?.(e.ok);
         return;
@@ -252,3 +311,6 @@ export class Orchestrator {
     this.ui.play(id, spoken?.path ?? null, ms);
   }
 }
+
+/** Shortcut names compare without case, accents or spaces ("YouTube" = "youtube" = "You Tube"). */
+const nameKey = (name: string) => norm(name).replace(/ /g, "");

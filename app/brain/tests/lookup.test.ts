@@ -21,3 +21,16 @@ describe("lookupSite", () => {
     expect(await lookupSite("Netflix", fakeQuery(script as never))).toBeNull();
   });
 });
+
+
+describe("review fix I2", () => {
+  it("gives up after the timeout instead of hanging", async () => {
+    const q = fakeQuery(async function* (o) {
+      await new Promise((r) => o.abortController?.signal.addEventListener("abort", r));
+      throw new Error("aborted");
+    });
+    const t0 = Date.now();
+    expect(await lookupSite("Netflix", q, undefined, 50)).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+});

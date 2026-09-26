@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { findApp } from "../apps.js";
+import { APP_DIRS, findApp } from "../apps.js";
 import { goldCrystalPng } from "../trayIcon.js";
 
 describe("findApp", () => {
@@ -28,5 +28,13 @@ describe("goldCrystalPng", () => {
     const centre = pixel(9, 9);
     expect(centre[3]).toBe(255);
     expect(centre[0]).toBeGreaterThan(centre[2]); // gold: more red than blue
+  });
+});
+
+
+describe("review fix I3", () => {
+  it("looks for apps where macOS keeps them, not only in /Applications", () => {
+    expect(APP_DIRS).toEqual(expect.arrayContaining(["/Applications", "/System/Applications", "/Applications/Utilities"]));
+    expect(APP_DIRS.some((d) => d.endsWith("/Applications") && d.startsWith("/Users/"))).toBe(true);
   });
 });
