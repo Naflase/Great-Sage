@@ -1,0 +1,88 @@
+/* Original Sage design (spec §3): faceted crystal, tilted glyph rings, turquoise / violet / gold nebula. */
+:root { --cyan: #7ff0e4; --ink: #06101f; --white: #f4f4f2; font-family: "Hiragino Mincho ProN", Georgia, serif; }
+html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; color: #fff; }
+#sage { position: fixed; inset: 0; pointer-events: none; }
+button { pointer-events: auto; }
+
+/* ---- the core (shared by the mini core and the stage) ---- */
+.core { position: absolute; }
+.core .halo { position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,250,.95) 0%, rgba(190,255,245,.5) 12%, rgba(60,210,200,.2) 30%, transparent 58%); }
+.core .ring { position: absolute; inset: 14%; border-radius: 50%; border: 2px solid rgba(225,255,250,.8);
+  outline: 1px dashed rgba(170,245,235,.55); outline-offset: 6px; }
+.core .r1 { transform: rotateX(70deg); animation: spin 14s linear infinite; }
+.core .r2 { transform: rotateZ(60deg) rotateX(62deg); animation: spin 10s linear infinite reverse; }
+.core .r3 { inset: 24%; transform: rotateZ(-55deg) rotateX(75deg); animation: spin 18s linear infinite; }
+.core .gem { position: absolute; left: 50%; top: 50%; width: 22%; height: 30%; transform: translate(-50%, -50%);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  background: linear-gradient(135deg, #fff 0%, #b8fff4 50%, #3fb7c4 100%); filter: drop-shadow(0 0 12px #5ff0e0); }
+@keyframes spin { to { rotate: 360deg; } }
+@keyframes pulse { 50% { transform: scale(1.12); } }
+#sage[data-speaking="on"] .core .halo { animation: pulse .4s ease-in-out infinite; }
+
+/* ---- form A: mini core, always present ---- */
+#mini { right: 28px; bottom: 28px; width: 120px; height: 120px; perspective: 600px; opacity: .85; transition: opacity .3s, transform .3s; }
+#sage[data-phase="ecoute"] #mini { opacity: 1; transform: scale(1.25); }
+#sage[data-phase="ecoute"] #mini .halo { animation: pulse .8s ease-in-out infinite; }
+#sage[data-voice="off"] #mini::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 3px;
+  background: #ff6b7d; transform: rotate(-35deg); }
+#sage[data-phase="reflexion"] #mini, #sage[data-phase="annonce"] #mini { opacity: 0; }
+
+/* ---- form B: the Sage's stage (thinking, announcement) ---- */
+#stage { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }
+#stage .nebula { position: absolute; inset: 0; background:
+  radial-gradient(ellipse 40% 45% at 30% 60%, rgba(30,160,150,.4), transparent 70%),
+  radial-gradient(ellipse 35% 40% at 72% 38%, rgba(80,90,210,.35), transparent 70%),
+  radial-gradient(ellipse 25% 25% at 62% 72%, rgba(210,170,70,.15), transparent 70%), rgba(3,8,20,.9); }
+#big { left: 50%; top: 50%; width: 560px; height: 560px; margin: -280px 0 0 -280px; perspective: 1400px; }
+#stage .speaker { position: absolute; left: 48px; top: 36px; font: 18px Menlo, monospace; letter-spacing: 8px; color: rgba(200,255,250,.8); }
+#sage[data-phase="reflexion"] #stage, #sage[data-phase="annonce"] #stage { opacity: 1; }
+#sage[data-phase="annonce"] #big { transform: scale(.75) translateY(90px); }
+#result { position: absolute; left: 50%; top: 70px; width: 820px; margin-left: -410px; text-align: center; display: none; }
+#sage[data-phase="annonce"] #result { display: block; }
+#result-title { font-size: 96px; font-weight: 900; text-shadow: -3px 0 #ff2a6a, 3px 0 #2af0ff; }
+#result-sub { font: 700 32px Georgia, serif; margin-top: 6px; }
+#result[data-status="failure"] #result-title { font-family: Impact, "Arial Black", sans-serif; color: #fff; text-shadow: 0 0 20px #ff2a4a; }
+#chips { margin-top: 18px; display: flex; gap: 14px; justify-content: center; }
+#chips span { font: 700 22px Menlo, monospace; padding: 4px 14px; background: var(--white); color: #0b0b0b; }
+
+/* ---- viewfinder notice when the mode is known ---- */
+#notice { position: absolute; left: 50%; top: 50%; width: 1100px; height: 420px; margin: -210px 0 0 -550px; display: none;
+  flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(3,6,14,.8); }
+#notice .frame { position: absolute; inset: 0; border: 2px solid rgba(190,230,255,.65); }
+#notice .chip, #notice-jp { background: var(--white); color: #0b0b0b; font-weight: 800; padding: 2px 18px; }
+#notice > div:nth-child(2) { font-size: 96px; font-weight: 800; }
+#notice-en { font: 700 40px Georgia, serif; }
+#sage[data-phase="travail"] #notice { display: flex; animation: notice 1.4s forwards; }
+@keyframes notice { 0% { opacity: 0; } 12%, 70% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+
+/* ---- form C: execution panel ---- */
+#panel { position: absolute; right: 40px; top: 40px; width: 620px; max-height: 70vh; padding: 26px 30px; border-radius: 16px;
+  background: rgba(6,14,30,.93); border: 1px solid rgba(127,240,230,.7); box-shadow: 0 0 40px rgba(40,200,190,.3);
+  font-family: Menlo, monospace; display: none; }
+#sage[data-phase="travail"] #panel, #sage[data-phase="confirmation"] #panel { display: block; }
+#panel .head { display: flex; align-items: center; gap: 14px; font: 800 22px "Hiragino Mincho ProN", serif; }
+.gem-icon { width: 26px; height: 26px; transform: rotate(45deg); background: linear-gradient(135deg, #f4feff, #6fe6e0 55%, #1b6f86); box-shadow: 0 0 14px #5ff0e0; }
+#badge { margin-left: auto; font: 700 13px Menlo, monospace; letter-spacing: 1px; padding: 5px 10px; border-radius: 6px; color: var(--ink); background: #7fd8ff; }
+#sage[data-mode="execution"] #badge { background: #ffb45f; }
+#command { margin-top: 14px; color: #cffaf5; font: italic 18px Georgia, serif; }
+#tools { margin: 18px 0 0; padding: 0; list-style: none; font-size: 17px; line-height: 1.7; color: #a9c7e0; }
+#tools li::before { content: "› "; color: var(--cyan); }
+#tools li.denied { text-decoration: line-through; color: #ff8a98; }
+#confirm { display: none; margin-top: 20px; padding: 16px; border: 1px solid #ffb45f; border-radius: 10px; }
+#sage[data-confirm="on"] #confirm { display: block; }
+#confirm .ask { margin: 0; color: #ffb45f; font-size: 20px; }
+#confirm-text { color: #fff; font-size: 17px; }
+.buttons { display: flex; gap: 12px; }
+.buttons button { font: 700 18px Menlo, monospace; padding: 8px 26px; border-radius: 8px; border: 0; cursor: pointer; }
+#yes { background: var(--cyan); color: var(--ink); }
+#no { background: #3a4760; color: #fff; }
+
+/* ---- subtitles and warnings ---- */
+#subtitle { position: absolute; left: 0; right: 0; bottom: 70px; text-align: center; text-shadow: 0 0 12px #000, 0 0 3px #000; }
+#sub-jp { font-size: 40px; font-weight: 800; }
+#sub-fr { margin-top: 6px; font: italic 24px Georgia, serif; color: #cffaf5; }
+#sage[data-phase="veille"] #subtitle { display: none; }
+#warning { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 8px;
+  background: #ffb45f; color: var(--ink); font: 700 14px Menlo, monospace; }
+#warning:empty { display: none; }

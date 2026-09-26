@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' 'unsafe-inline'; media-src file:" />
+    <link rel="stylesheet" href="sage.css" />
+    <title>Grand Sage</title>
+  </head>
+  <body>
+    <div id="sage" data-phase="veille" data-mode="" data-voice="on" data-confirm="off" data-speaking="off">
+      <div id="mini" class="core"><div class="halo"></div><div class="ring r1"></div><div class="ring r2"></div><div class="gem"></div></div>
+
+      <div id="stage">
+        <div class="nebula"></div>
+        <div id="big" class="core"><div class="halo"></div><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="gem"></div></div>
+        <div class="speaker">大賢者 · GREAT SAGE</div>
+        <div id="result">
+          <div id="result-title"></div>
+          <div id="result-sub"></div>
+          <div id="chips"></div>
+        </div>
+      </div>
+
+      <div id="notice"><div class="frame"></div><div><span class="chip" id="notice-jp"></span><span id="notice-jp-rest">を開始</span></div><div id="notice-en"></div></div>
+
+      <div id="panel">
+        <div class="head"><i class="gem-icon"></i><span id="panel-title"></span><span id="badge"></span></div>
+        <div id="command"></div>
+        <ol id="tools"></ol>
+        <div id="confirm">
+          <p class="ask">《問》</p>
+          <p id="confirm-text"></p>
+          <div class="buttons"><button id="yes" type="button">Oui</button><button id="no" type="button">Non</button></div>
+        </div>
+      </div>
+
+      <div id="subtitle"><div id="sub-jp"></div><div id="sub-fr"></div></div>
+      <div id="warning"></div>
+      <audio id="voice"></audio>
+    </div>
+    <script src="renderer.js"></script>
+  </body>
+</html>
