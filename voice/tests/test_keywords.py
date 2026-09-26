@@ -1,0 +1,45 @@
+import pytest
+
+from voice.keywords import classify, parse_confirmation
+
+
+@pytest.mark.parametrize("text,command", [
+    ("Grand Sage, analyse ce projet.", "analyse ce projet."),
+    ("grand-sage corrige les tests", "corrige les tests"),
+    ("Gran Sage : explique-moi ce fichier", "explique-moi ce fichier"),
+    ("GRAND SAGE", ""),
+    ("Euh, grand sage, crée un script d'export", "crée un script d'export"),
+])
+def test_wake_variants(text, command):
+    h = classify(text)
+    assert h.wake is True
+    assert h.command == command
+
+
+@pytest.mark.parametrize("text", ["c'est très sage", "un grand sac", "le sage grand", ""])
+def test_not_wake(text):
+    h = classify(text)
+    assert h.wake is False and h.command == ""
+
+
+@pytest.mark.parametrize("text", ["Grand Sage, stop", "grand sage arrête", "Grand Sage, arrête-toi !"])
+def test_stop(text):
+    assert classify(text).stop is True
+
+
+def test_stop_requires_wake_word():
+    assert classify("stop").stop is False
+
+
+def test_command_containing_stop_word_later_is_not_stop():
+    assert classify("Grand Sage, analyse le bouton stop").stop is False
+
+
+@pytest.mark.parametrize("text,answer", [
+    ("Oui", "yes"), ("vas-y", "yes"), ("OK, fais-le", "yes"), ("d'accord", "yes"), ("je confirme", "yes"),
+    ("Non", "no"), ("annule", "no"), ("non merci", "no"), ("oui... non, annule", "no"),
+    ("peut-être", None), ("", None),
+])
+def test_parse_confirmation(text, answer):
+    assert parse_confirmation(text) == answer
+    assert classify(text).confirm == answer
