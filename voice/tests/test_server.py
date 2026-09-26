@@ -262,3 +262,21 @@ async def test_prepare_ignores_malformed_texts(tmp_path):
         assert (await recv(ws)) == {"type": "prepared", "count": 1}
     assert speaker.texts == ["一。"]
     ws_server.close()
+
+
+async def test_when_everything_is_already_prepared_the_voice_is_still_warmed_up(tmp_path):
+    # the RVC model loads on first use: without this, the first real phrase after a restart waits for it
+    speaker = CountingSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+    ws_server.close()
+    speaker2 = CountingSpeaker()
+    _, ws_server2, url2 = await started(tmp_path, speaker=speaker2)  # restart: phrases still on disk
+    async with connect(url2) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+    assert len(speaker2.texts) == 1  # one warm-up synthesis, discarded
+    assert len(list((tmp_path / "phrases").glob("*.wav"))) == 1
+    ws_server2.close()

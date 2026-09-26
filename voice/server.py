@@ -33,6 +33,7 @@ class VoiceServer:
         self.loop: asyncio.AbstractEventLoop | None = None
         self._speak_lock = asyncio.Lock()
         self.phrases_dir = cache_dir / "phrases"
+        self._warm = False  # a full synthesis has run: the RVC model is loaded
 
     async def _send(self, ws, message: dict) -> None:
         try:
@@ -79,11 +80,22 @@ class VoiceServer:
                 except Exception:  # a phrase that cannot be prepared is simply synthesized when needed
                     tmp.unlink(missing_ok=True)
                     continue
+                self._warm = True
                 if result.warnings:  # degraded voice (Kyoko, no RVC): never kept as the phrase
                     tmp.unlink(missing_ok=True)
                     continue
                 tmp.replace(wav)
                 wav.with_suffix(".json").write_text(json.dumps({"duration": result.duration, "voice": result.voice}))
+        if texts and not self._warm:  # all phrases were ready from an earlier run: still load the voice now
+            async with self._speak_lock:
+                tmp = self.phrases_dir / f"warm-{uuid.uuid4().hex[:8]}.wav"
+                try:
+                    await asyncio.to_thread(self.speaker.speak, texts[0], tmp)
+                    self._warm = True
+                except Exception:
+                    pass
+                finally:
+                    tmp.unlink(missing_ok=True)
         for old in self.phrases_dir.iterdir():
             if old.with_suffix(".wav") not in keep:
                 old.unlink(missing_ok=True)
@@ -106,6 +118,7 @@ class VoiceServer:
             except Exception as e:  # never let one request kill the service
                 await self._send(ws, {"type": "error", "id": raw_id, "message": f"erreur de synthèse: {e}"})
                 return
+            self._warm = True
             self._prune(keep_path=result.path)
         await self._send(ws, {"type": "spoken", "id": raw_id, "path": str(result.path),
                               "duration": result.duration, "voice": result.voice, "warnings": result.warnings})
