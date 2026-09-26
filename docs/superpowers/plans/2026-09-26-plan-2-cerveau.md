@@ -622,6 +622,10 @@ export function resultSuccess(structured: unknown, opts: { cost?: number; text?:
   } as unknown as SDKMessage;
 }
 
+export function systemInit(apiKeySource: string): SDKMessage {
+  return { type: "system", subtype: "init", apiKeySource, cwd: "/", tools: [] } as unknown as SDKMessage;
+}
+
 export function resultError(subtype: string): SDKMessage {
   return { type: "result", subtype, is_error: true, total_cost_usd: 0 } as unknown as SDKMessage;
 }
@@ -745,16 +749,17 @@ git commit -m "feat(brain): Claude picks Analyse or Exécution, Analyse on any d
 
 **Interfaces:**
 - Consumes: `BrainSettings` (T1), `decide`, `READ_ONLY_TOOLS`, `Mode` (T2), `describeTool`, `Confirmer`, `withTimeout` (T3), `QueryFn`, `classifyMode` (T4)
-- Produces (consommé par le plan 3) : `Summary {status: "success" | "failure"; jp; fr; chips: string[]}` ; `BrainEvent` (union ci-dessous) ; `TaskOutcome` ; `SUMMARY_SCHEMA` ; `parseSummary(value: unknown): Summary | null` ; `sageInstructions(mode: Mode): string` ; `RunTaskOptions {command, settings, confirmer, onEvent, query?, classify?}` ; `runTask(o: RunTaskOptions): TaskHandle` avec `TaskHandle {done: Promise<TaskOutcome>; stop(): void}`
+- Produces (consommé par le plan 3) : événement `session` (`apiKeySource` : `none` = abonnement) ; `Summary {status: "success" | "failure"; jp; fr; chips: string[]}` ; `BrainEvent` (union ci-dessous) ; `TaskOutcome` ; `SUMMARY_SCHEMA` ; `parseSummary(value: unknown): Summary | null` ; `sageInstructions(mode: Mode): string` ; `RunTaskOptions {command, settings, confirmer, onEvent, query?, classify?}` ; `runTask(o: RunTaskOptions): TaskHandle` avec `TaskHandle {done: Promise<TaskOutcome>; stop(): void}`
 
 ```ts
 type BrainEvent =
+  | { type: "session"; apiKeySource: string }
   | { type: "mode"; mode: Mode }
   | { type: "tool"; tool: string; detail: string }
   | { type: "denied"; tool: string; detail: string; reason: string }
   | { type: "confirm"; id: string; kind: "action" | "continue"; tool: string; detail: string; reason: string }
   | { type: "confirmed"; id: string; ok: boolean }
-  | { type: "done"; mode: Mode; summary: Summary; costUsd: number }
+  | { type: "done"; mode: Mode; summary: Summary; estimatedCostUsd: number }
   | { type: "failed"; reason: string }
   | { type: "stopped" };
 ```
@@ -771,7 +776,7 @@ import type { BrainEvent } from "../events.js";
 import type { Mode } from "../policy.js";
 import { DEFAULTS, type BrainSettings } from "../settings.js";
 import { parseSummary, runTask } from "../task.js";
-import { assistantToolUse, fakeQuery, resultError, resultSuccess } from "./fake-sdk.js";
+import { assistantToolUse, fakeQuery, resultError, resultSuccess, systemInit } from "./fake-sdk.js";
 
 const P = "/Users/me/projet";
 const SUMMARY = { status: "success", jp: "告。解析が完了しました。", fr: "Analyse terminée.", chips: ["42 fichiers"] };
@@ -814,9 +819,17 @@ describe("runTask", () => {
       { type: "mode", mode: "analyse" },
       { type: "tool", tool: "Glob", detail: "Glob **/*" },
       { type: "tool", tool: "Read", detail: "Read package.json" },
-      { type: "done", mode: "analyse", summary: SUMMARY, costUsd: 0.07 },
+      { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0.07 },
     ]);
     expect(outcome).toEqual(events.at(-1));
+  });
+
+  it("reports which credential the session uses", async () => {
+    const { events, handle } = setup({
+      script: async function* () { yield systemInit("none"); yield resultSuccess(SUMMARY); },
+    });
+    await handle.done;
+    expect(events).toContainEqual({ type: "session", apiKeySource: "none" });
   });
 
   it("isolates the session and restricts Analyse to read-only tools", async () => {
@@ -922,7 +935,7 @@ describe("runTask", () => {
   it("falls back when structured output is missing", async () => {
     const { handle } = setup({ script: async function* () { yield resultSuccess(undefined, { text: "J'ai tout lu." }); } });
     expect(await handle.done).toEqual({
-      type: "done", mode: "analyse", costUsd: 0.01,
+      type: "done", mode: "analyse", estimatedCostUsd: 0.01,
       summary: { status: "success", jp: "告。処理が完了しました。", fr: "J'ai tout lu.", chips: [] },
     });
   });
@@ -978,12 +991,13 @@ export interface Summary {
 }
 
 export type BrainEvent =
+  | { type: "session"; apiKeySource: string }
   | { type: "mode"; mode: Mode }
   | { type: "tool"; tool: string; detail: string }
   | { type: "denied"; tool: string; detail: string; reason: string }
   | { type: "confirm"; id: string; kind: "action" | "continue"; tool: string; detail: string; reason: string }
   | { type: "confirmed"; id: string; ok: boolean }
-  | { type: "done"; mode: Mode; summary: Summary; costUsd: number }
+  | { type: "done"; mode: Mode; summary: Summary; estimatedCostUsd: number }
   | { type: "failed"; reason: string }
   | { type: "stopped" };
 
@@ -1147,6 +1161,9 @@ export function runTask(o: RunTaskOptions): TaskHandle {
                 detail: describeTool(block.name, block.input as Record<string, unknown>, o.settings.projectDir) });
             }
           }
+        } else if (m.type === "system" && m.subtype === "init") {
+          // "none" = claude.ai subscription login; "ANTHROPIC_API_KEY" would bill the API instead
+          emit({ type: "session", apiKeySource: m.apiKeySource });
         } else if (m.type === "result") {
           result = m;
         }
@@ -1159,7 +1176,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       }
       const summary = parseSummary(result.structured_output) ??
         { status: "success", jp: FALLBACK_JP, fr: result.result.slice(0, 300) || "Tâche terminée.", chips: [] };
-      return finish({ type: "done", mode, summary, costUsd: result.total_cost_usd });
+      return finish({ type: "done", mode, summary, estimatedCostUsd: result.total_cost_usd });
     } catch (err) {
       if (stopped) return finish({ type: "stopped" });
       return finish({ type: "failed", reason: `Erreur : ${err instanceof Error ? err.message : String(err)}` });
@@ -1209,7 +1226,7 @@ import type { BrainEvent } from "../events.js";
 import { DEFAULTS } from "../settings.js";
 import { runTask } from "../task.js";
 
-// Real Claude Code sessions: slow and billed (a few cents). Run with RUN_CLAUDE=1.
+// Real Claude Code sessions: slow, and they use the claude.ai subscription quota. Run with RUN_CLAUDE=1.
 describe.skipIf(!process.env.RUN_CLAUDE)("runTask with the real Agent SDK", () => {
   function project() {
     const dir = mkdtempSync(join(tmpdir(), "sage-real-"));
@@ -1234,6 +1251,8 @@ describe.skipIf(!process.env.RUN_CLAUDE)("runTask with the real Agent SDK", () =
     expect(outcome.summary.jp).toMatch(/^[告解]。/);
     expect(outcome.summary.fr).toMatch(/2|deux/);
     expect(events.some((e) => e.type === "tool")).toBe(true);
+    // must run on the claude.ai subscription, never on a billed API key
+    expect(events).toContainEqual({ type: "session", apiKeySource: "none" });
   }, 180_000);
 
   it("refused confirmation leaves files untouched", async () => {
@@ -1310,17 +1329,21 @@ et répond aux confirmations.
 
 | Événement | Quand | L'application… |
 |---|---|---|
+| `{type:"session", apiKeySource}` | début de session Claude Code (`none` = abonnement claude.ai ; `ANTHROPIC_API_KEY` = facturé à l'API) | avertir si ce n'est pas `none` |
 | `{type:"mode", mode}` | mode choisi (`analyse` / `execution`) | notification viseur 解析 / 実行 |
 | `{type:"tool", tool, detail}` | Claude utilise un outil | ligne dans le panneau |
 | `{type:"denied", tool, detail, reason}` | action refusée par la politique | ligne barrée |
 | `{type:"confirm", id, kind, tool, detail, reason}` | confirmation requise (`kind: "action" \| "continue"`) | fige le panneau, pose la question |
 | `{type:"confirmed", id, ok}` | réponse reçue (ou délai dépassé → `ok:false`) | reprend |
-| `{type:"done", mode, summary:{status, jp, fr, chips}, costUsd}` | fin | annonce 成功 / 解析完了 ou Failure |
+| `{type:"done", mode, summary:{status, jp, fr, chips}, estimatedCostUsd}` | fin | annonce 成功 / 解析完了 ou Failure |
 | `{type:"failed", reason}` | erreur | écran Failure + `reason` |
 | `{type:"stopped"}` | arrêt demandé (`handle.stop()`) | retour en veille |
 
 `done`, `failed` et `stopped` sont exclusifs et toujours le dernier événement ; `handle.done`
 les renvoie aussi.
+
+`estimatedCostUsd` est une estimation du SDK, pas une facture : avec l'abonnement,
+les tâches consomment le quota d'utilisation, sans frais supplémentaires.
 
 ## Confirmer
 
@@ -1339,7 +1362,7 @@ doit renvoyer `false` immédiatement (spec §5).
 
     cd app
     npx vitest run                               # tests rapides (faux SDK)
-    RUN_CLAUDE=1 npx vitest run brain/tests/real.test.ts   # vrai Claude Code (payant)
+    RUN_CLAUDE=1 npx vitest run brain/tests/real.test.ts   # vrai Claude Code (quota de l'abonnement)
     npm run brain -- "analyse ce projet"         # essai manuel
 ````
 
