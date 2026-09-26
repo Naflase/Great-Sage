@@ -11,15 +11,15 @@ export const CLASSIFY_SCHEMA = {
   additionalProperties: false,
 };
 
-export const classifyPrompt = (command: string) => `Tu classes une demande vocale adressée à un assistant de code.
+export const classifyPrompt = (command: string, previous?: string) => `Tu classes une demande vocale adressée à un assistant de code.
 Réponds "execution" seulement si la demande exige de modifier, créer ou supprimer des fichiers, ou d'exécuter des commandes (corriger, créer, ajouter, supprimer, installer, lancer, renommer, refactorer…).
 Réponds "analyse" si elle demande d'examiner, expliquer, résumer, vérifier, chercher ou compter sans rien modifier.
 En cas de doute, réponds "analyse".
-Demande : """${command}"""`;
+${previous ? `Cette demande poursuit la conversation ; demande précédente : """${previous}"""\n` : ""}Demande : """${command}"""`;
 
 /** Spec §5: Claude picks the mode; any doubt or failure means Analyse (read-only). */
 export async function classifyMode(command: string, run: QueryFn, model?: string,
-  abortController?: AbortController): Promise<Mode> {
+  abortController?: AbortController, previous?: string): Promise<Mode> {
   try {
     const options: Options = {
       tools: [],
@@ -29,7 +29,7 @@ export async function classifyMode(command: string, run: QueryFn, model?: string
       ...(model ? { model } : {}),
       ...(abortController ? { abortController } : {}),
     };
-    for await (const m of run({ prompt: classifyPrompt(command), options })) {
+    for await (const m of run({ prompt: classifyPrompt(command, previous), options })) {
       if (m.type === "result") {
         const mode = m.subtype === "success" ? (m.structured_output as { mode?: unknown } | undefined)?.mode : undefined;
         return mode === "execution" ? "execution" : "analyse";

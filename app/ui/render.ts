@@ -19,6 +19,7 @@ export function render(doc: Document, v: View): void {
   root.dataset.mic = v.micOnline ? "on" : "off";
   root.dataset.confirm = v.confirm ? "on" : "off";
   root.dataset.outcome = v.outcome?.type ?? "none";
+  root.dataset.continued = v.continued ? "on" : "off";
 
   const exec = v.mode === "execution";
   setText(doc, "notice-jp", exec ? "実行" : "解析");
@@ -26,6 +27,7 @@ export function render(doc: Document, v: View): void {
   setText(doc, "panel-title", exec ? "実行中 · EXÉCUTION" : "解析中 · ANALYSE EN COURS");
   setText(doc, "badge", exec ? "MODIFICATION AUTORISÉE" : "LECTURE SEULE");
   setText(doc, "command", v.command ? `« ${v.command} »` : "");
+  setText(doc, "continued", v.continued ? "続 · suite" : "");
 
   const list = doc.getElementById("tools");
   if (list) {

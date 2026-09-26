@@ -47,8 +47,10 @@ export interface RunTaskOptions {
   confirmer: Confirmer;
   onEvent: (event: BrainEvent) => void;
   query?: QueryFn;
-  classify?: (command: string) => Promise<Mode>;
+  classify?: (command: string, previous?: string) => Promise<Mode>;
   preferences?: string[];
+  /** Continue an earlier conversation instead of starting a fresh session. */
+  resume?: { sessionId: string; previous: string };
 }
 
 export interface TaskHandle {
@@ -91,8 +93,8 @@ export function runTask(o: RunTaskOptions): TaskHandle {
   const done = (async (): Promise<TaskOutcome> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const classify = o.classify ?? ((c: string) => classifyMode(c, run, o.settings.model, abort));
-      const mode = await classify(o.command);
+      const classify = o.classify ?? ((c: string, p?: string) => classifyMode(c, run, o.settings.model, abort, p));
+      const mode = await classify(o.command, o.resume?.previous);
       if (stopped) return finish({ type: "stopped" });
       emit({ type: "mode", mode });
 
@@ -128,6 +130,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           cwd: o.settings.projectDir,
           ...(o.settings.model ? { model: o.settings.model } : {}),
           maxTurns: o.settings.maxTurns,
+          ...(o.resume ? { resume: o.resume.sessionId } : {}),
           abortController: abort,
           settingSources: [], // user "always allow" rules must not bypass the Sage's confirmation
           permissionMode: "default",
@@ -150,7 +153,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           }
         } else if (m.type === "system" && m.subtype === "init") {
           // "none" = claude.ai subscription login; "ANTHROPIC_API_KEY" would bill the API instead
-          emit({ type: "session", apiKeySource: m.apiKeySource });
+          emit({ type: "session", apiKeySource: m.apiKeySource, sessionId: m.session_id });
         } else if (m.type === "result") {
           result = m;
         }

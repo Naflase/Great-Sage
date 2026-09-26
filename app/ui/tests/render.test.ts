@@ -25,6 +25,14 @@ describe("render", () => {
     expect($("sage").dataset.mic).toBe("off");
   });
 
+  it("marks a request that continues the previous conversation", () => {
+    render(document, { ...base, phase: "travail", mode: "analyse", continued: true });
+    expect($("sage").dataset.continued).toBe("on");
+    expect($("continued").textContent).toBe("続 · suite");
+    render(document, { ...base, phase: "travail", mode: "analyse" });
+    expect($("sage").dataset.continued).toBe("off");
+  });
+
   it("lists tools as text, denied ones marked", () => {
     render(document, { ...base, phase: "travail", mode: "analyse", command: "analyse",
       tools: [{ detail: "Read a.ts", denied: false }, { detail: '<img src=x onerror="alert(1)">', denied: true }] });

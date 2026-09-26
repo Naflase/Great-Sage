@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH } from "../growth.js";
-import { type BrainPort, type GrowthPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
+import { type BrainPort, type ConversationContext, type GrowthPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
-function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void } = {}) {
+function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
+  now?: () => number } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -21,10 +22,10 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const plays: Array<{ id: string; path: string | null; ms: number }> = [];
   const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms) => plays.push({ id, path, ms }) };
   const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false,
-    preferences: undefined as string[] | undefined };
+    preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined };
   const brain: BrainPort = {
-    run: (command, confirmer, onEvent, preferences) => {
-      Object.assign(task, { command, confirmer, emit: onEvent, preferences });
+    run: (command, confirmer, onEvent, preferences, context) => {
+      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context });
       return { stop: () => { task.stopped = true; } };
     },
   };
@@ -32,7 +33,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const opened: string[] = [];
   const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
-    growth: opts.growth, onEvolved: opts.onEvolved });
+    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
@@ -399,5 +400,90 @@ describe("review fixes (growth)", () => {
     t.orch.refresh();
     expect(t.views.at(-1)?.growth?.evolved).toBe(true);
     expect(t.orch.evolved).toBe(true);
+  });
+});
+
+describe("conversation memory", () => {
+  /** One finished task: session announced, then done, then the announcement ends. */
+  async function finish(t: ReturnType<typeof setup>, sessionId: string, end: BrainEvent = { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 }) {
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit(end);
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+  }
+
+  it("a request made soon after a task continues the same conversation", async () => {
+    let clock = 0;
+    const t = setup({ now: () => clock });
+    t.hear({ wake: true, command: "prépare un message pour Ban" });
+    expect(t.task.context).toBeUndefined();
+    await finish(t, "sess-1");
+    clock = 14 * 60_000;
+    t.hear({ wake: true, command: "envoie-le maintenant" });
+    expect(t.task.context).toEqual({ sessionId: "sess-1", previous: "prépare un message pour Ban" });
+    expect(t.views.at(-1)?.continued).toBe(true);
+  });
+
+  it("the conversation keeps going: the latest request becomes the context", async () => {
+    let clock = 0;
+    const t = setup({ now: () => clock });
+    t.hear({ wake: true, command: "un" });
+    await finish(t, "sess-1");
+    clock = 10 * 60_000;
+    t.hear({ wake: true, command: "deux" });
+    await finish(t, "sess-1");
+    clock = 20 * 60_000; // 20 min after the first task, but only just after the second
+    t.hear({ wake: true, command: "trois" });
+    expect(t.task.context).toEqual({ sessionId: "sess-1", previous: "deux" });
+  });
+
+  it("after 15 minutes without a task, a new conversation starts", async () => {
+    let clock = 0;
+    const t = setup({ now: () => clock });
+    t.hear({ wake: true, command: "prépare un message" });
+    await finish(t, "sess-1");
+    clock = 15 * 60_000 + 1;
+    t.hear({ wake: true, command: "envoie-le" });
+    expect(t.task.context).toBeUndefined();
+    expect(t.views.at(-1)?.continued).toBe(false);
+  });
+
+  it("a task that crashed is not continued", async () => {
+    const t = setup({ now: () => 0 });
+    t.hear({ wake: true, command: "prépare" });
+    await finish(t, "sess-1", { type: "failed", reason: "Erreur : réseau" });
+    t.hear({ wake: true, command: "envoie" });
+    expect(t.task.context).toBeUndefined();
+  });
+
+  it("\"nouvelle conversation\" forgets the thread and says so, without Claude", async () => {
+    const t = setup({ now: () => 0 });
+    t.hear({ wake: true, command: "prépare" });
+    await finish(t, "sess-1");
+    t.hear({ wake: true, command: "nouvelle conversation" });
+    await tick();
+    expect(t.task.command).toBe("prépare"); // no task started for the phrase
+    expect(t.spoken.at(-1)).toBe("了。新しい会話を始めます。");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "envoie" });
+    expect(t.task.context).toBeUndefined();
+  });
+
+  it("quick commands and growth phrases do not break the thread", async () => {
+    const t = setup({ now: () => 0 });
+    t.hear({ wake: true, command: "prépare" });
+    await finish(t, "sess-1");
+    t.hear({ wake: true, command: "lance YouTube" });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "envoie" });
+    expect(t.task.context).toEqual({ sessionId: "sess-1", previous: "prépare" });
+  });
+
+  it("the first request of a conversation is not marked as a continuation", () => {
+    const t = setup({ now: () => 0 });
+    t.hear({ wake: true, command: "analyse" });
+    expect(t.views.at(-1)?.continued).toBe(false);
   });
 });

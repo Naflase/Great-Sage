@@ -34,7 +34,7 @@ export const fakeBrain: BrainPort = {
     void (async () => {
       const execution = /corrige|crée|supprime/i.test(command);
       await wait(300);
-      emit({ type: "session", apiKeySource: "none" });
+      emit({ type: "session", apiKeySource: "none", sessionId: "fake-session" });
       emit({ type: "mode", mode: execution ? "execution" : "analyse" });
       await wait(800);
       emit({ type: "tool", tool: "Glob", detail: "Glob **/*" });

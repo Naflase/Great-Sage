@@ -15,11 +15,16 @@ describe("matchGrowthCommand", () => {
     ["ajoute le site Netflix à mes raccourcis.", { kind: "ajouteSite", name: "Netflix" }],
     ["où en est ta croissance ?", { kind: "croissance" }],
     ["montre ta croissance", { kind: "croissance" }],
+    ["nouvelle conversation", { kind: "nouvelle" }],
+    ["Nouvelle conversation.", { kind: "nouvelle" }],
+    ["on change de sujet", { kind: "nouvelle" }],
+    ["nouveau sujet", { kind: "nouvelle" }],
   ])("%s", (command, expected) => {
     expect(matchGrowthCommand(command)).toEqual(expected);
   });
 
-  it.each(["retiens", "analyse ce projet", "ajoute un test", "oublie", "lance YouTube", "ajoute Spotify", ""])(
+  it.each(["retiens", "analyse ce projet", "ajoute un test", "oublie", "lance YouTube", "ajoute Spotify", "",
+    "résume la nouvelle conversation Discord"])(
     "%s is not a growth command", (command) => {
       expect(matchGrowthCommand(command)).toBeNull();
     });

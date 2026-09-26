@@ -6,7 +6,7 @@ import {
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   skillLine,
 } from "./growthLines.js";
-import type { Line } from "./lines.js";
+import { type Line, NEW_CONVERSATION } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
@@ -27,9 +27,19 @@ export interface UiPort {
   readonly canConfirm: boolean;
 }
 
-export interface BrainPort {
-  run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[]): { stop(): void };
+/** The earlier conversation a request continues. */
+export interface ConversationContext {
+  sessionId: string;
+  previous: string;
 }
+
+export interface BrainPort {
+  run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[],
+    context?: ConversationContext): { stop(): void };
+}
+
+/** A request made within this delay after the last task continues its conversation. */
+export const CONVERSATION_MS = 15 * 60_000;
 
 export interface GrowthPort {
   load(): GrowthData;
@@ -50,6 +60,7 @@ export interface OrchestratorOptions {
   open?: (target: string) => void;
   growth?: GrowthPort;
   onEvolved?: () => void;
+  now?: () => number;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -70,6 +81,13 @@ export class Orchestrator {
   /** The gold theme appears with the evolution sequence, not before it. */
   private evolutionShown = false;
   private saveWarned = false;
+  /** Last finished task's conversation, kept in memory only (a restart starts afresh). */
+  private conversation: (ConversationContext & { at: number }) | null = null;
+  private continued = false;
+
+  private now(): number {
+    return (this.opts.now ?? Date.now)();
+  }
 
   constructor(private readonly voice: VoicePort, private readonly ui: UiPort, private readonly brain: BrainPort,
     private readonly opts: OrchestratorOptions) {
@@ -153,6 +171,10 @@ export class Orchestrator {
 
   private growthCommand(cmd: GrowthCommand): void {
     const g = this.opts.growth;
+    if (cmd.kind === "nouvelle") {
+      this.conversation = null;
+      return this.announce(NEW_CONVERSATION);
+    }
     if (!g || !this.growthData) return this.announce(knowledgeLine([]));
     const now = new Date().toISOString();
     const d = this.growthData;
@@ -202,8 +224,8 @@ export class Orchestrator {
   }
 
   refresh(): void {
-    this.ui.render(toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
-      this.voice.micOnline, this.growthViewNow));
+    this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
+      this.voice.micOnline, this.growthViewNow), continued: this.continued });
   }
 
   dispatch(input: Input): void {
@@ -211,7 +233,10 @@ export class Orchestrator {
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts });
     this.state = state;
     // A new conversation (listening or a new request) must not show the previous answer's subtitle.
-    if (state.phase !== before && (state.phase === "ecoute" || state.phase === "reflexion")) this.subtitle = null;
+    if (state.phase !== before && (state.phase === "ecoute" || state.phase === "reflexion")) {
+      this.subtitle = null;
+      this.continued = false;
+    }
     for (const e of effects) this.run(e);
     this.refresh();
     if (this.state.phase !== before) this.opts.onPhase?.(this.state.phase);
@@ -232,7 +257,17 @@ export class Orchestrator {
           return new Promise<boolean>((resolve) => this.pending.set(req.id, resolve));
         };
         this.taskFiles = [];
+        const c = this.conversation;
+        const context = c && this.now() - c.at <= CONVERSATION_MS ? { sessionId: c.sessionId, previous: c.previous } : undefined;
+        this.continued = context !== undefined;
+        let sessionId = context?.sessionId ?? null;
         this.task = this.brain.run(e.command, confirmer, (event) => {
+          if (event.type === "session" && event.sessionId) sessionId = event.sessionId;
+          if (event.type === "done" || event.type === "stopped") {
+            this.conversation = sessionId ? { sessionId, previous: e.command, at: this.now() } : null;
+          } else if (event.type === "failed") {
+            this.conversation = null; // a broken session is not resumed
+          }
           if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
           const g = this.opts.growth;
           if ((event.type === "done" || event.type === "failed" || event.type === "stopped") && this.growthData && g) {
@@ -250,7 +285,7 @@ export class Orchestrator {
             this.pending.clear();
           }
           this.dispatch({ type: "brain", event });
-        }, this.growthData?.preferences.map((p) => p.texte) ?? []);
+        }, this.growthData?.preferences.map((p) => p.texte) ?? [], context);
         return;
       }
       case "stopTask":

@@ -58,7 +58,27 @@ describe("runTask", () => {
       script: async function* () { yield systemInit("none"); yield resultSuccess(SUMMARY); },
     });
     await handle.done;
-    expect(events).toContainEqual({ type: "session", apiKeySource: "none" });
+    expect(events).toContainEqual({ type: "session", apiKeySource: "none", sessionId: "sess-1" });
+  });
+
+  it("continues a previous conversation: the session is resumed and the classifier sees the previous request", async () => {
+    const q = fakeQuery(async function* () { yield resultSuccess(SUMMARY); });
+    const seen: Array<[string, string | undefined]> = [];
+    const handle = runTask({
+      command: "envoie-le maintenant", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => true,
+      onEvent: () => {}, query: q, resume: { sessionId: "sess-0", previous: "prépare un message pour Ban" },
+      classify: async (command, previous) => { seen.push([command, previous]); return "execution"; },
+    });
+    await handle.done;
+    expect(q.calls[0].options?.resume).toBe("sess-0");
+    expect(q.calls[0].options?.settingSources).toEqual([]); // still isolated from the user's rules
+    expect(seen).toEqual([["envoie-le maintenant", "prépare un message pour Ban"]]);
+  });
+
+  it("starts a fresh session when there is nothing to continue", async () => {
+    const { q, handle } = setup({ script: async function* () { yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(q.calls[0].options).not.toHaveProperty("resume");
   });
 
   it("isolates the session and restricts Analyse to read-only tools", async () => {

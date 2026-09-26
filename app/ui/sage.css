@@ -68,6 +68,9 @@ button { pointer-events: auto; }
 .gem-icon { width: 26px; height: 26px; transform: rotate(45deg); background: linear-gradient(135deg, #f4feff, #6fe6e0 55%, #1b6f86); box-shadow: 0 0 14px #5ff0e0; }
 #badge { margin-left: auto; font: 700 13px Menlo, monospace; letter-spacing: 1px; padding: 5px 10px; border-radius: 6px; color: var(--ink); background: #7fd8ff; }
 #sage[data-mode="execution"] #badge { background: #ffb45f; }
+#continued { display: none; font: 700 13px "Hiragino Mincho ProN", serif; letter-spacing: 1px; color: #9ff3ea; opacity: .85; }
+#sage[data-continued="on"] #continued { display: inline; }
+#sage[data-theme="raphael"] #continued { color: #ffd98a; }
 #command { margin-top: 14px; color: #cffaf5; font: italic 18px Georgia, serif; }
 #tools { margin: 18px 0 0; padding: 0; list-style: none; font-size: 17px; line-height: 1.7; color: #a9c7e0; }
 #tools li::before { content: "› "; color: var(--cyan); }

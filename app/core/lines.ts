@@ -18,6 +18,7 @@ export const confirmLine = (c: PendingConfirm): Line =>
     : { jp: "問。この操作を実行してもよろしいですか？", fr: `Confirmez-vous ? ${c.reason} — ${c.detail}` };
 
 export const REPEAT: Line = { jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" };
+export const NEW_CONVERSATION: Line = { jp: "了。新しい会話を始めます。", fr: "Compris, nouvelle conversation." };
 
 /** `actions` = tool calls actually performed (not denied), announced after a stop (spec §5). */
 export function outcomeLine(o: TaskOutcome, actions: number): Line {

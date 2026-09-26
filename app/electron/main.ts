@@ -95,8 +95,8 @@ async function main(): Promise<void> {
     play: (id, audioPath, ms) => win.webContents.send("play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
-    run: (command, confirmer, onEvent, preferences) =>
-      runTask({ command, settings: loadBrainSettings(), confirmer, onEvent, preferences }),
+    run: (command, confirmer, onEvent, preferences, context) =>
+      runTask({ command, settings: loadBrainSettings(), confirmer, onEvent, preferences, resume: context }),
   };
 
   let escapeOn = false;

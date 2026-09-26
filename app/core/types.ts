@@ -81,4 +81,6 @@ export interface View {
   micOnline: boolean;
   celebration: Celebration | null;
   growth: GrowthView | null;
+  /** The request continues the previous conversation (續 · suite). */
+  continued?: boolean;
 }

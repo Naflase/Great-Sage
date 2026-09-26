@@ -31,8 +31,8 @@ export function resultSuccess(structured: unknown, opts: { cost?: number; text?:
   } as unknown as SDKMessage;
 }
 
-export function systemInit(apiKeySource: string): SDKMessage {
-  return { type: "system", subtype: "init", apiKeySource, cwd: "/", tools: [] } as unknown as SDKMessage;
+export function systemInit(apiKeySource: string, sessionId = "sess-1"): SDKMessage {
+  return { type: "system", subtype: "init", apiKeySource, session_id: sessionId, cwd: "/", tools: [] } as unknown as SDKMessage;
 }
 
 export function resultError(subtype: string): SDKMessage {

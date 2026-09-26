@@ -32,4 +32,17 @@ describe("classifyMode", () => {
     expect(options?.outputFormat?.type).toBe("json_schema");
     expect(prompt).toContain('"""explique le fichier config"""');
   });
+
+  it("gives the previous request of the same conversation as context", async () => {
+    const q = fakeQuery(async function* () { yield resultSuccess({ mode: "execution" }); });
+    await classifyMode("fais-le maintenant", q, undefined, undefined, "crée un fichier notes.md");
+    expect(q.calls[0].prompt).toContain('"""crée un fichier notes.md"""');
+    expect(q.calls[0].prompt).toContain('"""fais-le maintenant"""');
+  });
+
+  it("gives no previous request when the conversation is new", async () => {
+    const q = fakeQuery(async function* () { yield resultSuccess({ mode: "analyse" }); });
+    await classifyMode("analyse ce projet", q);
+    expect(q.calls[0].prompt).not.toContain("précédente");
+  });
 });

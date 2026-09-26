@@ -32,8 +32,28 @@ describe.skipIf(!process.env.RUN_CLAUDE)("runTask with the real Agent SDK", () =
     expect(outcome.summary.fr).toMatch(/2|deux/);
     expect(events.some((e) => e.type === "tool")).toBe(true);
     // must run on the claude.ai subscription, never on a billed API key
-    expect(events).toContainEqual({ type: "session", apiKeySource: "none" });
+    expect(events).toContainEqual(expect.objectContaining({ type: "session", apiKeySource: "none" }));
   }, 180_000);
+
+  it("remembers the previous request when the conversation is continued", async () => {
+    const dir = project();
+    const first: BrainEvent[] = [];
+    const settings = { ...DEFAULTS, projectDir: dir };
+    await runTask({
+      command: "Grand Sage, lis notes.md et prépare en une phrase un message qui résume ce fichier, sans rien écrire sur le disque.",
+      settings, confirmer: async () => false, onEvent: (e) => first.push(e),
+    }).done;
+    const session = first.find((e) => e.type === "session");
+    const sessionId = session?.type === "session" ? session.sessionId : undefined;
+    expect(sessionId).toBeTruthy();
+    const outcome = await runTask({
+      command: "Grand Sage, de quel fichier parlait le message que tu viens de préparer ?",
+      settings, confirmer: async () => false, onEvent: () => {},
+      resume: { sessionId: sessionId!, previous: "prépare un message qui résume notes.md" },
+    }).done;
+    expect(outcome.type).toBe("done");
+    if (outcome.type === "done") expect(outcome.summary.fr).toMatch(/notes/i);
+  }, 300_000);
 
   it("refused confirmation leaves files untouched", async () => {
     const dir = project();

@@ -11,7 +11,7 @@ export interface Summary {
 }
 
 export type BrainEvent =
-  | { type: "session"; apiKeySource: string }
+  | { type: "session"; apiKeySource: string; /** to continue this conversation later */ sessionId?: string }
   | { type: "mode"; mode: Mode }
   | { type: "tool"; tool: string; detail: string; /** absolute path, for Read */ file?: string }
   | { type: "denied"; tool: string; detail: string; reason: string }
