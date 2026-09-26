@@ -9,6 +9,9 @@ from voice.keywords import classify, parse_confirmation
     ("Gran Sage : explique-moi ce fichier", "explique-moi ce fichier"),
     ("GRAND SAGE", ""),
     ("Euh, grand sage, crée un script d'export", "crée un script d'export"),
+    # whisper-large-v3-turbo systematically hears "Grand Sage" as "Bon Sage"
+    ("Bon Sage, corrige les tests qui échouent.", "corrige les tests qui échouent."),
+    ("Bon sage.", ""),
 ])
 def test_wake_variants(text, command):
     h = classify(text)
@@ -16,7 +19,7 @@ def test_wake_variants(text, command):
     assert h.command == command
 
 
-@pytest.mark.parametrize("text", ["c'est très sage", "un grand sac", "le sage grand", ""])
+@pytest.mark.parametrize("text", ["c'est très sage", "un grand sac", "le sage grand", "un bon sac", "bon stage", ""])
 def test_not_wake(text):
     h = classify(text)
     assert h.wake is False and h.command == ""

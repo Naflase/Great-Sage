@@ -17,7 +17,7 @@ class VoiceSettings:
 
 @dataclass
 class ListenSettings:
-    model: str = "mlx-community/whisper-small-mlx"
+    model: str = "mlx-community/whisper-large-v3-turbo"
     language: str = "fr"
     silence_ms: int = 700
     threshold: float = 0.5

@@ -29,3 +29,8 @@ def test_file_overrides_and_ignores_unknown_keys(tmp_path):
     assert s.voice.speaker == 14 and s.voice.pitch == -2 and s.voice.speed == 0.95
     assert s.listen.silence_ms == 900 and s.listen.language == "fr"
     assert not hasattr(s, "unknown")
+
+
+def test_default_whisper_model_is_large_turbo(tmp_path):
+    """whisper-small mis-transcribed real French commands ("Adalice, au coucher" for "analyse ce projet")."""
+    assert load_settings(tmp_path / "absent.json").listen.model == "mlx-community/whisper-large-v3-turbo"
