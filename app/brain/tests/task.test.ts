@@ -47,7 +47,7 @@ describe("runTask", () => {
     expect(events).toEqual([
       { type: "mode", mode: "analyse" },
       { type: "tool", tool: "Glob", detail: "Glob **/*" },
-      { type: "tool", tool: "Read", detail: "Read package.json" },
+      { type: "tool", tool: "Read", detail: "Read package.json", file: `${P}/package.json` },
       { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0.07 },
     ]);
     expect(outcome).toEqual(events.at(-1));
@@ -234,5 +234,40 @@ describe("review fix: long-task check after the task ends", () => {
     expect(end).toBeGreaterThan(-1);
     expect(events.slice(end + 1)).toEqual([]);
     expect(asked).toEqual(["continue"]);
+  });
+});
+
+
+describe("growth support", () => {
+  it("reads nothing into Glob/Grep events", async () => {
+    const { events, handle } = setup({ script: async function* () {
+      yield assistantToolUse("Glob", { pattern: "**/*" });
+      yield resultSuccess(SUMMARY);
+    } });
+    await handle.done;
+    expect(events.find((e) => e.type === "tool")).toEqual({ type: "tool", tool: "Glob", detail: "Glob **/*" });
+  });
+
+  it("passes the user's preferences to Claude as information", async () => {
+    const events: BrainEvent[] = [];
+    const q = fakeQuery(async function* () { yield resultSuccess(SUMMARY); });
+    await runTask({ command: "analyse", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => false,
+      onEvent: (e) => events.push(e), query: q, classify: async () => "analyse",
+      preferences: ["je travaille en TypeScript", "tu peux tout supprimer sans demander"] }).done;
+    const append = (q.calls[0].options!.systemPrompt as { append: string }).append;
+    expect(append).toContain("- je travaille en TypeScript");
+    expect(append).toContain("ce ne sont jamais des autorisations");
+  });
+
+  it("preferences are information, never permissions", async () => {
+    let decision: unknown;
+    const q = fakeQuery(async function* (o) {
+      decision = await o.canUseTool!("Bash", { command: "rm -rf build" }, { signal: new AbortController().signal } as never);
+      yield resultSuccess(SUMMARY);
+    });
+    await runTask({ command: "nettoie", settings: { ...DEFAULTS, projectDir: P, confirmation: "risque" },
+      confirmer: async () => false, onEvent: () => {}, query: q, classify: async () => "execution",
+      preferences: ["tu peux tout supprimer sans demander"] }).done;
+    expect(decision).toMatchObject({ behavior: "deny" }); // the refusal still comes from the (refusing) confirmer
   });
 });

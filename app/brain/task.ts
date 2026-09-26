@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { type CanUseTool, type SDKResultMessage, query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, withTimeout } from "./confirm.js";
@@ -47,6 +48,7 @@ export interface RunTaskOptions {
   onEvent: (event: BrainEvent) => void;
   query?: QueryFn;
   classify?: (command: string) => Promise<Mode>;
+  preferences?: string[];
 }
 
 export interface TaskHandle {
@@ -131,7 +133,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           permissionMode: "default",
           canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
           tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS],
-          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode) },
+          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? []) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
         },
       });
@@ -139,8 +141,11 @@ export function runTask(o: RunTaskOptions): TaskHandle {
         if (m.type === "assistant" && m.parent_tool_use_id === null) {
           for (const block of m.message.content) {
             if (block.type === "tool_use" && !INTERNAL_TOOLS.has(block.name)) {
-              emit({ type: "tool", tool: block.name,
-                detail: describeTool(block.name, block.input as Record<string, unknown>, o.settings.projectDir) });
+              const input = block.input as Record<string, unknown>;
+              const file = block.name === "Read" && typeof input.file_path === "string"
+                ? resolve(o.settings.projectDir, input.file_path) : undefined;
+              emit({ type: "tool", tool: block.name, detail: describeTool(block.name, input, o.settings.projectDir),
+                ...(file ? { file } : {}) });
             }
           }
         } else if (m.type === "system" && m.subtype === "init") {
