@@ -49,6 +49,22 @@ button { pointer-events: auto; }
 #chips { margin-top: 18px; display: flex; gap: 14px; justify-content: center; }
 #chips span { font: 700 22px Menlo, monospace; padding: 4px 14px; background: var(--white); color: #0b0b0b; }
 
+/* ---- failure: the whole announcement turns red ---- */
+#sage[data-result="failure"] #stage .nebula { background:
+  radial-gradient(ellipse 45% 50% at 30% 60%, rgba(200,30,50,.45), transparent 70%),
+  radial-gradient(ellipse 35% 40% at 72% 38%, rgba(140,20,60,.4), transparent 70%),
+  radial-gradient(ellipse 25% 25% at 62% 72%, rgba(255,90,60,.18), transparent 70%), rgba(20,3,6,.92); }
+#sage[data-result="failure"] .core .halo {
+  background: radial-gradient(circle, rgba(255,235,235,.95) 0%, rgba(255,120,120,.55) 12%, rgba(220,40,60,.25) 30%, transparent 58%); }
+#sage[data-result="failure"] .core .ring { border-color: rgba(255,170,170,.85); outline-color: rgba(255,90,100,.6); }
+#sage[data-result="failure"] .core .gem { background: linear-gradient(135deg, #fff 0%, #ffb3b3 45%, #d62839 100%);
+  filter: drop-shadow(0 0 14px #ff3048); }
+#sage[data-result="failure"] #result-title { color: #ff4d5e; text-shadow: 0 0 24px #ff1f3a, 0 0 4px #000; }
+#sage[data-result="failure"] #result-sub { color: #ff8a95; }
+#sage[data-result="failure"] #chips span { background: #2a0a0f; color: #ffd6da; border: 1px solid #ff4d5e; }
+#sage[data-result="failure"] .speaker { color: rgba(255,170,175,.85); }
+#sage[data-result="failure"] #sub-fr { color: #ffc2c8; }
+
 /* ---- viewfinder notice when the mode is known ---- */
 #notice { position: absolute; left: 50%; top: 50%; width: 1100px; height: 420px; margin: -210px 0 0 -550px; display: none;
   flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(3,6,14,.8); }

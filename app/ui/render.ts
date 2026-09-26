@@ -59,6 +59,7 @@ export function render(doc: Document, v: View): void {
   setText(doc, "result-title", title);
   setText(doc, "result-sub", sub);
   if (result) result.dataset.status = status;
+  root.dataset.result = status; // colours the whole announcement (red on failure)
   doc.getElementById("chips")?.replaceChildren(...chips.map((text) => {
     const span = doc.createElement("span");
     span.textContent = text;

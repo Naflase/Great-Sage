@@ -70,6 +70,20 @@ describe("render", () => {
     expect([...$("chips").children].map((c) => c.textContent)).toEqual(["Discord ouvert", "Message non envoyé"]);
   });
 
+  it("turns the whole announcement red on failure, not on success or stop", () => {
+    const failed = { ...SUMMARY, status: "failure" as const };
+    render(document, { ...base, phase: "annonce", mode: "execution", outcome: { type: "done", mode: "execution", summary: failed, estimatedCostUsd: 0 } });
+    expect($("sage").dataset.result).toBe("failure");
+    render(document, { ...base, phase: "annonce", outcome: { type: "failed", reason: "x" } });
+    expect($("sage").dataset.result).toBe("failure");
+    render(document, { ...base, phase: "annonce", mode: "analyse", outcome: { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 } });
+    expect($("sage").dataset.result).toBe("success");
+    render(document, { ...base, phase: "annonce", outcome: { type: "stopped" } });
+    expect($("sage").dataset.result).toBe("stopped");
+    render(document, base);
+    expect($("sage").dataset.result).toBe("");
+  });
+
   it("marks a quick command's acknowledgement (no outcome) so the stage stays hidden", () => {
     render(document, { ...base, phase: "annonce", subtitle: { jp: "了。", fr: "Compris." } });
     expect($("sage").dataset.outcome).toBe("none");
