@@ -19,6 +19,7 @@ import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
 import { findApp } from "./apps.js";
 import { withToolPaths } from "./macos.js";
+import { sendTo } from "./send.js";
 import { goldCrystalPng } from "./trayIcon.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -73,7 +74,7 @@ function openVoiceLog(): void {
 }
 
 function logHeard(entry: HeardLogEntry): void {
-  if (voiceLogWin && !voiceLogWin.isDestroyed()) voiceLogWin.webContents.send("heard-log", entry);
+  sendTo(voiceLogWin, "heard-log", entry);
 }
 
 function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean): Tray & { refreshMenu(): void } {
@@ -137,8 +138,8 @@ async function main(): Promise<void> {
 
   const ui: UiPort = {
     canConfirm: true,
-    render: (view) => win.webContents.send("view", view),
-    play: (id, audioPath, ms) => win.webContents.send("play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
+    render: (view) => sendTo(win, "view", view),
+    play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
     run: (command, confirmer, onEvent, preferences, context) =>
