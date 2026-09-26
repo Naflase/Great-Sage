@@ -267,3 +267,40 @@ describe("growth", () => {
     expect(v.celebration).toBeNull();
   });
 });
+
+describe("work scene", () => {
+  it("tool events build the scene, refusals mark it, a new task starts empty", () => {
+    let s = working();
+    s = run([brain({ type: "tool", tool: "Read", detail: "Read src/app.ts", target: "src/app.ts" }),
+      brain({ type: "tool", tool: "Grep", detail: 'Grep "x"' }),
+      brain({ type: "tool", tool: "Read", detail: "Read .env", target: ".env" }),
+      brain({ type: "denied", tool: "Read", detail: "Read .env", reason: "fichier sensible" })], s).state;
+    expect(s.scene.items.map((i) => [i.label, i.status])).toEqual([["src/app.ts", "read"], [".env", "denied"]]);
+    expect(s.scene.effects.map((e) => e.kind)).toEqual(["wave"]);
+    expect(toView(s, null, true, true).scene).toBe(s.scene);
+    const again = run([brain({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 }),
+      heard({ wake: true, command: "autre chose" })], s).state;
+    expect(again.scene.items).toEqual([]);
+  });
+
+  it("a spoken or clicked no marks the refused file", () => {
+    let s = working();
+    s = run([brain({ type: "tool", tool: "Edit", detail: "Edit a.ts", target: "a.ts" }),
+      brain({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" })], s).state;
+    s = run([{ type: "click", id: "c1", ok: false }], s).state;
+    expect(s.scene.items[0].status).toBe("denied");
+  });
+
+  it("a confirmation refused by the brain (timeout) marks it too", () => {
+    let s = working();
+    s = run([brain({ type: "tool", tool: "Edit", detail: "Edit a.ts", target: "a.ts" }),
+      brain({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "x" }),
+      brain({ type: "confirmed", id: "c1", ok: false })], s).state;
+    expect(s.scene.items[0].status).toBe("denied");
+  });
+
+  it("tool events outside a task do not touch the scene", () => {
+    const s = run([brain({ type: "tool", tool: "Read", detail: "Read a.ts", target: "a.ts" })]).state;
+    expect(s.scene.items).toEqual([]);
+  });
+});

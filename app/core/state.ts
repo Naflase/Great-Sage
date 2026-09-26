@@ -4,13 +4,14 @@ import type { GrowthView } from "./growth.js";
 import { siteReason } from "./growthLines.js";
 import { matchGrowthCommand } from "./memory.js";
 import { matchQuick, quickLine } from "./quick.js";
+import { EMPTY_SCENE, sceneAdd, sceneDeny } from "./scene.js";
 import type { Effect, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
 
 export const MAX_TOOLS = 12;
 export const API_KEY_WARNING = "Attention : Claude Code utilise une clé API (facturée), pas ton abonnement.";
 
 export const INITIAL: SageState = {
-  phase: "veille", command: "", mode: null, tools: [], confirms: [], outcome: null, announceId: null, askedId: null,
+  phase: "veille", command: "", mode: null, tools: [], scene: EMPTY_SCENE, confirms: [], outcome: null, announceId: null, askedId: null,
   asked: false, celebration: null, warning: null, speakSeq: 0,
 };
 
@@ -66,8 +67,9 @@ function answer(s: SageState, ok: boolean): Result {
   if (!current) return { state: s, effects: [] };
   const effects: Effect[] = [{ type: "answer", id: current.id, ok }];
   const tools = ok ? s.tools : markDenied(s.tools, current.detail) ?? s.tools;
+  const scene = ok ? s.scene : sceneDeny(s.scene, current.detail);
   let state: SageState = {
-    ...s, tools, confirms: queued, askedId: null, asked: false,
+    ...s, tools, scene, confirms: queued, askedId: null, asked: false,
     // a site confirmation belongs to a growth command: back to thinking until its result is announced
     phase: queued.length ? "confirmation" : current.id.startsWith("site:") ? "reflexion" : "travail",
   };
@@ -94,7 +96,8 @@ function onBrain(s: SageState, e: BrainEvent): Result {
       if (!ACTIVE.has(s.phase)) return same;
       const marked = e.type === "denied" ? markDenied(s.tools, e.detail) : null;
       const tools = marked ?? [...s.tools, { detail: e.detail, denied: e.type === "denied" }].slice(-MAX_TOOLS);
-      return { state: { ...s, tools }, effects: [] };
+      const scene = e.type === "denied" ? sceneDeny(s.scene, e.detail) : sceneAdd(s.scene, e);
+      return { state: { ...s, tools, scene }, effects: [] };
     }
     case "confirm": {
       if (!ACTIVE.has(s.phase)) return same;
@@ -109,7 +112,8 @@ function onBrain(s: SageState, e: BrainEvent): Result {
       if (index < 0) return same; // already answered by the user
       const confirms = s.confirms.filter((c) => c.id !== e.id);
       const tools = e.ok ? s.tools : markDenied(s.tools, s.confirms[index].detail) ?? s.tools;
-      let state: SageState = { ...s, tools, confirms, phase: confirms.length ? "confirmation" : s.phase === "confirmation" ? "travail" : s.phase };
+      const scene = e.ok ? s.scene : sceneDeny(s.scene, s.confirms[index].detail);
+      let state: SageState = { ...s, tools, scene, confirms, phase: confirms.length ? "confirmation" : s.phase === "confirmation" ? "travail" : s.phase };
       if (index === 0) state = { ...state, askedId: null, asked: false };
       const effects: Effect[] = [];
       if (index === 0 && confirms.length) {
@@ -190,5 +194,5 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
 export const toView = (s: SageState, subtitle: Line | null, voiceOnline: boolean, micOnline: boolean,
   growth: GrowthView | null = null): View => ({
   phase: s.phase, mode: s.mode, command: s.command, tools: s.tools, confirm: s.confirms[0] ?? null, outcome: s.outcome,
-  subtitle, warning: s.warning, voiceOnline, micOnline, celebration: s.celebration, growth,
+  subtitle, warning: s.warning, voiceOnline, micOnline, celebration: s.celebration, growth, scene: s.scene,
 });

@@ -3,6 +3,7 @@ import type { Mode } from "../brain/policy.js";
 import type { GrowthView } from "./growth.js";
 import type { Line } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
+import type { Scene } from "./scene.js";
 
 /** A phrase heard by the voice service (voice/README.md). */
 export interface Heard {
@@ -35,6 +36,8 @@ export interface SageState {
   command: string;
   mode: Mode | null;
   tools: ToolLine[];
+  /** What the work scene draws (spec animations §2). */
+  scene: Scene;
   /** confirms[0] is the one on screen; the others wait their turn. */
   confirms: PendingConfirm[];
   outcome: TaskOutcome | null;
@@ -83,4 +86,7 @@ export interface View {
   growth: GrowthView | null;
   /** The request continues the previous conversation (續 · suite). */
   continued?: boolean;
+  scene?: Scene;
+  /** settings.json app.animations; "reduit" draws the scene still. */
+  animations?: "complet" | "reduit";
 }
