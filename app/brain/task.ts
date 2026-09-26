@@ -1,0 +1,156 @@
+import { type CanUseTool, type SDKResultMessage, query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
+import { type QueryFn, classifyMode } from "./classify.js";
+import { type Confirmer, withTimeout } from "./confirm.js";
+import { describeTool } from "./describe.js";
+import type { BrainEvent, Summary, TaskOutcome } from "./events.js";
+import { type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
+import { sageInstructions } from "./prompt.js";
+import type { BrainSettings } from "./settings.js";
+
+export const SUMMARY_SCHEMA = {
+  type: "object",
+  properties: {
+    status: { type: "string", enum: ["success", "failure"] },
+    jp: { type: "string" },
+    fr: { type: "string" },
+    chips: { type: "array", items: { type: "string" }, maxItems: 4 },
+  },
+  required: ["status", "jp", "fr", "chips"],
+  additionalProperties: false,
+};
+
+const FAILURES: Record<string, string> = {
+  error_max_turns: "Nombre maximal d'étapes atteint.",
+  error_during_execution: "Erreur pendant l'exécution.",
+  error_max_budget_usd: "Budget maximal atteint.",
+  error_max_structured_output_retries: "Le résumé final n'a pas pu être produit.",
+};
+
+const FALLBACK_JP = "告。処理が完了しました。";
+
+export function parseSummary(value: unknown): Summary | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  if (v.status !== "success" && v.status !== "failure") return null;
+  if (typeof v.jp !== "string" || !v.jp.trim() || typeof v.fr !== "string" || !v.fr.trim()) return null;
+  const chips = Array.isArray(v.chips) ? v.chips.filter((c): c is string => typeof c === "string").slice(0, 4) : [];
+  return { status: v.status, jp: v.jp, fr: v.fr, chips };
+}
+
+export interface RunTaskOptions {
+  command: string;
+  settings: BrainSettings;
+  confirmer: Confirmer;
+  onEvent: (event: BrainEvent) => void;
+  query?: QueryFn;
+  classify?: (command: string) => Promise<Mode>;
+}
+
+export interface TaskHandle {
+  done: Promise<TaskOutcome>;
+  stop(): void;
+}
+
+export function runTask(o: RunTaskOptions): TaskHandle {
+  const run: QueryFn = o.query ?? sdkQuery;
+  const abort = new AbortController();
+  const confirm = withTimeout(o.confirmer, o.settings.confirmTimeoutMs);
+  const emit = (e: BrainEvent) => o.onEvent(e);
+  const finish = (e: TaskOutcome): TaskOutcome => (emit(e), e);
+  let stopped = false;
+  let seq = 0;
+
+  const ask = async (kind: "action" | "continue", tool: string, detail: string, reason: string) => {
+    const id = `c${++seq}`;
+    emit({ type: "confirm", id, kind, tool, detail, reason });
+    const ok = await confirm({ id, kind, tool, detail, reason }, abort.signal);
+    emit({ type: "confirmed", id, ok });
+    return ok;
+  };
+
+  const stop = () => {
+    stopped = true;
+    abort.abort();
+  };
+
+  const done = (async (): Promise<TaskOutcome> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const classify = o.classify ?? ((c: string) => classifyMode(c, run, o.settings.model, abort));
+      const mode = await classify(o.command);
+      if (stopped) return finish({ type: "stopped" });
+      emit({ type: "mode", mode });
+
+      const canUseTool: CanUseTool = async (toolName, input) => {
+        const detail = describeTool(toolName, input, o.settings.projectDir);
+        const d = decide(toolName, input, mode, o.settings.confirmation, o.settings.projectDir);
+        if (d.action === "allow") return { behavior: "allow", updatedInput: input };
+        if (d.action === "deny") {
+          emit({ type: "denied", tool: toolName, detail, reason: d.reason });
+          return { behavior: "deny", message: d.reason };
+        }
+        const ok = await ask("action", toolName, detail, d.reason);
+        return ok
+          ? { behavior: "allow", updatedInput: input }
+          : { behavior: "deny", message: "L'utilisateur a refusé cette action. N'insiste pas." };
+      };
+
+      const armLongTaskCheck = () => {
+        timer = setTimeout(async () => {
+          if (await ask("continue", "", "", "tâche en cours depuis longtemps")) armLongTaskCheck();
+          else stop();
+        }, o.settings.longTaskMs);
+      };
+      armLongTaskCheck();
+
+      let result: SDKResultMessage | undefined;
+      const messages = run({
+        prompt: o.command,
+        options: {
+          cwd: o.settings.projectDir,
+          ...(o.settings.model ? { model: o.settings.model } : {}),
+          maxTurns: o.settings.maxTurns,
+          abortController: abort,
+          settingSources: [], // user "always allow" rules must not bypass the Sage's confirmation
+          permissionMode: "default",
+          canUseTool,
+          allowedTools: [...READ_ONLY_TOOLS],
+          tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : { type: "preset", preset: "claude_code" },
+          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode) },
+          outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
+        },
+      });
+      for await (const m of messages) {
+        if (m.type === "assistant" && m.parent_tool_use_id === null) {
+          for (const block of m.message.content) {
+            if (block.type === "tool_use") {
+              emit({ type: "tool", tool: block.name,
+                detail: describeTool(block.name, block.input as Record<string, unknown>, o.settings.projectDir) });
+            }
+          }
+        } else if (m.type === "system" && m.subtype === "init") {
+          // "none" = claude.ai subscription login; "ANTHROPIC_API_KEY" would bill the API instead
+          emit({ type: "session", apiKeySource: m.apiKeySource });
+        } else if (m.type === "result") {
+          result = m;
+        }
+      }
+
+      if (stopped) return finish({ type: "stopped" });
+      if (!result) return finish({ type: "failed", reason: "La session s'est terminée sans résultat." });
+      if (result.subtype !== "success" || result.is_error) {
+        return finish({ type: "failed", reason: FAILURES[result.subtype] ?? "Échec de la tâche." });
+      }
+      const summary = parseSummary(result.structured_output) ??
+        { status: "success", jp: FALLBACK_JP, fr: result.result.slice(0, 300) || "Tâche terminée.", chips: [] };
+      return finish({ type: "done", mode, summary, estimatedCostUsd: result.total_cost_usd });
+    } catch (err) {
+      if (stopped) return finish({ type: "stopped" });
+      return finish({ type: "failed", reason: `Erreur : ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+
+  return { done, stop };
+}

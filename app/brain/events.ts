@@ -1,0 +1,24 @@
+import type { Mode } from "./policy.js";
+
+export interface Summary {
+  status: "success" | "failure";
+  /** Spoken aloud (Japanese, starts with 告。 or 解。). */
+  jp: string;
+  /** Subtitles (French, more precise). */
+  fr: string;
+  /** 2–4 short French labels for the announcement ("42 fichiers"). */
+  chips: string[];
+}
+
+export type BrainEvent =
+  | { type: "session"; apiKeySource: string }
+  | { type: "mode"; mode: Mode }
+  | { type: "tool"; tool: string; detail: string }
+  | { type: "denied"; tool: string; detail: string; reason: string }
+  | { type: "confirm"; id: string; kind: "action" | "continue"; tool: string; detail: string; reason: string }
+  | { type: "confirmed"; id: string; ok: boolean }
+  | { type: "done"; mode: Mode; summary: Summary; estimatedCostUsd: number }
+  | { type: "failed"; reason: string }
+  | { type: "stopped" };
+
+export type TaskOutcome = Extract<BrainEvent, { type: "done" | "failed" | "stopped" }>;

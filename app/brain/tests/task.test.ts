@@ -1,0 +1,197 @@
+import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { describe, expect, it } from "vitest";
+import type { Confirmer } from "../confirm.js";
+import type { BrainEvent } from "../events.js";
+import type { Mode } from "../policy.js";
+import { DEFAULTS, type BrainSettings } from "../settings.js";
+import { parseSummary, runTask } from "../task.js";
+import { assistantToolUse, fakeQuery, resultError, resultSuccess, systemInit } from "./fake-sdk.js";
+
+const P = "/Users/me/projet";
+const SUMMARY = { status: "success", jp: "告。解析が完了しました。", fr: "Analyse terminée.", chips: ["42 fichiers"] };
+
+function setup(opts: {
+  mode?: Mode;
+  settings?: Partial<BrainSettings>;
+  confirmer?: Confirmer;
+  script: (options: Options) => AsyncGenerator<SDKMessage>;
+}) {
+  const events: BrainEvent[] = [];
+  const q = fakeQuery(opts.script);
+  const handle = runTask({
+    command: "analyse ce projet",
+    settings: { ...DEFAULTS, projectDir: P, ...opts.settings },
+    confirmer: opts.confirmer ?? (async () => true),
+    onEvent: (e) => events.push(e),
+    query: q,
+    classify: async () => opts.mode ?? "analyse",
+  });
+  return { events, q, handle };
+}
+
+async function tryTool(options: Options, tool: string, input: Record<string, unknown>) {
+  return options.canUseTool!(tool, input, { signal: new AbortController().signal } as never);
+}
+
+describe("runTask", () => {
+  it("streams mode, tools, then done with the parsed summary", async () => {
+    const { events, handle } = setup({
+      script: async function* () {
+        yield assistantToolUse("Glob", { pattern: "**/*" });
+        yield assistantToolUse("Read", { file_path: `${P}/package.json` });
+        yield assistantToolUse("Read", { file_path: `${P}/x` }, "tu_parent"); // subagent frame: not shown
+        yield resultSuccess(SUMMARY, { cost: 0.07 });
+      },
+    });
+    const outcome = await handle.done;
+    expect(events).toEqual([
+      { type: "mode", mode: "analyse" },
+      { type: "tool", tool: "Glob", detail: "Glob **/*" },
+      { type: "tool", tool: "Read", detail: "Read package.json" },
+      { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0.07 },
+    ]);
+    expect(outcome).toEqual(events.at(-1));
+  });
+
+  it("reports which credential the session uses", async () => {
+    const { events, handle } = setup({
+      script: async function* () { yield systemInit("none"); yield resultSuccess(SUMMARY); },
+    });
+    await handle.done;
+    expect(events).toContainEqual({ type: "session", apiKeySource: "none" });
+  });
+
+  it("isolates the session and restricts Analyse to read-only tools", async () => {
+    const { q, handle } = setup({ script: async function* () { yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    const o = q.calls[0].options!;
+    expect(o.settingSources).toEqual([]);
+    expect(o.cwd).toBe(P);
+    expect(o.tools).toEqual(["Read", "Glob", "Grep", "LS", "TodoWrite"]);
+    expect(o.permissionMode).toBe("default");
+    expect(o.outputFormat?.type).toBe("json_schema");
+    expect(o.systemPrompt).toMatchObject({ type: "preset", preset: "claude_code" });
+    expect(q.calls[0].prompt).toBe("analyse ce projet");
+  });
+
+  it("gives Exécution the full Claude Code toolset", async () => {
+    const { q, handle } = setup({ mode: "execution", script: async function* () { yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(q.calls[0].options!.tools).toEqual({ type: "preset", preset: "claude_code" });
+  });
+
+  it("denies writes in Analyse and reports it", async () => {
+    let decision: unknown;
+    const { events, handle } = setup({
+      script: async function* (o) {
+        decision = await tryTool(o, "Edit", { file_path: `${P}/a.ts` });
+        yield resultSuccess(SUMMARY);
+      },
+    });
+    await handle.done;
+    expect(decision).toMatchObject({ behavior: "deny" });
+    expect(events).toContainEqual(expect.objectContaining({ type: "denied", tool: "Edit", detail: "Edit a.ts" }));
+  });
+
+  it("asks before a write in Exécution + toujours and follows the answer", async () => {
+    const answers = [true, false];
+    const decisions: unknown[] = [];
+    const { events, handle } = setup({
+      mode: "execution",
+      confirmer: async () => answers.shift()!,
+      script: async function* (o) {
+        decisions.push(await tryTool(o, "Edit", { file_path: `${P}/a.ts` }));
+        decisions.push(await tryTool(o, "Bash", { command: "npm test" }));
+        yield resultSuccess(SUMMARY);
+      },
+    });
+    await handle.done;
+    expect(decisions[0]).toMatchObject({ behavior: "allow" });
+    expect(decisions[1]).toMatchObject({ behavior: "deny" });
+    expect(events).toContainEqual({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
+    expect(events).toContainEqual({ type: "confirmed", id: "c1", ok: true });
+    expect(events).toContainEqual({ type: "confirmed", id: "c2", ok: false });
+  });
+
+  it("unanswered confirmation denies the action", async () => {
+    let decision: unknown;
+    const { handle } = setup({
+      mode: "execution",
+      settings: { confirmTimeoutMs: 30 },
+      confirmer: () => new Promise<boolean>(() => {}),
+      script: async function* (o) {
+        decision = await tryTool(o, "Bash", { command: "git push" });
+        yield resultSuccess(SUMMARY);
+      },
+    });
+    expect((await handle.done).type).toBe("done");
+    expect(decision).toMatchObject({ behavior: "deny" });
+  });
+
+  it("stop during a pending confirmation ends as stopped", async () => {
+    let decision: unknown;
+    const { events, handle } = setup({
+      mode: "execution",
+      confirmer: () => new Promise<boolean>(() => {}),
+      script: async function* (o) {
+        decision = await tryTool(o, "Bash", { command: "rm -rf build" });
+        if (o.abortController?.signal.aborted) throw new Error("aborted");
+        yield resultSuccess(SUMMARY);
+      },
+    });
+    setTimeout(() => handle.stop(), 20);
+    const t0 = Date.now();
+    expect(await handle.done).toEqual({ type: "stopped" });
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(decision).toMatchObject({ behavior: "deny" });
+    expect(events.at(-1)).toEqual({ type: "stopped" });
+  });
+
+  it("asks to continue a long task and stops on no", async () => {
+    const { events, handle } = setup({
+      mode: "execution",
+      settings: { longTaskMs: 30 },
+      confirmer: async (req) => req.kind !== "continue",
+      script: async function* (o) {
+        await new Promise((resolve) => o.abortController!.signal.addEventListener("abort", resolve));
+        throw new Error("aborted");
+      },
+    });
+    expect(await handle.done).toEqual({ type: "stopped" });
+    expect(events).toContainEqual(expect.objectContaining({ type: "confirm", kind: "continue" }));
+  });
+
+  it("falls back when structured output is missing", async () => {
+    const { handle } = setup({ script: async function* () { yield resultSuccess(undefined, { text: "J'ai tout lu." }); } });
+    expect(await handle.done).toEqual({
+      type: "done", mode: "analyse", estimatedCostUsd: 0.01,
+      summary: { status: "success", jp: "告。処理が完了しました。", fr: "J'ai tout lu.", chips: [] },
+    });
+  });
+
+  it("reports SDK error results in French", async () => {
+    const { handle } = setup({ script: async function* () { yield resultError("error_max_turns"); } });
+    expect(await handle.done).toEqual({ type: "failed", reason: "Nombre maximal d'étapes atteint." });
+  });
+
+  it("reports a crashed session", async () => {
+    const { handle } = setup({ script: async function* () { throw new Error("Claude Code not logged in"); } });
+    expect(await handle.done).toEqual({ type: "failed", reason: "Erreur : Claude Code not logged in" });
+  });
+
+  it("reports a session that ends without a result", async () => {
+    const { handle } = setup({ script: async function* () {} });
+    expect(await handle.done).toEqual({ type: "failed", reason: "La session s'est terminée sans résultat." });
+  });
+});
+
+describe("parseSummary", () => {
+  it("accepts a valid summary and trims chips to 4", () => {
+    expect(parseSummary({ ...SUMMARY, chips: ["a", "b", "c", "d", "e", 3] })).toEqual({ ...SUMMARY, chips: ["a", "b", "c", "d"] });
+  });
+
+  it.each([null, "texte", { ...SUMMARY, jp: "" }, { ...SUMMARY, status: "peut-être" }, { ...SUMMARY, fr: 3 }])(
+    "rejects %j", (value) => {
+      expect(parseSummary(value)).toBeNull();
+    });
+});
