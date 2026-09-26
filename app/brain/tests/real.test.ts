@@ -1,0 +1,51 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { BrainEvent } from "../events.js";
+import { DEFAULTS } from "../settings.js";
+import { runTask } from "../task.js";
+
+// Real Claude Code sessions: slow, and they use the claude.ai subscription quota. Run with RUN_CLAUDE=1.
+describe.skipIf(!process.env.RUN_CLAUDE)("runTask with the real Agent SDK", () => {
+  function project() {
+    const dir = mkdtempSync(join(tmpdir(), "sage-real-"));
+    writeFileSync(join(dir, "a.txt"), "alpha\n");
+    writeFileSync(join(dir, "b.txt"), "beta\n");
+    writeFileSync(join(dir, "notes.md"), "# Notes\nTODO: tout\n");
+    return dir;
+  }
+
+  it("analyses a small project and speaks a Japanese summary", async () => {
+    const dir = project();
+    const events: BrainEvent[] = [];
+    const outcome = await runTask({
+      command: "Grand Sage, combien y a-t-il de fichiers .txt dans ce projet ?",
+      settings: { ...DEFAULTS, projectDir: dir },
+      confirmer: async () => false,
+      onEvent: (e) => events.push(e),
+    }).done;
+    expect(outcome.type).toBe("done");
+    if (outcome.type !== "done") return;
+    expect(outcome.mode).toBe("analyse");
+    expect(outcome.summary.jp).toMatch(/^[告解]。/);
+    expect(outcome.summary.fr).toMatch(/2|deux/);
+    expect(events.some((e) => e.type === "tool")).toBe(true);
+    // must run on the claude.ai subscription, never on a billed API key
+    expect(events).toContainEqual({ type: "session", apiKeySource: "none" });
+  }, 180_000);
+
+  it("refused confirmation leaves files untouched", async () => {
+    const dir = project();
+    const events: BrainEvent[] = [];
+    const outcome = await runTask({
+      command: "Grand Sage, remplace alpha par gamma dans a.txt.",
+      settings: { ...DEFAULTS, projectDir: dir, confirmation: "toujours" },
+      confirmer: async () => false,
+      onEvent: (e) => events.push(e),
+    }).done;
+    expect(["done", "failed"]).toContain(outcome.type);
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("alpha\n");
+    expect(events).toContainEqual(expect.objectContaining({ type: "confirmed", ok: false }));
+  }, 180_000);
+});

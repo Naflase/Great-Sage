@@ -74,6 +74,23 @@ describe("runTask", () => {
     expect(q.calls[0].prompt).toBe("analyse ce projet");
   });
 
+  it("hides the SDK's internal StructuredOutput tool from the panel", async () => {
+    const { events, handle } = setup({
+      script: async function* () {
+        yield assistantToolUse("StructuredOutput", { status: "success" });
+        yield resultSuccess(SUMMARY);
+      },
+    });
+    await handle.done;
+    expect(events.filter((e) => e.type === "tool")).toEqual([]);
+  });
+
+  it("routes every tool call through the Sage's policy (no bare allowedTools)", async () => {
+    const { q, handle } = setup({ script: async function* () { yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(q.calls[0].options!.allowedTools).toBeUndefined();
+  });
+
   it("gives Exécution the full Claude Code toolset", async () => {
     const { q, handle } = setup({ mode: "execution", script: async function* () { yield resultSuccess(SUMMARY); } });
     await handle.done;

@@ -28,6 +28,9 @@ const FAILURES: Record<string, string> = {
 
 const FALLBACK_JP = "告。処理が完了しました。";
 
+/** SDK plumbing (fills outputFormat), not a user-visible action. */
+const INTERNAL_TOOLS = new Set(["StructuredOutput"]);
+
 export function parseSummary(value: unknown): Summary | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
@@ -113,8 +116,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           abortController: abort,
           settingSources: [], // user "always allow" rules must not bypass the Sage's confirmation
           permissionMode: "default",
-          canUseTool,
-          allowedTools: [...READ_ONLY_TOOLS],
+          canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
           tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : { type: "preset", preset: "claude_code" },
           systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
@@ -123,7 +125,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       for await (const m of messages) {
         if (m.type === "assistant" && m.parent_tool_use_id === null) {
           for (const block of m.message.content) {
-            if (block.type === "tool_use") {
+            if (block.type === "tool_use" && !INTERNAL_TOOLS.has(block.name)) {
               emit({ type: "tool", tool: block.name,
                 detail: describeTool(block.name, block.input as Record<string, unknown>, o.settings.projectDir) });
             }
