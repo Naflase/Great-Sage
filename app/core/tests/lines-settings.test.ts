@@ -51,7 +51,7 @@ describe("app settings", () => {
     writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
       app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
     expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
-      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts });
+      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif });
   });
 
   it("a malformed file falls back to defaults when reading", () => {
@@ -92,5 +92,17 @@ describe("quick shortcuts settings", () => {
       Gmail: "https://mail.google.com", Spotify: "app:Spotify", Evil: "javascript:alert(1)", Local: "file:///etc/passwd",
       Shell: "app:Terminal; rm -rf ~", Http: "http://insecure.example", Nombre: 3 } } }));
     expect(loadAppSettings(p).shortcuts).toEqual({ Gmail: "https://mail.google.com", Spotify: "app:Spotify" });
+  });
+});
+
+
+describe("growth objective", () => {
+  it("defaults to 100 000 and reads croissance.objectif", () => {
+    expect(APP_DEFAULTS.objectif).toBe(100_000);
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ croissance: { objectif: 5000 } }));
+    expect(loadAppSettings(p).objectif).toBe(5000);
+    writeFileSync(p, JSON.stringify({ croissance: { objectif: -1 } }));
+    expect(loadAppSettings(p).objectif).toBe(100_000);
   });
 });

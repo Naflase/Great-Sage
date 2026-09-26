@@ -10,6 +10,8 @@ export interface AppSettings {
   speaker: number;
   /** Quick commands: display name → "https://…" or "app:<Name>" (settings.json app.raccourcis). */
   shortcuts: Record<string, string>;
+  /** Points needed to evolve into Raphael (settings.json croissance.objectif). */
+  objectif: number;
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -19,6 +21,7 @@ export const APP_DEFAULTS: AppSettings = {
   voicePort: 8765,
   speaker: 30,
   shortcuts: { YouTube: "https://www.youtube.com", Discord: "app:Discord" },
+  objectif: 100_000,
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -48,6 +51,8 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
     s.shortcuts = Object.fromEntries(Object.entries(a.raccourcis as Record<string, unknown>)
       .filter((e): e is [string, string] => typeof e[1] === "string" && VALID_TARGET.test(e[1])));
   }
+  const c = data.croissance ?? {};
+  if (typeof c.objectif === "number" && c.objectif > 0) s.objectif = c.objectif;
   return s;
 }
 

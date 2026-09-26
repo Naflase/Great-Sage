@@ -30,5 +30,8 @@
       "YouTube": "https://www.youtube.com",
       "Discord": "app:Discord"
     }
+  },
+  "croissance": {
+    "objectif": 100000
   }
 }
