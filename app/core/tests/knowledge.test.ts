@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
 import { recordHabit } from "../habits.js";
-import { MAX_LECONS, forgetAll, forgetItem, forgetLesson, learnFrom, memoryContext, memoryView, undoLearning } from "../knowledge.js";
+import { MAX_LECONS, forgetAll, forgetClosest, forgetItem, forgetLesson, learnFrom, memoryContext, memoryView, undoLearning } from "../knowledge.js";
 import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
 
 const NOW = "2026-09-27T10:00:00.000Z";
@@ -49,6 +49,23 @@ describe("undo, forget and context", () => {
     expect(back.memory.projets[P].resume).toBe("Ancien résumé.");
     const none = undoLearning(first.memory, first.gain.data, first.record!);
     expect(none.memory.projets[P]).toBeUndefined();
+  });
+
+  it("« oublie ça » also takes back a fact that ended with a period", () => {
+    const r = learnFrom(EMPTY_MEMORY, EMPTY_GROWTH, learned({ faits: ["L'utilisateur préfère pnpm."] }), P, 100_000, NOW);
+    expect(r.record!.faits).toEqual(["L'utilisateur préfère pnpm"]);
+    expect(undoLearning(r.memory, r.gain.data, r.record!).growth.preferences).toEqual([]);
+  });
+
+  it("forgetClosest picks the best match among facts and lessons, and needs a real match", () => {
+    const growth: GrowthData = { ...EMPTY_GROWTH, preferences: [{ texte: "L'utilisateur lance les tests avec vitest", date: "d", origine: "auto" }] };
+    const mem = { ...EMPTY_MEMORY, lecons: [{ texte: "lancer les tests avant de pousser", projet: null, date: "d" }] };
+    const r = forgetClosest(mem, growth, "il faut lancer les tests avant de pousser");
+    expect(r.removed).toBe("lancer les tests avant de pousser");
+    expect(r.growth.preferences).toHaveLength(1); // the fact sharing only "tests" stays
+    expect(r.memory.lecons).toEqual([]);
+    const none = forgetClosest(mem, growth, "les tests");
+    expect(none.removed).toBeNull();
   });
 
   it("forgetLesson removes the closest lesson", () => {

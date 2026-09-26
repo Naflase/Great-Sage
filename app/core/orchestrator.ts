@@ -15,7 +15,7 @@ import { INITIAL, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
-import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetItem, forgetLesson, learnFrom, memoryContext,
+import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
   memoryView, undoLearning } from "./knowledge.js";
 import type { MemoryData } from "./memoryStore.js";
 import type { Summary } from "../brain/events.js";
@@ -295,16 +295,22 @@ export class Orchestrator {
         return this.announce(r.added ? MEMORISED(cmd.texte) : ALREADY_KNOWN);
       }
       case "oublie": {
-        const r = forget(d, cmd.texte);
-        if (r.removed) {
-          this.growthData = r.data;
-          this.save(r.data);
-          this.opts.onMemoryChanged?.();
-          return this.announce(forgotLine(r.removed));
+        if (!this.memoryData) { // no memory file: preferences only, as before
+          const r = forget(d, cmd.texte);
+          if (r.removed) {
+            this.growthData = r.data;
+            this.save(r.data);
+          }
+          return this.announce(r.removed ? forgotLine(r.removed) : NOTHING_TO_FORGET);
         }
-        const l = this.memoryData ? forgetLesson(this.memoryData, cmd.texte) : null;
-        if (l?.removed) this.saveMemory(l.memory);
-        return this.announce(l?.removed ? forgotLine(l.removed) : NOTHING_TO_FORGET);
+        const r = forgetClosest(this.memoryData, d, cmd.texte); // facts and lessons compared together
+        if (!r.removed) return this.announce(NOTHING_TO_FORGET);
+        if (r.growth !== d) {
+          this.growthData = r.growth;
+          this.save(r.growth);
+        }
+        this.saveMemory(r.memory);
+        return this.announce(forgotLine(r.removed));
       }
       case "sais":
         return this.announce(knowledgeLine(d.preferences.map((p) => p.texte)), { kind: "croissance" });

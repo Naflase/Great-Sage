@@ -38,7 +38,7 @@ export function learnFrom(mem: MemoryData, growth: GrowthData, raw: Learned, pro
   const faits: string[] = [];
   for (const fact of f.faits) {
     const r = learnAuto(gain.data, fact, objectif, now);
-    if (r.added) { faits.push(fact); gain = merge(gain, r); }
+    if (r.added) { faits.push(r.data.preferences.at(-1)!.texte); gain = merge(gain, r); } // as stored (final period removed)
   }
   if (faits.length) gain = { ...gain, data: capFacts(gain.data) };
   let memory = mem;
@@ -84,6 +84,32 @@ export function forgetLesson(mem: MemoryData, texte: string): { memory: MemoryDa
   });
   if (best < 0) return { memory: mem, removed: null };
   return { memory: { ...mem, lecons: mem.lecons.filter((_, i) => i !== best) }, removed: mem.lecons[best].texte };
+}
+
+/** « oublie que … »: the best match among facts and lessons, only if most of its words were said. */
+export function forgetClosest(mem: MemoryData, growth: GrowthData, texte: string):
+  { memory: MemoryData; growth: GrowthData; removed: string | null } {
+  const wanted = new Set(words(texte));
+  const score = (t: string) => {
+    const w = words(t);
+    return w.length ? w.filter((x) => wanted.has(x)).length / w.length : 0;
+  };
+  let best: { kind: "fait" | "lecon"; index: number; score: number } | null = null;
+  growth.preferences.forEach((p, index) => {
+    const s = score(p.texte);
+    if (s >= 0.5 && (!best || s > best.score)) best = { kind: "fait", index, score: s };
+  });
+  mem.lecons.forEach((l, index) => {
+    const s = score(l.texte);
+    if (s >= 0.5 && (!best || s > best.score)) best = { kind: "lecon", index, score: s };
+  });
+  const found = best as { kind: "fait" | "lecon"; index: number } | null;
+  if (!found) return { memory: mem, growth, removed: null };
+  if (found.kind === "fait") {
+    return { memory: mem, growth: { ...growth, preferences: growth.preferences.filter((_, i) => i !== found.index) },
+      removed: growth.preferences[found.index].texte };
+  }
+  return { memory: { ...mem, lecons: mem.lecons.filter((_, i) => i !== found.index) }, growth, removed: mem.lecons[found.index].texte };
 }
 
 export function memoryContext(mem: MemoryData, projectDir: string, now: Date): MemoryContext {
