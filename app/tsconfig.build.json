@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "outDir": "dist", "rootDir": "." },
+  "include": ["brain/**/*.ts", "core/**/*.ts", "electron/**/*.ts", "electron/**/*.cts"],
+  "exclude": ["**/tests/**", "e2e/**"]
+}

@@ -2,10 +2,14 @@
   "name": "grand-sage-app",
   "private": true,
   "type": "module",
+  "main": "dist/electron/main.js",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "brain": "tsx brain/cli.ts"
+    "brain": "tsx brain/cli.ts",
+    "build": "tsc -p tsconfig.build.json && esbuild ui/main.ts --bundle --format=iife --platform=browser --outfile=dist/ui/renderer.js && cp ui/index.html ui/sage.css dist/ui/",
+    "app": "npm run build && electron .",
+    "app:fake": "npm run build && SAGE_FAKE=1 electron ."
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.283"

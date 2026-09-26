@@ -1,0 +1,125 @@
+import { BrowserWindow, Menu, Tray, app, globalShortcut, ipcMain, nativeImage, screen } from "electron";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { ROOT, loadBrainSettings } from "../brain/settings.js";
+import { runTask } from "../brain/task.js";
+import { loadAppSettings, saveConfirmation, voiceCredit } from "../core/appSettings.js";
+import { type BrainPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
+import type { Heard, Phase } from "../core/types.js";
+import { VoiceClient } from "../core/voiceClient.js";
+import { FakeVoice, fakeBrain } from "./fake.js";
+import { startVoiceService } from "./voiceProcess.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const FAKE = process.env.SAGE_FAKE === "1";
+
+function createOverlay(): BrowserWindow {
+  const { workArea } = screen.getPrimaryDisplay();
+  const win = new BrowserWindow({
+    ...workArea, transparent: true, frame: false, hasShadow: false, resizable: false, movable: false, alwaysOnTop: true,
+    skipTaskbar: true, show: false, backgroundColor: "#00000000",
+    webPreferences: { preload: join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.setAlwaysOnTop(true, "screen-saver");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setIgnoreMouseEvents(true, { forward: true }); // clicks go to the apps underneath
+  void win.loadFile(join(here, "../ui/index.html"));
+  win.once("ready-to-show", () => win.showInactive());
+  return win;
+}
+
+function buildTray(onQuit: () => void, speaker: number): Tray {
+  const tray = new Tray(nativeImage.createEmpty());
+  tray.setTitle("◇");
+  const refresh = () => {
+    const current = loadBrainSettings().confirmation;
+    const choose = (value: "toujours" | "risque") => () => {
+      saveConfirmation(value);
+      refresh();
+    };
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: "Grand Sage", enabled: false },
+      { type: "separator" },
+      { label: "Confirmation", submenu: [
+        { label: "Toujours demander", type: "radio", checked: current === "toujours", click: choose("toujours") },
+        { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
+      ] },
+      { label: `Voix : ${voiceCredit(speaker)}`, enabled: false },
+      { type: "separator" },
+      { label: "Quitter", click: onQuit },
+    ]));
+  };
+  refresh();
+  return tray;
+}
+
+async function main(): Promise<void> {
+  await app.whenReady();
+  app.dock?.hide();
+  const settings = loadAppSettings();
+  const win = createOverlay();
+
+  const service = FAKE ? null : startVoiceService({
+    command: settings.python, args: ["-m", "voice"], cwd: ROOT, log: (l) => process.stderr.write(l),
+  });
+  const fakeVoice = FAKE ? new FakeVoice() : null;
+  const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`);
+  const voice = fakeVoice ?? realVoice!;
+
+  const ui: UiPort = {
+    canConfirm: true,
+    render: (view) => win.webContents.send("view", view),
+    play: (id, audioPath, ms) => win.webContents.send("play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
+  };
+  const brain: BrainPort = FAKE ? fakeBrain : {
+    run: (command, confirmer, onEvent) => runTask({ command, settings: loadBrainSettings(), confirmer, onEvent }),
+  };
+
+  let escapeOn = false;
+  const onPhase = (phase: Phase) => {
+    const want = phase !== "veille"; // only steal Escape while the Sage is active
+    if (want && !escapeOn) escapeOn = globalShortcut.register("Escape", () => orch.dispatch({ type: "escape" }));
+    if (!want && escapeOn) {
+      globalShortcut.unregister("Escape");
+      escapeOn = false;
+    }
+  };
+  const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: settings.listenTimeoutMs, onPhase });
+
+  const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
+  fakeVoice?.onHeard(onHeard);
+  realVoice?.onHeard(onHeard);
+  realVoice?.onStatus(() => orch.refresh());
+  realVoice?.start();
+  fakeVoice?.start();
+
+  ipcMain.on("speech-ended", (_e, id) => orch.speechDone(String(id)));
+  ipcMain.on("click", (_e, ok) => orch.dispatch({ type: "click", ok: ok === true }));
+  ipcMain.on("interactive", (_e, on) => win.setIgnoreMouseEvents(on !== true, { forward: true }));
+
+  if (!globalShortcut.register(settings.hotkey, () => orch.dispatch({ type: "hotkey" }))) {
+    process.stderr.write(`[app] raccourci ${settings.hotkey} indisponible\n`);
+  }
+
+  let quitting = false;
+  const quit = () => app.quit();
+  app.on("will-quit", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
+    globalShortcut.unregisterAll();
+    realVoice?.stop();
+    void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
+  });
+  buildTray(quit, settings.speaker);
+
+  win.webContents.once("did-finish-load", () => {
+    orch.refresh();
+    const demo = process.env.SAGE_DEMO;
+    if (fakeVoice && demo) {
+      setTimeout(() => fakeVoice.emit({ text: `Grand Sage, ${demo}`, wake: true, command: demo }), 500);
+    }
+  });
+}
+
+void main();

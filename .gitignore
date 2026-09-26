@@ -21,3 +21,5 @@ __pycache__/
 
 # node
 node_modules/
+app/dist/
+app/e2e/out/
