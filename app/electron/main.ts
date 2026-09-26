@@ -12,14 +12,29 @@ import { VoiceClient } from "../core/voiceClient.js";
 import { FakeVoice, fakeBrain, fakeLookupSite } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
 import { findApp } from "./apps.js";
+import { withToolPaths } from "./macos.js";
 import { goldCrystalPng } from "./trayIcon.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
+// Opened from the Finder, the app has neither the Terminal's PATH (ffmpeg, Homebrew) nor a visible stderr.
+process.env.PATH = withToolPaths(process.env.PATH, homedir());
+const LOG_DIR = join(homedir(), "Library", "Logs", "Grand Sage");
+function log(line: string): void {
+  if (!app.isPackaged) return void process.stderr.write(line);
+  try {
+    mkdirSync(LOG_DIR, { recursive: true });
+    appendFileSync(join(LOG_DIR, "sage.log"), line);
+  } catch {
+    // logging must never stop the Sage
+  }
+}
+
 // Module scope: a Tray held only by a local variable is garbage-collected and vanishes from the menu bar.
 let tray: (Tray & { refreshMenu(): void }) | null = null;
 
@@ -63,6 +78,13 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
       ] },
       { label: `Voix : ${voiceCredit(speaker)}`, enabled: false },
+      ...(app.isPackaged ? [{ // only the installed Grand Sage.app can be a login item, not the development build
+        label: "Ouvrir au démarrage", type: "checkbox" as const, checked: app.getLoginItemSettings().openAtLogin,
+        click: (item: Electron.MenuItem) => {
+          app.setLoginItemSettings({ openAtLogin: item.checked });
+          refresh();
+        },
+      }] : []),
       { type: "separator" },
       { label: "Quitter", click: onQuit },
     ]));
@@ -83,7 +105,7 @@ async function main(): Promise<void> {
   const win = createOverlay();
 
   const service = FAKE ? null : startVoiceService({
-    command: settings.python, args: ["-m", "voice"], cwd: ROOT, log: (l) => process.stderr.write(l),
+    command: settings.python, args: ["-m", "voice"], cwd: ROOT, log,
   });
   const fakeVoice = FAKE ? new FakeVoice() : null;
   const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`);
@@ -143,7 +165,7 @@ async function main(): Promise<void> {
   ipcMain.on("interactive", (_e, on) => win.setIgnoreMouseEvents(on !== true, { forward: true }));
 
   if (!globalShortcut.register(settings.hotkey, () => orch.dispatch({ type: "hotkey" }))) {
-    process.stderr.write(`[app] raccourci ${settings.hotkey} indisponible\n`);
+    log(`[app] raccourci ${settings.hotkey} indisponible\n`);
   }
 
   let quitting = false;

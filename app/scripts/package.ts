@@ -1,0 +1,71 @@
+// Builds "Grand Sage.app" for this Mac and installs it in /Applications (npm run package).
+// The app carries the interface and the brain; the voice runtime, settings.json and data/ stay in this project folder.
+import { packager } from "@electron/packager";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { sageIconPng } from "../electron/trayIcon.js";
+
+const APP_DIR = resolve(import.meta.dirname, "..");
+const ROOT = resolve(APP_DIR, "..");
+const OUT = join(APP_DIR, "release");
+const NAME = "Grand Sage";
+const BUNDLE_ID = "local.grand-sage.app";
+const INSTALLED = `/Applications/${NAME}.app`;
+
+function makeIcon(): string {
+  const set = join(OUT, "icon.iconset");
+  rmSync(set, { recursive: true, force: true });
+  mkdirSync(set, { recursive: true });
+  for (const size of [16, 32, 128, 256, 512]) {
+    writeFileSync(join(set, `icon_${size}x${size}.png`), sageIconPng(size));
+    writeFileSync(join(set, `icon_${size}x${size}@2x.png`), sageIconPng(size * 2));
+  }
+  const icns = join(OUT, "icon.icns");
+  execFileSync("iconutil", ["-c", "icns", set, "-o", icns]);
+  return icns;
+}
+
+/** Only files the running app needs: compiled code, production node_modules and package.json. */
+const KEEP = /^\/(package\.json$|dist(\/|$)|node_modules(\/|$))/;
+
+async function main(): Promise<void> {
+  mkdirSync(OUT, { recursive: true });
+  const [appPath] = await packager({
+    dir: APP_DIR,
+    out: OUT,
+    name: NAME,
+    appBundleId: BUNDLE_ID,
+    appVersion: "1.0.0",
+    platform: "darwin",
+    arch: process.arch === "arm64" ? "arm64" : "x64",
+    icon: makeIcon(),
+    overwrite: true,
+    asar: false, // the Agent SDK starts its bundled Claude Code binary from node_modules
+    prune: true,
+    ignore: (p: string) => p !== "" && !KEEP.test(p),
+    extendInfo: {
+      LSUIElement: true, // menu-bar app: no Dock icon
+      NSMicrophoneUsageDescription: "Le Grand Sage écoute ta voix pour comprendre tes demandes (mot d'éveil « Grand Sage »).",
+    },
+    afterCopy: [({ buildPath }) => writeFileSync(join(buildPath, "sage-root.json"), JSON.stringify({ root: ROOT }))],
+  });
+  const bundle = join(appPath, `${NAME}.app`);
+  // Local ad-hoc signature: required on Apple Silicon once the bundle has been modified.
+  execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  process.stdout.write(`Construit : ${bundle}\n`);
+
+  if (process.argv.includes("--no-install")) return;
+  if (existsSync(INSTALLED)) {
+    const id = execFileSync("defaults", ["read", `${INSTALLED}/Contents/Info`, "CFBundleIdentifier"], { encoding: "utf8" }).trim();
+    if (id !== BUNDLE_ID) throw new Error(`${INSTALLED} existe déjà et n'est pas le Grand Sage (${id}) : rien n'est remplacé.`);
+    rmSync(INSTALLED, { recursive: true, force: true });
+  }
+  execFileSync("ditto", [bundle, INSTALLED]);
+  process.stdout.write(`Installé : ${INSTALLED}\n`);
+}
+
+main().catch((err) => {
+  process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+});

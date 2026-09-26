@@ -7,7 +7,34 @@ export function rootFrom(dir: string): string {
   return resolve(dir, basename(dirname(dir)) === "dist" ? "../../.." : "../..");
 }
 
-export const ROOT = rootFrom(dirname(fileURLToPath(import.meta.url)));
+const readOrNull = (file: string): string | null => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Project folder (settings.json, data/, runtime/): SAGE_ROOT, else the folder a packaged Grand Sage.app was built
+ * for (sage-root.json next to its package.json), else the repository layout.
+ */
+export function resolveRoot(dir: string, env: Record<string, string | undefined> = process.env,
+  read: (file: string) => string | null = readOrNull): string {
+  if (env.SAGE_ROOT) return resolve(env.SAGE_ROOT);
+  const text = read(resolve(dir, "../..", "sage-root.json"));
+  if (text) {
+    try {
+      const root = (JSON.parse(text) as { root?: unknown }).root;
+      if (typeof root === "string" && root) return resolve(root);
+    } catch {
+      // malformed: fall back to the repository layout
+    }
+  }
+  return rootFrom(dir);
+}
+
+export const ROOT = resolveRoot(dirname(fileURLToPath(import.meta.url)));
 
 export type Confirmation = "toujours" | "risque";
 

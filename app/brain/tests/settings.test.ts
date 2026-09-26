@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, ROOT, loadBrainSettings } from "../settings.js";
+import { DEFAULTS, ROOT, loadBrainSettings, resolveRoot } from "../settings.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "brain-"));
 
@@ -35,5 +35,24 @@ describe("loadBrainSettings", () => {
     expect(s.confirmation).toBe("toujours");
     expect(s.maxTurns).toBe(DEFAULTS.maxTurns);
     expect(s.confirmTimeoutMs).toBe(DEFAULTS.confirmTimeoutMs);
+  });
+});
+
+describe("resolveRoot", () => {
+  const none = () => null;
+  it("uses SAGE_ROOT first", () => {
+    expect(resolveRoot("/x/app/dist/brain", { SAGE_ROOT: "/p/sage" }, none)).toBe("/p/sage");
+  });
+  it("a packaged app reads the project folder written next to its package.json", () => {
+    const files: Record<string, string> = { "/A/Grand Sage.app/Contents/Resources/app/sage-root.json": '{"root":"/Users/me/sage"}' };
+    expect(resolveRoot("/A/Grand Sage.app/Contents/Resources/app/dist/brain", {}, (f) => files[f] ?? null)).toBe("/Users/me/sage");
+  });
+  it("falls back to the repository layout", () => {
+    expect(resolveRoot("/r/app/dist/brain", {}, none)).toBe("/r");
+    expect(resolveRoot("/r/app/brain", {}, none)).toBe("/r");
+  });
+  it("ignores an unreadable or malformed root file", () => {
+    expect(resolveRoot("/r/app/dist/brain", {}, () => "{oops")).toBe("/r");
+    expect(resolveRoot("/r/app/dist/brain", {}, () => '{"root": 3}')).toBe("/r");
   });
 });
