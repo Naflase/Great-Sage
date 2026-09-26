@@ -1,6 +1,25 @@
 {
   "voice_service": {
-    "voice": { "speaker": 30, "speed": 0.95, "intonation": 0.8, "pitch": 0, "effect": 1.0, "use_rvc": true },
-    "listen": { "model": "mlx-community/whisper-large-v3-turbo", "language": "fr", "silence_ms": 700, "threshold": 0.5 }
+    "voice": {
+      "speaker": 30,
+      "speed": 0.95,
+      "intonation": 0.8,
+      "pitch": 0,
+      "effect": 1.0,
+      "use_rvc": true
+    },
+    "listen": {
+      "model": "mlx-community/whisper-large-v3-turbo",
+      "language": "fr",
+      "silence_ms": 700,
+      "threshold": 0.5
+    }
+  },
+  "brain": {
+    "projectDir": ".",
+    "confirmation": "toujours",
+    "maxTurns": 40,
+    "confirmTimeoutMs": 30000,
+    "longTaskMs": 600000
   }
 }
