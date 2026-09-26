@@ -1,7 +1,7 @@
 import type { Line } from "./lines.js";
 
 /** Lowercase, no accents, punctuation (hyphens, apostrophes) as spaces. */
-const norm = (text: string) =>
+export const norm = (text: string) =>
   text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ").trim();
 

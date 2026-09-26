@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { MEMORISED, knowledgeLine, progressLine, skillLine } from "../growthLines.js";
+import { matchGrowthCommand } from "../memory.js";
+
+describe("matchGrowthCommand", () => {
+  it.each([
+    ["retiens que je travaille en TypeScript.", { kind: "retiens", texte: "je travaille en TypeScript" }],
+    ["Retiens qu'il faut utiliser pnpm", { kind: "retiens", texte: "il faut utiliser pnpm" }],
+    ["souviens-toi que mes tests sont dans tests/", { kind: "retiens", texte: "mes tests sont dans tests/" }],
+    ["oublie que je travaille en TypeScript", { kind: "oublie", texte: "je travaille en TypeScript" }],
+    ["qu'est-ce que tu sais sur moi ?", { kind: "sais" }],
+    ["Que sais-tu de moi", { kind: "sais" }],
+    ["ajoute Spotify à mes raccourcis", { kind: "ajouteApp", name: "Spotify" }],
+    ["ajoute l'application visual studio code dans mes raccourcis", { kind: "ajouteApp", name: "Visual studio code" }],
+    ["ajoute le site Netflix à mes raccourcis.", { kind: "ajouteSite", name: "Netflix" }],
+    ["où en est ta croissance ?", { kind: "croissance" }],
+    ["montre ta croissance", { kind: "croissance" }],
+  ])("%s", (command, expected) => {
+    expect(matchGrowthCommand(command)).toEqual(expected);
+  });
+
+  it.each(["retiens", "analyse ce projet", "ajoute un test", "oublie", "lance YouTube", "ajoute Spotify", ""])(
+    "%s is not a growth command", (command) => {
+      expect(matchGrowthCommand(command)).toBeNull();
+    });
+});
+
+describe("growth lines", () => {
+  it("speak Japanese with French subtitles", () => {
+    expect(MEMORISED("je travaille en TypeScript")).toEqual({ jp: "了。記憶しました。", fr: "Compris. Je retiens : « je travaille en TypeScript »." });
+    expect(skillLine("解析者 · Analyste")).toEqual({ jp: "告。スキル「解析者」を獲得しました。", fr: "Compétence acquise : Analyste." });
+    expect(knowledgeLine([])).toEqual({ jp: "告。記憶はまだありません。", fr: "Je ne sais encore rien de toi." });
+    expect(knowledgeLine(["a", "b"]).jp).toBe("告。記憶は2件です。");
+    expect(progressLine({ points: 12480, objectif: 100000, ratio: 0.1248 } as never))
+      .toEqual({ jp: "告。成長率は12パーセントです。", fr: "Croissance : 12 480 / 100 000 (12 %)." });
+  });
+});

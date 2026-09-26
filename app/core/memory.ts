@@ -1,0 +1,34 @@
+import { norm } from "./quick.js";
+
+export type GrowthCommand =
+  | { kind: "retiens"; texte: string }
+  | { kind: "oublie"; texte: string }
+  | { kind: "sais" }
+  | { kind: "ajouteApp"; name: string }
+  | { kind: "ajouteSite"; name: string }
+  | { kind: "croissance" };
+
+// The remembered text keeps the user's own wording, so these run on the original sentence.
+const RETIENS = /^\s*(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)(.+?)[\s.!]*$/i;
+const OUBLIE = /^\s*oublie\s+qu(?:e\s+|['’]\s*)(.+?)[\s.!]*$/i;
+const AJOUTE = /^\s*ajoute\s+(le\s+site\s+|la\s+page\s+|l['’]\s*application\s+|l['’]\s*app\s+)?(.+?)\s+(?:à|a|dans)\s+mes\s+raccourcis[\s.!]*$/i;
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** A growth phrase handled by the app itself (no Claude), or null. */
+export function matchGrowthCommand(command: string): GrowthCommand | null {
+  let m = RETIENS.exec(command);
+  if (m) return { kind: "retiens", texte: m[1].trim() };
+  m = OUBLIE.exec(command);
+  if (m) return { kind: "oublie", texte: m[1].trim() };
+  m = AJOUTE.exec(command);
+  if (m) {
+    const site = /site|page/i.test(m[1] ?? "");
+    const name = capitalize(m[2].trim());
+    return site ? { kind: "ajouteSite", name } : { kind: "ajouteApp", name };
+  }
+  const n = norm(command);
+  if (/^(?:qu est ce que tu sais|que sais tu|que sais-tu)(?: (?:sur|de) moi)?$/.test(n)) return { kind: "sais" };
+  if (/^(?:ou en est|montre|montre moi|quelle est) ta croissance$/.test(n)) return { kind: "croissance" };
+  return null;
+}
