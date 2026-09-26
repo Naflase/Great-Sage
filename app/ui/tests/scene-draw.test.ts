@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { EMPTY_SCENE, sceneAdd } from "../../core/scene.js";
+import { BAND_WORDS, CanvasDrawer, PLATES, type Surface } from "../scene/draw.js";
+
+/** Records every canvas call; any method exists and gradients accept colour stops. */
+function fakeSurface(log: string[][] = []): Surface {
+  const gradient = { addColorStop: () => {} };
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get(target, prop: string) {
+      if (prop in target) return target[prop];
+      if (prop === "measureText") return (t: string) => ({ width: t.length * 10 });
+      if (prop.startsWith("create")) return () => gradient;
+      return (...args: unknown[]) => { log.push([prop, ...args.map(String)]); };
+    },
+    set(target, prop: string, value) { target[prop] = value; return true; },
+  });
+  return { canvas: { width: 0, height: 0 }, ctx: ctx as unknown as CanvasRenderingContext2D };
+}
+
+const frame = (over: object = {}) => ({ t: 1, theme: "sage" as const, scene: EMPTY_SCENE, alpha: 1, scale: 1, effectStart: new Map(), ...over });
+
+describe("CanvasDrawer", () => {
+  it("sizes the canvas for the pixel density", () => {
+    const target = fakeSurface();
+    new CanvasDrawer(target, () => fakeSurface()).resize(1440, 900, 2);
+    expect(target.canvas).toEqual({ width: 2880, height: 1800 });
+  });
+
+  it("an invisible frame only clears the canvas", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => fakeSurface());
+    d.resize(800, 600, 1);
+    d.draw(frame({ alpha: 0 }));
+    expect(log.map((l) => l[0])).toEqual(["setTransform", "clearRect"]);
+  });
+
+  it("draws both themes, with file names as plain text, without throwing", () => {
+    for (const theme of ["sage", "raphael"] as const) {
+      const log: string[][] = [];
+      const d = new CanvasDrawer(fakeSurface(log), () => fakeSurface());
+      d.resize(1440, 900, 2);
+      let scene = sceneAdd(EMPTY_SCENE, { tool: "Read", detail: "Read <b>x</b>.ts", target: "<b>x</b>.ts" });
+      scene = sceneAdd(scene, { tool: "WebFetch", detail: "WebFetch a.org", target: "a.org" });
+      scene = sceneAdd(scene, { tool: "Bash", detail: "Bash ls" });
+      d.draw(frame({ theme, scene, effectStart: new Map([[3, 0.8]]) }));
+      expect(log.some((l) => l[0] === "fillText" && l[1] === "<b>x</b>.ts")).toBe(true);
+      expect(log.some((l) => l[0] === "fillText" && l[1] === "a.org")).toBe(true);
+    }
+  });
+
+  it("works without off-screen canvases (no sprites), still drawing the nodes", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(800, 600, 1);
+    d.draw(frame({ scene: sceneAdd(EMPTY_SCENE, { tool: "Read", detail: "Read a.ts", target: "a.ts" }) }));
+    expect(log.some((l) => l[0] === "fillText" && l[1] === "a.ts")).toBe(true);
+  });
+
+  it("uses our own words and plates", () => {
+    expect(BAND_WORDS).toContain("Sapientia · Memoria · Veritas · Lumen");
+    expect(PLATES).toEqual(["叡智解析演算", "記憶観測並列"]);
+  });
+});
