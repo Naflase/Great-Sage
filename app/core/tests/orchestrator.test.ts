@@ -136,3 +136,40 @@ describe("review fixes", () => {
     expect(t.views.at(-1)?.micOnline).toBe(false);
   });
 });
+
+describe("bug: the previous request shows for a few seconds", () => {
+  async function finishFirstTask(t: ReturnType<typeof setup>) {
+    t.hear({ wake: true, command: "analyse ce projet" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+  }
+
+  it("a new request after the announcement starts with a clean screen", async () => {
+    const t = setup();
+    await finishFirstTask(t);
+    t.orch.speechDone("s2");
+    t.hear({ wake: true, command: "corrige les tests" });
+    const v = t.views.at(-1)!;
+    expect(v.phase).toBe("reflexion");
+    expect(v.command).toBe("corrige les tests");
+    expect(v.subtitle).toBeNull();
+    expect(v.tools).toEqual([]);
+    expect(v.outcome).toBeNull();
+  });
+
+  it("a new request during the announcement starts with a clean screen", async () => {
+    const t = setup();
+    await finishFirstTask(t);
+    t.hear({ wake: true, command: "corrige les tests" });
+    expect(t.views.at(-1)!.subtitle).toBeNull();
+  });
+
+  it("listening after an announcement does not show the old answer", async () => {
+    const t = setup();
+    await finishFirstTask(t);
+    t.orch.dispatch({ type: "hotkey" });
+    expect(t.views.at(-1)!.phase).toBe("ecoute");
+    expect(t.views.at(-1)!.subtitle).toBeNull();
+  });
+});

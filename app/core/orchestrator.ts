@@ -52,6 +52,8 @@ export class Orchestrator {
     const before = this.state.phase;
     const { state, effects } = reduce(this.state, input);
     this.state = state;
+    // A new conversation (listening or a new request) must not show the previous answer's subtitle.
+    if (state.phase !== before && (state.phase === "ecoute" || state.phase === "reflexion")) this.subtitle = null;
     for (const e of effects) this.run(e);
     this.refresh();
     if (this.state.phase !== before) this.opts.onPhase?.(this.state.phase);
