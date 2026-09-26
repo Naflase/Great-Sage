@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "SageMincho"; src: local("Hiragino Mincho ProN W6"), local("HiraMinProN-W6"), local("Hiragino Mincho ProN"); font-weight: 400 900; }
+      @font-face { font-family: "SageMono"; src: local("Menlo-Regular"), local("Menlo"); }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #111620; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: "SageMincho", serif; color: #fff; }
+
+      /* ---------- desktop ---------- */
+      .desk { position: absolute; inset: 0; background: linear-gradient(135deg, #1b2434 0%, #2a3448 55%, #1a2030 100%); }
+      .menubar { position: absolute; left: 0; right: 0; top: 0; height: 38px; background: rgba(8, 11, 18, 0.85); }
+      .mb-dot { position: absolute; right: 150px; top: 11px; width: 16px; height: 16px; transform: rotate(45deg);
+        background: linear-gradient(135deg, #f4feff, #6fe6e0); box-shadow: 0 0 10px #5ff0e0; }
+      .mb-clock { position: absolute; right: 30px; top: 8px; font: 20px "SageMono", monospace; color: #cfd6e2; }
+      .win { position: absolute; border-radius: 14px; background: #2f3a4f; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.45); overflow: hidden; }
+      .win .bar { height: 40px; background: #3a4760; }
+      .win .dot { position: absolute; top: 14px; width: 13px; height: 13px; border-radius: 50%; }
+      .win .ln { position: absolute; left: 40px; height: 12px; border-radius: 6px; background: rgba(200, 215, 240, 0.18); }
+
+      /* ---------- Sage core (original design) ---------- */
+      .core { position: absolute; width: 700px; height: 700px; }
+      .core .halo { position: absolute; inset: 0; border-radius: 50%;
+        background: radial-gradient(circle, rgba(255, 255, 250, 0.95) 0%, rgba(190, 255, 245, 0.55) 9%, rgba(60, 210, 200, 0.22) 26%, rgba(20, 90, 120, 0) 52%); }
+      .core .tilt { position: absolute; inset: 0; }
+      .core .tilt svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      .core .crystal { position: absolute; left: 250px; top: 220px; width: 200px; height: 260px; overflow: visible; }
+      .core .rays { position: absolute; left: -350px; top: -350px; width: 1400px; height: 1400px; border-radius: 50%;
+        background: repeating-conic-gradient(from 3deg, rgba(210, 255, 250, 0.16) 0 0.5deg, transparent 0.5deg 9deg);
+        -webkit-mask: radial-gradient(circle, #000 18%, transparent 62%); mask: radial-gradient(circle, #000 18%, transparent 62%); }
+
+      .mini { right: 40px; bottom: 30px; transform: scale(0.3); transform-origin: 100% 100%; }
+
+      .stage { position: absolute; inset: 0; overflow: hidden;
+        background:
+          radial-gradient(ellipse 40% 45% at 30% 60%, rgba(30, 160, 150, 0.38), transparent 70%),
+          radial-gradient(ellipse 35% 40% at 72% 38%, rgba(80, 90, 210, 0.32), transparent 70%),
+          radial-gradient(ellipse 25% 25% at 62% 72%, rgba(210, 170, 70, 0.14), transparent 70%),
+          #030814; }
+      .stage .big { left: 610px; top: 150px; }
+      .star { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #dff; }
+      .shard { position: absolute; width: 26px; height: 30px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+        background: rgba(200, 255, 250, 0.55); }
+      .subs { position: absolute; left: 0; right: 0; bottom: 70px; text-align: center; }
+      .sub { position: absolute; left: 0; right: 0; bottom: 0; }
+      .sub .jp { font-size: 64px; font-weight: 800; text-shadow: 0 0 18px #000, 0 0 4px #000; }
+      .sub .fr { margin-top: 10px; font: italic 36px Georgia, serif; color: #cffaf5; text-shadow: 0 0 10px #000; }
+      .speaker { position: absolute; left: 70px; top: 60px; font: 22px "SageMono", monospace; letter-spacing: 8px; color: rgba(200, 255, 250, 0.8); }
+
+      /* ---------- user bubble ---------- */
+      .bubble { position: absolute; right: 290px; bottom: 230px; padding: 18px 28px; border-radius: 14px; font: 34px Georgia, serif;
+        background: rgba(8, 20, 42, 0.88); border: 1px solid rgba(127, 240, 230, 0.8); box-shadow: 0 0 24px rgba(40, 200, 190, 0.35); white-space: nowrap; }
+      .who { display: block; font: 18px "SageMono", monospace; letter-spacing: 4px; color: rgba(190, 240, 235, 0.7); margin-bottom: 6px; }
+      .wave { position: absolute; right: 290px; bottom: 150px; display: flex; gap: 8px; align-items: center; height: 60px; }
+      .wave i { display: block; width: 8px; height: 60px; border-radius: 4px; background: #9ff3ea; box-shadow: 0 0 8px #4fe0d0; }
+
+      /* ---------- dim + notice ---------- */
+      .dim { position: absolute; inset: 0; background: rgba(3, 6, 14, 0.82); }
+      .notice { position: absolute; inset: 0; }
+      .frame { position: absolute; left: 260px; top: 250px; width: 1400px; height: 580px; border: 2px solid rgba(190, 230, 255, 0.65); }
+      .ret { position: absolute; width: 80px; height: 80px; border-radius: 50%; border: 2px solid rgba(190, 230, 255, 0.85); }
+      .row { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: baseline; gap: 16px; }
+      .chip { background: #f4f4f2; color: #0b0b0b; font-weight: 800; padding: 4px 22px; }
+      .njp { font-size: 120px; line-height: 1.1; }
+      .nen { font: 700 46px Georgia, serif; }
+
+      /* ---------- execution panel ---------- */
+      .panel { position: absolute; right: 60px; top: 70px; width: 820px; height: 760px; border-radius: 18px;
+        background: rgba(6, 14, 30, 0.93); border: 1px solid rgba(127, 240, 230, 0.7); box-shadow: 0 0 50px rgba(40, 200, 190, 0.3); padding: 34px 38px; }
+      .ph { display: flex; align-items: center; gap: 22px; }
+      .ph-gem { width: 40px; height: 40px; margin: 8px; transform: rotate(45deg); background: linear-gradient(135deg, #f4feff, #6fe6e0 55%, #1b6f86);
+        box-shadow: 0 0 20px #5ff0e0; }
+      .ph-title { font-size: 28px; font-weight: 800; white-space: nowrap; }
+      .badge { margin-left: auto; font: 700 18px "SageMono", monospace; letter-spacing: 2px; padding: 6px 14px; border-radius: 6px; color: #06101f; white-space: nowrap; }
+      .prog { margin-top: 28px; height: 10px; border-radius: 5px; background: rgba(127, 240, 230, 0.15); overflow: hidden; }
+      .prog i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #4fe0d0, #d6fffa); transform-origin: left center; }
+      .log { margin-top: 34px; font: 28px/1.4 "SageMono", monospace; color: #a9c7e0; }
+      .log div { margin-bottom: 20px; white-space: nowrap; }
+      .log .tool { color: #7ff0e4; font-weight: 700; display: inline-block; width: 100px; }
+      .log .res { margin-left: 18px; color: #e6f3ff; }
+      .log .good { color: #6fe3a0; } .log .bad { color: #ff6b7d; } .log .warn { color: #ffc46b; }
+      .foot { position: absolute; left: 38px; bottom: 34px; font: 22px "SageMono", monospace; color: rgba(190, 240, 235, 0.75); }
+
+      /* ---------- result (over the core stage) ---------- */
+      .result { position: absolute; inset: 0; }
+      .rbox { position: absolute; left: 510px; top: 80px; width: 900px; height: 250px; border: 2px solid #d6fff8;
+        background: rgba(3, 8, 20, 0.55); box-shadow: inset 0 0 0 10px rgba(3, 8, 20, 0.6), inset 0 0 0 12px rgba(214, 255, 248, 0.35); }
+      .rt { position: absolute; left: 0; right: 0; top: 105px; text-align: center; font-size: 110px; font-weight: 900; line-height: 1.1; }
+      .rt div { position: absolute; left: 0; right: 0; }
+      #rtR { color: #ff2a6a; mix-blend-mode: screen; } #rtC { color: #2af0ff; mix-blend-mode: screen; }
+      .ren { position: absolute; left: 0; right: 0; top: 262px; text-align: center; font: 700 36px Georgia, serif; }
+      .chips { position: absolute; left: 0; right: 0; top: 360px; display: flex; justify-content: center; gap: 18px; }
+      .chips span { font: 700 26px "SageMono", monospace; padding: 6px 16px; background: rgba(244, 244, 242, 0.95); color: #0b0b0b; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="__ID__" data-start="0" data-duration="__TOTAL__" data-width="1920" data-height="1080">
+      <div id="desk" class="desk clip" data-start="0" data-duration="__TOTAL__" data-track-index="0">
+        <div class="win" style="left:120px;top:120px;width:980px;height:640px">
+          <div class="bar"></div>
+          <i class="dot" style="left:18px;background:#ff5f57"></i><i class="dot" style="left:40px;background:#febc2e"></i><i class="dot" style="left:62px;background:#28c840"></i>
+          <i class="ln" style="top:90px;width:520px"></i><i class="ln" style="top:125px;width:760px"></i><i class="ln" style="top:160px;width:640px"></i>
+          <i class="ln" style="top:195px;width:410px"></i><i class="ln" style="top:250px;width:700px"></i><i class="ln" style="top:285px;width:560px"></i>
+          <i class="ln" style="top:320px;width:820px"></i><i class="ln" style="top:375px;width:480px"></i><i class="ln" style="top:410px;width:690px"></i>
+        </div>
+        <div class="win" style="left:620px;top:520px;width:760px;height:420px;background:#0e1219">
+          <div class="bar" style="background:#1b2230"></div>
+          <i class="dot" style="left:18px;background:#ff5f57"></i><i class="dot" style="left:40px;background:#febc2e"></i><i class="dot" style="left:62px;background:#28c840"></i>
+          <i class="ln" style="top:80px;width:300px;background:rgba(111,227,160,.35)"></i><i class="ln" style="top:115px;width:520px"></i><i class="ln" style="top:150px;width:420px"></i>
+        </div>
+        <div class="menubar"><i class="mb-dot"></i><span class="mb-clock">14:32</span></div>
+      </div>
+
+      <div id="panel" class="panel clip" data-start="0" data-duration="__TOTAL__" data-track-index="1">
+        <div class="ph"><div class="ph-gem" id="phGem"></div><div class="ph-title" id="phTitle"></div><div class="badge" id="badge"></div></div>
+        <div class="prog"><i id="prog"></i></div>
+        <div class="log" id="log"></div>
+        <div class="foot" id="foot">claude code · session active</div>
+      </div>
+
+      <div id="dim" class="dim clip" data-start="0" data-duration="__TOTAL__" data-track-index="2"></div>
+
+      <div id="notice" class="notice clip" data-start="0" data-duration="__TOTAL__" data-track-index="3">
+        <div class="frame"></div>
+        <i class="ret" style="left:220px;top:210px"></i><i class="ret" style="left:1620px;top:210px"></i>
+        <i class="ret" style="left:220px;top:790px"></i><i class="ret" style="left:1620px;top:790px"></i>
+        <div class="row" style="top:390px"><span class="chip njp" id="nJp1"></span><span class="njp" style="font-weight:800" id="nJp2"></span></div>
+        <div class="row" style="top:560px"><span class="chip nen" id="nEn1"></span><span class="nen" style="font-weight:400" id="nEn2"></span></div>
+      </div>
+
+      <!-- full-screen Sage stage: appears whenever the Sage speaks -->
+      <div id="stage" class="stage clip" data-start="0" data-duration="__TOTAL__" data-track-index="4">
+        <div id="stars"></div>
+        <div id="shards"></div>
+        <div class="core big" id="bigCore"></div>
+        <div class="speaker">大賢者 · GREAT SAGE</div>
+        <div class="result" id="result">
+          <div class="rbox"></div>
+          <div class="rt"><div id="rtR"></div><div id="rtC"></div><div id="rtW"></div></div>
+          <div class="ren" id="ren"></div>
+          <div class="chips" id="chips"></div>
+        </div>
+        <div class="subs" id="subs"></div>
+      </div>
+
+      <div id="wave" class="wave clip" data-start="0" data-duration="__TOTAL__" data-track-index="5"></div>
+      <div id="userBubble" class="bubble clip" data-start="0" data-duration="__TOTAL__" data-track-index="6"><span class="who">VOUS</span><span id="req"></span></div>
+      <div id="miniWrap" class="clip" style="position:absolute;inset:0;pointer-events:none" data-start="0" data-duration="__TOTAL__" data-track-index="7">
+        <div class="core mini" id="miniCore"></div>
+      </div>
+
+      <audio id="ackVoice" src="__ACK_AUDIO__" data-start="__ACK_START__" data-duration="__ACK_DUR__" data-track-index="20" data-volume="1"></audio>
+      <audio id="resVoice" src="__RES_AUDIO__" data-start="__RES_START__" data-duration="__RES_DUR__" data-track-index="21" data-volume="1"></audio>
+    </div>
+    <script>
+      const CFG = __CFG__;
+      const T = CFG.T;
+      const $ = (id) => document.getElementById(id);
+      const NS = "http://www.w3.org/2000/svg";
+      let seed = 3;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+      // ---------- build the original Sage core (crystal + tilted glyph rings + rays) ----------
+      const GLYPHS = "◇ ᛟ △ ᚨ ○ ᛊ ◇ ᚷ □ ᛖ ◇ ᚱ △ ᛗ ○ ᚾ ◇ ᛁ □ ᛞ ";
+      function buildCore(host, prefix) {
+        host.innerHTML = `
+          <div class="rays" id="${prefix}Rays"></div>
+          <div class="halo" id="${prefix}Halo"></div>
+          ${[[70, 0, 330, 3], [62, 60, 280, 2], [75, -55, 235, 1.5]].map(([rx, rz, r, w], i) => `
+            <div class="tilt" style="transform: perspective(1400px) rotateZ(${rz}deg) rotateX(${rx}deg)">
+              <svg viewBox="0 0 700 700"><g id="${prefix}Ring${i}" style="transform-origin:350px 350px">
+                <circle cx="350" cy="350" r="${r}" fill="none" stroke="rgba(225,255,250,0.85)" stroke-width="${w}"/>
+                <circle cx="350" cy="350" r="${r - 16}" fill="none" stroke="rgba(170,245,235,0.5)" stroke-width="10" stroke-dasharray="4 22"/>
+                <path id="${prefix}Path${i}" d="M ${350 - r + 34},350 a ${r - 34},${r - 34} 0 1,1 ${2 * (r - 34)},0 a ${r - 34},${r - 34} 0 1,1 ${-2 * (r - 34)},0" fill="none"/>
+                <text font-size="${22 - i * 3}" fill="rgba(215,255,248,0.8)" letter-spacing="6"><textPath href="#${prefix}Path${i}">${GLYPHS.repeat(4)}</textPath></text>
+              </g></svg>
+            </div>`).join("")}
+          <svg class="crystal" viewBox="-100 -130 200 260" id="${prefix}Crystal">
+            <defs><linearGradient id="${prefix}G" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#b8fff4"/><stop offset="1" stop-color="#3fb7c4"/></linearGradient></defs>
+            <polygon points="0,-125 80,0 0,125 -80,0" fill="url(#${prefix}G)" opacity="0.92"/>
+            <polygon points="0,-125 80,0 0,20" fill="#ffffff" opacity="0.55"/>
+            <polygon points="0,125 -80,0 0,20" fill="#1b6f86" opacity="0.45"/>
+            <path d="M0,-125 L0,20 L0,125 M-80,0 L0,20 L80,0" stroke="#ffffff" stroke-width="2" fill="none" opacity="0.8"/>
+            <polygon points="0,-125 80,0 0,125 -80,0" fill="none" stroke="#f4fffd" stroke-width="3"/>
+          </svg>`;
+      }
+      buildCore($("bigCore"), "b");
+      buildCore($("miniCore"), "m");
+
+      // stars + drifting hex shards on the stage
+      for (let i = 0; i < 90; i++) {
+        const s = document.createElement("i"); s.className = "star";
+        s.style.left = rnd() * 1920 + "px"; s.style.top = rnd() * 1080 + "px"; s.style.opacity = 0.25 + rnd() * 0.6;
+        $("stars").appendChild(s);
+      }
+      const shardData = [];
+      for (let i = 0; i < 18; i++) {
+        const s = document.createElement("i"); s.className = "shard";
+        const a = rnd() * Math.PI * 2, r0 = 200 + rnd() * 120;
+        s.style.left = 960 + Math.cos(a) * r0 + "px"; s.style.top = 500 + Math.sin(a) * r0 * 0.7 + "px";
+        s.style.transform = `scale(${0.5 + rnd()})`;
+        shardData.push([s, Math.cos(a) * (500 + rnd() * 400), Math.sin(a) * (300 + rnd() * 250)]);
+        $("shards").appendChild(s);
+      }
+
+      // ---------- fill content ----------
+      $("phTitle").textContent = CFG.panel_title;
+      $("badge").textContent = CFG.badge;
+      $("badge").style.background = CFG.badge_color;
+      $("nJp1").textContent = CFG.notice_jp[0]; $("nJp2").textContent = CFG.notice_jp[1];
+      $("nEn1").textContent = CFG.notice_en[0]; $("nEn2").textContent = CFG.notice_en[1];
+      ["rtR", "rtC", "rtW"].forEach((id) => ($(id).textContent = CFG.result_jp));
+      $("ren").textContent = CFG.result_en;
+      CFG.chips.forEach((c) => { const s = document.createElement("span"); s.className = "chp"; s.textContent = c; $("chips").appendChild(s); });
+      CFG.log.forEach((l) => {
+        const d = document.createElement("div"); d.className = "ll";
+        d.innerHTML = `<span class="tool">${l[0]}</span>${l[1]}${l[2] ? `<span class="res ${l[3]}">${l[2]}</span>` : ""}`;
+        $("log").appendChild(d);
+      });
+      [...CFG.request].forEach((ch) => { const s = document.createElement("span"); s.className = "ch"; s.textContent = ch; $("req").appendChild(s); });
+      const subEls = [];
+      [...CFG.ack_subs, ...CFG.res_subs].forEach(([jp, fr]) => {
+        const d = document.createElement("div"); d.className = "sub";
+        d.innerHTML = `<div class="jp">${jp}</div><div class="fr">${fr}</div>`;
+        $("subs").appendChild(d); subEls.push(d);
+      });
+      const heights = [0.35, 0.8, 0.5, 1, 0.6, 0.9, 0.4, 0.75, 0.55, 0.95, 0.45, 0.7];
+      heights.forEach(() => { const i = document.createElement("i"); i.className = "bar"; $("wave").appendChild(i); });
+
+      // ---------- initial states ----------
+      gsap.set(["#panel", "#dim", "#notice", "#stage", "#wave", "#userBubble", "#result"], { opacity: 0 });
+      gsap.set([".ch", ".ll", ".sub", ".chp"], { opacity: 0 });
+      gsap.set("#prog", { scaleX: 0 });
+      gsap.set(".bar", { scaleY: 0.15 });
+
+      const tl = gsap.timeline({ paused: true });
+
+      // continuous core motion (both cores), finite durations spanning the whole piece
+      const spin = (p) => {
+        tl.to(`#${p}Ring0`, { rotation: 360, duration: T.total, ease: "none" }, 0);
+        tl.to(`#${p}Ring1`, { rotation: -300, duration: T.total, ease: "none" }, 0);
+        tl.to(`#${p}Ring2`, { rotation: 420, duration: T.total, ease: "none" }, 0);
+        tl.to(`#${p}Rays`, { rotation: 40, duration: T.total, ease: "none" }, 0);
+      };
+      spin("b"); spin("m");
+      tl.to(shardData.map((d) => d[0]), { x: (i) => shardData[i][1], y: (i) => shardData[i][2], rotation: 180, duration: T.total, ease: "none" }, 0);
+
+      // pulse the crystal + halo while the Sage speaks
+      const speak = (p, start, dur) => {
+        const n = Math.max(1, Math.round(dur / 0.4));
+        tl.to(`#${p}Halo`, { scale: 1.12, duration: 0.2, yoyo: true, repeat: n * 2 - 1, ease: "sine.inOut" }, start);
+        tl.to(`#${p}Crystal`, { scale: 1.08, duration: 0.2, yoyo: true, repeat: n * 2 - 1, ease: "sine.inOut", transformOrigin: "50% 50%" }, start);
+      };
+      const userTalk = (start, dur) => {
+        tl.to("#wave", { opacity: 1, duration: 0.2 }, start);
+        document.querySelectorAll("#wave .bar").forEach((b, i) => {
+          const n = Math.max(1, Math.floor(dur / 0.36));
+          tl.to(b, { scaleY: heights[i], duration: 0.18, yoyo: true, repeat: n * 2 - 1, ease: "sine.inOut" }, start + i * 0.025);
+        });
+        tl.to("#wave", { opacity: 0, duration: 0.2 }, start + dur);
+      };
+      const showSub = (i, start, end) => {
+        tl.fromTo(subEls[i], { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.25, immediateRender: false }, start);
+        tl.to(subEls[i], { opacity: 0, duration: 0.2 }, end);
+      };
+      const cueSubs = (subs, offset, start, dur) => {
+        const total = subs.reduce((a, s) => a + s[0].length, 0);
+        let t = start;
+        subs.forEach((s, k) => { const d = (dur * s[0].length) / total; showSub(offset + k, t, t + d - 0.05); t += d; });
+      };
+
+      // 0.4 mini core wakes
+      tl.fromTo("#miniCore", { opacity: 0.35 }, { opacity: 1, duration: 0.5, immediateRender: false }, 0.4);
+      speak("m", 0.5, 0.8);
+      // 0.9 the user speaks
+      tl.to("#userBubble", { opacity: 1, duration: 0.25 }, 0.9);
+      tl.to(".ch", { opacity: 1, duration: 0.01, stagger: 1.5 / CFG.request.length }, 1.0);
+      userTalk(0.9, 1.7);
+      tl.to("#userBubble", { opacity: 0, duration: 0.25 }, 2.8);
+      // ack: full Sage stage + Japanese voice + subtitles
+      tl.to("#stage", { opacity: 1, duration: 0.4 }, T.ack);
+      tl.to("#miniCore", { opacity: 0, duration: 0.2 }, T.ack);
+      tl.fromTo("#bigCore", { scale: 0.4 }, { scale: 1, duration: 0.7, ease: "back.out(1.4)", immediateRender: false }, T.ack);
+      speak("b", T.ack + 0.3, T.A);
+      cueSubs(CFG.ack_subs, 0, T.ack + 0.3, T.A);
+      tl.to("#stage", { opacity: 0, duration: 0.3 }, T.notice - 0.1);
+      tl.to("#miniCore", { opacity: 1, duration: 0.3 }, T.notice);
+      // notice (viewfinder)
+      tl.to("#dim", { opacity: 1, duration: 0.2 }, T.notice);
+      tl.to("#notice", { opacity: 1, duration: 0.15 }, T.notice + 0.05);
+      tl.fromTo("#notice .frame", { scaleX: 0 }, { scaleX: 1, duration: 0.4, ease: "expo.out", immediateRender: false }, T.notice + 0.05);
+      tl.fromTo("#nJp1", { scaleX: 0, transformOrigin: "left center" }, { scaleX: 1, duration: 0.3, ease: "power4.out", immediateRender: false }, T.notice + 0.25);
+      tl.fromTo("#nEn1", { scaleX: 0, transformOrigin: "left center" }, { scaleX: 1, duration: 0.3, ease: "power4.out", immediateRender: false }, T.notice + 0.4);
+      tl.to(["#notice", "#dim"], { opacity: 0, duration: 0.3 }, T.panel - 0.1);
+      // panel (form C) with live log
+      tl.fromTo("#panel", { opacity: 0, x: 120 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out", immediateRender: false }, T.panel);
+      tl.to("#prog", { scaleX: 1, duration: 4.0, ease: "power1.inOut" }, T.panel + 0.3);
+      tl.to("#phGem", { scale: 1.2, duration: 0.35, yoyo: true, repeat: 9, ease: "sine.inOut" }, T.panel + 0.3);
+      document.querySelectorAll(".ll").forEach((el, i) => {
+        tl.fromTo(el, { opacity: 0, x: -20 }, { opacity: 1, x: 0, duration: 0.25, immediateRender: false }, T.panel + 0.4 + i * (3.6 / CFG.log.length));
+      });
+      tl.to("#foot", { opacity: 0.3, duration: 0.4, yoyo: true, repeat: 7 }, T.panel + 0.3);
+      speak("m", T.panel + 0.3, 4.0);
+      // result (form B) over the Sage stage
+      tl.to("#panel", { opacity: 0, x: 80, duration: 0.35, ease: "power2.in" }, T.result - 0.1);
+      tl.to("#miniCore", { opacity: 0, duration: 0.2 }, T.result);
+      tl.to("#stage", { opacity: 1, duration: 0.4 }, T.result);
+      tl.fromTo("#bigCore", { scale: 0.4 }, { scale: 0.82, y: 90, duration: 0.7, ease: "back.out(1.4)", immediateRender: false }, T.result);
+      tl.to("#result", { opacity: 1, duration: 0.1 }, T.result + 0.2);
+      tl.fromTo(".rbox", { scaleY: 0 }, { scaleY: 1, duration: 0.35, ease: "expo.out", immediateRender: false }, T.result + 0.2);
+      tl.fromTo(".rt", { scale: 1.25, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: "power4.out", immediateRender: false }, T.result + 0.3);
+      tl.fromTo("#rtR", { x: -40 }, { x: -6, duration: 0.5, immediateRender: false }, T.result + 0.3);
+      tl.fromTo("#rtC", { x: 40 }, { x: 6, duration: 0.5, immediateRender: false }, T.result + 0.3);
+      tl.to("#rtR", { x: -20, duration: 0.05 }, T.result + 2.0).to("#rtR", { x: -6, duration: 0.08 }, T.result + 2.1);
+      tl.to("#rtC", { x: 20, duration: 0.05 }, T.result + 2.0).to("#rtC", { x: 6, duration: 0.08 }, T.result + 2.1);
+      tl.fromTo("#ren", { opacity: 0, scaleX: 1.5 }, { opacity: 1, scaleX: 1, duration: 0.5, immediateRender: false }, T.result + 0.55);
+      tl.to(".chp", { opacity: 1, duration: 0.25, stagger: 0.15 }, T.result + 0.8);
+      speak("b", T.voice, T.R);
+      cueSubs(CFG.res_subs, CFG.ack_subs.length, T.voice, T.R);
+      tl.to("#stage", { opacity: 0, duration: 0.5 }, T.total - 0.6);
+
+      window.__timelines["__ID__"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

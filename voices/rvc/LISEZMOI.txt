@@ -1,0 +1,10 @@
+Dépose ici ton modèle de voix RVC (v2) :
+
+  - un fichier  .pth    (poids du modèle)
+  - un fichier  .index  (index de recherche, optionnel mais recommandé)
+
+Un seul modèle à la fois dans ce dossier. Le Grand Sage l'utilisera automatiquement
+pour convertir sa voix de base (VOICEVOX). S'il n'y a aucun modèle ici, il parle
+avec la voix VOICEVOX telle quelle.
+
+Rappel : utilise uniquement un modèle que tu as le droit d'utiliser.

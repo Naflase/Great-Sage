@@ -1,0 +1,15 @@
+# local runtimes (large, reinstallable)
+runtime/
+# user voice model + generated audio tests
+voices/rvc/*.pth
+voices/rvc/*.index
+voices/rvc/.DS_Store
+voices/comparatif/
+voices/test-rvc/*.wav
+# brainstorming companion
+.superpowers/
+# video prototypes: keep sources, not heavy outputs
+prototypes/sage-screens/renders/
+prototypes/sage-screens/snapshots/
+prototypes/sage-screens/node_modules/
+.DS_Store

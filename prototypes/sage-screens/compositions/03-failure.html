@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "SageMincho"; src: local("Hiragino Mincho ProN W6"), local("HiraMinProN-W6"), local("Hiragino Mincho ProN"); font-weight: 400 900; }
+      @font-face { font-family: "SageImpact"; src: local("Impact"); }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #020812; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #020812;
+        font-family: "SageMincho", serif; color: #fff; }
+      .burst { position: absolute; left: -540px; top: -960px; width: 3000px; height: 3000px;
+        background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(90, 200, 255, 0.28) 0deg 0.8deg, transparent 0.8deg 6deg); }
+      .core { position: absolute; left: 660px; top: 240px; width: 600px; height: 600px; border-radius: 50%;
+        background: radial-gradient(circle, rgba(170, 230, 255, 0.55), rgba(40, 110, 200, 0) 70%); }
+      .kanji { position: absolute; top: 440px; font-size: 150px; font-weight: 900; text-shadow: 0 0 24px #000; }
+      .stack { position: absolute; left: 610px; top: 250px; width: 700px; padding: 26px 0; background: #000; text-align: center;
+        font-family: "SageImpact", sans-serif; font-size: 150px; line-height: 1.05; letter-spacing: 2px; }
+      .stack span { display: block; }
+      .retry { position: absolute; left: 0; right: 0; top: 890px; text-align: center; font-size: 44px; }
+      .retry .chip { background: #f4f4f2; color: #0b0b0b; padding: 2px 18px; font-weight: 800; }
+      .retry small { font: 34px Georgia, serif; color: #cfe6ff; margin-left: 18px; }
+      .flash { position: absolute; inset: 0; background: #ff2a4a; mix-blend-mode: screen; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="failure" data-start="0" data-duration="5" data-width="1920" data-height="1080">
+      <div id="burst" class="burst clip" data-start="0" data-duration="5" data-track-index="0"></div>
+      <div id="core" class="core clip" data-start="0" data-duration="5" data-track-index="1"></div>
+      <div id="k1" class="kanji clip" style="left:400px" data-start="0" data-duration="5" data-track-index="2">失</div>
+      <div id="k2" class="kanji clip" style="left:1370px" data-start="0" data-duration="5" data-track-index="3">敗</div>
+      <div id="stack" class="stack clip" data-start="0" data-duration="5" data-track-index="4">
+        <span id="f1">Failure</span><span id="f2">Failure</span><span id="f3">Failure</span>
+      </div>
+      <div id="flash" class="flash clip" data-start="0" data-duration="5" data-track-index="5"></div>
+      <div id="retry" class="retry clip" data-start="0" data-duration="5" data-track-index="6">
+        <span class="chip">再度実行</span><small>Nouvelle approche en cours…</small>
+      </div>
+    </div>
+    <script>
+      gsap.set("#flash", { opacity: 0 });
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#burst", { opacity: 0, rotation: -8 }, { opacity: 1, rotation: 0, duration: 0.6, ease: "power3.out" }, 0);
+      tl.to("#burst", { rotation: 6, duration: 4.4, ease: "none" }, 0.6);
+      tl.fromTo("#core", { scale: 0.2, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "expo.out" }, 0.05);
+      tl.fromTo("#stack", { scaleY: 0 }, { scaleY: 1, duration: 0.25, ease: "power4.out" }, 0.3);
+      ["#f1", "#f2", "#f3"].forEach((id, i) => {
+        const t = 0.45 + i * 0.22;
+        tl.fromTo(id, { opacity: 0, x: i % 2 ? 60 : -60 }, { opacity: 1, x: 0, duration: 0.12, ease: "power4.out" }, t);
+        tl.to("#flash", { opacity: 0.45, duration: 0.02 }, t).to("#flash", { opacity: 0, duration: 0.16 }, t + 0.02);
+        tl.fromTo("#root", { x: i % 2 ? 14 : -14 }, { x: 0, duration: 0.15, ease: "power2.out" }, t);
+      });
+      tl.fromTo("#k1", { opacity: 0, x: -80 }, { opacity: 1, x: 0, duration: 0.3, ease: "power3.out" }, 1.2);
+      tl.fromTo("#k2", { opacity: 0, x: 80 }, { opacity: 1, x: 0, duration: 0.3, ease: "power3.out" }, 1.2);
+      tl.fromTo("#retry", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45 }, 2.2);
+      tl.to("#retry small", { opacity: 0.4, duration: 0.3, yoyo: true, repeat: 3 }, 2.8);
+      tl.to(["#stack", "#k1", "#k2", "#retry", "#core"], { opacity: 0, duration: 0.4 }, 4.5);
+      window.__timelines["failure"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "SageMincho"; src: local("Hiragino Mincho ProN W6"), local("HiraMinProN-W6"), local("Hiragino Mincho ProN"); font-weight: 400 900; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #04060c; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden;
+        background: radial-gradient(ellipse at 50% 50%, #0e1830 0%, #04060c 70%);
+        font-family: "SageMincho", serif; color: #fff; }
+      .frame { position: absolute; left: 150px; top: 110px; width: 1620px; height: 860px; border: 2px solid rgba(190, 230, 255, 0.6); }
+      .reticle { position: absolute; width: 110px; height: 110px; border: 2px solid rgba(190, 230, 255, 0.8); border-radius: 50%; }
+      .title { position: absolute; left: 0; right: 0; top: 170px; text-align: center; font: 30px ui-monospace, Menlo, monospace;
+        letter-spacing: 16px; color: #bfe6ff; }
+      .poly { position: absolute; left: 810px; top: 390px; width: 300px; height: 300px; }
+      .item { position: absolute; width: 360px; text-align: center; }
+      .item .chip { display: inline-block; background: #f4f4f2; color: #0b0b0b; font-size: 60px; font-weight: 800; padding: 0 22px; line-height: 1.25; }
+      .item .en { display: block; margin-top: 10px; font: 700 28px Georgia, serif; letter-spacing: 3px; color: #e8f4ff; }
+      .item.sel .chip { background: #7fd8ff; box-shadow: 0 0 30px #4cc9ff; }
+      .cursor { position: absolute; width: 400px; height: 170px; border: 2px solid #7fd8ff; box-shadow: 0 0 20px #4cc9ff; }
+      .hint { position: absolute; left: 0; right: 0; bottom: 150px; text-align: center; font: 30px Georgia, serif; color: #cfe6ff; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="menu" data-start="0" data-duration="6" data-width="1920" data-height="1080">
+      <div id="frame" class="frame clip" data-start="0" data-duration="6" data-track-index="0"></div>
+      <div class="reticle clip" id="r1" style="left:95px;top:55px" data-start="0" data-duration="6" data-track-index="1"></div>
+      <div class="reticle clip" id="r2" style="right:95px;top:55px" data-start="0" data-duration="6" data-track-index="2"></div>
+      <div class="reticle clip" id="r3" style="left:95px;bottom:55px" data-start="0" data-duration="6" data-track-index="3"></div>
+      <div class="reticle clip" id="r4" style="right:95px;bottom:55px" data-start="0" data-duration="6" data-track-index="4"></div>
+      <div id="title" class="title clip" data-start="0" data-duration="6" data-track-index="5">大賢者 · GREAT SAGE</div>
+      <svg id="poly" class="poly clip" viewBox="0 0 100 100" fill="none" stroke="#cfeaff" stroke-width="0.8" data-start="0" data-duration="6" data-track-index="6">
+        <polygon points="50,4 90,27 90,73 50,96 10,73 10,27" />
+        <polyline points="50,4 50,50 90,73" /><line x1="50" y1="50" x2="10" y2="73" />
+        <line x1="10" y1="27" x2="90" y2="73" /><line x1="90" y1="27" x2="10" y2="73" />
+        <line x1="50" y1="4" x2="50" y2="96" /><circle cx="50" cy="50" r="2" fill="#fff" />
+      </svg>
+      <div id="items" class="clip" style="position:absolute;inset:0" data-start="0" data-duration="6" data-track-index="7">
+        <div class="item" id="i0" style="left:780px;top:245px"><span class="chip">解析</span><span class="en">ANALYSE</span></div>
+        <div class="item" id="i1" style="left:1240px;top:360px"><span class="chip">実行</span><span class="en">EXÉCUTION</span></div>
+        <div class="item" id="i2" style="left:1240px;top:600px"><span class="chip">観測</span><span class="en">OBSERVATION</span></div>
+        <div class="item" id="i3" style="left:780px;top:720px"><span class="chip">成長</span><span class="en">CROISSANCE</span></div>
+        <div class="item" id="i4" style="left:320px;top:600px"><span class="chip">記録</span><span class="en">ARCHIVES</span></div>
+        <div class="item" id="i5" style="left:320px;top:360px"><span class="chip">設定</span><span class="en">RÉGLAGES</span></div>
+      </div>
+      <div id="cursor" class="cursor clip" data-start="0" data-duration="6" data-track-index="8"></div>
+      <div id="hint" class="hint clip" data-start="0" data-duration="6" data-track-index="9">« Grand Sage, analyse ce projet. » — 《了》 Compris.</div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#frame", { scaleX: 0, opacity: 0 }, { scaleX: 1, opacity: 1, duration: 0.45, ease: "expo.out" }, 0);
+      tl.fromTo(".reticle", { scale: 2.2, opacity: 0, rotation: -90 }, { scale: 1, opacity: 1, rotation: 0, duration: 0.6, ease: "back.out(1.6)", stagger: 0.06 }, 0.1);
+      tl.fromTo("#title", { opacity: 0, scaleX: 1.5 }, { opacity: 1, scaleX: 1, duration: 0.6 }, 0.3);
+      tl.fromTo("#poly", { scale: 0, rotation: -180, transformOrigin: "50% 50%" }, { scale: 1, rotation: 0, duration: 0.9, ease: "back.out(1.4)" }, 0.4);
+      tl.to("#poly", { rotation: 140, duration: 4.7, ease: "none" }, 1.3);
+      for (let i = 0; i < 6; i++) {
+        tl.fromTo("#i" + i, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)" }, 0.8 + i * 0.09);
+      }
+      // cursor sweeps around, then locks onto 解析 (analysis)
+      const pos = [[300, 345], [300, 585], [760, 705], [1220, 585], [1220, 345], [760, 230]];
+      tl.set("#cursor", { opacity: 0, x: pos[0][0], y: pos[0][1] }, 0);
+      tl.to("#cursor", { opacity: 1, duration: 0.2 }, 1.5);
+      pos.forEach((p, i) => tl.to("#cursor", { x: p[0], y: p[1], duration: 0.22, ease: "power2.inOut" }, 1.7 + i * 0.25));
+      tl.to("#i0 .chip", { backgroundColor: "#7fd8ff", boxShadow: "0 0 30px #4cc9ff", duration: 0.15 }, 3.3);
+      tl.to("#cursor", { scale: 1.08, duration: 0.15, yoyo: true, repeat: 1 }, 3.3);
+      tl.fromTo("#hint", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.5 }, 3.5);
+      tl.to(["#items", "#poly", "#cursor", "#hint", "#title", "#frame", ".reticle"], { opacity: 0, duration: 0.45 }, 5.4);
+      window.__timelines["menu"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
