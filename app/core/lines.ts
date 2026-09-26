@@ -19,6 +19,11 @@ export const confirmLine = (c: PendingConfirm): Line =>
 
 export const REPEAT: Line = { jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" };
 export const NEW_CONVERSATION: Line = { jp: "了。新しい会話を始めます。", fr: "Compris, nouvelle conversation." };
+export function timeLine(d: Date): Line {
+  const [h, m] = [d.getHours(), d.getMinutes()];
+  return { jp: m ? `告。現在、${h}時${m}分です。` : `告。現在、${h}時ちょうどです。`, fr: `Il est ${h}h${String(m).padStart(2, "0")}.` };
+}
+
 export const RELOAD: Line = { jp: "了。再起動します。", fr: "Compris, je me recharge." };
 export const UPDATE_FAILED: Line = { jp: "告。更新に失敗しました。", fr: "La mise à jour a échoué : je garde la version actuelle." };
 

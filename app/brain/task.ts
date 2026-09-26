@@ -51,6 +51,7 @@ export interface RunTaskOptions {
   preferences?: string[];
   /** Continue an earlier conversation instead of starting a fresh session. */
   resume?: { sessionId: string; previous: string };
+  now?: () => Date;
 }
 
 export interface TaskHandle {
@@ -136,7 +137,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           permissionMode: "default",
           canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
           tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS],
-          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? []) },
+          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))()) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
         },
       });

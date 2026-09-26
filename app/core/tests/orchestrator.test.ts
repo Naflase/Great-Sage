@@ -533,3 +533,13 @@ describe("reload by voice", () => {
     expect(reloads).toBe(1);
   });
 });
+
+describe("time", () => {
+  it("\"quelle heure est-il\" is answered at once, without Claude", async () => {
+    const t = setup({ now: () => new Date(2026, 8, 26, 23, 45).getTime() });
+    t.hear({ wake: true, command: "quelle heure est-il ?" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("告。現在、23時45分です。");
+    expect(t.task.command).toBe("");
+  });
+});

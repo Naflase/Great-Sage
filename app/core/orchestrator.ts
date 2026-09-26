@@ -6,7 +6,7 @@ import {
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   skillLine,
 } from "./growthLines.js";
-import { type Line, NEW_CONVERSATION, RELOAD } from "./lines.js";
+import { type Line, NEW_CONVERSATION, RELOAD, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
@@ -178,6 +178,7 @@ export class Orchestrator {
 
   private growthCommand(cmd: GrowthCommand): void {
     const g = this.opts.growth;
+    if (cmd.kind === "heure") return this.announce(timeLine(new Date(this.now())));
     if (cmd.kind === "recharge") {
       this.reloadPending = true;
       return this.announce(RELOAD);

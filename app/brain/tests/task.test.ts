@@ -268,6 +268,13 @@ describe("growth support", () => {
     expect(events.find((e) => e.type === "tool")).toEqual({ type: "tool", tool: "Glob", detail: "Glob **/*" });
   });
 
+  it("tells Claude the time of the request", async () => {
+    const q = fakeQuery(async function* () { yield resultSuccess(SUMMARY); });
+    await runTask({ command: "quelle heure est-il", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => true,
+      onEvent: () => {}, query: q, classify: async () => "analyse", now: () => new Date(2026, 8, 26, 9, 5) }).done;
+    expect((q.calls[0].options?.systemPrompt as { append: string }).append).toContain("samedi 26 septembre 2026, 09:05");
+  });
+
   it("passes the user's preferences to Claude as information", async () => {
     const events: BrainEvent[] = [];
     const q = fakeQuery(async function* () { yield resultSuccess(SUMMARY); });

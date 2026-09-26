@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MEMORISED, knowledgeLine, progressLine, skillLine } from "../growthLines.js";
+import { timeLine } from "../lines.js";
 import { matchGrowthCommand } from "../memory.js";
 
 describe("matchGrowthCommand", () => {
@@ -22,15 +23,27 @@ describe("matchGrowthCommand", () => {
     ["recharge-toi", { kind: "recharge" }],
     ["Redémarre-toi.", { kind: "recharge" }],
     ["recharge", { kind: "recharge" }],
+    ["quelle heure est-il ?", { kind: "heure" }],
+    ["Il est quelle heure", { kind: "heure" }],
+    ["tu as l'heure ?", { kind: "heure" }],
   ])("%s", (command, expected) => {
     expect(matchGrowthCommand(command)).toEqual(expected);
   });
 
   it.each(["retiens", "analyse ce projet", "ajoute un test", "oublie", "lance YouTube", "ajoute Spotify", "",
-    "résume la nouvelle conversation Discord", "recharge la page", "redémarre le serveur"])(
+    "résume la nouvelle conversation Discord", "recharge la page", "redémarre le serveur",
+    "à quelle heure est la réunion dans le calendrier"])(
     "%s is not a growth command", (command) => {
       expect(matchGrowthCommand(command)).toBeNull();
     });
+});
+
+describe("time line", () => {
+  it("speaks the time in Japanese with a French subtitle", () => {
+    expect(timeLine(new Date(2026, 8, 26, 23, 45))).toEqual({ jp: "告。現在、23時45分です。", fr: "Il est 23h45." });
+    expect(timeLine(new Date(2026, 8, 26, 9, 5))).toEqual({ jp: "告。現在、9時5分です。", fr: "Il est 9h05." });
+    expect(timeLine(new Date(2026, 8, 26, 14, 0))).toEqual({ jp: "告。現在、14時ちょうどです。", fr: "Il est 14h00." });
+  });
 });
 
 describe("growth lines", () => {
