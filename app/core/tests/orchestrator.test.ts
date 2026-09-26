@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
-import { type BrainPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
+import { EMPTY_GROWTH } from "../growth.js";
+import { type BrainPort, type GrowthPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
-function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number } = {}) {
+function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -19,17 +20,19 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const views: View[] = [];
   const plays: Array<{ id: string; path: string | null; ms: number }> = [];
   const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms) => plays.push({ id, path, ms }) };
-  const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false };
+  const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false,
+    preferences: undefined as string[] | undefined };
   const brain: BrainPort = {
-    run: (command, confirmer, onEvent) => {
-      Object.assign(task, { command, confirmer, emit: onEvent });
+    run: (command, confirmer, onEvent, preferences) => {
+      Object.assign(task, { command, confirmer, emit: onEvent, preferences });
       return { stop: () => { task.stopped = true; } };
     },
   };
   const phases: string[] = [];
   const opened: string[] = [];
   const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
-    shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); } });
+    shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
+    growth: opts.growth, onEvolved: opts.onEvolved });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
@@ -185,5 +188,127 @@ describe("quick commands", () => {
     expect(t.opened).toEqual(["https://www.youtube.com"]);
     expect(t.task.command).toBe("");
     expect(t.spoken).toEqual(["了。YouTubeを開きます。"]);
+  });
+});
+
+
+describe("growth", () => {
+  function withGrowth(seed: Partial<import("../growth.js").GrowthData> = {}, objectif = 100_000) {
+    const store = { data: { ...EMPTY_GROWTH, ...seed }, saves: 0 };
+    const growth = {
+      load: () => store.data, save: (d: import("../growth.js").GrowthData) => { store.data = d; store.saves++; },
+      objectif, warning: null as string | null,
+      findApp: (name: string) => (name.toLowerCase() === "spotify" ? "Spotify" : null),
+      lookupSite: async (name: string) => (name === "Netflix" ? "https://www.netflix.com" : null),
+    };
+    let evolvedCalls = 0;
+    const t = setup({ growth, onEvolved: () => { evolvedCalls++; } });
+    return { ...t, store, growth, evolvedCalls: () => evolvedCalls };
+  }
+  const finish = async (t: ReturnType<typeof setup>, status: "success" | "failure" = "success") => {
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "tool", tool: "Read", detail: "Read a.ts", file: "/p/a.ts" });
+    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status }, estimatedCostUsd: 0 });
+    await tick();
+  };
+
+  it("a successful task earns points and files", async () => {
+    const t = withGrowth();
+    t.hear({ wake: true, command: "analyse ce projet" });
+    await finish(t);
+    expect(t.store.data).toMatchObject({ points: 11, fichiers: ["/p/a.ts"] });
+  });
+
+  it("a task reported as failure earns nothing", async () => {
+    const t = withGrowth();
+    t.hear({ wake: true, command: "envoie un message" });
+    await finish(t, "failure");
+    expect(t.store.data.points).toBe(0);
+    expect(t.store.data.compteurs.taches).toBe(0);
+  });
+
+  it("queues several celebrations after the task announcement", async () => {
+    const t = withGrowth({ compteurs: { analyses: 9, executions: 0, confirmations: 0, taches: 9 } }, 100);
+    t.hear({ wake: true, command: "analyse" });
+    await finish(t);
+    expect(t.views.at(-1)?.celebration).toBeNull(); // the task's own announcement first
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "解析者 · Analyste" });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "evolution" });
+    expect(t.evolvedCalls()).toBe(1);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    expect(t.orch.phase).toBe("veille");
+  });
+
+  it("remembers a preference and passes preferences to the next task", async () => {
+    const t = withGrowth();
+    t.hear({ wake: true, command: "retiens que je travaille en TypeScript" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("了。記憶しました。");
+    expect(t.store.data.preferences.map((p) => p.texte)).toEqual(["je travaille en TypeScript"]);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "analyse" });
+    expect(t.task.preferences).toEqual(["je travaille en TypeScript"]);
+  });
+
+  it("adds an installed app as a shortcut, which then opens directly", async () => {
+    const t = withGrowth();
+    t.hear({ wake: true, command: "ajoute spotify à mes raccourcis" });
+    await tick();
+    expect(t.store.data.raccourcis).toEqual({ Spotify: "app:Spotify" });
+    t.orch.speechDone(t.plays.at(-1)!.id); // "added"
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id); // portal skill celebration
+    t.hear({ wake: true, command: "ouvre Spotify" });
+    expect(t.opened).toEqual(["app:Spotify"]);
+  });
+
+  it("does not add an app that is not installed", async () => {
+    const t = withGrowth();
+    t.hear({ wake: true, command: "ajoute Inconnu à mes raccourcis" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("告。アプリが見つかりません。");
+    expect(t.store.data.raccourcis).toEqual({});
+  });
+
+  it("adds a site only after the user confirms it", async () => {
+    const t = withGrowth();
+    t.hear({ wake: true, command: "ajoute le site Netflix à mes raccourcis" });
+    await tick();
+    expect(t.views.at(-1)?.confirm?.detail).toBe("https://www.netflix.com");
+    t.orch.dispatch({ type: "click", id: "site:Netflix", ok: false });
+    await tick();
+    expect(t.store.data.raccourcis).toEqual({});
+    expect(t.spoken.at(-1)).toBe("了。追加しませんでした。");
+  });
+
+  it("answers where its growth is, with the growth screen", async () => {
+    const t = withGrowth({ points: 12480 });
+    t.hear({ wake: true, command: "où en est ta croissance ?" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("告。成長率は12パーセントです。");
+    expect(t.views.at(-1)).toMatchObject({ celebration: { kind: "croissance" }, growth: { points: 12480 } });
+  });
+
+  it("answered task confirmations count for Prudence", async () => {
+    const t = withGrowth();
+    t.hear({ wake: true, command: "corrige" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    void t.task.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" }, new AbortController().signal);
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" });
+    t.orch.dispatch({ type: "click", id: "c1", ok: true });
+    expect(t.store.data.compteurs.confirmations).toBe(1);
+  });
+
+  it("announces a corrupted progression once, at rest", async () => {
+    const store = { ...EMPTY_GROWTH };
+    const t = setup({ growth: { load: () => store, save: () => {}, objectif: 100, warning: "Progression illisible.",
+      findApp: () => null, lookupSite: async () => null } });
+    t.orch.flushAnnouncements();
+    await tick();
+    expect(t.spoken).toEqual(["告。成長データを初期化しました。"]);
   });
 });
