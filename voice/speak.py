@@ -1,0 +1,107 @@
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from voice.audio import AudioError, apply_effect, concat_wavs, wav_duration
+from voice.config import VoiceSettings
+from voice.rvc import RvcError
+from voice.voicevox import VoicevoxError
+
+_SENTENCE_END = re.compile(r"(?<=[。！？!?])")
+
+
+class SpeakError(RuntimeError):
+    pass
+
+
+@dataclass
+class SpeakResult:
+    path: Path
+    duration: float
+    voice: str
+    warnings: list[str] = field(default_factory=list)
+
+
+def split_sentences(text: str, max_len: int = 120) -> list[str]:
+    """Split Japanese text after 。！？ so VOICEVOX never gets one huge request."""
+    out: list[str] = []
+    for part in (p.strip() for p in _SENTENCE_END.split(text)):
+        while len(part) > max_len:
+            cut = part.rfind("、", 0, max_len)
+            cut = cut + 1 if cut > 0 else max_len
+            out.append(part[:cut])
+            part = part[cut:].strip()
+        if part:
+            out.append(part)
+    return out
+
+
+def say_kyoko(text: str, dst: Path) -> None:
+    """Last-resort voice: macOS built-in Japanese voice."""
+    aiff = dst.with_suffix(".aiff")
+    try:
+        subprocess.run(["say", "-v", "Kyoko", "-r", "170", "-o", str(aiff), text], check=True, capture_output=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(aiff), "-ar", "48000", "-ac", "1", str(dst)],
+                       check=True, capture_output=True)
+    except (subprocess.CalledProcessError, OSError) as e:
+        raise SpeakError(f"voix de secours Kyoko indisponible: {e}") from e
+    finally:
+        aiff.unlink(missing_ok=True)
+
+
+class Speaker:
+    def __init__(self, voice: VoiceSettings, client, engine=None, rvc=None,
+                 kyoko: Callable[[str, Path], None] = say_kyoko):
+        self.voice, self.client, self.engine, self.rvc, self.kyoko = voice, client, engine, rvc, kyoko
+
+    def _voicevox_to(self, text: str, dst: Path, work: Path) -> None:
+        parts = []
+        for i, sentence in enumerate(split_sentences(text)):
+            p = work / f"part{i}.wav"
+            p.write_bytes(self.client.synthesize(sentence))
+            parts.append(p)
+        concat_wavs(parts, dst)
+
+    def speak(self, text: str, out: Path) -> SpeakResult:
+        text = text.strip()
+        if not text:
+            raise SpeakError("texte vide")
+        work = out.parent / f"{out.stem}.parts"
+        work.mkdir(parents=True, exist_ok=True)
+        warnings: list[str] = []
+        try:
+            base = work / "base.wav"
+            voice = "voicevox"
+            try:
+                try:
+                    self._voicevox_to(text, base, work)
+                except VoicevoxError:
+                    if not (self.engine and self.engine.ensure_running()):
+                        raise
+                    self._voicevox_to(text, base, work)
+            except (VoicevoxError, AudioError) as e:
+                warnings.append(f"voicevox: {e}")
+                self.kyoko(text, base)
+                voice = "kyoko"
+
+            stage = base
+            if voice == "voicevox" and self.voice.use_rvc and self.rvc is not None:
+                if not self.rvc.available():
+                    warnings.append("rvc: aucun modèle dans voices/rvc, voix VOICEVOX utilisée")
+                else:
+                    try:
+                        self.rvc.convert(base, work / "rvc.wav")
+                        stage, voice = work / "rvc.wav", "voicevox+rvc"
+                    except RvcError as e:
+                        warnings.append(f"rvc: {e}")
+
+            try:
+                apply_effect(stage, out, self.voice.effect)
+            except AudioError as e:
+                raise SpeakError(f"effet audio impossible: {e}") from e
+            return SpeakResult(path=out, duration=wav_duration(out), voice=voice, warnings=warnings)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)

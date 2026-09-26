@@ -1,0 +1,118 @@
+import shutil
+
+import pytest
+
+from voice.config import VoiceSettings
+from voice.rvc import RvcError
+from voice.speak import SpeakError, Speaker, split_sentences
+from voice.tests.conftest import make_wav
+from voice.voicevox import VoicevoxError
+
+
+class FakeClient:
+    def __init__(self, tmp_path, alive=True, seconds=0.4):
+        self.tmp_path, self.alive, self.seconds, self.texts = tmp_path, alive, seconds, []
+
+    def synthesize(self, text):
+        if not self.alive:
+            raise VoicevoxError("down")
+        self.texts.append(text)
+        return make_wav(self.tmp_path / f"vv{len(self.texts)}.wav", self.seconds).read_bytes()
+
+
+class FakeEngine:
+    def __init__(self, client, can_start):
+        self.client, self.can_start, self.calls = client, can_start, 0
+
+    def ensure_running(self):
+        self.calls += 1
+        if self.can_start:
+            self.client.alive = True
+        return self.can_start
+
+
+class FakeRvc:
+    def __init__(self, available=True, fail=False):
+        self._available, self.fail, self.calls = available, fail, 0
+
+    def available(self):
+        return self._available
+
+    def convert(self, src, dst):
+        self.calls += 1
+        if self.fail:
+            raise RvcError("boom")
+        shutil.copy(src, dst)
+
+
+def fake_kyoko(tmp_path):
+    def _kyoko(text, dst):
+        make_wav(dst, 0.6)
+    return _kyoko
+
+
+def test_split_sentences_keeps_punctuation():
+    assert split_sentences("告。成功しました。失敗は？") == ["告。", "成功しました。", "失敗は？"]
+
+
+def test_split_sentences_cuts_long_sentence_at_comma():
+    text = "あ" * 100 + "、" + "い" * 100 + "。"
+    parts = split_sentences(text, max_len=120)
+    assert parts == ["あ" * 100 + "、", "い" * 100 + "。"]
+
+
+def test_full_chain_uses_rvc(tmp_path):
+    client, rvc = FakeClient(tmp_path), FakeRvc()
+    res = Speaker(VoiceSettings(), client, rvc=rvc).speak("了。解析を開始します。", tmp_path / "out.wav")
+    assert res.voice == "voicevox+rvc" and res.warnings == []
+    assert res.path.exists() and res.duration >= 0.79
+    assert rvc.calls == 1
+    assert not (tmp_path / "out.parts").exists()
+
+
+def test_long_text_is_split_and_concatenated(tmp_path):
+    client = FakeClient(tmp_path, seconds=0.3)
+    text = "告。解析が完了しました。ファイル四十二件を確認。危険要素を二件、検出しました。"
+    res = Speaker(VoiceSettings(use_rvc=False), client).speak(text, tmp_path / "out.wav")
+    assert len(client.texts) == 4
+    assert res.duration >= 1.19
+
+
+def test_rvc_disabled_in_settings(tmp_path):
+    rvc = FakeRvc()
+    res = Speaker(VoiceSettings(use_rvc=False), FakeClient(tmp_path), rvc=rvc).speak("告。", tmp_path / "o.wav")
+    assert res.voice == "voicevox" and rvc.calls == 0
+
+
+def test_rvc_missing_model_warns(tmp_path):
+    res = Speaker(VoiceSettings(), FakeClient(tmp_path), rvc=FakeRvc(available=False)).speak("告。", tmp_path / "o.wav")
+    assert res.voice == "voicevox"
+    assert any("aucun modèle" in w for w in res.warnings)
+
+
+def test_rvc_failure_falls_back_to_voicevox(tmp_path):
+    res = Speaker(VoiceSettings(), FakeClient(tmp_path), rvc=FakeRvc(fail=True)).speak("告。", tmp_path / "o.wav")
+    assert res.voice == "voicevox"
+    assert any(w.startswith("rvc:") for w in res.warnings)
+
+
+def test_voicevox_down_engine_restarts(tmp_path):
+    client = FakeClient(tmp_path, alive=False)
+    engine = FakeEngine(client, can_start=True)
+    res = Speaker(VoiceSettings(use_rvc=False), client, engine=engine).speak("告。", tmp_path / "o.wav")
+    assert res.voice == "voicevox" and engine.calls == 1
+
+
+def test_voicevox_unrecoverable_falls_back_to_kyoko(tmp_path):
+    client = FakeClient(tmp_path, alive=False)
+    engine = FakeEngine(client, can_start=False)
+    rvc = FakeRvc()
+    res = Speaker(VoiceSettings(), client, engine=engine, rvc=rvc, kyoko=fake_kyoko(tmp_path)).speak(
+        "告。", tmp_path / "o.wav")
+    assert res.voice == "kyoko" and rvc.calls == 0
+    assert any(w.startswith("voicevox:") for w in res.warnings)
+
+
+def test_empty_text_raises(tmp_path):
+    with pytest.raises(SpeakError):
+        Speaker(VoiceSettings(), FakeClient(tmp_path)).speak("   ", tmp_path / "o.wav")
