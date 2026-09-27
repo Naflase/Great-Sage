@@ -331,3 +331,28 @@ describe("apprentissages", () => {
     expect(append).toContain("- Discord · le matin (4 fois en 14 jours)");
   });
 });
+
+describe("improvement tasks", () => {
+  it("never install packages or touch git history, even if the user would say yes", async () => {
+    const decisions: Record<string, string> = {};
+    const q = fakeQuery(async function* (o: Options) {
+      for (const command of ["npm install lodash", "npx something", "git push origin main", "git merge x", "git reset --hard", "npm test"]) {
+        decisions[command] = (await tryTool(o, "Bash", { command }))!.behavior;
+      }
+      yield resultSuccess(SUMMARY);
+    });
+    await runTask({ command: "améliore", settings: { ...DEFAULTS, projectDir: P, confirmation: "risque" }, confirmer: async () => true,
+      onEvent: () => {}, query: q, classify: async () => "execution", restricted: true }).done;
+    expect(decisions).toEqual({ "npm install lodash": "deny", "npx something": "deny", "git push origin main": "deny",
+      "git merge x": "deny", "git reset --hard": "deny", "npm test": "allow" });
+  });
+
+  it("asks before every file edit, whatever the confirmation setting", async () => {
+    const asked: string[] = [];
+    const q = fakeQuery(async function* (o: Options) { await tryTool(o, "Edit", { file_path: `${P}/a.ts` }); yield resultSuccess(SUMMARY); });
+    await runTask({ command: "améliore", settings: { ...DEFAULTS, projectDir: P, confirmation: "risque" },
+      confirmer: async (c) => { asked.push(c.reason); return true; }, onEvent: () => {}, query: q, classify: async () => "execution",
+      restricted: true }).done;
+    expect(asked).toEqual(["modification de fichier"]);
+  });
+});

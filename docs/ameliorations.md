@@ -35,3 +35,11 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] Plusieurs écritures du journal à chaque fin de tâche
 - [ ] Un journal modifié à la main et non trié garde les mauvaises 2 000 entrées
 - [ ] La règle « session » mesure les pauses entre fins de tâches
+- [ ] suggestions : les variantes du nom avec accents (« dé vansage ») ne sont pas normalisées pareil côté app et côté Python
+- [ ] suggestions : le service vocal ne vérifie pas que wake_variants est bien une liste de textes
+- [ ] réglages : saveConfirmation écrit settings.json sans passer par un fichier temporaire (écriture non atomique)
+- [ ] amélioration : la fenêtre coupe les différences à 60 000 caractères sans le dire
+- [ ] amélioration : messages d'échec parfois techniques (sortie git brute)
+- [ ] amélioration : les tâches d'amélioration comptent dans le journal, la croissance et les statistiques de confirmation
+- [ ] suggestions : une suggestion « échouée » peut être recréée aussitôt par la détection suivante
+- [ ] amélioration : mettre en évidence les fichiers de test modifiés par Claude dans la fenêtre

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -30,7 +30,7 @@ const commitIn = (dir: string, file: string, text: string) => {
 describe("improver", () => {
   it("works in a separate copy, then fast-forwards main, ticks the backlog line and cleans up", async () => {
     const { r, base } = repo();
-    const imp = makeImprover({ repo: r, base, checks: ok });
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
     const dir = await imp.prepare("a1");
     expect(dir.startsWith(base)).toBe(true);
     expect(git(dir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("sage/amelioration-a1");
@@ -48,7 +48,7 @@ describe("improver", () => {
 
   it("refuses no change, forbidden files and failing checks", async () => {
     const { r, base } = repo();
-    const imp = makeImprover({ repo: r, base, checks: ok });
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
     const empty = await imp.prepare("b1");
     expect((await imp.verify(empty)).ok).toBe(false);
     await imp.discard(empty);
@@ -56,7 +56,7 @@ describe("improver", () => {
     commitIn(bad, ".gitignore", "x\n");
     expect(await imp.verify(bad)).toEqual({ ok: false, reason: "fichier interdit modifié : .gitignore" });
     await imp.discard(bad);
-    const failing = makeImprover({ repo: r, base, checks: [["node", ["-e", "process.exit(1)"]]] });
+    const failing = makeImprover({ repo: r, base, checks: [["node", ["-e", "process.exit(1)"]]], sandboxAllow: [] });
     const red = await failing.prepare("b3");
     commitIn(red, "app/a.txt", "3\n");
     expect((await failing.verify(red)).ok).toBe(false);
@@ -67,7 +67,7 @@ describe("improver", () => {
 
   it("does not merge when main moved meanwhile", async () => {
     const { r, base } = repo();
-    const imp = makeImprover({ repo: r, base, checks: ok });
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
     const dir = await imp.prepare("c1");
     commitIn(dir, "app/a.txt", "2\n");
     commitIn(r, "docs/ameliorations.md", "# Améliorations\n- [ ] corriger x\n- [ ] autre\n");
@@ -75,5 +75,55 @@ describe("improver", () => {
     expect(res.ok).toBe(false);
     expect(readFileSync(join(r, "app", "a.txt"), "utf8")).toBe("1\n");
     await imp.discard(dir);
+  });
+});
+
+describe("improver review fixes", () => {
+  it("refuses sensitive files and dependency changes, like the permission policy", async () => {
+    for (const file of [".env", ".claude/settings.json", ".mcp.json", ".husky/pre-commit", ".gitattributes", "app/package.json"]) {
+      const { r, base } = repo();
+      const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
+      const dir = await imp.prepare("s1");
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), "x\n");
+      const v = await imp.verify(dir);
+      expect(v.ok, file).toBe(false);
+      await imp.discard(dir);
+    }
+  });
+
+  it("runs the checks in a sandbox: they cannot write outside the copy", async () => {
+    const { r, base } = repo();
+    const outside = join(r, "pirate.txt");
+    const imp = makeImprover({ repo: r, base, sandboxAllow: ["/dev"],
+      checks: [["node", ["-e", `require("fs").writeFileSync(${JSON.stringify(outside)}, "x")`]]] });
+    const dir = await imp.prepare("s2");
+    commitIn(dir, "app/a.txt", "2\n");
+    expect((await imp.verify(dir)).ok).toBe(false);
+    expect(existsSync(outside)).toBe(false);
+    await imp.discard(dir);
+  });
+
+  it("merges nothing that changed after the checks", async () => {
+    const { r, base } = repo();
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
+    const dir = await imp.prepare("s3");
+    commitIn(dir, "app/a.txt", "2\n");
+    expect((await imp.verify(dir)).ok).toBe(true);
+    writeFileSync(join(dir, "app", "a.txt"), "changé après les tests\n");
+    expect((await imp.accept(dir, "corriger x")).ok).toBe(false);
+    expect(readFileSync(join(r, "app", "a.txt"), "utf8")).toBe("1\n");
+    await imp.discard(dir);
+  });
+
+  it("cleans every leftover copy and branch at start-up", async () => {
+    const { r, base } = repo();
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
+    const a = await imp.prepare("s4");
+    await imp.prepare("s5");
+    rmSync(a, { recursive: true, force: true }); // a copy already gone
+    await imp.cleanupAll();
+    expect(git(r, "branch", "--list", "sage/*")).toBe("");
+    expect(git(r, "worktree", "list").split("\n")).toHaveLength(1);
   });
 });

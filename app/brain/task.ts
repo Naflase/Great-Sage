@@ -75,7 +75,12 @@ export interface RunTaskOptions {
   now?: () => Date;
   /** What the Sage remembers of the project, its lessons and habits (app/core/knowledge.ts). */
   memory?: MemoryContext;
+  /** Improvement of the Sage's own code: no installs, no git history changes, every edit confirmed. */
+  restricted?: boolean;
 }
+
+// Improvement tasks run in a scratch copy linked to the project's real node_modules and git repository.
+const RESTRICTED_BASH = /\b(npm|pnpm|yarn|bun)\s+(install|i|ci|add|remove|uninstall|rm|update|link)\b|\bnpx\b|\bpip3?\s|\bbrew\s|\buv\s|\bgit\b.*\b(push|pull|fetch|merge|reset|rebase|remote|checkout|switch|worktree|branch|tag|config|clean|restore|stash)\b/;
 
 export interface TaskHandle {
   done: Promise<TaskOutcome>;
@@ -124,7 +129,12 @@ export function runTask(o: RunTaskOptions): TaskHandle {
 
       const canUseTool: CanUseTool = async (toolName, input) => {
         const detail = describeTool(toolName, input, o.settings.projectDir);
-        const d = decide(toolName, input, mode, o.settings.confirmation, o.settings.projectDir);
+        if (o.restricted && toolName === "Bash" && RESTRICTED_BASH.test(String(input.command ?? ""))) {
+          const reason = "interdit pendant une amélioration du Grand Sage";
+          emit({ type: "denied", tool: toolName, detail, reason });
+          return { behavior: "deny", message: reason };
+        }
+        const d = decide(toolName, input, mode, o.restricted ? "toujours" : o.settings.confirmation, o.settings.projectDir);
         if (d.action === "allow") return { behavior: "allow", updatedInput: input };
         if (d.action === "deny") {
           emit({ type: "denied", tool: toolName, detail, reason: d.reason });

@@ -66,3 +66,10 @@ describe("detectCode", () => {
     expect(detectCode(null, null)).toEqual([]);
   });
 });
+
+describe("variant review fix", () => {
+  it("common filler words never become a variant of the name", () => {
+    for (const p of ["bon", "alors", "donc voila", "oui merci", "euh bon"]) expect(variantFrom(`${p} lance YouTube`, "lance YouTube"), p).toBeNull();
+    expect(variantFrom("de Vansage lance YouTube", "lance YouTube")).toBe("de vansage");
+  });
+});

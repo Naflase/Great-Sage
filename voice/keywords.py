@@ -42,7 +42,7 @@ def _variant_pattern(variant: str) -> re.Pattern | None:
     words = normalize(variant).split()
     if not words or sum(len(w) for w in words) < 3:
         return None
-    return re.compile(r"\b" + r"[\s,\-]*".join(map(re.escape, words)) + r"\b[\s,.:;!?\-]*", re.IGNORECASE)
+    return re.compile(r"^[\s,.:;!?\-]*" + r"[\s,\-]*".join(map(re.escape, words)) + r"\b[\s,.:;!?\-]*", re.IGNORECASE)
 
 
 def classify(text: str, variants: Sequence[str] = ()) -> Heard:

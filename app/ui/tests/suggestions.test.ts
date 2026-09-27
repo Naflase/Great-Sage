@@ -32,7 +32,7 @@ describe("Improvement window", () => {
   beforeEach(() => { document.body.innerHTML = body("amelioration.html"); });
 
   it("shows summary and changes as text, then offers to publish only after it was applied", () => {
-    const act = { accept: vi.fn(), refuse: vi.fn(), publish: vi.fn() };
+    const act = { accept: vi.fn(), refuse: vi.fn(), publish: vi.fn(), finish: vi.fn() };
     const v = { id: "k1", titre: "Améliorer mon code : x", resume: "J'ai corrigé x.", diff: "<script>alert(1)</script>\n+ ligne" };
     renderImprovement(document, v, act, "pret");
     expect(document.getElementById("diff")!.textContent).toContain("<script>alert(1)</script>");
@@ -43,5 +43,23 @@ describe("Improvement window", () => {
     renderImprovement(document, v, act, "applique");
     expect((document.getElementById("accepter") as HTMLButtonElement).hidden).toBe(true);
     expect((document.getElementById("publier") as HTMLButtonElement).hidden).toBe(false);
+  });
+
+  it("after the merge: « Terminer et mettre à jour »; a failed push can be retried and says the change stays local", () => {
+    document.body.innerHTML = body("amelioration.html");
+    const act = { accept: vi.fn(), refuse: vi.fn(), publish: vi.fn(), finish: vi.fn() };
+    const v = { id: "k1", titre: "t", resume: "r", diff: "d" };
+    const visible = (id: string) => !(document.getElementById(id) as HTMLButtonElement).hidden;
+    renderImprovement(document, v, act, "pret");
+    expect(visible("terminer")).toBe(false);
+    renderImprovement(document, v, act, "applique");
+    expect(visible("terminer")).toBe(true);
+    (document.getElementById("terminer") as HTMLButtonElement).click();
+    expect(act.finish).toHaveBeenCalled();
+    renderImprovement(document, v, act, "nonpublie");
+    expect(visible("publier")).toBe(true);
+    expect(document.getElementById("statut")!.textContent).toContain("en local");
+    renderImprovement(document, v, act, "echec");
+    expect(visible("publier") || visible("terminer") || visible("accepter")).toBe(false);
   });
 });

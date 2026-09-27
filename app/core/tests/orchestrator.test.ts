@@ -9,13 +9,13 @@ import type { HeardLogEntry } from "../voiceLog.js";
 import type { MemoryContext } from "../../brain/prompt.js";
 import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
 import { EMPTY_JOURNAL, type JournalData } from "../journal.js";
-import { EMPTY_SUGGESTIONS, type SuggestionsData } from "../suggestions.js";
+import { EMPTY_SUGGESTIONS, type Suggestion, type SuggestionsData } from "../suggestions.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
 function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
-  now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void; memory?: MemoryPort;
+  now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void; memory?: MemoryPort; suggestTimeoutMs?: number;
   onMemoryChanged?: () => void; journal?: JournalPort;
   narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
@@ -46,7 +46,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
     growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged, journal: opts.journal, narrate: opts.narrate,
     suggestions: opts.suggestions, self: opts.self, improve: opts.improve, onImprovementReady: opts.onImprovementReady,
-    onUpdateRequested: opts.onUpdateRequested,
+    onUpdateRequested: opts.onUpdateRequested, suggestTimeoutMs: opts.suggestTimeoutMs,
     onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
@@ -803,7 +803,8 @@ describe("consciousness review fixes", () => {
 });
 
 describe("suggestions", () => {
-  function withSuggestions(over: { self?: Partial<SelfPort>; improve?: Partial<ImprovePort>; now?: () => number; seed?: Partial<SuggestionsData> } = {}) {
+  function withSuggestions(over: { self?: Partial<SelfPort>; improve?: Partial<ImprovePort>; now?: () => number; seed?: Partial<SuggestionsData>;
+    suggestTimeoutMs?: number } = {}) {
     const store = { data: { ...EMPTY_SUGGESTIONS, ...over.seed } as SuggestionsData };
     const written: string[] = [];
     const self: SelfPort = {
@@ -819,9 +820,11 @@ describe("suggestions", () => {
       accept: async () => ({ ok: true, reason: "" }), discard: async () => {}, publish: async () => ({ ok: true, reason: "" }), ...over.improve,
     };
     const journal: JournalPort = { load: () => EMPTY_JOURNAL, save: () => {}, warning: null };
+    let reloads = 0;
     const t = setup({ suggestions, self, improve, journal, now: over.now ?? (() => new Date(2026, 8, 27, 10).getTime()),
-      onImprovementReady: (v) => { ready = v; }, onUpdateRequested: () => { updates++; } });
-    return { ...t, store, written, ready: () => ready, updates: () => updates };
+      onImprovementReady: (v) => { ready = v; }, onUpdateRequested: () => { updates++; }, onReload: () => { reloads++; },
+      suggestTimeoutMs: over.suggestTimeoutMs });
+    return { ...t, store, written, ready: () => ready, updates: () => updates, reloads: () => reloads };
   }
   const seedVariant = () => ({ observations: { variantes: { "de vansage": ["2026-09-25T08:00:00.000Z", "2026-09-26T08:00:00.000Z", "2026-09-27T07:00:00.000Z"] }, coupures: [], confirmations: [] } });
 
@@ -885,7 +888,9 @@ describe("suggestions", () => {
     await tick(); await tick();
     expect(t.ready()).toEqual({ id: "k1", titre: "Améliorer mon code : x", resume: "J'ai corrigé x.", diff: "app/a.ts | 2 +-" });
     expect(t.updates()).toBe(0); // nothing merged yet
-    await t.orch.acceptImprovement("k1");
+    expect(await t.orch.acceptImprovement("k1")).toEqual({ ok: true, reason: "" });
+    expect(t.updates()).toBe(0); // the window stays open for « Publier »
+    t.orch.updateAfterImprovement();
     expect(t.updates()).toBe(1);
     expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
   });
@@ -903,5 +908,129 @@ describe("suggestions", () => {
     expect(discarded).toBe("/copies/k2");
     expect(t.orch.suggestionsSnapshot()[0].etat).toBe("echouee");
     expect(t.ready()).toBeNull();
+  });
+
+  const item = (id: string, action: Suggestion["action"], famille: Suggestion["famille"] = "code") =>
+    ({ id, cle: `${action.type}:${id}`, famille, titre: `t ${id}`, detail: "", etat: "nouvelle" as const, date: "d", maj: "d", action });
+  const proposeByVoice = async (t: ReturnType<typeof withSuggestions>) => {
+    t.hear({ wake: true, command: "quelle heure est-il" });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+  };
+
+  it("C1: « oui » by voice to a « cause » suggestion starts the task at once; it is done when the task ends", async () => {
+    const t = withSuggestions({ seed: { items: [item("c2", { type: "cause", commande: "x" }, "projet")] } });
+    await proposeByVoice(t);
+    t.hear({ text: "oui", confirm: "yes" });
+    await tick();
+    expect(t.task.command).toBe("Cherche pourquoi « x » échoue et explique la cause probable.");
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("acceptee");
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
+  });
+
+  it("I1: only one improvement at a time, even when two are accepted back to back", async () => {
+    let prepared = 0;
+    const t = withSuggestions({ improve: { prepare: async (id) => { prepared++; return `/copies/${id}`; } },
+      seed: { items: [item("k3", { type: "code", source: "backlog", ligne: "a" }), item("k4", { type: "code", source: "backlog", ligne: "b" })] } });
+    t.orch.acceptSuggestion("k3");
+    t.orch.acceptSuggestion("k4");
+    await tick(); await tick();
+    expect(prepared).toBe(1);
+    expect(t.orch.suggestionsSnapshot().find((s) => s.id === "k4")?.etat).toBe("echouee");
+  });
+
+  const readyImprovement = async (improve: Partial<ImprovePort>) => {
+    const t = withSuggestions({ improve, seed: { items: [item("k5", { type: "code", source: "backlog", ligne: "x" })] } });
+    t.orch.acceptSuggestion("k5");
+    await tick(); await tick();
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick(); await tick();
+    return t;
+  };
+
+  it("I2: after a failed merge nothing can be published and nothing is updated", async () => {
+    let pushed = 0;
+    const t = await readyImprovement({ accept: async () => ({ ok: false, reason: "main a bougé" }),
+      publish: async () => { pushed++; return { ok: true, reason: "" }; } });
+    expect(await t.orch.acceptImprovement("k5")).toEqual({ ok: false, reason: "main a bougé" });
+    expect((await t.orch.publishImprovement()).ok).toBe(false);
+    t.orch.updateAfterImprovement();
+    expect(pushed).toBe(0);
+    expect(t.updates()).toBe(0);
+  });
+
+  it("I2: publishing is possible once, right after a successful merge", async () => {
+    let pushed = 0;
+    const t = await readyImprovement({ publish: async () => { pushed++; return { ok: true, reason: "" }; } });
+    expect((await t.orch.publishImprovement()).ok).toBe(false); // not merged yet
+    await t.orch.acceptImprovement("k5");
+    expect((await t.orch.publishImprovement()).ok).toBe(true);
+    expect((await t.orch.publishImprovement()).ok).toBe(false);
+    expect(pushed).toBe(1);
+  });
+
+  it("I4: a reload waits for the suggested task queued behind it", async () => {
+    const t = withSuggestions({ seed: { items: [item("v1", { type: "variante", texte: "de vansage" }, "reglage"),
+      item("c3", { type: "cause", commande: "x" }, "projet")] } });
+    t.hear({ wake: true, command: "analyse" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.orch.acceptSuggestion("v1");
+    t.orch.acceptSuggestion("c3");
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    for (let i = 0; i < 3 && t.task.command === "analyse"; i++) { t.orch.speechDone(t.plays.at(-1)!.id); await tick(); }
+    expect(t.task.command).toBe("Cherche pourquoi « x » échoue et explique la cause probable.");
+    expect(t.reloads()).toBe(0);
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.reloads()).toBe(1);
+  });
+
+  it("I9: Escape on a voice suggestion puts it off, it is not refused", async () => {
+    const t = withSuggestions({ seed: seedVariant() });
+    t.orch.detectAll();
+    await proposeByVoice(t);
+    t.orch.dispatch({ type: "escape" });
+    await tick();
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("nouvelle");
+    expect(t.phases.at(-1)).not.toBe("confirmation");
+  });
+
+  it("I9: an unanswered voice suggestion is put off after a while and the Sage returns to rest", async () => {
+    const t = withSuggestions({ seed: seedVariant(), suggestTimeoutMs: 20 });
+    t.orch.detectAll();
+    await proposeByVoice(t);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("nouvelle");
+    expect(t.phases.at(-1)).not.toBe("confirmation");
+  });
+
+  it("I9: refusing only applies to a new suggestion", () => {
+    const t = withSuggestions({ seed: { items: [{ ...item("f1", { type: "cause", commande: "x" }, "projet"), etat: "faite" as const }] } });
+    t.orch.refuseSuggestion("f1");
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
+  });
+
+  it("I2: a failed push can be tried again", async () => {
+    let tries = 0;
+    const t = await readyImprovement({ publish: async () => (++tries === 1 ? { ok: false, reason: "hors ligne" } : { ok: true, reason: "" }) });
+    await t.orch.acceptImprovement("k5");
+    expect((await t.orch.publishImprovement()).ok).toBe(false);
+    expect((await t.orch.publishImprovement()).ok).toBe(true);
+  });
+
+  it("I3: after a restart, nothing stays « acceptée »: the work in flight was lost", () => {
+    const t = withSuggestions({ seed: { items: [{ ...item("k6", { type: "code", source: "backlog", ligne: "x" }), etat: "acceptee" as const },
+      { ...item("c4", { type: "cause", commande: "x" }, "projet"), etat: "acceptee" as const }] } });
+    expect(t.orch.suggestionsSnapshot().map((s) => s.etat)).toEqual(["echouee", "echouee"]);
   });
 });

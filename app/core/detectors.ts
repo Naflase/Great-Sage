@@ -7,13 +7,17 @@ const DAY = 24 * 60 * 60 * 1000;
 const within = (iso: string, now: Date, days: number) => now.getTime() - new Date(iso).getTime() <= days * DAY;
 
 /** « de vansage lance YouTube » then « Grand Sage, lance YouTube » → « de vansage ». */
+const FILLERS = new Set(["bon", "alors", "donc", "voila", "voilà", "merci", "euh", "bah", "ben", "hein", "okay", "ouais",
+  "mais", "puis", "enfin", "bref", "tiens", "ecoute", "écoute", "attends", "stp", "s'il", "plait", "plaît"]);
+
 export function variantFrom(previous: string, command: string): string | null {
   const p = norm(previous), c = norm(command);
   if (!c || !p.endsWith(c) || p === c) return null;
   const prefix = p.slice(0, p.length - c.length).trim();
   const words = prefix.split(" ").filter(Boolean);
   if (!words.length || words.length > 4 || prefix.replace(/ /g, "").length < 3 || words.includes("stop")) return null;
-  if (words.every((w) => w.length <= 2)) return null; // « le », « de » alone are too general
+  // A name needs one real word: « le », « de », « bon », « alors » alone are too general and would wake the Sage by mistake.
+  if (!words.some((w) => w.length >= 4 && !FILLERS.has(w))) return null;
   return prefix;
 }
 

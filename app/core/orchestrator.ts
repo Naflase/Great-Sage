@@ -99,8 +99,9 @@ export interface ImprovementView { id: string; titre: string; resume: string; di
 
 const improvementPrompt = (ligne: string) => [
   `Améliore le code du Grand Sage (ce dépôt) : ${ligne}`,
-  "Fais uniquement ce changement précis. Écris d'abord un test qui échoue, puis le code, puis lance « cd app && npx vitest run ».",
-  "Ne modifie jamais .gitignore, settings.json ni le dossier data/. Ne publie rien (pas de git push).",
+  "Fais uniquement ce changement précis. Écris d'abord un test qui échoue, puis le code, puis lance « cd app && npm test ».",
+  "Ne modifie jamais settings.json, data/, les fichiers .git*, .claude, .env, .mcp.json ni package.json.",
+  "N'installe aucun paquet, n'utilise pas npx et ne touche pas à l'historique git (pas de push, merge, reset ni branche) : l'application vérifie et fusionne elle-même.",
 ].join("\n");
 
 /** How often a mood other than « au repos » is checked again at rest. */
@@ -148,6 +149,8 @@ export interface OrchestratorOptions {
   onSuggestionsChanged?: () => void;
   onImprovementReady?: (v: ImprovementView) => void;
   onUpdateRequested?: () => void;
+  /** A suggestion asked by voice and left unanswered is put off after this delay (30 s by default). */
+  suggestTimeoutMs?: number;
   onSettingsChanged?: () => void;
 }
 
@@ -191,7 +194,15 @@ export class Orchestrator {
   private confirmReasons = new Map<string, string>();
   /** Suggested tasks wait for rest when accepted during another task. */
   private pendingRuns: Array<{ command: string; prompt?: string; workdir?: string }> = [];
-  private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string } | null = null;
+  private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string; ready?: boolean } | null = null;
+  /** « Publier » only right after a successful merge, and only once. */
+  private publishable = false;
+  private merged = false;
+  /** Suggested « cause » tasks by command: the suggestion is done when its task ends. */
+  private causeRuns = new Map<string, string>();
+  private suggestTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A voice suggestion answered by Escape, « stop » or silence is put off, not refused. */
+  private dismissed = new Set<string>();
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -211,6 +222,14 @@ export class Orchestrator {
     if (opts.suggestions) {
       this.suggestionsData = opts.suggestions.load();
       if (opts.suggestions.warning) this.announcements.push({ line: { jp: "告。提案データを初期化しました。", fr: opts.suggestions.warning }, celebration: null });
+      // work accepted before a restart (a task, an improvement copy) did not survive it
+      const stale = this.suggestionsData.items.filter((x) => x.etat === "acceptee");
+      if (stale.length) {
+        let d = this.suggestionsData;
+        for (const x of stale) d = setEtat(d, x.id, "echouee", new Date(this.now()));
+        this.suggestionsData = d;
+        this.safely(() => opts.suggestions?.save(d));
+      }
     }
     if (opts.journal) {
       this.journalData = opts.journal.load();
@@ -254,6 +273,8 @@ export class Orchestrator {
         if (s) {
           this.saveSuggestions(markProposed(this.suggestionsData, s.id, new Date(this.now())));
           this.dispatch({ type: "suggest", id: s.id, titre: s.titre });
+          clearTimeout(this.suggestTimer);
+          this.suggestTimer = setTimeout(() => this.dismissSuggestion(`sugg:${s.id}`), this.opts.suggestTimeoutMs ?? 30_000);
           return;
         }
       }
@@ -293,10 +314,25 @@ export class Orchestrator {
     if (next !== d) this.saveSuggestions(next);
   }
 
+  private dismissSuggestion(confirmId: string): void {
+    if (this.state.phase !== "confirmation" || this.state.confirms[0]?.id !== confirmId) return;
+    clearTimeout(this.suggestTimer);
+    this.dismissed.add(confirmId);
+    this.dispatch({ type: "click", id: confirmId, ok: false });
+  }
+
   private startRun(r: { command: string; prompt?: string; workdir?: string }): void {
-    const p = this.state.phase;
-    if (p === "veille" || p === "annonce") this.dispatch({ type: "run", ...r });
+    const s = this.state;
+    // same rule as the reducer: at rest, or right after a « oui » that left the Sage thinking with nothing to do
+    const free = s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode && !this.task);
+    if (free) this.dispatch({ type: "run", ...r });
     else this.pendingRuns.push(r);
+  }
+
+  private maybeReload(): void {
+    if (this.state.phase !== "veille" || !this.reloadPending || this.pendingRuns.length || this.improving) return;
+    this.reloadPending = false;
+    this.opts.onReload?.();
   }
 
   acceptSuggestion(id: string): void {
@@ -319,18 +355,26 @@ export class Orchestrator {
         return;
       }
       if (a.type === "cause") {
-        done("faite");
-        this.startRun({ command: `Cherche pourquoi « ${a.commande} » échoue et explique la cause probable.` });
+        const command = `Cherche pourquoi « ${a.commande} » échoue et explique la cause probable.`;
+        done("acceptee");
+        this.causeRuns.set(command, id);
+        this.startRun({ command });
         return;
       }
       if (!this.opts.improve || this.improving) throw new Error(this.improving ? "une amélioration est déjà en cours" : "amélioration indisponible");
       done("acceptee");
       const ligne = a.source === "backlog" ? a.ligne : null;
+      const improving = { id, dir: "", ligne, titre: s.titre, resume: "" };
+      this.improving = improving; // taken at once: a second acceptance meanwhile is refused
+      this.publishable = false;
+      this.merged = false;
       this.announce(IMPROVE_STARTED);
       void this.opts.improve.prepare(id).then((dir) => {
-        this.improving = { id, dir, ligne, titre: s.titre, resume: "" };
+        if (this.improving !== improving) return;
+        this.improving = { ...improving, dir };
         this.startRun({ command: `Amélioration : ${a.ligne}`, prompt: improvementPrompt(a.ligne), workdir: dir });
       }).catch((e: unknown) => {
+        if (this.improving === improving) this.improving = null;
         this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
         this.announce(IMPROVE_FAILED(e instanceof Error ? e.message : String(e)));
       });
@@ -341,7 +385,8 @@ export class Orchestrator {
   }
 
   refuseSuggestion(id: string): void {
-    if (this.suggestionsData) this.saveSuggestions(setEtat(this.suggestionsData, id, "refusee", new Date(this.now())));
+    const d = this.suggestionsData;
+    if (d?.items.find((x) => x.id === id)?.etat === "nouvelle") this.saveSuggestions(setEtat(d, id, "refusee", new Date(this.now())));
   }
 
   /** After the improvement task: the app runs the checks itself, then shows the result — nothing is merged yet. */
@@ -359,25 +404,37 @@ export class Orchestrator {
     const v = await port.verify(imp.dir);
     if (!v.ok) return fail(v.reason);
     const diff = await port.diff(imp.dir);
-    this.improving = { ...imp, resume };
+    this.improving = { ...imp, resume, ready: true };
     this.announcements.push({ line: IMPROVE_READY, celebration: null });
     this.flushAnnouncements();
     this.opts.onImprovementReady?.({ id: imp.id, titre: imp.titre, resume, diff });
   }
 
-  async acceptImprovement(id: string): Promise<void> {
+  /** Merges the verified copy. The update waits for « Terminer » so that « Publier » stays reachable. */
+  async acceptImprovement(id: string): Promise<{ ok: boolean; reason: string }> {
     const imp = this.improving, port = this.opts.improve;
-    if (!imp || imp.id !== id || !port) return;
-    this.improving = null;
+    if (!imp || imp.id !== id || !imp.ready || !port) return { ok: false, reason: "aucune amélioration prête" };
     const r = await port.accept(imp.dir, imp.ligne);
+    this.improving = null;
     if (!r.ok) {
       await port.discard(imp.dir).catch(() => {});
       this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
       this.announce(IMPROVE_FAILED(r.reason));
-      return;
+      this.maybeReload();
+      return r;
     }
+    this.publishable = true;
+    this.merged = true;
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
     this.announce(IMPROVE_DONE);
+    return r;
+  }
+
+  /** « Terminer et mettre à jour » (or closing the window) after a successful merge. */
+  updateAfterImprovement(): void {
+    if (!this.merged) return;
+    this.merged = false;
+    this.publishable = false;
     this.opts.onUpdateRequested?.();
   }
 
@@ -387,10 +444,16 @@ export class Orchestrator {
     this.improving = null;
     await port.discard(imp.dir).catch(() => {});
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "refusee", new Date(this.now())));
+    this.maybeReload();
   }
 
+  /** git push of main: only on a click, right after this improvement was merged. */
   async publishImprovement(): Promise<{ ok: boolean; reason: string }> {
-    return this.opts.improve ? this.opts.improve.publish() : { ok: false, reason: "indisponible" };
+    if (!this.opts.improve || !this.publishable) return { ok: false, reason: "rien à publier" };
+    this.publishable = false;
+    const r = await this.opts.improve.publish();
+    if (!r.ok) this.publishable = true; // nothing left: it can be tried again
+    return r;
   }
 
   /** Menu entry "Croissance". */
@@ -682,7 +745,7 @@ export class Orchestrator {
     for (const e of effects) this.run(e);
     this.refresh();
     if (this.state.phase !== before) this.opts.onPhase?.(this.state.phase);
-    if (this.state.phase === "veille" && this.reloadPending) {
+    if (this.state.phase === "veille" && this.reloadPending && !this.pendingRuns.length && !this.improving) {
       this.reloadPending = false;
       this.opts.onReload?.();
       return;
@@ -733,6 +796,11 @@ export class Orchestrator {
           if (event.type === "done" || event.type === "failed" || event.type === "stopped") {
             const issue = event.type === "done" && event.summary.status === "success" ? "reussie" : event.type === "stopped" ? "arretee" : "echouee";
             this.safely(() => this.live(e.command, issue));
+            const cause = this.causeRuns.get(e.command);
+            if (cause && this.suggestionsData) {
+              this.causeRuns.delete(e.command);
+              this.saveSuggestions(setEtat(this.suggestionsData, cause, "faite", new Date(this.now())));
+            }
             if (e.workdir && this.improving?.dir === e.workdir) {
               const ok = event.type === "done" && event.summary.status === "success";
               void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "");
@@ -761,13 +829,17 @@ export class Orchestrator {
           this.announce(SITE_NOT_ADDED);
         } else if (this.state.phase === "confirmation"
           && (this.state.confirms[0]?.id.startsWith("site:") || this.state.confirms[0]?.id.startsWith("sugg:"))) {
-          this.dispatch({ type: "click", id: this.state.confirms[0].id, ok: false });
+          const id = this.state.confirms[0].id;
+          if (id.startsWith("sugg:")) this.dismissSuggestion(id);
+          else this.dispatch({ type: "click", id, ok: false });
         }
         return;
       case "answer": {
         if (e.id.startsWith("sugg:")) {
           const id = e.id.slice(5);
-          if (e.ok) this.acceptSuggestion(id);
+          clearTimeout(this.suggestTimer);
+          if (this.dismissed.delete(e.id)) this.announce({ jp: "了。", fr: "Plus tard." });
+          else if (e.ok) this.acceptSuggestion(id);
           else {
             this.refuseSuggestion(id);
             this.announce({ jp: "了。", fr: "Compris." });

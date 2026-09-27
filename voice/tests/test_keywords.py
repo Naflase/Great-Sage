@@ -66,3 +66,8 @@ def test_learned_variants_wake_the_sage():
 
 def test_too_short_variants_are_ignored():
     assert classify("le chat", variants=["le", " "]).wake is False
+
+
+def test_learned_variants_only_wake_at_the_start():
+    assert classify("il a dit de vansage lance YouTube", variants=["de vansage"]).wake is False
+    assert classify("  De Vansage lance YouTube", variants=["de vansage"]).command == "lance YouTube"
