@@ -44,7 +44,11 @@ export function loadMemory(path: string, now: Date = new Date()): { data: Memory
     // unreadable JSON: handled below
   }
   const aside = `${path}.corrompu-${now.toISOString().replace(/[:.]/g, "-")}`;
-  renameSync(path, aside);
+  try {
+    renameSync(path, aside);
+  } catch { // read-only data folder: start empty, the damaged file is left as it is
+    return { data: structuredClone(EMPTY_MEMORY), warning: `Mémoire illisible ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+  }
   return { data: structuredClone(EMPTY_MEMORY), warning: `Mémoire illisible, mise de côté dans ${basename(aside)}.` };
 }
 

@@ -32,7 +32,11 @@ export function loadGrowth(path: string, now: Date = new Date()): { data: Growth
     // unreadable JSON: handled below
   }
   const aside = `${path}.corrompu-${now.toISOString().replace(/[:.]/g, "-")}`;
-  renameSync(path, aside);
+  try {
+    renameSync(path, aside);
+  } catch { // read-only data folder: start empty, the damaged file is left as it is
+    return { data: structuredClone(EMPTY_GROWTH), warning: `Progression illisible ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+  }
   return { data: structuredClone(EMPTY_GROWTH), warning: `Progression illisible, mise de côté dans ${basename(aside)}.` };
 }
 
