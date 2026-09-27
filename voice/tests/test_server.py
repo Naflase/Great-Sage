@@ -280,3 +280,44 @@ async def test_when_everything_is_already_prepared_the_voice_is_still_warmed_up(
     assert len(speaker2.texts) == 1  # one warm-up synthesis, discarded
     assert len(list((tmp_path / "phrases").glob("*.wav"))) == 1
     ws_server2.close()
+
+
+async def started_world(tmp_path, sage, world):
+    server = VoiceServer(sage, tmp_path, world=world, status=lambda: {"voicevox": True, "rvc": False, "listening": True})
+    ws_server = await server.start("127.0.0.1", 0)
+    return server, ws_server, f"ws://127.0.0.1:{ws_server.sockets[0].getsockname()[1]}"
+
+
+async def test_world_voice_uses_its_own_speaker(tmp_path):
+    sage, world = CountingSpeaker("sage"), CountingSpeaker("world")
+    _, ws_server, url = await started_world(tmp_path, sage, world)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ws.send(json.dumps({"type": "speak", "id": "a", "text": "了。", "voice": "world"}))
+        assert (await recv(ws))["type"] == "spoken"
+        await speak(ws, "b", "告。")
+    assert world.texts == ["了。"] and sage.texts == ["告。"]
+    ws_server.close()
+
+
+async def test_world_voice_falls_back_to_the_sage(tmp_path):
+    sage = CountingSpeaker("sage")
+    _, ws_server, url = await started(tmp_path, speaker=sage)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ws.send(json.dumps({"type": "speak", "id": "a", "text": "了。", "voice": "world"}))
+        assert (await recv(ws))["type"] == "spoken"
+    assert sage.texts == ["了。"]
+    ws_server.close()
+
+
+async def test_prepared_world_phrases_are_kept_apart(tmp_path):
+    sage, world = CountingSpeaker("sage"), CountingSpeaker("world")
+    server, ws_server, url = await started_world(tmp_path, sage, world)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ws.send(json.dumps({"type": "prepare", "texts": ["告。"], "world": ["了。"]}))
+        assert (await recv(ws)) == {"type": "prepared", "count": 2}
+    assert "了。" in world.texts and "告。" in sage.texts and "了。" not in sage.texts
+    assert server._prepared("了。", "world") is not None and server._prepared("了。") is None
+    ws_server.close()

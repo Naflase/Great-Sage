@@ -6,6 +6,7 @@ apply_env_fixes()  # must run before torch / faiss are imported anywhere
 import argparse  # noqa: E402
 import asyncio  # noqa: E402
 import json  # noqa: E402
+from dataclasses import replace  # noqa: E402
 import signal  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
@@ -40,6 +41,10 @@ def main(argv: list[str] | None = None) -> int:
             print("[voice] VOICEVOX indisponible, la voix de secours Kyoko sera utilisée", file=sys.stderr)
         rvc = RvcConverter(Path(settings.rvc_dir), pitch=v.pitch)
         speaker = Speaker(v, client, engine=engine, rvc=rvc)
+        # Voix du Monde (spec 4b §4.1): another VOICEVOX speaker, without the RVC conversion
+        world_voice = replace(v, speaker=settings.world_speaker, use_rvc=False)
+        world = Speaker(world_voice, VoicevoxClient(settings.voicevox_url, world_voice.speaker, world_voice.speed, world_voice.intonation),
+                        engine=engine, rvc=None)
         cache = Path(settings.cache_dir)
         cache.mkdir(parents=True, exist_ok=True)
 
@@ -50,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run(["afplay", str(result.path)], check=False)
             return 0
 
-        server = VoiceServer(speaker, cache)
+        server = VoiceServer(speaker, cache, world=world)
         if not args.no_listen:
             try:
                 debug_dir = Path(args.debug_audio) if args.debug_audio else None

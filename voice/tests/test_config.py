@@ -41,3 +41,11 @@ def test_wake_variants_are_read(tmp_path):
     p.write_text('{"voice_service": {"listen": {"wake_variants": ["de vansage"]}}}', encoding="utf-8")
     assert load_settings(p).listen.wake_variants == ["de vansage"]
     assert load_settings(tmp_path / "absent.json").listen.wake_variants == []
+
+
+def test_world_speaker(tmp_path):
+    p = tmp_path / "settings.json"
+    p.write_text('{"voice_service": {"world_speaker": 8}}')
+    assert load_settings(p).world_speaker == 8
+    p.write_text('{"voice_service": {}}')
+    assert load_settings(p).world_speaker == 14

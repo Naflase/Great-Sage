@@ -32,6 +32,7 @@ class Settings:
     cache_dir: str = str(ROOT / "runtime/cache/speech")
     host: str = "127.0.0.1"
     port: int = 8765
+    world_speaker: int = 14  # Voix du Monde (spec 4b §4.1): another VOICEVOX speaker, no RVC
     voice: VoiceSettings = field(default_factory=VoiceSettings)
     listen: ListenSettings = field(default_factory=ListenSettings)
 

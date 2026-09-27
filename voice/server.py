@@ -23,8 +23,9 @@ class VoiceServer:
     """WebSocket front of the voice service. Protocol: voice/README.md."""
 
     def __init__(self, speaker, cache_dir: Path, listener=None, status: Callable[[], dict] | None = None,
-                 keep: int = 50):
+                 keep: int = 50, world=None):
         self.speaker = speaker
+        self.world = world
         self.cache_dir = cache_dir
         self.keep = keep
         self.listener = listener
@@ -50,14 +51,18 @@ class VoiceServer:
         if self.loop is not None:
             asyncio.run_coroutine_threadsafe(self._broadcast({"type": "heard", **asdict(heard)}), self.loop)
 
-    def _phrase_path(self, text: str) -> Path:
-        signature = getattr(self.speaker, "signature", lambda: "")()
+    def _voice(self, name=None):
+        """The Voix du Monde has its own speaker; without one, the Sage's voice says it."""
+        return self.world if name == "world" and self.world is not None else self.speaker
+
+    def _phrase_path(self, text: str, voice=None) -> Path:
+        signature = getattr(self._voice(voice), "signature", lambda: "")()
         key = hashlib.sha256(f"{signature}\n{text}".encode()).hexdigest()[:24]
         return self.phrases_dir / f"{key}.wav"
 
-    def _prepared(self, text: str) -> dict | None:
+    def _prepared(self, text: str, voice=None) -> dict | None:
         """A phrase prepared in advance with the current voice: spoken at once, no synthesis."""
-        wav = self._phrase_path(text)
+        wav = self._phrase_path(text, voice)
         try:
             meta = json.loads(wav.with_suffix(".json").read_text())
         except (OSError, ValueError):
@@ -65,18 +70,21 @@ class VoiceServer:
         return {"path": str(wav), "duration": meta["duration"], "voice": meta["voice"], "warnings": []} if wav.exists() else None
 
     async def _prepare(self, ws, msg: dict) -> None:
-        texts = list(dict.fromkeys(t.strip() for t in msg.get("texts") or [] if isinstance(t, str) and t.strip()))
+        def clean(key):
+            return list(dict.fromkeys(t.strip() for t in msg.get(key) or [] if isinstance(t, str) and t.strip()))
+        texts = clean("texts")
+        jobs = [(t, None) for t in texts] + [(t, "world") for t in clean("world")]
         self.phrases_dir.mkdir(parents=True, exist_ok=True)
         keep: set[Path] = set()
-        for text in texts:
+        for text, voice in jobs:
             async with self._speak_lock:  # released between phrases: a real request never waits for the whole list
-                wav = self._phrase_path(text)
+                wav = self._phrase_path(text, voice)
                 keep.add(wav)
-                if self._prepared(text):
+                if self._prepared(text, voice):
                     continue
                 tmp = self.phrases_dir / f"tmp-{uuid.uuid4().hex[:8]}.wav"
                 try:
-                    result = await asyncio.to_thread(self.speaker.speak, text, tmp)
+                    result = await asyncio.to_thread(self._voice(voice).speak, text, tmp)
                 except Exception:  # a phrase that cannot be prepared is simply synthesized when needed
                     tmp.unlink(missing_ok=True)
                     continue
@@ -99,11 +107,12 @@ class VoiceServer:
         for old in self.phrases_dir.iterdir():
             if old.with_suffix(".wav") not in keep:
                 old.unlink(missing_ok=True)
-        await self._send(ws, {"type": "prepared", "count": len(texts)})
+        await self._send(ws, {"type": "prepared", "count": len(jobs)})
 
     async def _speak(self, ws, msg: dict) -> None:
         raw_id = msg.get("id")
-        ready = self._prepared(str(msg.get("text", "")).strip())
+        voice = msg.get("voice")
+        ready = self._prepared(str(msg.get("text", "")).strip(), voice)
         if ready:
             await self._send(ws, {"type": "spoken", "id": raw_id, **ready})
             return
@@ -111,7 +120,7 @@ class VoiceServer:
         out = self.cache_dir / f"{_safe_id(raw_id)}-{uuid.uuid4().hex[:8]}.wav"
         async with self._speak_lock:
             try:
-                result = await asyncio.to_thread(self.speaker.speak, str(msg.get("text", "")), out)
+                result = await asyncio.to_thread(self._voice(voice).speak, str(msg.get("text", "")), out)
             except SpeakError as e:
                 await self._send(ws, {"type": "error", "id": raw_id, "message": str(e)})
                 return
