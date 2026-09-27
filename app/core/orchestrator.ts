@@ -17,6 +17,7 @@ import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
+import { MAX_ATTEMPTS, retryPrompt, retryReason } from "./retry.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
@@ -198,6 +199,9 @@ export class Orchestrator {
   private confirmReasons = new Map<string, string>();
   /** Suggested tasks wait for rest when accepted during another task. */
   private pendingRuns: Array<{ command: string; prompt?: string; workdir?: string }> = [];
+  /** The task being attempted (spec réessai §3): what a new attempt needs. */
+  private attempt: { e: Extract<Effect, { type: "startTask" }>; n: number; mode: Mode | null; sessionId: string | null;
+    refused: boolean; acceptAll: boolean; reason: string } | null = null;
   private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string; ready?: boolean } | null = null;
   /** « Publier » only right after a successful merge, and only once. */
   private publishable = false;
@@ -522,12 +526,12 @@ export class Orchestrator {
   }
 
   /** End of a task: journal, first time on the project, then at most one rare remark queued after the others. */
-  private live(command: string, issue: "reussie" | "echouee" | "arretee"): void {
+  private live(command: string, issue: "reussie" | "echouee" | "arretee", attempts = 1): void {
     const j = this.journalData;
     if (!j) return;
     const projet = this.opts.memory?.projectDir ?? null;
     if (projet && !j.entries.some((e) => e.type === "projet" && e.texte === projet)) this.note({ type: "projet", texte: projet });
-    this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}) });
+    this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}), ...(attempts > 1 ? { tentatives: attempts } : {}) });
     const remark = pickRemark(this.journalData!, { now: new Date(this.now()), projet, command, success: issue === "reussie",
       tachesReussies: this.growthData?.compteurs.taches ?? 0 }, this.stage);
     if (!remark) return;
@@ -763,66 +767,104 @@ export class Orchestrator {
     this.dispatch({ type: "speechEnded", id });
   }
 
+  /** Runs one attempt of the current task; the end of the last attempt closes the task. */
+  private launch(prompt: string, context: ConversationContext | undefined, extra?: { mode?: Mode; acceptAll?: boolean }): void {
+    const a = this.attempt!;
+    const e = a.e;
+    const confirmer: Confirmer = (req) => {
+      if (!this.ui.canConfirm && !this.voice.online) return Promise.resolve(false);
+      return new Promise<Answer>((resolve) => this.pending.set(req.id, resolve));
+    };
+    this.task = this.brain.run(prompt, confirmer, (event) => {
+      if (this.attempt !== a) return; // a stopped task's late events
+      if (event.type === "session" && event.sessionId) a.sessionId = event.sessionId;
+      if (event.type === "mode") a.mode = event.mode;
+      if (event.type === "confirm") this.confirmReasons.set(event.id, event.reason);
+      if (event.type === "confirmed" && !event.ok) a.refused = true;
+      if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
+      if (event.type === "done" || event.type === "failed") {
+        const reason = retryReason(event, { attempt: a.n, refused: a.refused, improvement: e.workdir !== undefined, sessionId: a.sessionId });
+        if (reason !== null) {
+          a.reason = reason;
+          this.task = null;
+          for (const resolve of this.pending.values()) resolve(false);
+          this.pending.clear();
+          this.dispatch({ type: "attemptFailed", attempt: a.n + 1, max: MAX_ATTEMPTS });
+          return;
+        }
+      }
+      if (event.type === "done" || event.type === "stopped") {
+        this.conversation = a.sessionId ? { sessionId: a.sessionId, previous: e.command, at: this.now() } : null;
+      } else if (event.type === "failed") {
+        this.conversation = null; // a broken session is not resumed
+      }
+      const g = this.opts.growth;
+      if ((event.type === "done" || event.type === "failed" || event.type === "stopped") && this.growthData && g) {
+        const mode = event.type === "done" ? event.mode : this.state.mode;
+        const success = event.type === "done" && event.summary.status === "success";
+        const data = this.growthData;
+        if (mode) {
+          this.safely(() => this.apply(record(data, { type: "task", mode, success, files: this.taskFiles },
+            g.objectif, new Date().toISOString())));
+        }
+        if (event.type === "done") this.safely(() => this.learn(event.summary));
+      }
+      if (event.type === "done" || event.type === "failed" || event.type === "stopped") {
+        const issue = event.type === "done" && event.summary.status === "success" ? "reussie" : event.type === "stopped" ? "arretee" : "echouee";
+        this.safely(() => this.live(e.command, issue, a.n));
+        const cause = this.causeRuns.get(e.command);
+        if (cause && this.suggestionsData) {
+          this.causeRuns.delete(e.command);
+          this.saveSuggestions(setEtat(this.suggestionsData, cause, "faite", new Date(this.now())));
+        }
+        if (e.workdir && this.improving?.dir === e.workdir) {
+          const ok = event.type === "done" && event.summary.status === "success";
+          void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "");
+        } else {
+          this.safely(() => this.detectAll());
+        }
+        this.task = null;
+        this.attempt = null;
+        for (const resolve of this.pending.values()) resolve(false);
+        this.pending.clear();
+      }
+      this.dispatch({ type: "brain", event });
+    }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
+    this.memoryData && this.opts.memory
+      ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage) }
+      : { ton: toneLine(this.stage) }, e.workdir, extra);
+  }
+
   private run(e: Effect): void {
     switch (e.type) {
       case "startTask": {
-        const confirmer: Confirmer = (req) => {
-          if (!this.ui.canConfirm && !this.voice.online) return Promise.resolve(false);
-          return new Promise<Answer>((resolve) => this.pending.set(req.id, resolve));
-        };
-        this.taskFiles = [];
-        this.taskStartedAt = this.now();
         const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
         const context = c && this.now() - c.at <= CONVERSATION_MS ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
-        let sessionId = context?.sessionId ?? null;
         if (!e.workdir) this.observe(habitOfCommand(e.command));
-        this.task = this.brain.run(e.prompt ?? e.command, confirmer, (event) => {
-          if (event.type === "session" && event.sessionId) sessionId = event.sessionId;
-          if (event.type === "confirm") this.confirmReasons.set(event.id, event.reason);
-          if (event.type === "done" || event.type === "stopped") {
-            this.conversation = sessionId ? { sessionId, previous: e.command, at: this.now() } : null;
-          } else if (event.type === "failed") {
-            this.conversation = null; // a broken session is not resumed
-          }
-          if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
-          const g = this.opts.growth;
-          if ((event.type === "done" || event.type === "failed" || event.type === "stopped") && this.growthData && g) {
-            const mode = event.type === "done" ? event.mode : this.state.mode;
-            const success = event.type === "done" && event.summary.status === "success";
-            const data = this.growthData;
-            if (mode) {
-              this.safely(() => this.apply(record(data, { type: "task", mode, success, files: this.taskFiles },
-                g.objectif, new Date().toISOString())));
-            }
-            if (event.type === "done") this.safely(() => this.learn(event.summary));
-          }
-          if (event.type === "done" || event.type === "failed" || event.type === "stopped") {
-            const issue = event.type === "done" && event.summary.status === "success" ? "reussie" : event.type === "stopped" ? "arretee" : "echouee";
-            this.safely(() => this.live(e.command, issue));
-            const cause = this.causeRuns.get(e.command);
-            if (cause && this.suggestionsData) {
-              this.causeRuns.delete(e.command);
-              this.saveSuggestions(setEtat(this.suggestionsData, cause, "faite", new Date(this.now())));
-            }
-            if (e.workdir && this.improving?.dir === e.workdir) {
-              const ok = event.type === "done" && event.summary.status === "success";
-              void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "");
-            } else {
-              this.safely(() => this.detectAll());
-            }
-            this.task = null;
-            for (const resolve of this.pending.values()) resolve(false);
-            this.pending.clear();
-          }
-          this.dispatch({ type: "brain", event });
-        }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
-        this.memoryData && this.opts.memory
-          ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage) }
-          : { ton: toneLine(this.stage) }, e.workdir);
+        this.taskFiles = [];
+        this.taskStartedAt = this.now();
+        this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "" };
+        this.launch(e.prompt ?? e.command, context);
+        return;
+      }
+      case "retryTask": {
+        const a = this.attempt;
+        if (!a || !a.sessionId) return;
+        a.n = e.attempt;
+        a.refused = false;
+        this.launch(retryPrompt(a.reason, a.n), { sessionId: a.sessionId, previous: a.e.command },
+          { mode: a.mode ?? undefined, acceptAll: a.acceptAll });
         return;
       }
       case "stopTask":
+        if (!this.task && this.attempt && this.state.retry) { // Escape / « stop » between two attempts
+          const a = this.attempt;
+          this.attempt = null;
+          this.safely(() => this.live(a.e.command, "arretee", a.n)); // a.n = the attempt that failed; the next one never ran
+          this.dispatch({ type: "brain", event: { type: "stopped" } });
+          return;
+        }
         if (this.task) {
           this.task.stop();
         } else if (this.narration) { // Escape / "stop" while narrating
@@ -862,6 +904,7 @@ export class Orchestrator {
           return;
         }
         const resolve = this.pending.get(e.id);
+        if (resolve && e.all && this.attempt) this.attempt.acceptAll = true;
         this.pending.delete(e.id);
         const reason = this.confirmReasons.get(e.id);
         this.confirmReasons.delete(e.id);

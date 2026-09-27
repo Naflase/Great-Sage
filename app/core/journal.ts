@@ -11,6 +11,8 @@ export interface JournalEntry {
   texte: string;
   projet?: string;
   issue?: "reussie" | "echouee" | "arretee";
+  /** attempts of the task, when it took more than one (spec réessai §3) */
+  tentatives?: number;
 }
 
 /** When the last remark was made, and which types were already used today. */

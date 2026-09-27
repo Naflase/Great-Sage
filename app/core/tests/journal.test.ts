@@ -82,3 +82,14 @@ describe("forgetting in the journal", () => {
     expect(forgetInJournal(j, "tout").entries.map((e) => e.texte)).toEqual(["(oublié)", "(oublié)"]);
   });
 });
+
+describe("attempts", () => {
+  it("keeps the number of attempts of a task", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "j-")), "journal.json");
+    writeFileSync(f, JSON.stringify({ version: 1, entries: [{ date: new Date().toISOString(), type: "tache", texte: "x", issue: "reussie", tentatives: 2 },
+      { date: new Date().toISOString(), type: "tache", texte: "y", tentatives: "trois" }], remarques: {} }));
+    const d = loadJournal(f).data;
+    expect(d.entries[0].tentatives).toBe(2);
+    expect(d.entries[1]).not.toHaveProperty("tentatives");
+  });
+});

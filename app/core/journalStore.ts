@@ -12,7 +12,8 @@ function coerce(raw: unknown): JournalData | null {
     .filter((e): e is JournalEntry => isObject(e) && validDate(e.date) && ENTRY_TYPES.includes(e.type as never) && typeof e.texte === "string")
     .map((e) => ({ date: e.date, type: e.type, texte: e.texte,
       ...(typeof e.projet === "string" ? { projet: e.projet } : {}),
-      ...(e.issue === "reussie" || e.issue === "echouee" || e.issue === "arretee" ? { issue: e.issue } : {}) }))
+      ...(e.issue === "reussie" || e.issue === "echouee" || e.issue === "arretee" ? { issue: e.issue } : {}),
+      ...(Number.isInteger(e.tentatives) && (e.tentatives as number) > 1 ? { tentatives: e.tentatives as number } : {}) }))
     .slice(-2000);
   const r = isObject(raw.remarques) ? raw.remarques : {};
   const remarques = {

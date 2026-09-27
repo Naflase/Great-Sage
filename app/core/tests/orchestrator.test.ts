@@ -8,7 +8,8 @@ import type { Heard, View } from "../types.js";
 import type { HeardLogEntry } from "../voiceLog.js";
 import type { MemoryContext } from "../../brain/prompt.js";
 import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
-import { EMPTY_JOURNAL, type JournalData } from "../journal.js";
+import { EMPTY_JOURNAL, type JournalData, type JournalEntry } from "../journal.js";
+import type { Mode } from "../../brain/policy.js";
 import { EMPTY_SUGGESTIONS, type Suggestion, type SuggestionsData } from "../suggestions.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -33,10 +34,11 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms) => plays.push({ id, path, ms }) };
   const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false,
     preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined,
-    memory: undefined as MemoryContext | undefined, workdir: undefined as string | undefined };
+    memory: undefined as MemoryContext | undefined, workdir: undefined as string | undefined,
+    extra: undefined as { mode?: Mode; acceptAll?: boolean } | undefined, runs: 0 };
   const brain: BrainPort = {
-    run: (command, confirmer, onEvent, preferences, context, memory, workdir) => {
-      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir });
+    run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
+      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir, extra, stopped: false, runs: task.runs + 1 });
       return { stop: () => { task.stopped = true; } };
     },
   };
@@ -1042,5 +1044,122 @@ describe("suggestions", () => {
     const t = withSuggestions({ seed: { items: [{ ...item("k6", { type: "code", source: "backlog", ligne: "x" }), etat: "acceptee" as const },
       { ...item("c4", { type: "cause", commande: "x" }, "projet"), etat: "acceptee" as const }] } });
     expect(t.orch.suggestionsSnapshot().map((s) => s.etat)).toEqual(["echouee", "echouee"]);
+  });
+});
+
+describe("retry", () => {
+  const FAIL = { status: "failure" as const, jp: "告。失敗しました。", fr: "Le build casse encore.", chips: [] };
+  const OK = { status: "success" as const, jp: "告。成功しました。", fr: "Build réparé.", chips: [] };
+  const begin = (t: ReturnType<typeof setup>) => {
+    t.hear({ wake: true, command: "répare le build" });
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-9" });
+    t.task.emit({ type: "mode", mode: "execution" });
+  };
+  const failAttempt = async (t: ReturnType<typeof setup>) => {
+    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id); // « 失敗。再度実行します。» ends
+    await tick();
+  };
+
+  it("a failure resumes the same session asking to fix the cause, in the same mode", async () => {
+    const t = setup();
+    begin(t);
+    await failAttempt(t);
+    expect(t.task.runs).toBe(2);
+    expect(t.task.command).toBe("La tentative précédente a échoué : Le build casse encore. Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative 2/3.");
+    expect(t.task.context).toEqual({ sessionId: "sess-9", previous: "répare le build" });
+    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: false });
+    expect(t.spoken).toContain("失敗。再度実行します。");
+  });
+
+  it("success on the second attempt is reported as such, and counted once", async () => {
+    const entries: JournalEntry[] = [];
+    const t = setup({ journal: { load: () => EMPTY_JOURNAL, save: (j) => { entries.splice(0, entries.length, ...j.entries); }, warning: null } });
+    begin(t);
+    await failAttempt(t);
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-9" });
+    t.task.emit({ type: "done", mode: "execution", summary: OK, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Réussi à la 2ᵉ tentative. Build réparé.");
+    const taches = entries.filter((e) => e.type === "tache");
+    expect(taches).toHaveLength(1);
+    expect(taches[0]).toMatchObject({ issue: "reussie", tentatives: 2 });
+  });
+
+  it("stops after 3 attempts with the final failure", async () => {
+    const t = setup();
+    begin(t);
+    await failAttempt(t);
+    await failAttempt(t);
+    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.task.runs).toBe(3);
+    expect(t.orch.phase).toBe("annonce");
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("(après 3 tentatives)");
+  });
+
+  it("no retry after a refused or unanswered confirmation", async () => {
+    const t = setup();
+    begin(t);
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
+    t.task.emit({ type: "confirmed", id: "c1", ok: false }); // timed out
+    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.task.runs).toBe(1);
+    expect(t.orch.phase).toBe("annonce");
+  });
+
+  it("Escape while the failure is announced stops everything: no new attempt", async () => {
+    const t = setup();
+    begin(t);
+    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
+    await tick();
+    const retryLineId = t.plays.at(-1)!.id;
+    t.orch.dispatch({ type: "escape" });
+    await tick();
+    t.orch.speechDone(retryLineId);
+    await tick();
+    expect(t.task.runs).toBe(1);
+    expect(t.views.at(-1)?.subtitle?.fr).toBe("Arrêté. Aucune action effectuée.");
+  });
+
+  it("with the voice offline, the subtitle timer still starts the new attempt", async () => {
+    const t = setup({ online: false });
+    begin(t);
+    await failAttempt(t);
+    expect(t.task.runs).toBe(2);
+  });
+
+  it("a retry ending on a non-retryable failure is final", async () => {
+    const t = setup();
+    begin(t);
+    await failAttempt(t);
+    t.task.emit({ type: "failed", reason: "Erreur : réseau", retryable: false });
+    await tick();
+    expect(t.task.runs).toBe(2);
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Erreur : réseau (après 2 tentatives)");
+  });
+
+  it("« tout accepter » carries over to the new attempt", async () => {
+    const t = setup();
+    begin(t);
+    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" }, new AbortController().signal);
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier", auto: true });
+    t.orch.dispatch({ type: "click", id: "c1", ok: true, all: true });
+    await answer;
+    t.task.emit({ type: "confirmed", id: "c1", ok: true });
+    await failAttempt(t);
+    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: true });
+  });
+
+  it("an improvement of the Sage's own code is never retried", async () => {
+    const t = setup();
+    t.orch.dispatch({ type: "run", command: "Amélioration : x", prompt: "p", workdir: "/copies/k1" });
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-1" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.task.runs).toBe(1);
   });
 });
