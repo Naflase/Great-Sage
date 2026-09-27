@@ -105,3 +105,8 @@ const VOICE_NAMES: Record<number, string> = { 30: "No.7", 14: "冥鳴ひまり",
 
 /** VOICEVOX voices require crediting "VOICEVOX:<name>". */
 export const voiceCredit = (speaker: number) => `VOICEVOX:${VOICE_NAMES[speaker] ?? `speaker ${speaker}`}`;
+
+/** « Réduire les animations »: the app setting, or macOS's own (Accessibilité ▸ Affichage). */
+export function effectiveAnimations(setting: "complet" | "reduit", osReduced: boolean): "complet" | "reduit" {
+  return setting === "reduit" || osReduced ? "reduit" : "complet";
+}

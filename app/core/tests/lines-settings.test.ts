@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, rootFrom } from "../../brain/settings.js";
-import { APP_DEFAULTS, addWakeVariant, loadAppSettings, readListen, saveConfirmation, setSilenceMs, voiceCredit } from "../appSettings.js";
+import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, setSilenceMs, voiceCredit } from "../appSettings.js";
 import { REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "app-"));
@@ -150,5 +150,13 @@ describe("safe writing of the confirmation mode", () => {
     mkdirSync(`${p}.tmp`); // the temporary file cannot be created
     expect(() => saveConfirmation("auto", p)).toThrow();
     expect(readFileSync(p, "utf8")).toBe(before);
+  });
+});
+
+describe("reduced animations", () => {
+  it("the app setting or the macOS setting reduces them", () => {
+    expect(effectiveAnimations("complet", false)).toBe("complet");
+    expect(effectiveAnimations("reduit", false)).toBe("reduit");
+    expect(effectiveAnimations("complet", true)).toBe("reduit");
   });
 });

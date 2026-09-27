@@ -1,10 +1,10 @@
-import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
+import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { loadAppSettings, saveConfirmation, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveConfirmation, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
   type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
@@ -352,7 +352,8 @@ async function main(): Promise<void> {
   const improve = makeImprover({ repo: ROOT, base: join(app.getPath("userData"), "ameliorations") });
   if (!FAKE) await improve.cleanupAll().catch((e) => log(`[amelioration] nettoyage impossible : ${e}\n`)); // copies left by a crash or a quit
   const orch = new Orchestrator(voice, ui, brain, {
-    listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts, animations: settings.animations,
+    listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
+    animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
     growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, onMemoryChanged: () => sendMemory(),
