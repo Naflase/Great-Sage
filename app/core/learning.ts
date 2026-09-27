@@ -34,7 +34,11 @@ export const looksLikePermission = (t: string) => PERMISSION.some((r) => r.test(
 const words = (t: string) => new Set(fold(t).replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter((w) => w.length >= 3));
 
 /** Near-duplicate: at least 70 % of the shorter text's significant words are shared. */
+/** « ne … pas / plus / jamais », « sans », « aucun » turn a fact into its opposite. */
+const negated = (t: string) => /(^|[^\p{L}])(ne|n|pas|plus|jamais|aucun|aucune|sans|non)([^\p{L}]|$)/u.test(fold(t).replace(/[’']/g, " "));
+
 export function similar(a: string, b: string): boolean {
+  if (negated(a) !== negated(b)) return false; // « n'utilise plus pnpm » is the opposite of « utilise pnpm »
   const A = words(a), B = words(b);
   if (!A.size || !B.size) return fold(a).trim() === fold(b).trim();
   let shared = 0;

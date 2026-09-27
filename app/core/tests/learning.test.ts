@@ -70,3 +70,11 @@ describe("filterLearned", () => {
     expect(r.lecon!.length).toBeLessThanOrEqual(LIMITS.lecon);
   });
 });
+
+describe("negations", () => {
+  it("« n'utilise plus pnpm » is not a duplicate of « utilise pnpm »", () => {
+    expect(similar("utilise pnpm", "n'utilise plus pnpm")).toBe(false);
+    expect(similar("tu aimes les tests", "tu n'aimes pas les tests")).toBe(false);
+    expect(similar("n'utilise plus pnpm", "N’utilise plus pnpm.")).toBe(true);
+  });
+});
