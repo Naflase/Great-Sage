@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, clip, filterLearned, looksLikePermission, looksSecret, similar } from "../learning.js";
+import { LIMITS, clip, filterLearned, looksLikePermission, looksSecret, negated, similar } from "../learning.js";
 
 const none = { faits: [], lecons: [] };
 
@@ -76,5 +76,14 @@ describe("negations", () => {
     expect(similar("utilise pnpm", "n'utilise plus pnpm")).toBe(false);
     expect(similar("tu aimes les tests", "tu n'aimes pas les tests")).toBe(false);
     expect(similar("n'utilise plus pnpm", "N’utilise plus pnpm.")).toBe(true);
+  });
+});
+
+describe("negation detection", () => {
+  it("counts real negations only", () => {
+    for (const t of ["n'utilise plus pnpm", "N’utilise plus pnpm", "ne jamais pousser sur main", "pas de tabulations", "tu ne veux aucun emoji", "sans point-virgule"]) {
+      expect(negated(t), t).toBe(true);
+    }
+    for (const t of ["préfère des réponses plus concises", "utilise n8n", "police sans-serif", "tu aimes Rust"]) expect(negated(t), t).toBe(false);
   });
 });

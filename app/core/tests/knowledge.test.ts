@@ -113,3 +113,28 @@ describe("memory window", () => {
     expect(all.growth.points).toBe(growth.points); // knowledge earned stays
   });
 });
+
+describe("contradictions", () => {
+  const NOW = "2026-09-28T10:00:00.000Z";
+  const raw = (faits: string[]) => ({ faits, projet: null, lecon: null });
+  const withFacts = (prefs: GrowthData["preferences"]): GrowthData => ({ ...EMPTY_GROWTH, preferences: prefs });
+
+  it("a fact noticed as the opposite of an older noticed fact replaces it", () => {
+    const g = withFacts([{ texte: "utilise pnpm", date: "d", origine: "auto" }]);
+    const r = learnFrom(EMPTY_MEMORY, g, raw(["n'utilise plus pnpm"]), "/p", 100_000, NOW);
+    expect(r.gain.data.preferences.map((p) => p.texte)).toEqual(["n'utilise plus pnpm"]);
+  });
+
+  it("what the user dictated wins over an opposite fact Claude noticed", () => {
+    const g = withFacts([{ texte: "utilise pnpm", date: "d" }]);
+    const r = learnFrom(EMPTY_MEMORY, g, raw(["n'utilise plus pnpm"]), "/p", 100_000, NOW);
+    expect(r.gain.data.preferences.map((p) => p.texte)).toEqual(["utilise pnpm"]);
+  });
+
+  it("« oublie que je n'utilise plus pnpm » forgets that fact, not its opposite", () => {
+    const g = withFacts([{ texte: "utilise pnpm", date: "d" }, { texte: "n'utilise plus pnpm", date: "d2" }]);
+    const r = forgetClosest(EMPTY_MEMORY, g, "je n'utilise plus pnpm");
+    expect(r.removed).toBe("n'utilise plus pnpm");
+    expect(r.growth.preferences.map((p) => p.texte)).toEqual(["utilise pnpm"]);
+  });
+});

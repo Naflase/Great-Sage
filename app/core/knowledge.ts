@@ -2,7 +2,7 @@ import type { MemoryContext } from "../brain/prompt.js";
 import type { Learned } from "../brain/events.js";
 import { type Gain, type GrowthData, learnAuto, reward } from "./growth.js";
 import { habitsView } from "./habits.js";
-import { filterLearned } from "./learning.js";
+import { filterLearned, negated, opposite } from "./learning.js";
 import { EMPTY_MEMORY, type MemoryData } from "./memoryStore.js";
 
 export const MAX_FAITS = 100;
@@ -37,6 +37,11 @@ export function learnFrom(mem: MemoryData, growth: GrowthData, raw: Learned, pro
   let gain: Gain = { data: growth, unlocked: [] };
   const faits: string[] = [];
   for (const fact of f.faits) {
+    const against = gain.data.preferences.filter((p) => opposite(p.texte, fact));
+    if (against.some((p) => p.origine !== "auto")) continue; // what the user dictated wins over what Claude noticed
+    if (against.length) { // a noticed fact that changed: the newer one replaces the older
+      gain = { ...gain, data: { ...gain.data, preferences: gain.data.preferences.filter((p) => !against.includes(p)) } };
+    }
     const r = learnAuto(gain.data, fact, objectif, now);
     if (r.added) { faits.push(r.data.preferences.at(-1)!.texte); gain = merge(gain, r); } // as stored (final period removed)
   }
@@ -96,6 +101,7 @@ export function forgetClosest(mem: MemoryData, growth: GrowthData, texte: string
   };
   let best: { kind: "fait" | "lecon"; index: number; score: number } | null = null;
   growth.preferences.forEach((p, index) => {
+    if (negated(p.texte) !== negated(texte)) return; // « oublie que je n'utilise plus pnpm » never removes « utilise pnpm »
     const s = score(p.texte);
     if (s >= 0.5 && (!best || s > best.score)) best = { kind: "fait", index, score: s };
   });

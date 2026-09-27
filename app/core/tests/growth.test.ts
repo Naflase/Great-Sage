@@ -162,3 +162,12 @@ describe("learning by itself", () => {
     expect(reward(EMPTY_GROWTH, "leçon", 20, 100_000, "x").data.points).toBe(20);
   });
 });
+
+describe("« retiens que » and contradictions", () => {
+  it("dictating the opposite of a fact replaces it", () => {
+    const d = { ...EMPTY_GROWTH, preferences: [{ texte: "j'utilise pnpm", date: NOW }] };
+    const r = learn(d, "je n'utilise plus pnpm", 100_000, NOW);
+    expect(r.added).toBe(true);
+    expect(r.data.preferences.map((p) => p.texte)).toEqual(["je n'utilise plus pnpm"]);
+  });
+});

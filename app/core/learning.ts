@@ -33,18 +33,29 @@ export const looksLikePermission = (t: string) => PERMISSION.some((r) => r.test(
 
 const words = (t: string) => new Set(fold(t).replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter((w) => w.length >= 3));
 
-/** Near-duplicate: at least 70 % of the shorter text's significant words are shared. */
-/** « ne … pas / plus / jamais », « sans », « aucun » turn a fact into its opposite. */
-const negated = (t: string) => /(^|[^\p{L}])(ne|n|pas|plus|jamais|aucun|aucune|sans|non)([^\p{L}]|$)/u.test(fold(t).replace(/[’']/g, " "));
+/**
+ * « ne … pas / plus / jamais / rien / aucun », « pas », « jamais », « aucun », « sans » turn a fact into its opposite.
+ * « plus » alone means "more" (« réponses plus concises »), « n8n » or « sans-serif » are not negations.
+ */
+const NEGATION = /(^|[^\p{L}])(?:ne?\s+\S+(?:\s+\S+)?\s+(?:pas|plus|jamais|rien|aucune?)|pas|jamais|aucune?|sans)(?=[^\p{L}-]|$)/u;
+export const negated = (t: string) => NEGATION.test(fold(t).replace(/[’']/g, " ").replace(/\s+/g, " "));
 
-export function similar(a: string, b: string): boolean {
-  if (negated(a) !== negated(b)) return false; // « n'utilise plus pnpm » is the opposite of « utilise pnpm »
-  const A = words(a), B = words(b);
+const NEG_WORDS = new Set(["pas", "plus", "jamais", "rien", "aucun", "aucune", "sans"]);
+
+/** Same subject whatever the polarity: at least 70 % of the shorter text's significant words are shared. */
+export function sameTopic(a: string, b: string): boolean {
+  const A = new Set([...words(a)].filter((w) => !NEG_WORDS.has(w))), B = new Set([...words(b)].filter((w) => !NEG_WORDS.has(w)));
   if (!A.size || !B.size) return fold(a).trim() === fold(b).trim();
   let shared = 0;
   for (const w of A) if (B.has(w)) shared++;
   return shared / Math.min(A.size, B.size) >= 0.7;
 }
+
+/** Near-duplicate: same subject and same polarity (« n'utilise plus pnpm » is the opposite of « utilise pnpm »). */
+export const similar = (a: string, b: string): boolean => negated(a) === negated(b) && sameTopic(a, b);
+
+/** The same subject said the other way round: the newer one replaces the older. */
+export const opposite = (a: string, b: string): boolean => negated(a) !== negated(b) && sameTopic(a, b);
 
 export function clip(t: string, max: number): string {
   const s = t.replace(/\s+/g, " ").trim();

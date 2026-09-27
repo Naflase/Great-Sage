@@ -1,4 +1,5 @@
 import type { Mode } from "../brain/policy.js";
+import { opposite } from "./learning.js";
 
 export interface JournalEntry {
   date: string;
@@ -113,7 +114,8 @@ const key = (t: string) =>
 export function learn(d: GrowthData, texte: string, objectif: number, now: string): Gain & { added: boolean } {
   const t = texte.trim().replace(/[.!]+$/, "");
   if (!t || d.preferences.some((p) => key(p.texte) === key(t))) return { ...nothing(d), added: false };
-  const data = add({ ...d, preferences: [...d.preferences, { texte: t, date: now }] }, "préférence", POINTS.preference, now);
+  const kept = d.preferences.filter((p) => !opposite(p.texte, t)); // dictating the opposite replaces the older fact
+  const data = add({ ...d, preferences: [...kept, { texte: t, date: now }] }, "préférence", POINTS.preference, now);
   return { ...settle(data, objectif, now), added: true };
 }
 
