@@ -865,13 +865,16 @@ export class Orchestrator {
   /** End of a task (its last attempt, or a stop between attempts): conversation, growth, journal, suggestions. */
   private finishTask(a: NonNullable<Orchestrator["attempt"]>, event: TaskOutcome): void {
     const e = a.e;
-    if (event.type === "done" || event.type === "stopped") {
+    const mine = e.workdir === undefined; // an improvement of the Sage's own code is not one of the user's tasks
+    if (!mine) {
+      // no conversation to continue, no points, no journal entry: only its own result
+    } else if (event.type === "done" || event.type === "stopped") {
       this.conversation = a.sessionId ? { sessionId: a.sessionId, previous: e.command, at: this.now() } : null;
     } else {
       this.conversation = null; // a broken session is not resumed
     }
     const g = this.opts.growth;
-    if (this.growthData && g) {
+    if (mine && this.growthData && g) {
       const mode = event.type === "done" ? event.mode : a.mode ?? this.state.mode;
       const success = event.type === "done" && event.summary.status === "success";
       const data = this.growthData;
@@ -882,7 +885,7 @@ export class Orchestrator {
       if (event.type === "done") this.safely(() => this.learn(event.summary));
     }
     const issue = event.type === "done" && event.summary.status === "success" ? "reussie" : event.type === "stopped" ? "arretee" : "echouee";
-    this.safely(() => this.live(e.command, issue, a.n));
+    if (mine) this.safely(() => this.live(e.command, issue, a.n));
     const cause = this.causeRuns.get(e.command);
     if (cause && this.suggestionsData) {
       this.causeRuns.delete(e.command);
@@ -1025,12 +1028,13 @@ export class Orchestrator {
         this.pending.delete(e.id);
         const reason = this.confirmReasons.get(e.id);
         this.confirmReasons.delete(e.id);
-        if (resolve && this.suggestionsData && reason === "modification de fichier") {
+        const mine = this.attempt?.e.workdir === undefined; // an improvement's confirmations are not the user's habits
+        if (resolve && mine && this.suggestionsData && reason === "modification de fichier") {
           this.saveSuggestions(observe(this.suggestionsData, { confirmation: e.ok }, new Date(this.now())));
         }
         const g = this.opts.growth;
         const data = this.growthData;
-        if (resolve && data && g) {
+        if (resolve && mine && data && g) {
           this.safely(() => this.apply(record(data, { type: "confirmation" }, g.objectif, new Date().toISOString())));
         }
         resolve?.(e.all ? "all" : e.ok);

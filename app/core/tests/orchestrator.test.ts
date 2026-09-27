@@ -1374,4 +1374,22 @@ describe("priorité moyenne", () => {
     t.hear({ wake: true, command: "et ensuite ?" });
     expect(t.task.context).toBeUndefined();
   });
+
+  it("an improvement of the Sage's own code does not count as the user's task", async () => {
+    const entries: JournalEntry[] = [];
+    const data = { ...EMPTY_GROWTH };
+    const saved: Array<typeof EMPTY_GROWTH> = [];
+    const t = setup({ journal: { load: () => EMPTY_JOURNAL, save: (j) => { entries.splice(0, entries.length, ...j.entries); }, warning: null },
+      growth: { objectif: 100_000, warning: null, load: () => data, save: (d: typeof EMPTY_GROWTH) => { saved.push(d); }, findApp: () => null, lookupSite: async () => null } as never });
+    t.orch.dispatch({ type: "run", command: "Amélioration : x", prompt: "p", workdir: "/copies/k1" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" }, new AbortController().signal);
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
+    t.orch.dispatch({ type: "click", id: "c1", ok: true });
+    await answer;
+    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    expect(saved).toEqual([]); // no points, no confirmation counted
+    expect(entries.filter((e) => e.type === "tache")).toEqual([]);
+  });
 });
