@@ -1,0 +1,93 @@
+/** What the Sage proposes (spec 3c): nothing is applied without « oui ». */
+export type Famille = "reglage" | "projet" | "code";
+export type Etat = "nouvelle" | "acceptee" | "refusee" | "faite" | "echouee";
+export type Action =
+  | { type: "variante"; texte: string }
+  | { type: "silence"; ms: number }
+  | { type: "confirmation" }
+  | { type: "cause"; commande: string }
+  | { type: "code"; source: "backlog" | "log"; ligne: string };
+
+export interface Suggestion {
+  id: string;
+  cle: string;
+  famille: Famille;
+  titre: string;
+  detail: string;
+  etat: Etat;
+  date: string;
+  maj: string;
+  /** When it was proposed by voice (at most once). */
+  proposee?: string;
+  action: Action;
+}
+
+export interface Observations {
+  variantes: Record<string, string[]>;
+  coupures: string[];
+  confirmations: Array<{ date: string; ok: boolean }>;
+}
+
+export interface SuggestionsData {
+  version: 1;
+  items: Suggestion[];
+  observations: Observations;
+  voix: { derniere: string | null; derniereCode: string | null };
+}
+
+export const EMPTY_SUGGESTIONS: SuggestionsData = {
+  version: 1, items: [], observations: { variantes: {}, coupures: [], confirmations: [] }, voix: { derniere: null, derniereCode: null },
+};
+export const MAX_SUGGESTIONS = 100;
+export const REFUSAL_DAYS = 30;
+const DAY = 24 * 60 * 60 * 1000;
+const KEEP_DAYS = 14;
+
+const age = (iso: string | null | undefined, now: Date) => (iso ? now.getTime() - new Date(iso).getTime() : Infinity);
+
+export function addSuggestion(d: SuggestionsData, s: Omit<Suggestion, "id" | "etat" | "date" | "maj">, now: Date): SuggestionsData {
+  const same = d.items.filter((x) => x.cle === s.cle);
+  const blocked = same.some((x) => x.etat === "nouvelle" || x.etat === "acceptee" || x.etat === "faite"
+    || (x.etat === "refusee" && age(x.maj, now) < REFUSAL_DAYS * DAY));
+  if (blocked) return d;
+  const iso = now.toISOString();
+  const item: Suggestion = { ...s, id: `${now.getTime().toString(36)}-${d.items.length}`, etat: "nouvelle", date: iso, maj: iso };
+  let items = [...d.items, item];
+  while (items.length > MAX_SUGGESTIONS) {
+    const i = items.findIndex((x) => x.etat !== "nouvelle" && x.etat !== "acceptee");
+    items.splice(i >= 0 ? i : 0, 1);
+  }
+  return { ...d, items };
+}
+
+export function setEtat(d: SuggestionsData, id: string, etat: Etat, now: Date): SuggestionsData {
+  return { ...d, items: d.items.map((x) => (x.id === id ? { ...x, etat, maj: now.toISOString() } : x)) };
+}
+
+/** Voice: at most one a day, one a week for the "code" family; each suggestion is proposed once. */
+export function nextToPropose(d: SuggestionsData, now: Date): Suggestion | null {
+  if (age(d.voix.derniere, now) < DAY) return null;
+  const codeOk = age(d.voix.derniereCode, now) >= 7 * DAY;
+  return d.items.find((x) => x.etat === "nouvelle" && !x.proposee && (x.famille !== "code" || codeOk)) ?? null;
+}
+
+export function markProposed(d: SuggestionsData, id: string, now: Date): SuggestionsData {
+  const iso = now.toISOString();
+  const code = d.items.find((x) => x.id === id)?.famille === "code";
+  return {
+    ...d, items: d.items.map((x) => (x.id === id ? { ...x, proposee: iso } : x)),
+    voix: { derniere: iso, derniereCode: code ? iso : d.voix.derniereCode },
+  };
+}
+
+export function observe(d: SuggestionsData, o: { variante?: string; coupure?: true; confirmation?: boolean }, now: Date): SuggestionsData {
+  const keep = (dates: string[]) => dates.filter((x) => age(x, now) <= KEEP_DAYS * DAY);
+  const iso = now.toISOString();
+  const variantes = Object.fromEntries(Object.entries(d.observations.variantes)
+    .map(([k, v]) => [k, keep(v)] as const).filter(([, v]) => v.length));
+  if (o.variante) variantes[o.variante] = [...(variantes[o.variante] ?? []), iso];
+  const coupures = [...keep(d.observations.coupures), ...(o.coupure ? [iso] : [])];
+  const confirmations = [...d.observations.confirmations.filter((c) => age(c.date, now) <= KEEP_DAYS * DAY),
+    ...(o.confirmation === undefined ? [] : [{ date: iso, ok: o.confirmation }])];
+  return { ...d, observations: { variantes, coupures, confirmations } };
+}
