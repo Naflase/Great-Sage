@@ -483,8 +483,10 @@ export class Orchestrator {
 
   private apply(gain: Gain): void {
     if (gain.data === this.growthData) return; // nothing earned: no rewrite of the file
+    const facts = gain.data.preferences !== this.growthData?.preferences;
     this.growthData = gain.data;
     this.save(gain.data);
+    if (facts) this.opts.onMemoryChanged?.(); // the Mémoire window lists the facts
     for (const u of gain.unlocked) this.announcements.push({ line: skillLine(u.nom), celebration: { kind: "skill", nom: u.nom } });
     for (const u of gain.unlocked) this.note({ type: "competence", texte: u.nom });
   }

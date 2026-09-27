@@ -1348,3 +1348,15 @@ describe("late speech", () => {
     expect(t.task.command).toBe("analyse"); // not blocked by an orphan task
   });
 });
+
+describe("priorité moyenne", () => {
+  it("the Mémoire window is refreshed after « retiens que »", async () => {
+    let changed = 0;
+    const g = { data: { ...EMPTY_GROWTH }, objectif: 100_000, warning: null as string | null,
+      load() { return this.data; }, save(d: typeof EMPTY_GROWTH) { this.data = d; }, findApp: () => null, lookupSite: async () => null as string | null };
+    const t = setup({ growth: g, onMemoryChanged: () => { changed++; } });
+    t.hear({ wake: true, command: "retiens que je travaille en TypeScript" });
+    await tick();
+    expect(changed).toBeGreaterThan(0);
+  });
+});
