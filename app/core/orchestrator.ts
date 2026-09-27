@@ -590,6 +590,8 @@ export class Orchestrator {
 
   forgetMemoryItem(kind: MemoryKind, id: string): void {
     if (!this.memoryData || !this.growthData) return;
+    // values come from a window: anything unexpected changes nothing
+    if (!["fait", "projet", "lecon", "habitude"].includes(kind) || typeof id !== "string" || !id) return;
     const r = forgetItem(this.memoryData, this.growthData, kind, id);
     if (r.memory !== this.memoryData || r.growth !== this.growthData) {
       const kinds = { fait: "un fait", projet: "un projet", lecon: "une leçon", habitude: "une habitude" };

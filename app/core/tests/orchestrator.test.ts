@@ -670,6 +670,14 @@ describe("learned memory", () => {
     expect(t.growthStore.data.preferences.map((p) => p.texte)).toEqual(["tu aimes Rust"]);
   });
 
+  it("an unexpected value from the memory window changes nothing and never throws", () => {
+    const t = withMemory({ lecons: [{ texte: "L", projet: null, date: "d" }] });
+    const before = t.memStore.data;
+    expect(() => t.orch.forgetMemoryItem("autre" as never, "L")).not.toThrow();
+    expect(() => t.orch.forgetMemoryItem("projet", "__proto__")).not.toThrow();
+    expect(t.memStore.data.lecons).toEqual(before.lecons);
+  });
+
   it("a malformed learning section changes nothing", async () => {
     const t = withMemory();
     t.hear({ wake: true, command: "analyse" });

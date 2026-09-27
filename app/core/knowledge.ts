@@ -149,7 +149,7 @@ export function forgetItem(mem: MemoryData, growth: GrowthData, kind: MemoryKind
       return { memory: mem, growth: growth.preferences.some((p) => p.texte === id)
         ? { ...growth, preferences: growth.preferences.filter((p) => p.texte !== id) } : growth };
     case "projet": {
-      if (!(id in mem.projets)) return { memory: mem, growth };
+      if (!Object.hasOwn(mem.projets, id)) return { memory: mem, growth };
       const projets = { ...mem.projets };
       delete projets[id];
       return { memory: { ...mem, projets }, growth };
@@ -157,7 +157,7 @@ export function forgetItem(mem: MemoryData, growth: GrowthData, kind: MemoryKind
     case "lecon":
       return { memory: mem.lecons.some((l) => l.texte === id) ? { ...mem, lecons: mem.lecons.filter((l) => l.texte !== id) } : mem, growth };
     case "habitude": {
-      if (!(id in mem.habitudes)) return { memory: mem, growth };
+      if (!Object.hasOwn(mem.habitudes, id)) return { memory: mem, growth };
       const habitudes = { ...mem.habitudes };
       delete habitudes[id];
       return { memory: { ...mem, habitudes }, growth };
