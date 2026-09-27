@@ -505,7 +505,8 @@ button { pointer-events: auto; }
 #herald .dm { left: 50%; top: 50%; width: min(9vw, 15vh); aspect-ratio: 1; translate: -50% -50%; rotate: 45deg; border: 2px solid var(--e);
   background: color-mix(in srgb, var(--e) 18%, transparent); box-shadow: 0 0 18px var(--e); opacity: 0; }
 #herald .dm i { position: absolute; inset: 18%; border: 1px solid var(--e); }
-#herald .t { left: 50%; bottom: 22%; translate: -50% 0; font: clamp(16px, 1.8vw, 28px) Georgia, serif; letter-spacing: 2px; color: #fff; white-space: nowrap; opacity: 0; }
+#herald .t { left: 50%; bottom: 22%; translate: -50% 0; font: clamp(16px, 1.8vw, 28px) Georgia, serif; letter-spacing: 2px; color: #fff; opacity: 0;
+  max-width: 70vw; text-align: center; overflow-wrap: anywhere; }
 @keyframes h-in { 0%, 4% { opacity: 0; } 12%, 40% { opacity: 1; } 48%, 100% { opacity: 0; } }
 @keyframes h-l { 0%, 4% { translate: -140px -50%; } 14%, 40% { translate: 0 -50%; } 48%, 100% { translate: 30vw -50%; scale: .4; } }
 @keyframes h-r { 0%, 4% { translate: 140px -50%; } 14%, 40% { translate: 0 -50%; } 48%, 100% { translate: -30vw -50%; scale: .4; } }

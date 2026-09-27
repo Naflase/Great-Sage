@@ -81,4 +81,10 @@ describe("appearances", () => {
   it("I2: the app's « Réduire les animations » stills the appearances too", () => {
     expect(section()).toMatch(/#sage\[data-still="on"\] :is\([^)]*#panel[^)]*#report[^)]*#herald[^)]*\)\s*\{[^}]*animation: none !important/);
   });
+
+  it("a long suggestion title wraps inside the screen", () => {
+    const rule = /#herald \.t \{([^}]*)\}/.exec(section())?.[1] ?? "";
+    expect(rule).not.toMatch(/nowrap/);
+    expect(rule).toMatch(/max-width:\s*\d+vw/);
+  });
 });
