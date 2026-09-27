@@ -20,7 +20,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   onMemoryChanged?: () => void; journal?: JournalPort;
   narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
-  onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number } = {}) {
+  onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number; retryFallbackMs?: number } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -49,7 +49,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
     growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged, journal: opts.journal, narrate: opts.narrate,
     suggestions: opts.suggestions, self: opts.self, improve: opts.improve, onImprovementReady: opts.onImprovementReady,
     onUpdateRequested: opts.onUpdateRequested, suggestTimeoutMs: opts.suggestTimeoutMs,
-    stepScale: opts.stepScale, animations: opts.animations, evolutionQuestionMs: opts.evolutionQuestionMs,
+    stepScale: opts.stepScale, animations: opts.animations, evolutionQuestionMs: opts.evolutionQuestionMs, retryFallbackMs: opts.retryFallbackMs,
     onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
@@ -65,7 +65,8 @@ describe("Orchestrator", () => {
     t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0.2 });
     await tick();
     expect(t.spoken).toEqual(["了。解析を開始します。", "解。二つです。"]);
-    expect(t.plays.map((p) => p.path)).toEqual(["/tmp/s1.wav", "/tmp/s2.wav"]);
+    // both phrases asked in the same instant: the first is over before it would play, only the newest is played
+    expect(t.plays.map((p) => p.path)).toEqual(["/tmp/s2.wav"]);
     expect(t.views.at(-1)?.phase).toBe("annonce");
     t.orch.speechDone("s2");
     expect(t.orch.phase).toBe("veille");
@@ -1209,7 +1210,7 @@ describe("evolution into Raphael", () => {
     expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     expect(g.data.evolution).not.toBeNull(); // saved at « oui », before any step: a crash keeps it
-    await tick(30); // every step (durations × 0) runs on its own timer
+    for (let i = 0; i < 100 && steps(t).at(-1) !== "emb"; i++) await tick(10); // every step (durations × 0) has its own timer
     expect(steps(t)).toContain("tiles2");
     expect(steps(t).at(-1)).toBe("emb");
     expect(t.spoken).toContain("world:了。");
@@ -1300,9 +1301,35 @@ describe("evolution into Raphael", () => {
     const { t } = ready();
     await toQuestion(t);
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
-    await tick(30);
+    for (let i = 0; i < 100 && steps(t).at(-1) !== "emb"; i++) await tick(10);
     const tiles = t.views.filter((v) => v.celebration?.kind === "evolution" && v.celebration.step === "tiles");
     expect(tiles.length).toBeGreaterThan(0);
     expect(tiles.every((v) => v.subtitle === null)).toBe(true);
+  });
+});
+
+describe("late speech", () => {
+  it("a phrase synthesized after a newer one is not played over it, and its end is reported", async () => {
+    const t = setup();
+    let release: () => void = () => {};
+    const speak = t.voice.speak;
+    t.voice.speak = (id, text, v) => (text === "告。遅い。" ? new Promise((r) => { release = () => r({ path: "/tmp/late.wav", duration: 1 }); }) : speak(id, text, v));
+    t.orch.announce({ jp: "告。遅い。", fr: "lent" });
+    t.orch.announce({ jp: "解。速い。", fr: "rapide" });
+    await tick();
+    const fast = t.plays.at(-1)!.id;
+    release();
+    await tick();
+    expect(t.plays.at(-1)!.id).toBe(fast);
+  });
+
+  it("the next attempt starts even if the end of the failure line never comes", async () => {
+    const t = setup({ retryFallbackMs: 20 });
+    t.hear({ wake: true, command: "répare le build" });
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit({ type: "done", mode: "execution", summary: { status: "failure", jp: "告。失敗しました。", fr: "x", chips: [] }, estimatedCostUsd: 0 });
+    await tick(40);
+    expect(t.task.runs).toBe(2);
   });
 });

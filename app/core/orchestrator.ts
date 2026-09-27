@@ -161,6 +161,8 @@ export interface OrchestratorOptions {
   animations?: "complet" | "reduit";
   /** The evolution offer left unanswered is postponed after this delay (30 s by default). */
   evolutionQuestionMs?: number;
+  /** A failure line whose end never comes still starts the next attempt after this delay (8 s by default). */
+  retryFallbackMs?: number;
   /** Tests: multiplies every evolution step duration (0 = immediate). */
   stepScale?: number;
   onSettingsChanged?: () => void;
@@ -918,6 +920,10 @@ export class Orchestrator {
           for (const resolve of this.pending.values()) resolve(false);
           this.pending.clear();
           this.dispatch({ type: "attemptFailed", attempt: a.n + 1, max: MAX_ATTEMPTS });
+          const sayId = this.state.retry?.sayId;
+          if (sayId) setTimeout(() => { // the end of the line may never come (a replaced phrase): start anyway
+            if (this.state.retry?.stage === "failed" && this.state.retry.sayId === sayId) this.dispatch({ type: "speechEnded", id: sayId });
+          }, this.opts.retryFallbackMs ?? 8000);
           return;
         }
       }
@@ -1049,6 +1055,10 @@ export class Orchestrator {
     this.lastSayId = id;
     this.voice.setListening(false); // the Sage must not hear itself
     const spoken = await this.voice.speak(id, line.jp, voice).catch(() => null);
+    if (this.lastSayId !== id) { // a newer phrase is already on screen: this one is over, it never replaces it
+      this.dispatch({ type: "speechEnded", id });
+      return;
+    }
     const ms = spoken ? Math.round(spoken.duration * 1000) : Math.max(2500, line.fr.length * 60);
     this.refresh();
     this.ui.play(id, spoken?.path ?? null, ms);
