@@ -1332,4 +1332,19 @@ describe("late speech", () => {
     await tick(40);
     expect(t.task.runs).toBe(2);
   });
+
+  it("a failure that cannot be retried now (another announcement on screen) closes the task normally", async () => {
+    const entries: JournalEntry[] = [];
+    const t = setup({ journal: { load: () => EMPTY_JOURNAL, save: (j) => { entries.splice(0, entries.length, ...j.entries); }, warning: null } });
+    t.hear({ wake: true, command: "répare le build" });
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s" });
+    t.orch.announce({ jp: "告。更新しました。", fr: "Mise à jour." }); // still thinking: the reducer lets it through
+    t.task.emit({ type: "done", mode: "execution", summary: { status: "failure", jp: "告。失敗しました。", fr: "Le build casse." }, estimatedCostUsd: 0 } as never);
+    await tick();
+    expect(t.views.at(-1)?.outcome?.type).toBe("done");
+    expect(entries.filter((e) => e.type === "tache")).toHaveLength(1);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "analyse" });
+    expect(t.task.command).toBe("analyse"); // not blocked by an orphan task
+  });
 });

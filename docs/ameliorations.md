@@ -17,11 +17,11 @@ chaque ligne cochée `- [x]` est faite.
 ## Mémoire apprise (projet 3a)
 - [ ] Avec plus de 100 préférences dictées, un fait appris est annoncé puis retiré aussitôt, à chaque tâche
 - [ ] Annuler un apprentissage de projet après l'avoir oublié dans la fenêtre laisse une entrée sans date
-- [ ] Une valeur inattendue venant de la fenêtre Mémoire peut faire planter le processus principal
-- [ ] Les habitudes enregistrent les commandes telles quelles, sans filtre des secrets ; « oui » peut devenir une habitude
+- [x] Une valeur inattendue venant de la fenêtre Mémoire peut faire planter le processus principal
+- [x] Les habitudes enregistrent les commandes telles quelles, sans filtre des secrets ; « oui » peut devenir une habitude
 - [ ] « n'utilise plus pnpm » est pris pour un doublon de « utilise pnpm »
 - [ ] Un memoire.json modifié à la main n'est pas raccourci au chargement
-- [ ] Une erreur de renommage au démarrage (data/ en lecture seule) n'est pas gérée
+- [x] Une erreur de renommage au démarrage (data/ en lecture seule) n'est pas gérée
 - [ ] La fenêtre Mémoire ne se met pas à jour après « retiens que »
 - [ ] « Tout oublier » ne coupe pas la conversation en cours
 
@@ -37,18 +37,18 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] La règle « session » mesure les pauses entre fins de tâches
 - [ ] suggestions : les variantes du nom avec accents (« dé vansage ») ne sont pas normalisées pareil côté app et côté Python
 - [ ] suggestions : le service vocal ne vérifie pas que wake_variants est bien une liste de textes
-- [ ] réglages : saveConfirmation écrit settings.json sans passer par un fichier temporaire (écriture non atomique)
+- [x] réglages : saveConfirmation écrit settings.json sans passer par un fichier temporaire (écriture non atomique)
 - [ ] amélioration : la fenêtre coupe les différences à 60 000 caractères sans le dire
 - [ ] amélioration : messages d'échec parfois techniques (sortie git brute)
 - [ ] amélioration : les tâches d'amélioration comptent dans le journal, la croissance et les statistiques de confirmation
 - [ ] suggestions : une suggestion « échouée » peut être recréée aussitôt par la détection suivante
 - [ ] amélioration : mettre en évidence les fichiers de test modifiés par Claude dans la fenêtre
-- [ ] réessai : si l'état « échec d'une tentative » est refusé hors tâche active, la tâche reste orpheline (pas de journal)
-- [ ] réessai : la reprise attend la fin de la phrase ; une phrase remplacée pourrait bloquer la reprise (ajouter un minuteur de secours)
+- [x] réessai : si l'état « échec d'une tentative » est refusé hors tâche active, la tâche reste orpheline (pas de journal)
+- [x] réessai : la reprise attend la fin de la phrase ; une phrase remplacée pourrait bloquer la reprise (ajouter un minuteur de secours)
 - [ ] réessai : le panneau couvre une confirmation qui arriverait dans les 1,9 premières secondes d'une reprise
 - [ ] réessai : « retryTask » sans identifiant de session retourne sans fermer la tâche (cas impossible aujourd'hui)
 - [ ] réessai : la question « continuer ? » repart de zéro à chaque tentative
-- [ ] évolution : une phrase qui arrive en retard peut empêcher la fin de l'annonce finale (vérifier lastSayId dans say())
+- [x] évolution : une phrase qui arrive en retard peut empêcher la fin de l'annonce finale (vérifier lastSayId dans say())
 - [ ] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
 - [ ] croissance : afficher « Évolution disponible » (GrowthView.available) et pouvoir la demander avant 24 h
 - [ ] évolution : EVOLUTION_LINE n'est plus utilisée mais reste préparée au démarrage

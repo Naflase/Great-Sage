@@ -914,13 +914,13 @@ export class Orchestrator {
       if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
       if (event.type === "done" || event.type === "failed") {
         const reason = retryReason(event, { attempt: a.n, refused: a.refused, improvement: e.workdir !== undefined, sessionId: a.sessionId });
-        if (reason !== null) {
+        if (reason !== null) this.dispatch({ type: "attemptFailed", attempt: a.n + 1, max: MAX_ATTEMPTS });
+        if (reason !== null && this.state.retry) { // otherwise (not accepted now) the task ends normally below
           a.reason = reason;
           this.task = null;
           for (const resolve of this.pending.values()) resolve(false);
           this.pending.clear();
-          this.dispatch({ type: "attemptFailed", attempt: a.n + 1, max: MAX_ATTEMPTS });
-          const sayId = this.state.retry?.sayId;
+          const sayId = this.state.retry.sayId;
           if (sayId) setTimeout(() => { // the end of the line may never come (a replaced phrase): start anyway
             if (this.state.retry?.stage === "failed" && this.state.retry.sayId === sayId) this.dispatch({ type: "speechEnded", id: sayId });
           }, this.opts.retryFallbackMs ?? 8000);
