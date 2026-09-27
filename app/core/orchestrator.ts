@@ -474,9 +474,7 @@ export class Orchestrator {
     this.growthData = gain.data;
     this.save(gain.data);
     for (const u of gain.unlocked) this.announcements.push({ line: skillLine(u.nom), celebration: { kind: "skill", nom: u.nom } });
-    if (gain.evolved) this.announcements.push({ line: EVOLUTION_LINE, celebration: { kind: "evolution" } });
     for (const u of gain.unlocked) this.note({ type: "competence", texte: u.nom });
-    if (gain.evolved) this.note({ type: "evolution", texte: "智慧之王 · Raphael" });
   }
 
   /** A failed save (full disk, locked folder) is announced once and never blocks the Sage. */

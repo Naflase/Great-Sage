@@ -18,6 +18,7 @@ function coerce(raw: unknown): GrowthData | null {
     compteurs: { ...EMPTY_GROWTH.compteurs, ...(r.compteurs && typeof r.compteurs === "object" ? r.compteurs : {}) },
     fichiers: list(r.fichiers), competences: list(r.competences), preferences: list(r.preferences), raccourcis,
     evolution: typeof r.evolution === "string" ? r.evolution : null,
+    evolutionReportee: typeof r.evolutionReportee === "string" && !Number.isNaN(Date.parse(r.evolutionReportee)) ? r.evolutionReportee : null,
   };
 }
 

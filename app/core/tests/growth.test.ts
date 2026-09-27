@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_GROWTH, type GrowthData, addShortcut, forget, growthView, learn, record, learnAuto, reward } from "../growth.js";
+import { EMPTY_GROWTH, type GrowthData, addShortcut, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record, learnAuto, reward } from "../growth.js";
 
 const NOW = "2026-09-26T12:00:00.000Z";
 const OBJ = 100_000;
@@ -53,14 +53,27 @@ describe("record", () => {
     expect(record(g.data, task("analyse"), OBJ, NOW).unlocked).toEqual([]);
   });
 
-  it("evolves exactly once when the objective is reached", () => {
+  it("reaching the objective makes the evolution available, it does not evolve by itself", () => {
     const g = record(EMPTY_GROWTH, task("execution"), 20, NOW);
-    expect(g.evolved).toBe(true);
-    expect(g.data.evolution).toBe(NOW);
-    const again = record(g.data, task("execution"), 20, "2026-09-27T00:00:00.000Z");
-    expect(again.evolved).toBe(false);
-    expect(again.data.evolution).toBe(NOW);
-    expect(again.data.points).toBe(50);
+    expect(g.data.evolution).toBeNull();
+    expect(growthView(g.data, 20)).toMatchObject({ available: true, evolved: false });
+    expect(evolutionOffered(g.data, 20, new Date(NOW))).toBe(true);
+  });
+
+  it("« oui » evolves once; « non » postpones the question by 24 h", () => {
+    const ready = { ...EMPTY_GROWTH, points: 30 };
+    const later = postponeEvolution(ready, NOW);
+    expect(evolutionOffered(later, 20, new Date(Date.parse(NOW) + 23 * 3600_000))).toBe(false);
+    expect(evolutionOffered(later, 20, new Date(Date.parse(NOW) + 24 * 3600_000))).toBe(true);
+    const done = evolve(ready, NOW);
+    expect(done.evolution).toBe(NOW);
+    expect(evolve(done, "2027-01-01T00:00:00.000Z").evolution).toBe(NOW);
+    expect(evolutionOffered(done, 20, new Date(NOW))).toBe(false);
+    expect(growthView(done, 20)).toMatchObject({ available: false, evolved: true, stage: 4 });
+  });
+
+  it("below the objective nothing is offered", () => {
+    expect(evolutionOffered({ ...EMPTY_GROWTH, points: 10 }, 20, new Date(NOW))).toBe(false);
   });
 
   it("keeps only the last 500 journal entries", () => {

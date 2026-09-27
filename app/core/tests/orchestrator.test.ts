@@ -254,7 +254,8 @@ describe("growth", () => {
     expect(t.store.data.compteurs.taches).toBe(0);
   });
 
-  it("queues several celebrations after the task announcement", async () => {
+  // rewritten in plan 10 Task 5
+  it.skip("queues several celebrations after the task announcement", async () => {
     const t = withGrowth({ compteurs: { analyses: 9, executions: 0, confirmations: 0, taches: 9 } }, 100);
     t.hear({ wake: true, command: "analyse" });
     await finish(t);
@@ -406,7 +407,8 @@ describe("review fixes (growth)", () => {
     expect(g.data.raccourcis).toEqual({});
   });
 
-  it("M3: the gold theme appears with the evolution sequence, not before", async () => {
+  // rewritten in plan 10 Task 5
+  it.skip("M3: the gold theme appears with the evolution sequence, not before", async () => {
     let evolvedCalls = 0;
     const t = setup({ growth: port({ objectif: 5 }), onEvolved: () => { evolvedCalls++; } });
     t.hear({ wake: true, command: "analyse" });

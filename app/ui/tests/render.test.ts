@@ -30,9 +30,9 @@ describe("render", () => {
     const first = mini.firstElementChild;
     render(document, { ...base, phase: "ecoute" });
     expect(mini.firstElementChild).toBe(first); // not rebuilt on every view
-    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, skills: [], preferences: [], journal: [] } as View["growth"] });
+    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, skills: [], preferences: [], journal: [] } as View["growth"] });
     expect(mini.dataset.theme).toBe("raphael");
-    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, skills: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
+    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, skills: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
     expect(mini.dataset.still).toBe("on");
   });
 
@@ -164,7 +164,7 @@ describe("render", () => {
 
 describe("growth screen", () => {
   const g = {
-    points: 12480, objectif: 100000, ratio: 0.1248, stage: 0 as const, evolved: false,
+    points: 12480, objectif: 100000, ratio: 0.1248, stage: 0 as const, evolved: false, available: false,
     skills: [{ id: "analyste", nom: "解析者 · Analyste", condition: "10 analyses réussies", acquise: true },
       { id: "executant", nom: "実行者 · Exécutant", condition: "10 exécutions réussies", acquise: false }],
     preferences: ["je travaille en <b>TypeScript</b>"], journal: [{ date: "2026-09-26T12:00:00.000Z", source: "analyse", points: 10 }],

@@ -16,11 +16,13 @@ export interface GrowthData {
   preferences: Array<{ texte: string; date: string; origine?: "voix" | "auto" }>;
   raccourcis: Record<string, string>;
   evolution: string | null;
+  /** When « non » was answered to the evolution offer (spec 4b §4.1): offered again 24 h later. */
+  evolutionReportee: string | null;
 }
 
 export const EMPTY_GROWTH: GrowthData = {
   version: 1, points: 0, journal: [], compteurs: { analyses: 0, executions: 0, confirmations: 0, taches: 0 },
-  fichiers: [], competences: [], preferences: [], raccourcis: {}, evolution: null,
+  fichiers: [], competences: [], preferences: [], raccourcis: {}, evolution: null, evolutionReportee: null,
 };
 
 export const POINTS = { fichier: 1, analyse: 10, execution: 25, preference: 50, competence: 100, apprentissage: 20 } as const;
@@ -47,13 +49,23 @@ export const portalName = (name: string) => `開門 · ${name}`;
 
 export type GrowthEvent = { type: "task"; mode: Mode; success: boolean; files: string[] } | { type: "confirmation" };
 
+export const EVOLUTION_DELAY_MS = 24 * 60 * 60 * 1000;
+
+/** The objective is reached and the offer is not postponed (spec 4b §4.1). */
+export function evolutionOffered(d: GrowthData, objectif: number, now: Date): boolean {
+  if (d.evolution || d.points < objectif) return false;
+  return !d.evolutionReportee || now.getTime() - Date.parse(d.evolutionReportee) >= EVOLUTION_DELAY_MS;
+}
+
+export const evolve = (d: GrowthData, now: string): GrowthData => (d.evolution ? d : { ...d, evolution: now, evolutionReportee: null });
+export const postponeEvolution = (d: GrowthData, now: string): GrowthData => ({ ...d, evolutionReportee: now });
+
 export interface Gain {
   data: GrowthData;
   unlocked: Array<{ id: string; nom: string }>;
-  evolved: boolean;
 }
 
-const nothing = (data: GrowthData): Gain => ({ data, unlocked: [], evolved: false });
+const nothing = (data: GrowthData): Gain => ({ data, unlocked: [] });
 
 function add(d: GrowthData, source: string, points: number, now: string): GrowthData {
   if (points <= 0) return d;
@@ -64,7 +76,7 @@ function grant(d: GrowthData, id: string, now: string): GrowthData {
   return add({ ...d, competences: [...d.competences, { id, date: now }] }, `compétence ${id}`, POINTS.competence, now);
 }
 
-/** Unlocks every skill whose condition is now met, then evolves once when the objective is reached. */
+/** Unlocks every skill whose condition is now met; the evolution itself is offered, never automatic (spec 4b §4.1). */
 function settle(d: GrowthData, objectif: number, now: string, already: Gain["unlocked"] = []): Gain {
   let data = d;
   const unlocked = [...already];
@@ -74,8 +86,7 @@ function settle(d: GrowthData, objectif: number, now: string, already: Gain["unl
       unlocked.push({ id: s.id, nom: s.nom });
     }
   }
-  if (!data.evolution && data.points >= objectif) return { data: { ...data, evolution: now }, unlocked, evolved: true };
-  return { data, unlocked, evolved: false };
+  return { data, unlocked };
 }
 
 export function record(d: GrowthData, e: GrowthEvent, objectif: number, now: string): Gain {
@@ -158,6 +169,8 @@ export interface GrowthView {
   /** 0–3 by ratio (25 / 50 / 75 %), 4 once evolved. */
   stage: 0 | 1 | 2 | 3 | 4;
   evolved: boolean;
+  /** the objective is reached and the Sage has not evolved yet: he can offer it */
+  available: boolean;
   skills: SkillStatus[];
   preferences: string[];
   /** Last 10 gains, newest first. */
@@ -173,7 +186,7 @@ export function growthView(d: GrowthData, objectif: number): GrowthView {
   const portals = d.competences.filter((c) => c.id.startsWith("portail:"))
     .map((c) => ({ id: c.id, nom: portalName(c.id.slice("portail:".length)), condition: "raccourci ajouté", acquise: true }));
   return {
-    points: d.points, objectif, ratio, stage, evolved, skills: [...usage, ...portals],
+    points: d.points, objectif, ratio, stage, evolved, available: !evolved && d.points >= objectif, skills: [...usage, ...portals],
     preferences: d.preferences.map((p) => p.texte), journal: d.journal.slice(-10).reverse(),
   };
 }

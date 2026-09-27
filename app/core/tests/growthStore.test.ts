@@ -50,4 +50,12 @@ describe("growth store", () => {
       Local: "file:///etc/passwd", Shell: "app:Terminal; rm -rf ~" } }));
     expect(loadGrowth(p).data.raccourcis).toEqual({ Spotify: "app:Spotify", Netflix: "https://www.netflix.com" });
   });
+
+  it("keeps the date the evolution was postponed", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "g-")), "croissance.json");
+    writeFileSync(f, JSON.stringify({ ...EMPTY_GROWTH, evolutionReportee: "2026-09-27T10:00:00.000Z" }));
+    expect(loadGrowth(f).data.evolutionReportee).toBe("2026-09-27T10:00:00.000Z");
+    writeFileSync(f, JSON.stringify({ ...EMPTY_GROWTH, evolutionReportee: 3 }));
+    expect(loadGrowth(f).data.evolutionReportee).toBeNull();
+  });
 });

@@ -17,7 +17,7 @@ export interface LearnedRecord {
 }
 
 function merge(a: Gain, b: Gain): Gain {
-  return { data: b.data, unlocked: [...a.unlocked, ...b.unlocked], evolved: a.evolved || b.evolved };
+  return { data: b.data, unlocked: [...a.unlocked, ...b.unlocked] };
 }
 
 /** Oldest auto-learned facts leave first; dictated preferences are kept. */
@@ -34,7 +34,7 @@ function capFacts(d: GrowthData): GrowthData {
 export function learnFrom(mem: MemoryData, growth: GrowthData, raw: Learned, projectDir: string, objectif: number, now: string):
   { memory: MemoryData; gain: Gain; record: LearnedRecord | null } {
   const f = filterLearned(raw, { faits: growth.preferences.map((p) => p.texte), lecons: mem.lecons.map((l) => l.texte) });
-  let gain: Gain = { data: growth, unlocked: [], evolved: false };
+  let gain: Gain = { data: growth, unlocked: [] };
   const faits: string[] = [];
   for (const fact of f.faits) {
     const r = learnAuto(gain.data, fact, objectif, now);
