@@ -8,9 +8,9 @@ export interface Line {
   fr: string;
 }
 
-const LABELS: Record<string, string> = { "告": "Rapport", "解": "Réponse", "問": "Question" };
+const LABELS: Record<string, string> = { "告": "Notice", "解": "Réponse", "問": "Question" };
 
-/** The French subtitle opens like the Sage speaks: 告。 → « Rapport : », 解。 → « Réponse : », 問。 → « Question : ». */
+/** The French subtitle opens like the Sage speaks: 告。 → « Notice : », 解。 → « Réponse : », 問。 → « Question : ». */
 export function labelled(line: Line): Line {
   const label = LABELS[line.jp.charAt(0)];
   if (!label || line.jp.charAt(1) !== "。" || line.fr.startsWith(`${label} :`)) return line;

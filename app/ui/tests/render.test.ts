@@ -133,7 +133,7 @@ describe("render", () => {
   });
 
   it("opens every report with a 報告 · RAPPORT card, and answers with 解答 · RÉPONSE", () => {
-    render(document, { ...base, phase: "annonce", subtitle: { jp: "告。成功しました。", fr: "Rapport : fait." } });
+    render(document, { ...base, phase: "annonce", subtitle: { jp: "告。成功しました。", fr: "Notice : fait." } });
     expect($("sage").dataset.report).toBe("rapport");
     expect($("report-jp").textContent).toBe("報告");
     expect($("report-fr").textContent).toBe("RAPPORT");

@@ -135,7 +135,7 @@ button { pointer-events: auto; }
   background-size: 18px 2px, 2px 18px, 18px 2px, 2px 18px, 18px 2px, 2px 18px, 18px 2px, 2px 18px;
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
   box-shadow: 0 0 34px rgba(80, 220, 210, .25); }
-#sage[data-phase="annonce"]:not([data-report=""]) #report { display: block; animation: report-in .75s steps(1, end) both, report-open .45s ease-out both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report { display: block; animation: report-open .45s ease-out both; }
 #report .ruler { height: 4px; margin: 0 -14px; opacity: .6;
   background: repeating-linear-gradient(90deg, var(--c) 0 2px, transparent 2px 7px, var(--c) 7px 8px, transparent 8px 16px); }
 #report-jp { display: block; margin-top: 6px; font: 800 44px "Hiragino Mincho ProN", serif; letter-spacing: 8px; color: #fff;
@@ -143,13 +143,6 @@ button { pointer-events: auto; }
 #report-fr { display: block; margin-bottom: 6px; font: 700 13px Menlo, monospace; letter-spacing: 6px; color: var(--c); }
 @keyframes report-open { from { clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0 0 0 0); } }
 /* glitch: brief red / cyan split while the card appears */
-@keyframes report-in {
-  0% { filter: drop-shadow(-4px 0 #ff3b6b) drop-shadow(4px 0 #3bf0ff); }
-  20% { filter: drop-shadow(3px 0 #ff3b6b) drop-shadow(-3px 0 #3bf0ff); transform: translateX(calc(-50% + 3px)); }
-  40% { filter: drop-shadow(-2px 0 #ff3b6b) drop-shadow(2px 0 #3bf0ff); transform: translateX(calc(-50% - 2px)); }
-  60% { filter: none; transform: translateX(-50%); }
-  100% { filter: none; transform: translateX(-50%); }
-}
 /* the evolution has its own title card (智慧之王 · RAPHAEL): no report card over it */
 #sage[data-celebration="evolution"] #report { display: none !important; }
 #sage[data-theme="raphael"] #report { --c: #ffd27a; box-shadow: 0 0 34px rgba(230, 170, 50, .3); }
@@ -446,3 +439,93 @@ button { pointer-events: auto; }
   #evo .layer { transition: opacity .6s ease-in-out !important; }
 }
 /* ---- end evolution ---- */
+
+/* ---- appearances ---- */
+/* wake A: the eye opens around the orb */
+#wake { position: absolute; right: 28px; bottom: 28px; width: 120px; height: 120px; display: none; pointer-events: none; }
+#wake > div { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-radius: 50%; }
+#wake .rays { width: 360px; height: 360px; background: repeating-conic-gradient(rgba(234,255,251,.5) 0 1deg, transparent 1deg 15deg);
+  -webkit-mask: radial-gradient(circle, transparent 18%, #000 20%, transparent 70%); mask: radial-gradient(circle, transparent 18%, #000 20%, transparent 70%); }
+#wake .ring { border: 2px solid #5ff5e6; }
+#wake .w1 { width: 150px; height: 150px; } #wake .w2 { width: 230px; height: 230px; border-color: #6aa8ff; border-style: dashed; }
+#wake .core { width: 44px; height: 44px; background: radial-gradient(circle, #f4fffd 0%, #5ff5e6 45%, transparent 72%); filter: drop-shadow(0 0 14px #5ff5e6); }
+@keyframes wake-eye { 0% { clip-path: inset(50% 0 50% 0); opacity: 1; } 25% { clip-path: inset(46% 0 46% 0); } 55% { clip-path: inset(0 0 0 0); } 80% { opacity: 1; } 100% { clip-path: inset(0); opacity: 0; } }
+@keyframes wake-flare { 0%, 20% { scale: 0; } 45% { scale: 1.6; } 70%, 100% { scale: 1; } }
+@keyframes wake-grow { 0%, 30% { scale: .2; opacity: 0; } 60% { scale: 1; opacity: .9; } 100% { scale: 1.1; opacity: 0; } }
+#sage[data-phase="ecoute"] #wake { display: block; animation: wake-eye .9s ease-out forwards; }
+#sage[data-phase="ecoute"] #wake .core { animation: wake-flare .9s ease-out forwards; }
+#sage[data-phase="ecoute"] #wake .ring, #sage[data-phase="ecoute"] #wake .rays { animation: wake-grow .9s ease-out forwards; }
+/* panel C: a beam from the orb side, then the panel unfolds, 解析 / 実行 prints for a moment */
+#beam { position: absolute; right: 40px; top: calc(40px + 22vh); width: 620px; height: 2px; display: none; transform-origin: 100% 50%;
+  background: linear-gradient(90deg, #5ff5e6, #f4fffd); box-shadow: 0 0 14px #5ff5e6; pointer-events: none; }
+@keyframes beam-out { 0% { scale: 0 1; opacity: 1; } 45% { scale: 1 1; opacity: 1; } 100% { scale: 1 1; opacity: 0; } }
+@keyframes panel-unfold { 0%, 35% { clip-path: inset(49% 0 49% 0); } 100% { clip-path: inset(0); } }
+@keyframes panel-flash { 0%, 30% { opacity: 0; scale: 1.6; } 45% { opacity: .9; scale: 1; } 75% { opacity: .9; } 100% { opacity: 0; } }
+#sage[data-phase="travail"] #beam, #sage[data-phase="confirmation"] #beam { display: block; animation: beam-out .6s ease-out forwards; }
+#sage[data-phase="travail"] #panel { animation: panel-unfold .7s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-phase="confirmation"] #panel { animation: panel-unfold .7s cubic-bezier(.2,.8,.3,1) both; }
+#panel-flash { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 800 72px "Hiragino Mincho ProN", serif; color: #f4fffd;
+  text-shadow: 0 0 18px #5ff5e6; opacity: 0; pointer-events: none; }
+#sage[data-phase="travail"] #panel-flash, #sage[data-phase="confirmation"] #panel-flash { animation: panel-flash 1.3s ease-out both; }
+/* the 告 Notice card (replaces « Rapport »): the diamond draws itself, 告 prints in the middle, « Notice. » / « Notice » */
+#report { background: none !important; box-shadow: none !important; padding: 0; min-width: 0; width: min(26vw, 34vh); aspect-ratio: 1; bottom: 150px; }
+#report > * { position: absolute; }
+#report .glow { inset: -30%; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c) 30%, transparent) 0%, transparent 65%); }
+#report .diamond { inset: 14%; rotate: 45deg; border: 3px solid color-mix(in srgb, var(--c) 45%, #fff3e0);
+  box-shadow: 0 0 18px var(--c), inset 0 0 18px color-mix(in srgb, var(--c) 60%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--c) 22%, transparent), rgba(10,6,4,.55)); }
+#report .kanji { left: 50%; top: 50%; translate: -50% -52%; font: 900 min(12vw, 16vh) "Hiragino Mincho ProN", serif; color: #fff3e0;
+  text-shadow: 0 0 14px var(--c); line-height: 1; }
+#report .top { left: 50%; top: -14%; translate: -50% 0; font: italic 700 clamp(15px, 1.6vw, 24px) -apple-system, "Helvetica Neue", sans-serif; color: #fff;
+  text-shadow: 0 0 6px #000; white-space: nowrap; }
+#report .bottom { left: 50%; bottom: -8%; translate: -50% 0; font: 700 clamp(22px, 2.6vw, 40px) Georgia, "Times New Roman", serif; color: #fff3e0;
+  text-shadow: 0 0 12px var(--c), 0 0 3px #000; white-space: nowrap; }
+@keyframes notice-diamond { from { clip-path: inset(50% 50% 50% 50%); opacity: 0; } to { clip-path: inset(0); opacity: 1; } }
+@keyframes notice-kanji { 0%, 30% { scale: 1.6; opacity: 0; filter: blur(6px); } 70% { scale: .96; opacity: 1; filter: none; } 100% { scale: 1; opacity: 1; } }
+@keyframes notice-text { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes notice-glow { from { opacity: 0; } to { opacity: 1; } }
+#sage[data-phase="annonce"]:not([data-report=""]) #report { animation: none; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .diamond { animation: notice-diamond .5s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .kanji { animation: notice-kanji .8s cubic-bezier(.2,.9,.3,1.1) both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .top,
+#sage[data-phase="annonce"]:not([data-report=""]) #report .bottom { animation: notice-text .8s ease-out both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .glow { animation: notice-glow .8s ease-out both; }
+/* announcements combo 2: kanji panel, then the kanji close in and burst into the diamond with the name */
+#herald { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 32; font-family: "Hiragino Mincho ProN", Georgia, serif; }
+#herald[data-kind="skill"] { --e: #6dffa0; } #herald[data-kind="croissance"] { --e: #5ff5e6; } #herald[data-kind="suggestion"] { --e: #6aa8ff; }
+#herald:not([data-kind=""]) { display: block; }
+#herald > div { position: absolute; }
+#herald .raysA, #herald .raysB { left: 50%; top: 50%; width: 120vmax; height: 120vmax; translate: -50% -50%; border-radius: 50%;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--e) 55%, transparent) 0 .6deg, transparent .6deg 9deg);
+  -webkit-mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%); mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%); opacity: 0; }
+#herald .kl, #herald .kr { top: 50%; translate: 0 -50%; font-size: min(11vw, 18vh); font-weight: 800; color: #fff; text-shadow: 0 0 18px var(--e); opacity: 0; }
+#herald .kl { left: 8%; } #herald .kr { right: 8%; }
+#herald .mid { left: 50%; top: 50%; translate: -50% -50%; font: 700 clamp(18px, 2vw, 32px) Georgia, serif; text-align: center; color: #fff; opacity: 0; }
+#herald .dm { left: 50%; top: 50%; width: min(9vw, 15vh); aspect-ratio: 1; translate: -50% -50%; rotate: 45deg; border: 2px solid var(--e);
+  background: color-mix(in srgb, var(--e) 18%, transparent); box-shadow: 0 0 18px var(--e); opacity: 0; }
+#herald .dm i { position: absolute; inset: 18%; border: 1px solid var(--e); }
+#herald .t { left: 50%; bottom: 22%; translate: -50% 0; font: clamp(16px, 1.8vw, 28px) Georgia, serif; letter-spacing: 2px; color: #fff; white-space: nowrap; opacity: 0; }
+@keyframes h-in { 0%, 4% { opacity: 0; } 12%, 40% { opacity: 1; } 48%, 100% { opacity: 0; } }
+@keyframes h-l { 0%, 4% { translate: -140px -50%; } 14%, 40% { translate: 0 -50%; } 48%, 100% { translate: 30vw -50%; scale: .4; } }
+@keyframes h-r { 0%, 4% { translate: 140px -50%; } 14%, 40% { translate: 0 -50%; } 48%, 100% { translate: -30vw -50%; scale: .4; } }
+@keyframes h-dm { 0%, 46% { scale: 0; rotate: -135deg; opacity: 0; } 56% { scale: 1.4; rotate: 45deg; opacity: 1; } 62%, 100% { scale: 1; rotate: 45deg; opacity: 1; } }
+@keyframes h-burst { 0%, 46% { scale: 0; opacity: 0; } 54% { scale: 1.5; opacity: 1; } 62%, 100% { scale: 1; opacity: .8; } }
+@keyframes h-t { 0%, 58% { opacity: 0; letter-spacing: 12px; } 68%, 100% { opacity: 1; letter-spacing: 2px; } }
+@keyframes h-out { to { opacity: 0; visibility: hidden; } }
+#herald:not([data-kind=""]) .raysA { animation: h-in 4.2s linear both; }
+#herald:not([data-kind=""]) .kl { animation: h-in 4.2s linear both, h-l 4.2s cubic-bezier(.2,.9,.3,1) both; }
+#herald:not([data-kind=""]) .kr { animation: h-in 4.2s linear both, h-r 4.2s cubic-bezier(.2,.9,.3,1) both; }
+#herald:not([data-kind=""]) .mid { animation: h-in 4.2s linear both; }
+#herald:not([data-kind=""]) .raysB { animation: h-burst 4.2s ease-out both; }
+#herald:not([data-kind=""]) .dm { animation: h-dm 4.2s ease-out both; }
+#herald:not([data-kind=""]) .t { animation: h-t 4.2s ease-out both; }
+/* growth and suggestions reveal their own content after the herald */
+#herald[data-kind="croissance"], #herald[data-kind="suggestion"] { animation: h-out .5s ease-in 3.2s forwards; }
+#sage[data-celebration="skill"] #emblem { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #wake, #beam, #panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid { display: none !important; }
+  #panel, #report, #report *, #herald * { animation: none !important; }
+  #herald .dm, #herald .t, #herald .raysB { opacity: 1; }
+}
+#sage[data-still="on"] #wake, #sage[data-still="on"] #beam { display: none !important; }
+/* ---- end appearances ---- */

@@ -99,6 +99,26 @@ export function render(doc: Document, v: View): void {
     mini.dataset.still = still;
   }
   root.dataset.celebration = v.celebration?.kind ?? "";
+  root.dataset.still = v.animations === "reduit" ? "on" : "off";
+  setText(doc, "panel-flash", v.mode === "execution" ? "実行" : v.mode === "analyse" ? "解析" : "");
+  const herald = doc.getElementById("herald");
+  if (herald) {
+    const c = v.celebration;
+    const h = v.phase === "annonce" && c?.kind === "skill" ? { kind: "skill", l: "獲", r: "得", mid: "Compétence acquise", t: c.nom }
+      : v.phase === "annonce" && c?.kind === "croissance" ? { kind: "croissance", l: "成", r: "長", mid: "Croissance", t: "" }
+      : v.phase === "confirmation" && v.confirm?.kind === "suggestion" ? { kind: "suggestion", l: "提", r: "案", mid: "Suggestion", t: v.confirm.detail }
+      : null;
+    const kind = h?.kind ?? "";
+    if (herald.dataset.kind !== kind) {
+      herald.dataset.kind = "";
+      void (herald as HTMLElement).offsetWidth; // replay for a new announcement
+      herald.dataset.kind = kind;
+    }
+    for (const [sel, text] of [[".kl", h?.l], [".kr", h?.r], [".mid", h?.mid], [".t", h?.t]] as const) {
+      const e = herald.querySelector(sel);
+      if (e) e.textContent = text ?? ""; // always as text, never HTML
+    }
+  }
   showRetry(doc, v.retry ?? null, v.animations === "reduit");
   const evoStep = v.celebration?.kind === "evolution" ? v.celebration.step : v.confirm?.kind === "evolution" ? "world" : null;
   showEvolution(doc, evoStep, v.animations === "reduit");

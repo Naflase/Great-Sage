@@ -48,11 +48,11 @@ describe("matchGrowthCommand", () => {
 
 describe("labelled", () => {
   it.each([
-    [{ jp: "告。成功しました。", fr: "3 tests corrigés." }, "Rapport : 3 tests corrigés."],
+    [{ jp: "告。成功しました。", fr: "3 tests corrigés." }, "Notice : 3 tests corrigés."],
     [{ jp: "解。二つです。", fr: "Il y en a deux." }, "Réponse : Il y en a deux."],
     [{ jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" }, "Question : Pouvez-vous répéter ?"],
     [{ jp: "了。解析を開始します。", fr: "Compris. Lancement de l'analyse." }, "Compris. Lancement de l'analyse."],
-    [{ jp: "告。x", fr: "Rapport : déjà là." }, "Rapport : déjà là."],
+    [{ jp: "告。x", fr: "Notice : déjà là." }, "Notice : déjà là."],
     [{ jp: "Bonjour", fr: "Bonjour" }, "Bonjour"],
   ])("%o → %s", (line, fr) => {
     expect(labelled(line)).toEqual({ ...line, fr });
