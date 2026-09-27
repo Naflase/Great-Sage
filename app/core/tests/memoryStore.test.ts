@@ -39,4 +39,15 @@ describe("memoire.json", () => {
     });
     expect(JSON.parse(readFileSync(p, "utf8")).version).toBe(1); // not rewritten on load
   });
+
+  it("drops habits recorded before the filter: secrets and bare answers", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "m-")), "memoire.json");
+    const d = "2026-09-27T10:00:00.000Z";
+    writeFileSync(f, JSON.stringify({ ...EMPTY_MEMORY, habitudes: {
+      "tache:oui": { libelle: "« oui »", fois: [d] },
+      "tache:mon mot de passe est hunter2": { libelle: "« mon mot de passe est hunter2 »", fois: [d] },
+      "tache:lance les tests": { libelle: "« lance les tests »", fois: [d] },
+    } }));
+    expect(Object.keys(loadMemory(f).data.habitudes)).toEqual(["tache:lance les tests"]);
+  });
 });

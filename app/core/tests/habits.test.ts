@@ -39,3 +39,12 @@ describe("habitsView", () => {
     expect(h.k0).toBeUndefined();
   });
 });
+
+describe("habits never keep secrets nor bare answers", () => {
+  it("a command with a secret, or a single word like « oui », is not a habit", () => {
+    expect(habitOfCommand("utilise le token sk-ant-abcdefghijklmnopqrstuvwxyz0123456789")).toBeNull();
+    expect(habitOfCommand("mon mot de passe est hunter2")).toBeNull();
+    for (const c of ["oui", "Non.", "ok", "stop", "d'accord"]) expect(habitOfCommand(c), c).toBeNull();
+    expect(habitOfCommand("lance les tests")).not.toBeNull();
+  });
+});

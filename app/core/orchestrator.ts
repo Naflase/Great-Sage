@@ -933,7 +933,8 @@ export class Orchestrator {
         const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
         const context = c && this.now() - c.at <= CONVERSATION_MS ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
-        if (!e.workdir) this.observe(habitOfCommand(e.command));
+        const habit = e.workdir ? null : habitOfCommand(e.command);
+        if (habit) this.observe(habit);
         this.taskFiles = [];
         this.taskStartedAt = this.now();
         this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "" };

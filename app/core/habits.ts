@@ -1,3 +1,4 @@
+import { looksSecret } from "./learning.js";
 import { norm } from "./quick.js";
 
 /** Habits are only observed (spec mémoire §6): nothing is proposed or started from them. */
@@ -21,8 +22,15 @@ export function habitOfTarget(target: string): { key: string; libelle: string } 
   return { key: `site:${host}`, libelle: host };
 }
 
-export function habitOfCommand(command: string): { key: string; libelle: string } {
-  return { key: `tache:${norm(command)}`, libelle: `« ${command.trim()} »` };
+/** Bare answers are not requests: « oui », « d'accord »… never become a habit. */
+const ANSWERS = new Set(["oui", "non", "ok", "okay", "stop", "merci", "go", "valide", "confirme", "annule", "d accord", "vas y", "fais le",
+  "oui merci", "non merci", "ok merci", "c est bon"]);
+
+/** null when the command must not be kept: it contains a secret, or it is only an answer. */
+export function habitOfCommand(command: string): { key: string; libelle: string } | null {
+  const key = norm(command);
+  if (!key || looksSecret(command) || ANSWERS.has(key)) return null;
+  return { key: `tache:${key}`, libelle: `« ${command.trim()} »` };
 }
 
 const recent = (fois: string[], now: Date) => fois.filter((d) => now.getTime() - new Date(d).getTime() <= HABIT_DAYS * DAY);

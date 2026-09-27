@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { Habits } from "./habits.js";
+import { habitOfCommand } from "./habits.js";
 
 export interface Lesson { texte: string; projet: string | null; date: string }
 
@@ -28,6 +29,8 @@ function coerce(raw: unknown): MemoryData | null {
     .map((l) => ({ texte: l.texte, projet: l.projet, date: l.date }));
   const habitudes = Object.fromEntries(Object.entries(isObject(raw.habitudes) ? raw.habitudes : {})
     .filter((e): e is [string, { libelle: string; fois: unknown }] => isObject(e[1]) && str(e[1].libelle) && Array.isArray(e[1].fois))
+    // a command habit kept before the filter existed (secret, bare « oui ») is dropped
+    .filter(([k]) => !k.startsWith("tache:") || habitOfCommand(k.slice(6)) !== null)
     .map(([k, v]) => [k, { libelle: v.libelle, fois: (v.fois as unknown[]).filter(str) }]));
   return { version: 1, projets, lecons, habitudes };
 }
