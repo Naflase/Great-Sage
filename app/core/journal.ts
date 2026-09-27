@@ -41,8 +41,10 @@ export function addEntry(j: JournalData, e: Omit<JournalEntry, "date">, now: Dat
 export type Period = "aujourdhui" | "hier" | "semaine";
 
 export function entriesFor(j: JournalData, period: Period, now: Date): JournalEntry[] {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const [from, to] = period === "aujourdhui" ? [start, Infinity] : period === "hier" ? [start - DAY, start] : [start - 6 * DAY, Infinity];
+  // calendar days, not 24-hour blocks: a clock change makes a day 23 or 25 hours long
+  const midnight = (daysBack: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack).getTime();
+  const start = midnight(0);
+  const [from, to] = period === "aujourdhui" ? [start, Infinity] : period === "hier" ? [midnight(1), start] : [midnight(6), Infinity];
   return j.entries.filter((e) => {
     const t = new Date(e.date).getTime();
     return t >= from && t < to && t <= now.getTime() + 60_000;
