@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, rootFrom } from "../../brain/settings.js";
-import { APP_DEFAULTS, loadAppSettings, saveConfirmation, voiceCredit } from "../appSettings.js";
+import { APP_DEFAULTS, addWakeVariant, loadAppSettings, readListen, saveConfirmation, setSilenceMs, voiceCredit } from "../appSettings.js";
 import { REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "app-"));
@@ -115,5 +115,28 @@ describe("animations setting", () => {
     writeFileSync(file, JSON.stringify({ app: { animations: "n'importe quoi" } }));
     expect(loadAppSettings(file).animations).toBe("complet");
     expect(APP_DEFAULTS.animations).toBe("complet");
+  });
+});
+
+describe("self-tuning writers", () => {
+  it("adds a wake variant and changes the silence delay, keeping everything else", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ app: { hotkey: "Alt+S" }, voice_service: { listen: { model: "m", silence_ms: 700 } } }));
+    addWakeVariant("de vansage", p);
+    addWakeVariant("de vansage", p); // no duplicate
+    setSilenceMs(850, p);
+    const data = JSON.parse(readFileSync(p, "utf8"));
+    expect(data.app).toEqual({ hotkey: "Alt+S" });
+    expect(data.voice_service.listen).toEqual({ model: "m", silence_ms: 850, wake_variants: ["de vansage"] });
+    expect(readListen(p)).toEqual({ silenceMs: 850, variants: ["de vansage"] });
+    expect(readListen(join(tmp(), "absent.json"))).toEqual({ silenceMs: 700, variants: [] });
+  });
+
+  it("writes nothing when settings.json is not valid JSON", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, "{ cassé");
+    expect(() => addWakeVariant("x y z", p)).toThrow();
+    expect(() => setSilenceMs(900, p)).toThrow();
+    expect(readFileSync(p, "utf8")).toBe("{ cassé");
   });
 });

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Confirmation, ROOT } from "../brain/settings.js";
 
@@ -65,6 +65,42 @@ export function saveConfirmation(value: Confirmation, path: string = SETTINGS): 
   const data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   data.brain = { ...(data.brain ?? {}), confirmation: value };
   writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
+}
+
+/** Read, change and write settings.json atomically; throws (and writes nothing) on invalid JSON. */
+function update(path: string, change: (data: Record<string, any>) => void): void {
+  const data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  change(data);
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
+  renameSync(tmp, path);
+}
+
+const listen = (data: Record<string, any>) => {
+  data.voice_service = { ...(data.voice_service ?? {}) };
+  data.voice_service.listen = { ...(data.voice_service.listen ?? {}) };
+  return data.voice_service.listen as Record<string, any>;
+};
+
+export function readListen(path: string = SETTINGS): { silenceMs: number; variants: string[] } {
+  const l = readLoose(path).voice_service?.listen ?? {};
+  return {
+    silenceMs: typeof l.silence_ms === "number" ? l.silence_ms : 700,
+    variants: Array.isArray(l.wake_variants) ? l.wake_variants.filter((v: unknown): v is string => typeof v === "string") : [],
+  };
+}
+
+/** Spec 3c §3: a learned mis-hearing of "Grand Sage", read by the voice service after a reload. */
+export function addWakeVariant(variant: string, path: string = SETTINGS): void {
+  update(path, (data) => {
+    const l = listen(data);
+    const list: string[] = Array.isArray(l.wake_variants) ? l.wake_variants : [];
+    if (!list.includes(variant)) l.wake_variants = [...list, variant];
+  });
+}
+
+export function setSilenceMs(ms: number, path: string = SETTINGS): void {
+  update(path, (data) => { listen(data).silence_ms = ms; });
 }
 
 const VOICE_NAMES: Record<number, string> = { 30: "No.7", 14: "冥鳴ひまり", 65: "波音リツ", 2: "四国めたん", 47: "ナースロボ＿タイプＴ" };
