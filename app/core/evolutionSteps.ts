@@ -30,7 +30,7 @@ const FINAL = S("emb", 5200, "world", "ユニークスキル「大賢者」が�
 /** After « oui ». */
 export const EVOLUTION_STEPS: EvoStep[] = [
   S("ok", 1500, "world", "了。", "Compris."),
-  S("prog", 3000, "world", "ユニークスキル「大賢者」が進化へ挑戦します。", "Évolution du Grand Sage en cours."),
+  S("prog", 3800, "world", "ユニークスキル「大賢者」が進化へ挑戦します。", "Évolution du Grand Sage en cours."),
   S("attempt", 1500, "sage", "再度実行します。", "Repeating attempt."),
   S("failed", 1300, "world", "失敗しました。", "Échec."),
   S("attempt", 1100, "sage", "再度実行。", "Repeating attempt."),

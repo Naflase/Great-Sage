@@ -1263,4 +1263,38 @@ describe("evolution into Raphael", () => {
     await toQuestion(t);
     expect(t.views.at(-1)?.confirm ?? null).toBeNull();
   });
+
+  it("I1: during the sequence, a task or an announcement waits: nothing cuts it", async () => {
+    const { t } = ready({ stepScale: 1 });
+    t.orch.flushAnnouncements();
+    await tick(2300);
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    await tick();
+    const runs = t.task.runs;
+    t.orch.dispatch({ type: "run", command: "Cherche pourquoi « x » échoue" });
+    t.orch.showGrowth();
+    await tick();
+    expect(t.task.runs).toBe(runs);
+    expect(t.views.at(-1)?.celebration?.kind).toBe("evolution");
+  });
+
+  it("I3: a command on the offer wins; the offer is not postponed", async () => {
+    const { t, g } = ready({ stepScale: 0 });
+    await toQuestion(t);
+    expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
+    t.hear({ wake: true, command: "analyse ce projet" });
+    await tick();
+    expect(t.task.command).toBe("analyse ce projet");
+    expect(g.data.evolutionReportee).toBeNull();
+  });
+
+  it("M1: a step without a line shows no old subtitle", async () => {
+    const { t } = ready();
+    await toQuestion(t);
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    await tick(30);
+    const tiles = t.views.filter((v) => v.celebration?.kind === "evolution" && v.celebration.step === "tiles");
+    expect(tiles.length).toBeGreaterThan(0);
+    expect(tiles.every((v) => v.subtitle === null)).toBe(true);
+  });
 });

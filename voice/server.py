@@ -88,7 +88,8 @@ class VoiceServer:
                 except Exception:  # a phrase that cannot be prepared is simply synthesized when needed
                     tmp.unlink(missing_ok=True)
                     continue
-                self._warm = True
+                if voice is None:  # only the Sage's own voice loads the RVC model
+                    self._warm = True
                 if result.warnings:  # degraded voice (Kyoko, no RVC): never kept as the phrase
                     tmp.unlink(missing_ok=True)
                     continue
@@ -127,7 +128,8 @@ class VoiceServer:
             except Exception as e:  # never let one request kill the service
                 await self._send(ws, {"type": "error", "id": raw_id, "message": f"erreur de synthèse: {e}"})
                 return
-            self._warm = True
+            if voice is None:  # a Voix du Monde phrase does not load the Sage's RVC model
+                self._warm = True
             self._prune(keep_path=result.path)
         await self._send(ws, {"type": "spoken", "id": raw_id, "path": str(result.path),
                               "duration": result.duration, "voice": result.voice, "warnings": result.warnings})

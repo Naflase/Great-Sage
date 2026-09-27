@@ -529,4 +529,8 @@ button { pointer-events: auto; }
   #herald .dm, #herald .t, #herald .raysB { opacity: 1; }
 }
 #sage[data-still="on"] #wake, #sage[data-still="on"] #beam { display: none !important; }
+/* the app's « Réduire les animations » (settings.json app.animations) stills the appearances like the OS setting does */
+#sage[data-still="on"] :is(#panel, #panel-flash, #report, #report *, #herald, #herald *) { animation: none !important; }
+#sage[data-still="on"] :is(#panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid) { display: none !important; }
+#sage[data-still="on"] :is(#herald .dm, #herald .t, #herald .raysB, #report .diamond, #report .kanji, #report .top, #report .bottom, #report .glow) { opacity: 1; }
 /* ---- end appearances ---- */

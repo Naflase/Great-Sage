@@ -146,7 +146,14 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
   if (evolving && (input.type === "escape" || (input.type === "heard" && input.heard.wake && input.heard.stop))) {
     return { state: s, effects: [{ type: "skipEvolution" }] };
   }
-  if (evolving && (input.type === "heard" || input.type === "hotkey")) return same;
+  if (evolving && (input.type === "heard" || input.type === "hotkey" || input.type === "run" || input.type === "announce"
+    || input.type === "suggest" || input.type === "siteFound" || input.type === "evolutionAsk")) return same;
+  // a command on the evolution offer wins; the offer comes back at the next rest, not postponed
+  const offered = s.phase === "confirmation" && s.confirms[0]?.kind === "evolution";
+  if (offered && (input.type === "hotkey" || (input.type === "heard" && input.heard.wake && !input.heard.stop))) {
+    const r = reduce(rest(s), input, ctx);
+    return { state: r.state, effects: [{ type: "withdrawEvolution" }, ...r.effects] };
+  }
   switch (input.type) {
     case "hotkey":
       if (s.phase === "veille" || s.phase === "annonce") {

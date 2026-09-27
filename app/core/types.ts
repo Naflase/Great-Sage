@@ -85,7 +85,8 @@ export type Effect =
   | { type: "open"; target: string }
   | { type: "growth"; command: GrowthCommand }
   | { type: "retryTask"; attempt: number }
-  | { type: "skipEvolution" };
+  | { type: "skipEvolution" }
+  | { type: "withdrawEvolution" };
 
 /** Everything the screen needs. */
 export interface View {

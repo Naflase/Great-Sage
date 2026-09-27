@@ -41,4 +41,8 @@ describe("evolution steps", () => {
     expect(PREPARED_PHRASES).toContain(EVOLUTION_QUESTION.jp);
     expect(WORLD_PHRASES).not.toContain(EVOLUTION_QUESTION.jp);
   });
+
+  it("M2: the « en cours » step leaves time for its whole line", () => {
+    expect(EVOLUTION_STEPS.find((s) => s.name === "prog")!.ms).toBeGreaterThanOrEqual(3800);
+  });
 });

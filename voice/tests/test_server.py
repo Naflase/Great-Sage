@@ -321,3 +321,14 @@ async def test_prepared_world_phrases_are_kept_apart(tmp_path):
     assert "了。" in world.texts and "告。" in sage.texts and "了。" not in sage.texts
     assert server._prepared("了。", "world") is not None and server._prepared("了。") is None
     ws_server.close()
+
+
+async def test_world_phrases_do_not_count_as_the_sage_warm_up(tmp_path):
+    sage, world = CountingSpeaker("sage"), CountingSpeaker("world")
+    server, ws_server, url = await started_world(tmp_path, sage, world)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ws.send(json.dumps({"type": "prepare", "texts": [], "world": ["了。"]}))
+        await recv(ws)
+    assert server._warm is False
+    ws_server.close()

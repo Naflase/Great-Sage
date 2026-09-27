@@ -77,4 +77,8 @@ describe("appearances", () => {
     expect($("report").querySelector(".bottom")!.textContent).toBe("Notice");
     expect(css).toMatch(/#report-jp, #report-fr \{ display: none !important; \}/);
   });
+
+  it("I2: the app's « Réduire les animations » stills the appearances too", () => {
+    expect(section()).toMatch(/#sage\[data-still="on"\] :is\([^)]*#panel[^)]*#report[^)]*#herald[^)]*\)\s*\{[^}]*animation: none !important/);
+  });
 });

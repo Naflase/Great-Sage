@@ -48,3 +48,10 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] réessai : le panneau couvre une confirmation qui arriverait dans les 1,9 premières secondes d'une reprise
 - [ ] réessai : « retryTask » sans identifiant de session retourne sans fermer la tâche (cas impossible aujourd'hui)
 - [ ] réessai : la question « continuer ? » repart de zéro à chaque tentative
+- [ ] évolution : une phrase qui arrive en retard peut empêcher la fin de l'annonce finale (vérifier lastSayId dans say())
+- [ ] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
+- [ ] croissance : afficher « Évolution disponible » (GrowthView.available) et pouvoir la demander avant 24 h
+- [ ] évolution : EVOLUTION_LINE n'est plus utilisée mais reste préparée au démarrage
+- [ ] évolution : la scène canvas joue encore son ancien effet d'évolution sous #evo
+- [ ] évolution : le jeton evolutionRun repart de 0 (utiliser un compteur + un drapeau)
+- [ ] apparitions : règle #wake en double ; titre de suggestion long qui déborde de l'annonce ; fine ligne du volet sur Failed ; la question du Sage affiche « Notice : » au lieu de « Question : »

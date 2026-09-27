@@ -341,7 +341,7 @@ export class Orchestrator {
   private startRun(r: { command: string; prompt?: string; workdir?: string }): void {
     const s = this.state;
     // same rule as the reducer: at rest, or right after a « oui » that left the Sage thinking with nothing to do
-    const free = s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode && !this.task);
+    const free = !this.evolving && (s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode && !this.task));
     if (free) this.dispatch({ type: "run", ...r });
     else this.pendingRuns.push(r);
   }
@@ -475,6 +475,7 @@ export class Orchestrator {
 
   /** Menu entry "Croissance". */
   showGrowth(): void {
+    if (this.evolving) return;
     if (this.state.phase === "veille" || this.state.phase === "annonce") this.growthCommand({ kind: "croissance" });
   }
 
@@ -622,7 +623,17 @@ export class Orchestrator {
 
   /** Also used by the app for its own messages (a failed update). */
   announce(line: Line, celebration: Celebration | null = null): void {
+    if (this.evolving) { // the sequence plays to the end: the announcement waits for rest
+      this.announcements.push({ line, celebration });
+      return;
+    }
     this.dispatch({ type: "announce", line, celebration });
+  }
+
+  /** The evolution sequence is playing (after the 告 card): nothing may cut it (spec 4b §4.2). */
+  private get evolving(): boolean {
+    const c = this.state.celebration;
+    return this.state.phase === "annonce" && c?.kind === "evolution" && c.step !== "notice" && c.step !== "emb";
   }
 
   private growthCommand(cmd: GrowthCommand): void {
@@ -822,6 +833,7 @@ export class Orchestrator {
       const s = steps[i];
       const last = i === steps.length - 1;
       if (last) this.reveal();
+      if (!s.line) this.subtitle = null; // a silent step shows no old line
       this.dispatch({ type: "evolutionStep", step: s.name, line: s.line, voice: s.voice, last });
       if (last) { this.evolutionRun = 0; return; }
       if (!(await this.sleep(s.ms, run))) return;
@@ -964,6 +976,10 @@ export class Orchestrator {
         return;
       case "skipEvolution":
         this.skipEvolution();
+        return;
+      case "withdrawEvolution": // a command took over the offer: offered again at the next rest, not postponed
+        clearTimeout(this.evolutionTimer);
+        this.evolutionRun = 0;
         return;
       case "answer": {
         if (e.id === "evolution") {
