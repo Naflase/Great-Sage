@@ -1,0 +1,37 @@
+# Améliorations en attente
+
+Petits défauts laissés pour plus tard par les revues. Le Grand Sage peut proposer de les corriger lui-même (projet 3c) :
+chaque ligne cochée `- [x]` est faite.
+
+## Écran de travail animé (projet 2)
+- [ ] La scène ne suit pas un changement de résolution en cours de route (densité de pixels écoutée une seule fois)
+- [ ] L'écriture calligraphique est un peu floue sur écran Retina (sprites rendus à la taille CSS)
+- [ ] Environ 30 Mo restent en mémoire au repos (canvas et sprites non libérés en veille)
+- [ ] Le nom d'une recherche web est coupé deux fois (« …ore words… »)
+- [ ] Un fichier relu ne réaffiche pas son nom
+- [ ] Petit saut de l'animation après une confirmation ; un effet arrivé pendant une confirmation n'est jamais dessiné
+- [ ] Les chemins Windows (antislash) vont tous dans le même secteur
+- [ ] Bref à-coup à la première image de Raphael (trois bandes calligraphiques construites d'un coup)
+- [ ] Un nom en bas de l'écran peut passer sous les sous-titres
+
+## Mémoire apprise (projet 3a)
+- [ ] Avec plus de 100 préférences dictées, un fait appris est annoncé puis retiré aussitôt, à chaque tâche
+- [ ] Annuler un apprentissage de projet après l'avoir oublié dans la fenêtre laisse une entrée sans date
+- [ ] Une valeur inattendue venant de la fenêtre Mémoire peut faire planter le processus principal
+- [ ] Les habitudes enregistrent les commandes telles quelles, sans filtre des secrets ; « oui » peut devenir une habitude
+- [ ] « n'utilise plus pnpm » est pris pour un doublon de « utilise pnpm »
+- [ ] Un memoire.json modifié à la main n'est pas raccourci au chargement
+- [ ] Une erreur de renommage au démarrage (data/ en lecture seule) n'est pas gérée
+- [ ] La fenêtre Mémoire ne se met pas à jour après « retiens que »
+- [ ] « Tout oublier » ne coupe pas la conversation en cours
+
+## Conscience (projet 3b)
+- [ ] « hier » et « cette semaine » sont décalés d'une heure le jour du changement d'heure
+- [ ] La remarque « 3 échecs » ignore les commandes de plus de 80 caractères ou masquées
+- [ ] La remarque « échecs » dit toujours « 3 fois » ; une remarque bloquée par les limites est perdue
+- [ ] Un récit arrivé après une annonce de l'application pourrait réinitialiser l'écran d'une nouvelle tâche
+- [ ] Échap coupe le récit mais la demande à Claude continue jusqu'à 20 s
+- [ ] Un projet sorti du journal après 90 jours redevient « nouveau »
+- [ ] Plusieurs écritures du journal à chaque fin de tâche
+- [ ] Un journal modifié à la main et non trié garde les mauvaises 2 000 entrées
+- [ ] La règle « session » mesure les pauses entre fins de tâches

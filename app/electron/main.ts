@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { loadAppSettings, saveConfirmation, voiceCredit } from "../core/appSettings.js";
-import { type BrainPort, type GrowthPort, type JournalPort, type MemoryPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
+import { loadAppSettings, saveConfirmation, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { type BrainPort, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
+  type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import type { HeardLogEntry } from "../core/voiceLog.js";
@@ -15,12 +16,14 @@ import { UPDATE_FAILED } from "../core/lines.js";
 import { FakeVoice, fakeBrain, fakeLookupSite, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
-import { appendFileSync, mkdirSync, openSync } from "node:fs";
+import { appendFileSync, mkdirSync, openSync, existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
 import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
+import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
+import { makeImprover } from "./improve.js";
 import { narrate } from "../brain/narrate.js";
 import type { MemoryKind } from "../core/knowledge.js";
 import { findApp } from "./apps.js";
@@ -97,6 +100,54 @@ function openMemoire(): void {
   void memoireWin.loadFile(join(here, "../ui/memoire.html"));
   app.focus({ steal: true });
 }
+/** Menu ◇ → Suggestions… : everything the Sage proposes; nothing is applied without « Accepter ». */
+let suggestionsWin: BrowserWindow | null = null;
+let suggestionsSource: { snapshot(): unknown } | null = null;
+function openSuggestions(): void {
+  if (suggestionsWin) {
+    suggestionsWin.show();
+    suggestionsWin.focus();
+    return;
+  }
+  suggestionsWin = new BrowserWindow({
+    width: 760, height: 620, title: "Suggestions — Grand Sage", backgroundColor: "#0a1220",
+    webPreferences: { preload: join(here, "suggestionsPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  suggestionsWin.on("closed", () => { suggestionsWin = null; });
+  suggestionsWin.webContents.once("did-finish-load", () => sendSuggestions());
+  void suggestionsWin.loadFile(join(here, "../ui/suggestions.html"));
+  app.focus({ steal: true });
+}
+function sendSuggestions(): void {
+  const items = suggestionsSource?.snapshot();
+  if (items) sendTo(suggestionsWin, "suggestions-view", items);
+}
+
+/** The verified improvement, shown before anything is merged (spec 3c §5). */
+let improvementWin: BrowserWindow | null = null;
+let improvementShown: { view: ImprovementView; state: "pret" | "applique" | "publie" | "echec" } | null = null;
+function openImprovement(view: ImprovementView, state: "pret" | "applique" | "publie" | "echec"): void {
+  improvementShown = { view, state };
+  if (improvementWin) {
+    sendTo(improvementWin, "amelioration-view", view, state);
+    improvementWin.show();
+    return;
+  }
+  improvementWin = new BrowserWindow({
+    width: 960, height: 720, title: "Amélioration prête — Grand Sage", backgroundColor: "#0a1220",
+    webPreferences: { preload: join(here, "ameliorationPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  improvementWin.on("closed", () => { improvementWin = null; });
+  improvementWin.webContents.once("did-finish-load", () => {
+    if (improvementShown) sendTo(improvementWin, "amelioration-view", improvementShown.view, improvementShown.state);
+  });
+  void improvementWin.loadFile(join(here, "../ui/amelioration.html"));
+  app.focus({ steal: true });
+}
+function setImprovementState(state: "pret" | "applique" | "publie" | "echec"): void {
+  if (improvementShown) openImprovement(improvementShown.view, state);
+}
+
 function sendMemory(): void {
   const view = memorySource?.snapshot();
   if (view) sendTo(memoireWin, "memoire-view", view);
@@ -167,6 +218,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
       ] },
       { label: "Mémoire…", click: openMemoire },
+      { label: "Suggestions…", click: openSuggestions },
       { label: "Debug", submenu: [{ label: "Log voix", click: openVoiceLog }] },
       { type: "separator" },
       { label: "Recharger", click: reload },
@@ -216,8 +268,9 @@ async function main(): Promise<void> {
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
-    run: (command, confirmer, onEvent, preferences, context, memory) =>
-      runTask({ command, settings: loadBrainSettings(), confirmer, onEvent, preferences, resume: context, memory }),
+    run: (command, confirmer, onEvent, preferences, context, memory, workdir) =>
+      runTask({ command, settings: { ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, confirmer, onEvent,
+        preferences, resume: context, memory }),
   };
 
   let escapeOn = false;
@@ -260,15 +313,39 @@ async function main(): Promise<void> {
     : join(ROOT, "data", "journal.json");
   const loadedJournal = loadJournal(journalFile);
   const journal: JournalPort = { load: () => loadedJournal.data, save: (j) => saveJournal(journalFile, j), warning: loadedJournal.warning };
+  const suggestionsFile = FAKE ? process.env.SAGE_SUGGESTIONS_FILE ?? join(tmpdir(), "sage-fake-suggestions.json")
+    : join(ROOT, "data", "suggestions.json");
+  const loadedSuggestions = loadSuggestions(suggestionsFile);
+  const suggestions: SuggestionsPort = { load: () => loadedSuggestions.data, save: (d) => saveSuggestions(suggestionsFile, d),
+    warning: loadedSuggestions.warning };
+  const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
+  const self: SelfPort = {
+    readListen: () => readListen(),
+    confirmation: () => loadBrainSettings().confirmation,
+    addWakeVariant: (v) => addWakeVariant(v),
+    setSilenceMs: (ms) => setSilenceMs(ms),
+    setConfirmation: (v) => saveConfirmation(v),
+    readBacklog: () => readIf(join(ROOT, "docs", "ameliorations.md")),
+    readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
+  };
+  const improve: ImprovePort = makeImprover({ repo: ROOT, base: join(app.getPath("userData"), "ameliorations") });
   const orch = new Orchestrator(voice, ui, brain, {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     open: (target) => void openTarget(target, openDeps),
     growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, onMemoryChanged: () => sendMemory(),
     journal, narrate: FAKE ? fakeNarrate : (j, p, t) => narrate(j, p, t),
+    suggestions, self, improve: FAKE ? undefined : improve, onSuggestionsChanged: () => sendSuggestions(),
+    onImprovementReady: (v) => openImprovement(v, "pret"),
+    // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
+    onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
+    onSettingsChanged: () => tray?.refreshMenu(),
   });
 
   memorySource = { snapshot: () => orch.memorySnapshot() };
+  suggestionsSource = { snapshot: () => orch.suggestionsSnapshot() };
+  orch.detectAll(); // suggestions from what was observed before this start
+  if (FAKE && process.env.SAGE_SUGGESTIONS === "1") openSuggestions(); // end-to-end test of the Suggestions window
   if (FAKE && process.env.SAGE_MEMOIRE === "1") openMemoire(); // end-to-end test of the Mémoire window
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
   fakeVoice?.onHeard(onHeard);
@@ -281,6 +358,11 @@ async function main(): Promise<void> {
   ipcMain.on("click", (_e, id, ok) => orch.dispatch({ type: "click", id: String(id), ok: ok === true }));
   ipcMain.on("memoire-forget", (_e, kind, id) => orch.forgetMemoryItem(String(kind) as MemoryKind, String(id)));
   ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory());
+  ipcMain.on("suggestions-accept", (_e, id) => orch.acceptSuggestion(String(id)));
+  ipcMain.on("suggestions-refuse", (_e, id) => orch.refuseSuggestion(String(id)));
+  ipcMain.on("amelioration-accept", (_e, id) => void orch.acceptImprovement(String(id)).then(() => setImprovementState("applique")));
+  ipcMain.on("amelioration-refuse", (_e, id) => void orch.rejectImprovement(String(id)).then(() => improvementWin?.close()));
+  ipcMain.on("amelioration-publish", () => void orch.publishImprovement().then((r) => setImprovementState(r.ok ? "publie" : "echec")));
   ipcMain.on("voicelog-copy", (_e, text) => clipboard.writeText(String(text)));
   ipcMain.on("interactive", (_e, on) => win.setIgnoreMouseEvents(on !== true, { forward: true }));
 

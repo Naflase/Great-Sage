@@ -1,0 +1,12 @@
+import type { Suggestion } from "../core/suggestions.js";
+import { renderSuggestions } from "./suggestionsView.js";
+
+declare global {
+  interface Window {
+    suggestions: { onView(cb: (items: Suggestion[]) => void): void; accept(id: string): void; refuse(id: string): void };
+  }
+}
+
+window.suggestions.onView((items) => renderSuggestions(document, items, {
+  accept: (id) => window.suggestions.accept(id), refuse: (id) => window.suggestions.refuse(id),
+}));
