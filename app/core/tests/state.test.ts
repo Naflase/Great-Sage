@@ -365,7 +365,7 @@ describe("retry", () => {
   });
 
   it("the final report counts the attempts and the retry state ends", () => {
-    const s = { ...working(), retry: { attempt: 2, max: 3, stage: "retrying" as const, sayId: null } };
+    const s = { ...working(), retry: { attempt: 2, max: 3, stage: "retrying" as const, sayId: null, actions: 0 } };
     const r = reduce(s, brain({ type: "done", mode: "execution", estimatedCostUsd: 0,
       summary: { status: "success", jp: "告。成功しました。", fr: "Réparé.", chips: [] } }));
     expect(r.state.retry).toBeNull();
@@ -373,7 +373,7 @@ describe("retry", () => {
   });
 
   it("a retry does not greet the mode a second time", () => {
-    const s = { ...working(), retry: { attempt: 2, max: 3, stage: "retrying" as const, sayId: null } };
+    const s = { ...working(), retry: { attempt: 2, max: 3, stage: "retrying" as const, sayId: null, actions: 0 } };
     expect(reduce(s, brain({ type: "mode", mode: "execution" })).effects).toEqual([]);
   });
 });

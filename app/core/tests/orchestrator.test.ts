@@ -1162,4 +1162,30 @@ describe("retry", () => {
     await tick();
     expect(t.task.runs).toBe(1);
   });
+
+  it("I-1: a stop between attempts counts the actions already done and closes the task like any stop", async () => {
+    const t = setup();
+    begin(t);
+    t.task.emit({ type: "tool", tool: "Edit", detail: "Edit a.ts" });
+    t.task.emit({ type: "tool", tool: "Edit", detail: "Edit b.ts" });
+    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
+    await tick();
+    t.hear({ wake: true, stop: true });
+    await tick();
+    expect(t.views.at(-1)?.subtitle?.fr).toBe("Arrêté. 2 action(s) déjà effectuée(s).");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "continue" });
+    expect(t.task.context?.sessionId).toBe("sess-9"); // the conversation kept is this task's
+  });
+
+  it("I-1: actions of earlier attempts count in the final stop", async () => {
+    const t = setup();
+    begin(t);
+    t.task.emit({ type: "tool", tool: "Edit", detail: "Edit a.ts" });
+    await failAttempt(t);
+    t.task.emit({ type: "tool", tool: "Edit", detail: "Edit b.ts" });
+    t.task.emit({ type: "stopped" });
+    await tick();
+    expect(t.views.at(-1)?.subtitle?.fr).toBe("Arrêté. 2 action(s) déjà effectuée(s).");
+  });
 });

@@ -157,11 +157,11 @@ button { pointer-events: auto; }
 #sage[data-result="failure"] #report { --c: #ff5a6e; box-shadow: 0 0 34px rgba(255, 60, 80, .35); }
 
 /* ---- subtitles and warnings ---- */
-#subtitle { position: absolute; left: 0; right: 0; bottom: 70px; text-align: center; text-shadow: 0 0 12px #000, 0 0 3px #000; }
+#subtitle { position: absolute; z-index: 40; left: 0; right: 0; bottom: 70px; text-align: center; text-shadow: 0 0 12px #000, 0 0 3px #000; }
 #sub-jp { font-size: 40px; font-weight: 800; }
 #sub-fr { margin-top: 6px; font: italic 24px Georgia, serif; color: #cffaf5; }
 #sage[data-phase="veille"] #subtitle { display: none; }
-#warning { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 8px;
+#warning { position: absolute; z-index: 40; left: 50%; top: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 8px;
   background: #ffb45f; color: var(--ink); font: 700 14px Menlo, monospace; }
 #warning:empty { display: none; }
 
@@ -299,9 +299,12 @@ button { pointer-events: auto; }
 @keyframes retry-show { from { opacity: 1; } to { opacity: 1; } }
 @keyframes retry-hideAt { to { opacity: 0; } }
 @keyframes retry-shutter { 0% { scale: 1 0; } 45%, 55% { scale: 1 1; } 100% { scale: 1 0; } }
-@keyframes retry-out { to { opacity: 0; } }
+@keyframes retry-out { to { opacity: 0; visibility: hidden; } }
+@keyframes retry-fadein { from { opacity: 0; } to { opacity: 1; } }
 
 /* Failed (E4 → E1): the attempt collapses and goes out, a beat of stillness, then the heavy slam — no crack */
+#retry[data-stage="failed"] { animation: retry-fadein .3s ease-out both; }
+#retry[data-stage="failed"] .shut { animation: retry-shutter .24s ease-in-out .33s; }
 #retry[data-stage="failed"] .attempt { opacity: 1; animation: retry-hideAt .01s linear .43s forwards; }
 #retry[data-stage="failed"] .attempt .ring, #retry[data-stage="failed"] .attempt .rays { animation: retry-implode .36s cubic-bezier(.6,0,.9,.5) forwards; }
 #retry[data-stage="failed"] .attempt .core { animation: retry-coreDie .36s cubic-bezier(.6,0,.9,.5) forwards; }
@@ -318,8 +321,9 @@ button { pointer-events: auto; }
 
 /* Repeating attempt: a dark shutter, then the kanji slam, the ring whirls, then the panel leaves the work scene */
 #retry[data-stage="retrying"] { animation: retry-out .4s ease-in 1.5s forwards; }
+#retry[data-stage="retrying"] .failed { opacity: 1; animation: retry-hideAt .01s linear .12s forwards; }
 #retry[data-stage="retrying"] .shut { animation: retry-shutter .24s ease-in-out; }
-#retry[data-stage="retrying"] .attempt { opacity: 1; }
+#retry[data-stage="retrying"] .attempt { animation: retry-show .01s linear .12s forwards; }
 #retry[data-stage="retrying"] .attempt .shake { --s: 20; animation: retry-shake .42s ease-out .16s; }
 #retry[data-stage="retrying"] .attempt .kl { animation: retry-slamL .32s cubic-bezier(.2,.9,.3,1.2) .1s both; }
 #retry[data-stage="retrying"] .attempt .kr { animation: retry-slamR .32s cubic-bezier(.2,.9,.3,1.2) .17s both; }
@@ -327,15 +331,17 @@ button { pointer-events: auto; }
 #retry[data-stage="retrying"] .attempt .wave { animation: retry-wave .7s cubic-bezier(.1,.7,.3,1) .2s; }
 #retry[data-stage="retrying"] .attempt .speed { animation: retry-lines .55s ease-out .1s; }
 
-/* Reduced motion: the panels appear still, in a fade */
-#retry[data-still="on"] *, #retry[data-still="on"] { animation: none !important; transition: none !important; }
-#retry[data-still="on"][data-stage="failed"] .attempt { display: none; }
-#retry[data-still="on"][data-stage="failed"] .failed { opacity: 1; }
-#retry[data-still="on"][data-stage="retrying"] { display: none; } /* still: the subtitle says the new attempt, the work scene stays visible */
+/* Reduced motion: no movement at all; the panels only fade in and out */
+#retry[data-still="on"] *, #retry[data-still="on"] .shut { animation: none !important; transition: none !important; }
+#retry[data-still="on"] { animation: retry-fadein .4s ease-out both !important; }
+#retry[data-still="on"][data-stage="retrying"] { animation: retry-fadein .4s ease-out both, retry-out .4s ease-in 1.5s forwards !important; }
+#retry[data-still="on"][data-stage="failed"] .attempt, #retry[data-still="on"][data-stage="retrying"] .failed { display: none; }
+#retry[data-still="on"][data-stage="failed"] .failed, #retry[data-still="on"][data-stage="retrying"] .attempt { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  #retry *, #retry { animation: none !important; transition: none !important; }
-  #retry[data-stage="failed"] .attempt { display: none; }
-  #retry[data-stage="failed"] .failed { opacity: 1; }
-  #retry[data-stage="retrying"] { display: none; }
+  #retry * { animation: none !important; transition: none !important; }
+  #retry[data-stage="failed"] { animation: retry-fadein .4s ease-out both !important; }
+  #retry[data-stage="retrying"] { animation: retry-fadein .4s ease-out both, retry-out .4s ease-in 1.5s forwards !important; }
+  #retry[data-stage="failed"] .attempt, #retry[data-stage="retrying"] .failed { display: none; }
+  #retry[data-stage="failed"] .failed, #retry[data-stage="retrying"] .attempt { opacity: 1; }
 }
 /* ---- end retry panels ---- */

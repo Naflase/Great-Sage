@@ -131,7 +131,7 @@ function onBrain(s: SageState, e: BrainEvent): Result {
     case "done":
     case "failed":
     case "stopped": {
-      const actions = s.tools.filter((t) => !t.denied).length;
+      const actions = s.tools.filter((t) => !t.denied).length + (s.retry?.actions ?? 0);
       const [state, eff] = say({ ...s, phase: "annonce", confirms: [], outcome: e, retry: null }, outcomeLine(e, actions, s.retry?.attempt ?? 1));
       return { state: { ...state, announceId: eff.id }, effects: [eff] };
     }
@@ -188,7 +188,8 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (!ACTIVE.has(s.phase)) return same;
       const [state, eff] = say({ ...s, phase: "travail", tools: [], scene: EMPTY_SCENE, confirms: [], askedId: null, asked: false, outcome: null },
         retryLine(input.attempt));
-      return { state: { ...state, retry: { attempt: input.attempt, max: input.max, stage: "failed", sayId: eff.id } }, effects: [eff] };
+      const actions = s.tools.filter((t) => !t.denied).length + (s.retry?.actions ?? 0);
+      return { state: { ...state, retry: { attempt: input.attempt, max: input.max, stage: "failed", sayId: eff.id, actions } }, effects: [eff] };
     }
     case "run": {
       const free = s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode);

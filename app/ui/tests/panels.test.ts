@@ -47,4 +47,26 @@ describe("retry panels", () => {
     for (const m of section.matchAll(/animation:[^;]*?([\d.]+)s[^;]*infinite/g)) expect(Number(m[1]), m[0]).toBeGreaterThanOrEqual(10);
     expect(section).toMatch(/prefers-reduced-motion/);
   });
+
+  const rule = (sel: string) => { const m = css.match(new RegExp(`(^|\\n)${sel.replace(/[#[\]"=]/g, (c) => "\\" + c)}\\s*\\{([^}]*)\\}`)); return m ? m[2] : ""; };
+
+  it("I-2: the French subtitle and the warning stay above the panels", () => {
+    const z = (sel: string) => Number(/z-index:\s*(\d+)/.exec(css.slice(css.indexOf(sel + " {")))?.[1] ?? 0);
+    const retryZ = Number(/z-index:\s*(\d+)/.exec(rule("#retry"))?.[1]);
+    expect(z("#subtitle")).toBeGreaterThan(retryZ);
+    expect(z("#warning")).toBeGreaterThan(retryZ);
+  });
+
+  it("I-3: the panels fade in, the blue → red and red → blue swaps happen behind the dark shutter, reduced motion fades", () => {
+    const section = css.slice(css.indexOf("/* ---- retry panels ---- */"), css.indexOf("/* ---- end retry panels ---- */"));
+    expect(section).toMatch(/#retry\[data-stage="failed"\]\s*\{[^}]*retry-fadein/);
+    expect(section).toMatch(/#retry\[data-stage="failed"\] \.shut\s*\{[^}]*retry-shutter/);
+    expect(section).toMatch(/#retry\[data-stage="retrying"\] \.attempt\s*\{[^}]*retry-show/);
+    expect(section).not.toMatch(/#retry\[data-still="on"\]\[data-stage="retrying"\]\s*\{\s*display:\s*none/);
+    expect(section).toMatch(/#retry\[data-still="on"\]\s*\{[^}]*retry-fadein/);
+  });
+
+  it("M-3 → I: once faded out, the panel is hidden so its slow spins stop drawing", () => {
+    expect(css).toMatch(/@keyframes retry-out\s*\{[^}]*visibility:\s*hidden/);
+  });
 });

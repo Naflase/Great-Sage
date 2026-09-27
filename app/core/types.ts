@@ -35,7 +35,9 @@ export interface PendingConfirm {
 export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution" } | { kind: "croissance" };
 
 /** Between two attempts of the same task (spec réessai §3). */
-export interface RetryState { attempt: number; max: number; stage: "failed" | "retrying"; sayId: string | null }
+export interface RetryState { attempt: number; max: number; stage: "failed" | "retrying"; sayId: string | null;
+  /** actions performed by the earlier attempts (a stop reports them all) */
+  actions: number }
 
 export interface SageState {
   phase: Phase;
