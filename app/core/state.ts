@@ -76,7 +76,8 @@ function answer(s: SageState, ok: boolean, all = false): Result {
   let state: SageState = {
     ...s, tools, scene, confirms: queued, askedId: null, asked: false,
     // a site confirmation belongs to a growth command: back to thinking until its result is announced
-    phase: queued.length ? "confirmation" : current.id.startsWith("site:") || current.id.startsWith("sugg:") ? "reflexion" : "travail",
+    phase: queued.length ? "confirmation"
+      : current.id.startsWith("site:") || current.id.startsWith("sugg:") || current.id === "evolution" ? "reflexion" : "travail",
   };
   if (queued.length) {
     const [next, e] = ask(state, queued[0]);
@@ -140,6 +141,12 @@ function onBrain(s: SageState, e: BrainEvent): Result {
 
 export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Result {
   const same: Result = { state: s, effects: [] };
+  // the evolution sequence plays to the end: a command waits, « stop » / Escape jump to the emblem (spec 4b §4.2)
+  const evolving = s.phase === "annonce" && s.celebration?.kind === "evolution" && s.celebration.step !== "emb" && s.celebration.step !== "notice";
+  if (evolving && (input.type === "escape" || (input.type === "heard" && input.heard.wake && input.heard.stop))) {
+    return { state: s, effects: [{ type: "skipEvolution" }] };
+  }
+  if (evolving && (input.type === "heard" || input.type === "hotkey")) return same;
   switch (input.type) {
     case "hotkey":
       if (s.phase === "veille" || s.phase === "annonce") {
@@ -183,6 +190,19 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       const c = { id: `sugg:${input.id}`, kind: "suggestion" as const, detail: input.titre, reason: "Suggestion" };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
+    }
+    case "evolutionAsk": {
+      if (s.phase !== "veille" && s.phase !== "annonce") return same;
+      const c = { id: "evolution", kind: "evolution" as const, detail: "", reason: "Évolution" };
+      const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
+      return { state, effects: [eff] };
+    }
+    case "evolutionStep": {
+      const base: SageState = { ...rest(s), phase: "annonce", celebration: { kind: "evolution", step: input.step }, announceId: null };
+      if (!input.line) return { state: base, effects: [] };
+      const [state, eff] = say(base, input.line);
+      const effect: Effect = input.voice === "world" ? { ...eff, voice: "world" } : eff;
+      return { state: input.last ? { ...state, announceId: eff.id } : state, effects: [effect] };
     }
     case "attemptFailed": {
       if (!ACTIVE.has(s.phase)) return same;

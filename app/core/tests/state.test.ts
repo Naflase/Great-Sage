@@ -377,3 +377,30 @@ describe("retry", () => {
     expect(reduce(s, brain({ type: "mode", mode: "execution" })).effects).toEqual([]);
   });
 });
+
+describe("evolution", () => {
+  it("the Sage offers the evolution at rest, in his own voice", () => {
+    const r = reduce(INITIAL, { type: "evolutionAsk" });
+    expect(r.state.phase).toBe("confirmation");
+    expect(r.state.confirms[0]).toMatchObject({ id: "evolution", kind: "evolution" });
+    expect(r.effects[0]).toMatchObject({ type: "say", jp: "告。進化が可能です。大賢者の進化を申請しますか？" });
+    expect(r.effects[0]).not.toHaveProperty("voice");
+  });
+
+  it("a step shows its layer and says its line; the last one ends the announcement", () => {
+    const r = reduce(INITIAL, { type: "evolutionStep", step: "ok", line: { jp: "了。", fr: "Compris." }, voice: "world", last: false });
+    expect(r.state).toMatchObject({ phase: "annonce", celebration: { kind: "evolution", step: "ok" }, announceId: null });
+    expect(r.effects[0]).toMatchObject({ type: "say", jp: "了。", voice: "world" });
+    const end = reduce(r.state, { type: "evolutionStep", step: "emb", line: { jp: "x", fr: "y" }, voice: "world", last: true });
+    expect(end.state.announceId).toBe((end.effects[0] as { id: string }).id);
+    const silent = reduce(r.state, { type: "evolutionStep", step: "tiles", line: null, voice: null, last: false });
+    expect(silent.effects).toEqual([]);
+  });
+
+  it("during the sequence a command is ignored; stop or Escape skip to the end", () => {
+    const s = reduce(INITIAL, { type: "evolutionStep", step: "tiles", line: null, voice: null, last: false }).state;
+    expect(reduce(s, { type: "heard", heard: { text: "", wake: true, command: "analyse", stop: false, confirm: null } }).state).toBe(s);
+    expect(reduce(s, { type: "escape" }).effects).toEqual([{ type: "skipEvolution" }]);
+    expect(reduce(s, { type: "heard", heard: { text: "", wake: true, command: "", stop: true, confirm: null } }).effects).toEqual([{ type: "skipEvolution" }]);
+  });
+});

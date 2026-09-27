@@ -1,3 +1,4 @@
+import { EVOLUTION_QUESTION } from "./evolutionSteps.js";
 import type { TaskOutcome } from "../brain/events.js";
 import type { Mode } from "../brain/policy.js";
 import type { PendingConfirm } from "./types.js";
@@ -26,6 +27,8 @@ export const confirmLine = (c: PendingConfirm): Line =>
     ? { jp: "問。処理に時間がかかっています。続けますか？", fr: "La tâche est longue. Voulez-vous continuer ?" }
     : c.kind === "suggestion"
       ? { jp: "問。提案があります。", fr: `Suggestion : ${c.detail}` }
+      : c.kind === "evolution"
+      ? EVOLUTION_QUESTION
       : { jp: "問。この操作を実行してもよろしいですか？", fr: `Confirmez-vous ? ${c.reason} — ${c.detail}` };
 
 export const REPEAT: Line = { jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" };

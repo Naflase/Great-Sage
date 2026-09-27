@@ -3,7 +3,8 @@ import type { Confirmation } from "../brain/settings.js";
 import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
-import { type Gain, type GrowthData, addShortcut, forget, growthView, learn, record } from "./growth.js";
+import { type Gain, type GrowthData, addShortcut, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record } from "./growth.js";
+import { EVOLUTION_POSTPONED, EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS } from "./evolutionSteps.js";
 import {
   ALREADY_KNOWN, EVOLUTION_LINE, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
@@ -156,6 +157,12 @@ export interface OrchestratorOptions {
   onUpdateRequested?: () => void;
   /** A suggestion asked by voice and left unanswered is put off after this delay (30 s by default). */
   suggestTimeoutMs?: number;
+  /** settings.json app.animations: "reduit" plays only 了 and the emblem of the evolution. */
+  animations?: "complet" | "reduit";
+  /** The evolution offer left unanswered is postponed after this delay (30 s by default). */
+  evolutionQuestionMs?: number;
+  /** Tests: multiplies every evolution step duration (0 = immediate). */
+  stepScale?: number;
   onSettingsChanged?: () => void;
 }
 
@@ -274,6 +281,11 @@ export class Orchestrator {
     if (!next) {
       const waiting = this.pendingRuns.shift();
       if (waiting) return this.dispatch({ type: "run", ...waiting });
+      const g = this.opts.growth;
+      if (g && this.growthData && !this.evolutionRun && evolutionOffered(this.growthData, g.objectif, new Date(this.now()))) {
+        void this.offerEvolution();
+        return;
+      }
       // at most one suggestion by voice, when an announcement ends, never right after a remark
       if (this.announceEnded && !this.lastWasRemark && this.suggestionsData) {
         this.announceEnded = false;
@@ -291,10 +303,7 @@ export class Orchestrator {
       return;
     }
     this.lastWasRemark = next.remark === true;
-    const reveal = next.celebration?.kind === "evolution";
-    if (reveal) this.evolutionShown = true;
     this.dispatch({ type: "announce", line: next.line, celebration: next.celebration });
-    if (reveal) this.opts.onEvolved?.();
   }
 
   private saveSuggestions(d: SuggestionsData): void {
@@ -765,6 +774,75 @@ export class Orchestrator {
     this.dispatch({ type: "speechEnded", id });
   }
 
+  /** Running evolution offer or sequence (0 = none); a newer value cancels the older timers. */
+  private evolutionRun = 0;
+  private evolutionTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private sleep(ms: number, run: number): Promise<boolean> {
+    return new Promise((r) => setTimeout(() => r(this.evolutionRun === run), ms * (this.opts.stepScale ?? 1)));
+  }
+
+  /** The 告 Notice card, then the Sage offers the evolution himself (spec 4b §4.1). */
+  private async offerEvolution(): Promise<void> {
+    const run = ++this.evolutionRun;
+    this.dispatch({ type: "evolutionStep", step: "notice", line: NOTICE_STEP.line, voice: "sage", last: false });
+    if (!(await this.sleep(NOTICE_STEP.ms, run))) return;
+    if (this.state.phase !== "annonce" || this.state.celebration?.kind !== "evolution") { // a command took over: offered again later
+      this.evolutionRun = 0;
+      return;
+    }
+    this.dispatch({ type: "evolutionAsk" });
+    clearTimeout(this.evolutionTimer);
+    this.evolutionTimer = setTimeout(() => {
+      if (this.state.phase === "confirmation" && this.state.confirms[0]?.id === "evolution") this.dispatch({ type: "click", id: "evolution", ok: false });
+    }, this.opts.evolutionQuestionMs ?? 30_000);
+  }
+
+  private answerEvolution(ok: boolean): void {
+    clearTimeout(this.evolutionTimer);
+    if (!this.growthData) return;
+    const now = new Date(this.now()).toISOString();
+    if (!ok) {
+      this.evolutionRun = 0;
+      this.growthData = postponeEvolution(this.growthData, now);
+      this.save(this.growthData);
+      this.announce(EVOLUTION_POSTPONED);
+      return;
+    }
+    this.growthData = evolve(this.growthData, now); // saved at « oui »: a crash keeps the evolution
+    this.save(this.growthData);
+    this.note({ type: "evolution", texte: "智慧之王 · Raphael" });
+    void this.playEvolution(this.evolutionRun);
+  }
+
+  private async playEvolution(run: number): Promise<void> {
+    const steps = this.opts.animations === "reduit" ? REDUCED_STEPS : EVOLUTION_STEPS;
+    for (let i = 0; i < steps.length; i++) {
+      if (this.evolutionRun !== run) return;
+      const s = steps[i];
+      const last = i === steps.length - 1;
+      if (last) this.reveal();
+      this.dispatch({ type: "evolutionStep", step: s.name, line: s.line, voice: s.voice, last });
+      if (last) { this.evolutionRun = 0; return; }
+      if (!(await this.sleep(s.ms, run))) return;
+    }
+  }
+
+  private skipEvolution(): void {
+    ++this.evolutionRun; // cancels the running timers
+    const final = EVOLUTION_STEPS.at(-1)!;
+    this.reveal();
+    this.dispatch({ type: "evolutionStep", step: final.name, line: final.line, voice: final.voice, last: true });
+    this.evolutionRun = 0;
+  }
+
+  /** The gold theme appears with the emblem. */
+  private reveal(): void {
+    if (this.evolutionShown) return;
+    this.evolutionShown = true;
+    this.opts.onEvolved?.();
+  }
+
   /** End of a task (its last attempt, or a stop between attempts): conversation, growth, journal, suggestions. */
   private finishTask(a: NonNullable<Orchestrator["attempt"]>, event: TaskOutcome): void {
     const e = a.e;
@@ -860,6 +938,10 @@ export class Orchestrator {
         return;
       }
       case "stopTask":
+        if (!this.task && this.state.confirms[0]?.id === "evolution") { // Escape / « stop » on the offer: postponed
+          this.dispatch({ type: "click", id: "evolution", ok: false });
+          return;
+        }
         if (!this.task && this.attempt && this.state.retry) { // Escape / « stop » between two attempts
           this.finishTask(this.attempt, { type: "stopped" }); // the attempt that failed was the last one
           this.dispatch({ type: "brain", event: { type: "stopped" } });
@@ -880,7 +962,14 @@ export class Orchestrator {
           else this.dispatch({ type: "click", id, ok: false });
         }
         return;
+      case "skipEvolution":
+        this.skipEvolution();
+        return;
       case "answer": {
+        if (e.id === "evolution") {
+          this.answerEvolution(e.ok);
+          return;
+        }
         if (e.id.startsWith("sugg:")) {
           const id = e.id.slice(5);
           clearTimeout(this.suggestTimer);

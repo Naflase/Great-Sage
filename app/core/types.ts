@@ -1,3 +1,4 @@
+import type { EvoStepName } from "./evolutionSteps.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
 import type { Mode } from "../brain/policy.js";
 import type { GrowthView } from "./growth.js";
@@ -24,7 +25,7 @@ export interface ToolLine {
 
 export interface PendingConfirm {
   id: string;
-  kind: "action" | "continue" | "suggestion";
+  kind: "action" | "continue" | "suggestion" | "evolution";
   detail: string;
   reason: string;
   /** « tout accepter » answers it too (an ordinary action of the task). */
@@ -32,7 +33,7 @@ export interface PendingConfirm {
 }
 
 /** What an announcement shows besides the subtitle. */
-export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution" } | { kind: "croissance" };
+export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution"; step: EvoStepName } | { kind: "croissance" };
 
 /** Between two attempts of the same task (spec réessai §3). */
 export interface RetryState { attempt: number; max: number; stage: "failed" | "retrying"; sayId: string | null;
@@ -71,7 +72,9 @@ export type Input =
   | { type: "siteFound"; name: string; url: string }
   | { type: "suggest"; id: string; titre: string }
   | { type: "run"; command: string; prompt?: string; workdir?: string }
-  | { type: "attemptFailed"; attempt: number; max: number };
+  | { type: "attemptFailed"; attempt: number; max: number }
+  | { type: "evolutionAsk" }
+  | { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean };
 
 export type Effect =
   | { type: "startTask"; command: string; prompt?: string; workdir?: string }
@@ -81,7 +84,8 @@ export type Effect =
   | { type: "listenTimer"; on: boolean }
   | { type: "open"; target: string }
   | { type: "growth"; command: GrowthCommand }
-  | { type: "retryTask"; attempt: number };
+  | { type: "retryTask"; attempt: number }
+  | { type: "skipEvolution" };
 
 /** Everything the screen needs. */
 export interface View {

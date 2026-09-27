@@ -20,13 +20,13 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   onMemoryChanged?: () => void; journal?: JournalPort;
   narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
-  onUpdateRequested?: () => void } = {}) {
+  onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
     online: opts.online ?? true,
     micOnline: opts.online ?? true,
-    speak: async (id, text) => { spoken.push(text); return voice.online ? { path: `/tmp/${id}.wav`, duration: 1.5 } : null; },
+    speak: async (id, text, v) => { spoken.push(v === "world" ? `world:${text}` : text); return voice.online ? { path: `/tmp/${id}.wav`, duration: 1.5 } : null; },
     setListening: (on) => { listening.push(on); },
   };
   const views: View[] = [];
@@ -49,6 +49,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
     growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged, journal: opts.journal, narrate: opts.narrate,
     suggestions: opts.suggestions, self: opts.self, improve: opts.improve, onImprovementReady: opts.onImprovementReady,
     onUpdateRequested: opts.onUpdateRequested, suggestTimeoutMs: opts.suggestTimeoutMs,
+    stepScale: opts.stepScale, animations: opts.animations, evolutionQuestionMs: opts.evolutionQuestionMs,
     onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
@@ -220,7 +221,7 @@ describe("quick commands", () => {
 
 
 describe("growth", () => {
-  function withGrowth(seed: Partial<import("../growth.js").GrowthData> = {}, objectif = 100_000) {
+  function withGrowth(seed: Partial<import("../growth.js").GrowthData> = {}, objectif = 100_000, extra: { stepScale?: number } = {}) {
     const store = { data: { ...EMPTY_GROWTH, ...seed }, saves: 0 };
     const growth = {
       load: () => store.data, save: (d: import("../growth.js").GrowthData) => { store.data = d; store.saves++; },
@@ -229,7 +230,7 @@ describe("growth", () => {
       lookupSite: async (name: string) => (name === "Netflix" ? "https://www.netflix.com" : null),
     };
     let evolvedCalls = 0;
-    const t = setup({ growth, onEvolved: () => { evolvedCalls++; } });
+    const t = setup({ growth, onEvolved: () => { evolvedCalls++; }, ...extra });
     return { ...t, store, growth, evolvedCalls: () => evolvedCalls };
   }
   const finish = async (t: ReturnType<typeof setup>, status: "success" | "failure" = "success") => {
@@ -254,21 +255,19 @@ describe("growth", () => {
     expect(t.store.data.compteurs.taches).toBe(0);
   });
 
-  // rewritten in plan 10 Task 5
-  it.skip("queues several celebrations after the task announcement", async () => {
-    const t = withGrowth({ compteurs: { analyses: 9, executions: 0, confirmations: 0, taches: 9 } }, 100);
+  it("queues the skill, then the Sage offers the evolution: the 告 card, then his question", async () => {
+    const t = withGrowth({ compteurs: { analyses: 9, executions: 0, confirmations: 0, taches: 9 } }, 100, { stepScale: 0 });
     t.hear({ wake: true, command: "analyse" });
     await finish(t);
-    expect(t.views.at(-1)?.celebration).toBeNull(); // the task's own announcement first
     t.orch.speechDone(t.plays.at(-1)!.id);
     await tick();
     expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "解析者 · Analyste" });
     t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
-    expect(t.views.at(-1)?.celebration).toEqual({ kind: "evolution" });
-    expect(t.evolvedCalls()).toBe(1);
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    expect(t.orch.phase).toBe("veille");
+    await tick(); await tick();
+    expect(t.views.at(-1)?.confirm).toMatchObject({ id: "evolution", kind: "evolution" });
+    expect(t.spoken).toContain("告。");
+    expect(t.spoken).toContain("告。進化が可能です。大賢者の進化を申請しますか？");
+    expect(t.evolvedCalls()).toBe(0);
   });
 
   it("remembers a preference and passes preferences to the next task", async () => {
@@ -407,23 +406,7 @@ describe("review fixes (growth)", () => {
     expect(g.data.raccourcis).toEqual({});
   });
 
-  // rewritten in plan 10 Task 5
-  it.skip("M3: the gold theme appears with the evolution sequence, not before", async () => {
-    let evolvedCalls = 0;
-    const t = setup({ growth: port({ objectif: 5 }), onEvolved: () => { evolvedCalls++; } });
-    t.hear({ wake: true, command: "analyse" });
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
-    expect(t.views.at(-1)?.growth?.evolved).toBe(false); // the task's own announcement is not gold yet
-    expect(evolvedCalls).toBe(0);
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    expect(t.views.at(-1)?.celebration).toEqual({ kind: "evolution" });
-    expect(t.views.at(-1)?.growth?.evolved).toBe(true);
-    expect(evolvedCalls).toBe(1);
-  });
-
-  it("M3: an already evolved Sage starts gold", () => {
+    it("M3: an already evolved Sage starts gold", () => {
     const t = setup({ growth: port({}, { evolution: "2026-01-01T00:00:00.000Z", points: 200_000 }) });
     t.orch.refresh();
     expect(t.views.at(-1)?.growth?.evolved).toBe(true);
@@ -1189,5 +1172,95 @@ describe("retry", () => {
     t.task.emit({ type: "stopped" });
     await tick();
     expect(t.views.at(-1)?.subtitle?.fr).toBe("Arrêté. 2 action(s) déjà effectuée(s).");
+  });
+});
+
+describe("evolution into Raphael", () => {
+  type Data = import("../growth.js").GrowthData;
+  const growthPort = (seed: Partial<Data>) => {
+    const p = { data: { ...EMPTY_GROWTH, ...seed } as Data, objectif: 5, warning: null as string | null,
+      load: () => p.data, save: (d: Data) => { p.data = d; }, findApp: () => null, lookupSite: async () => null as string | null };
+    return p;
+  };
+  const ready = (over: Record<string, unknown> = {}, seed: Partial<Data> = { points: 10 }) => {
+    let evolved = 0;
+    const g = growthPort(seed);
+    const t = setup({ growth: g, onEvolved: () => { evolved++; }, stepScale: 0, ...over });
+    return { t, g, evolved: () => evolved };
+  };
+  const toQuestion = async (t: ReturnType<typeof setup>) => {
+    t.orch.flushAnnouncements();
+    await tick(); await tick();
+  };
+  const steps = (t: ReturnType<typeof setup>) =>
+    t.views.map((v) => (v.celebration?.kind === "evolution" ? v.celebration.step : null)).filter(Boolean);
+
+  it("« oui » records the evolution at once, plays every step, then the Sage is Raphael", async () => {
+    const { t, g, evolved } = ready();
+    await toQuestion(t);
+    expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    expect(g.data.evolution).not.toBeNull(); // saved at « oui », before any step: a crash keeps it
+    await tick(30); // every step (durations × 0) runs on its own timer
+    expect(steps(t)).toContain("tiles2");
+    expect(steps(t).at(-1)).toBe("emb");
+    expect(t.spoken).toContain("world:了。");
+    t.orch.speechDone(t.plays.at(-1)!.id); // the final line ends
+    await tick();
+    expect(t.orch.phase).toBe("veille");
+    expect(t.views.at(-1)?.growth?.evolved).toBe(true);
+    expect(evolved()).toBe(1);
+  });
+
+  it("« non » postpones by 24 h and says so", async () => {
+    const { t, g } = ready();
+    await toQuestion(t);
+    t.orch.dispatch({ type: "click", id: "evolution", ok: false });
+    await tick();
+    expect(g.data.evolution).toBeNull();
+    expect(g.data.evolutionReportee).not.toBeNull();
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Je te le proposerai de nouveau demain.");
+  });
+
+  it("no answer within the delay postpones too", async () => {
+    const { t, g } = ready({ evolutionQuestionMs: 20 });
+    await toQuestion(t);
+    await tick(40);
+    expect(g.data.evolutionReportee).not.toBeNull();
+    expect(t.orch.phase).not.toBe("confirmation");
+  });
+
+  it("a command at rest takes priority: the offer waits, it is not postponed", async () => {
+    const { t, g } = ready();
+    t.hear({ wake: true, command: "analyse" });
+    t.orch.flushAnnouncements();
+    await tick();
+    expect(t.views.at(-1)?.confirm?.id).not.toBe("evolution");
+    expect(g.data.evolutionReportee).toBeNull();
+  });
+
+  it("reduced animations: only 了 and the emblem", async () => {
+    const { t } = ready({ animations: "reduit" });
+    await toQuestion(t);
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    await tick(); await tick();
+    expect([...new Set(steps(t).filter((s) => s !== "notice"))]).toEqual(["ok", "emb"]);
+  });
+
+  it("stop during the sequence jumps to the emblem", async () => {
+    const { t } = ready({ stepScale: 1 });
+    t.orch.flushAnnouncements();
+    await tick(2300); // the 告 card, then the question
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    await tick();
+    t.hear({ wake: true, stop: true });
+    await tick();
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "evolution", step: "emb" });
+  });
+
+  it("an already evolved Sage is never asked", async () => {
+    const { t } = ready({}, { points: 10, evolution: "2026-01-01T00:00:00.000Z" });
+    await toQuestion(t);
+    expect(t.views.at(-1)?.confirm ?? null).toBeNull();
   });
 });

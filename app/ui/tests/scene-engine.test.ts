@@ -177,7 +177,7 @@ describe("sceneViewOf", () => {
     expect(sceneViewOf(partial, false).failure).toBe(true);
     expect(sceneViewOf({ ...annonce, outcome: { type: "failed", reason: "x" } }, false).failure).toBe(true);
     expect(sceneViewOf({ ...annonce, celebration: { kind: "skill", nom: "x" } }, false).announce).toBe(true);
-    expect(sceneViewOf({ ...annonce, celebration: { kind: "evolution" } }, false)).toMatchObject({ announce: true, evolution: true });
+    expect(sceneViewOf({ ...annonce, celebration: { kind: "evolution", step: "emb" } }, false)).toMatchObject({ announce: true, evolution: true });
     expect(sceneViewOf({ ...base, outcome: { type: "failed", reason: "x" } }, false).announce).toBe(false); // not while working
   });
 });

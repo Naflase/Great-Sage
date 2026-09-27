@@ -344,7 +344,7 @@ async function main(): Promise<void> {
   const improve = makeImprover({ repo: ROOT, base: join(app.getPath("userData"), "ameliorations") });
   if (!FAKE) await improve.cleanupAll().catch((e) => log(`[amelioration] nettoyage impossible : ${e}\n`)); // copies left by a crash or a quit
   const orch = new Orchestrator(voice, ui, brain, {
-    listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
+    listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts, animations: settings.animations,
     open: (target) => void openTarget(target, openDeps),
     growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, onMemoryChanged: () => sendMemory(),
