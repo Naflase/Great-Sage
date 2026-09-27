@@ -77,3 +77,11 @@ describe("growth lines", () => {
       .toEqual({ jp: "告。成長率は12パーセントです。", fr: "Croissance : 12 480 / 100 000 (12 %)." });
   });
 });
+
+describe("asking for the evolution", () => {
+  it("« évolue » and its variants ask for it", () => {
+    for (const c of ["évolue", "Évolue-toi", "je veux évoluer", "fais-moi évoluer", "lance l'évolution"]) {
+      expect(matchGrowthCommand(c), c).toEqual({ kind: "evolution" });
+    }
+  });
+});

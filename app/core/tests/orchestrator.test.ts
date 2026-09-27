@@ -1392,4 +1392,13 @@ describe("priorité moyenne", () => {
     expect(saved).toEqual([]); // no points, no confirmation counted
     expect(entries.filter((e) => e.type === "tache")).toEqual([]);
   });
+
+  it("« évolue » offers the evolution now, even within the 24 h after a « non »", async () => {
+    const data = { ...EMPTY_GROWTH, points: 10, evolutionReportee: new Date().toISOString() };
+    const g = { objectif: 5, warning: null, load: () => data, save: () => {}, findApp: () => null, lookupSite: async () => null };
+    const t = setup({ growth: g as never, stepScale: 0 });
+    t.hear({ wake: true, command: "évolue" });
+    for (let i = 0; i < 50 && t.views.at(-1)?.confirm?.id !== "evolution"; i++) await tick(5);
+    expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
+  });
 });

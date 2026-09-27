@@ -212,4 +212,10 @@ describe("inner state vs listening", () => {
     expect(moodRules.length).toBeGreaterThan(0);
     for (const rule of moodRules) expect(rule).toContain('[data-phase="veille"]');
   });
+
+  it("the growth panel says when the evolution is available", () => {
+    const g = { points: 12, objectif: 10, ratio: 1, stage: 3 as const, evolved: false, available: true, skills: [], preferences: [], journal: [] };
+    render(document, { ...base, phase: "annonce", celebration: { kind: "croissance" }, growth: g });
+    expect($("gauge-text").textContent).toContain("Évolution disponible — dis « évolue »");
+  });
 });

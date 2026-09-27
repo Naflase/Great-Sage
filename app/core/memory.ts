@@ -2,6 +2,7 @@ import type { Period } from "./journal.js";
 import { norm } from "./quick.js";
 
 export type GrowthCommand =
+  | { kind: "evolution" }
   | { kind: "retiens"; texte: string }
   | { kind: "oublie"; texte: string }
   | { kind: "sais" }
@@ -46,6 +47,7 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
   }
   if (/^(?:qu est ce que tu sais|que sais tu|que sais-tu)(?: (?:sur|de) moi)?$/.test(n)) return { kind: "sais" };
   if (/^(?:ou en est|montre|montre moi|quelle est) ta croissance$/.test(n)) return { kind: "croissance" };
+  if (/^(?:evolue(?: toi)?|je veux (?:que tu )?evolue[rs]?|fais moi evoluer|fais toi evoluer|lance l evolution)$/.test(n)) return { kind: "evolution" };
   if (/^(?:quelle heure est il|quelle heure il est|il est quelle heure|tu as l heure|t as l heure)$/.test(n)) return { kind: "heure" };
   if (/^(?:recharge|redemarre)(?: toi)?$/.test(n)) return { kind: "recharge" };
   if (/^(?:nouvelle conversation|nouveau sujet|(?:on )?change(?:ons)? de sujet)$/.test(n)) return { kind: "nouvelle" };

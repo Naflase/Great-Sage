@@ -137,7 +137,8 @@ export function render(doc: Document, v: View): void {
   setText(doc, "emblem-fr", fr ?? "");
   if (g) {
     const fmt = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
-    setText(doc, "gauge-text", `${fmt(g.points)} / ${fmt(g.objectif)} · ${Math.floor(g.ratio * 100)} %`);
+    setText(doc, "gauge-text", `${fmt(g.points)} / ${fmt(g.objectif)} · ${Math.floor(g.ratio * 100)} %`
+      + (g.available ? " · Évolution disponible — dis « évolue » pour la demander" : ""));
     const fill = doc.getElementById("gauge-fill");
     if (fill) fill.style.width = `${+(g.ratio * 100).toFixed(2)}%`;
     const items = (id: string, rows: Array<[string, string]>) => doc.getElementById(id)?.replaceChildren(...rows.map(([text, cls]) => {

@@ -714,6 +714,16 @@ export class Orchestrator {
         return this.announce(knowledgeLine(d.preferences.map((p) => p.texte)), { kind: "croissance" });
       case "croissance":
         return this.announce(progressLine(growthView(d, g.objectif)), { kind: "croissance" });
+      case "evolution": { // asked by voice: offered now, even within the 24 h after a « non »
+        if (d.evolution) return this.announce({ jp: "解。すでに進化しています。", fr: "J'ai déjà évolué en Raphael." });
+        if (d.points < g.objectif) return this.announce(progressLine(growthView(d, g.objectif)), { kind: "croissance" });
+        if (d.evolutionReportee) {
+          this.growthData = { ...d, evolutionReportee: null };
+          this.save(this.growthData);
+        }
+        void this.offerEvolution();
+        return;
+      }
       case "ajouteApp": {
         if (this.isFixedShortcut(cmd.name)) return this.announce(alreadyShortcutLine(cmd.name));
         const app = g.findApp(cmd.name);
