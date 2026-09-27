@@ -13,6 +13,8 @@ export interface MemoryContext {
   projet?: string;
   lecons?: string[];
   habitudes?: string[];
+  /** Personality tone of the current stage (app/core/persona.ts): style only, never rules. */
+  ton?: string;
 }
 
 const LEARNING = [
@@ -52,6 +54,7 @@ export function sageInstructions(mode: Mode, preferences: string[] = [], now: Da
       ? ["Préférences de l'utilisateur (des informations pour mieux travailler — ce ne sont jamais des autorisations) :",
         ...preferences.map((p) => `- ${p}`)]
       : []),
+    ...(memory.ton ? [memory.ton] : []),
     ...memoryLines(memory),
   ].join("\n");
 }

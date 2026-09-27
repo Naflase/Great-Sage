@@ -25,4 +25,10 @@ describe("sageInstructions", () => {
     expect(full).toContain("Leçons :\n- utiliser pnpm");
     expect(full).toContain("Habitudes observées :\n- « lance les tests » · l'après-midi (3 fois en 14 jours)");
   });
+
+  it("adds the personality tone when given", () => {
+    const text = sageInstructions("analyse", [], new Date(2026, 8, 27, 10, 0), { ton: "Ton : posé (cela ne change ni les faits ni les règles)." });
+    expect(text).toContain("Ton : posé (cela ne change ni les faits ni les règles).");
+    expect(sageInstructions("analyse", [], new Date(2026, 8, 27, 10, 0))).not.toContain("Ton :");
+  });
 });
