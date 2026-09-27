@@ -62,9 +62,7 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
 
 /** Changes only brain.confirmation; throws (and writes nothing) if the file is not valid JSON. */
 export function saveConfirmation(value: Confirmation, path: string = SETTINGS): void {
-  const data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-  data.brain = { ...(data.brain ?? {}), confirmation: value };
-  writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
+  update(path, (data) => { data.brain = { ...(data.brain ?? {}), confirmation: value }; });
 }
 
 /** Read, change and write settings.json atomically; throws (and writes nothing) on invalid JSON. */

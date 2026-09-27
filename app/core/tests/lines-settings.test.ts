@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -138,5 +138,17 @@ describe("self-tuning writers", () => {
     expect(() => addWakeVariant("x y z", p)).toThrow();
     expect(() => setSilenceMs(900, p)).toThrow();
     expect(readFileSync(p, "utf8")).toBe("{ cassé");
+  });
+});
+
+describe("safe writing of the confirmation mode", () => {
+  it("goes through a temporary file: if it cannot be written, settings.json is untouched", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sage-set-"));
+    const p = join(dir, "settings.json");
+    writeFileSync(p, JSON.stringify({ brain: { confirmation: "toujours" }, autre: 1 }, null, 2));
+    const before = readFileSync(p, "utf8");
+    mkdirSync(`${p}.tmp`); // the temporary file cannot be created
+    expect(() => saveConfirmation("auto", p)).toThrow();
+    expect(readFileSync(p, "utf8")).toBe(before);
   });
 });
