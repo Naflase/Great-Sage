@@ -1,0 +1,109 @@
+import { type JournalData, dayKey } from "./journal.js";
+import type { Line } from "./lines.js";
+import type { Stage } from "./persona.js";
+import { norm } from "./quick.js";
+
+/** Rare remarks after an announcement (spec conscience §3): prepared lines, never instructions. */
+export type RemarkType = "serie" | "echecs" | "nuit" | "retour" | "cap" | "session";
+
+export interface RemarkContext {
+  now: Date;
+  projet: string | null;
+  command: string;
+  success: boolean;
+  /** Successful tasks so far, this one included (growth counters). */
+  tachesReussies: number;
+}
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const PER_DAY = 4;
+
+type Variants = Record<Stage, (n: number) => Line>;
+const LINES: Record<RemarkType, Variants> = {
+  serie: {
+    froid: () => ({ jp: "告。三日連続でこのプロジェクトです。", fr: "Troisième jour d'affilée sur ce projet." }),
+    attentif: () => ({ jp: "告。三日続けてこのプロジェクトに取り組んでいますね。", fr: "Trois jours d'affilée sur ce projet : il te tient à cœur." }),
+    raphael: () => ({ jp: "解。三日間、この仕事を共に続けてきました。", fr: "Trois jours que nous avançons ensemble sur ce projet." }),
+  },
+  echecs: {
+    froid: () => ({ jp: "告。この依頼は本日三回失敗しています。", fr: "Cette demande a échoué 3 fois aujourd'hui." }),
+    attentif: () => ({ jp: "告。同じ依頼が今日三回失敗しました。別の方法を試しますか。", fr: "La même demande a échoué 3 fois aujourd'hui. Une autre approche, peut-être ?" }),
+    raphael: () => ({ jp: "解。三度の失敗は、道を変える合図かもしれません。", fr: "Trois échecs : c'est peut-être le signe qu'il faut changer d'approche." }),
+  },
+  nuit: {
+    froid: (h) => ({ jp: `告。午前${h}時です。`, fr: `Il est ${h} h du matin.` }),
+    attentif: (h) => ({ jp: `告。午前${h}時です。休息も大切です。`, fr: `Il est ${h} h du matin. Le repos compte aussi.` }),
+    raphael: (h) => ({ jp: "解。夜更けです。無理をなさらずに。", fr: `Il est ${h} h du matin. Ménage-toi.` }),
+  },
+  retour: {
+    froid: (n) => ({ jp: `告。${n}日ぶりのタスクです。`, fr: `Première tâche depuis ${n} jours.` }),
+    attentif: (n) => ({ jp: `告。${n}日ぶりですね。おかえりなさい。`, fr: `${n} jours sans tâche. Bon retour.` }),
+    raphael: (n) => ({ jp: `解。${n}日ぶりの再会です。お待ちしていました。`, fr: `${n} jours d'absence. Je t'attendais.` }),
+  },
+  cap: {
+    froid: (n) => ({ jp: `告。${n}件目のタスクを完了しました。`, fr: `${n}ᵉ tâche accomplie.` }),
+    attentif: (n) => ({ jp: `告。${n}件のタスクを共に達成しました。`, fr: `${n} tâches accomplies ensemble.` }),
+    raphael: (n) => ({ jp: `解。${n}の成果。確かな歩みです。`, fr: `${n} tâches : un chemin solide.` }),
+  },
+  session: {
+    froid: () => ({ jp: "告。二時間、休憩なしで作業中です。", fr: "Deux heures de travail sans pause." }),
+    attentif: () => ({ jp: "告。二時間続けて作業しています。少し休みませんか。", fr: "Deux heures d'affilée. Une pause ?" }),
+    raphael: () => ({ jp: "解。二時間の集中。一息つくのも知恵です。", fr: "Deux heures de concentration. Souffler aussi est une sagesse." }),
+  },
+};
+
+export const remarkLine = (type: RemarkType, stage: Stage, n: number): Line => LINES[type][stage](n);
+
+function allowed(j: JournalData, type: RemarkType, now: Date): boolean {
+  const r = j.remarques;
+  const today = r.jour === dayKey(now) ? r.types : [];
+  if (today.length >= PER_DAY || today.includes(type)) return false;
+  return !r.derniere || now.getTime() - new Date(r.derniere).getTime() >= HOUR;
+}
+
+export function noteRemark(j: JournalData, type: RemarkType, now: Date): JournalData {
+  const today = j.remarques.jour === dayKey(now) ? j.remarques.types : [];
+  return { ...j, remarques: { derniere: now.toISOString(), jour: dayKey(now), types: [...today, type] } };
+}
+
+/** The first rule that applies (in the spec's order) and is still allowed today. */
+export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { type: RemarkType; line: Line } | null {
+  const { now } = ctx;
+  const tasks = j.entries.filter((e) => e.type === "tache").map((e) => ({ ...e, t: new Date(e.date) }));
+  const candidates: Array<[RemarkType, () => number | null]> = [
+    ["serie", () => {
+      if (!ctx.projet) return null;
+      const days = new Set(tasks.filter((e) => e.projet === ctx.projet).map((e) => dayKey(e.t)));
+      const back = (k: number) => dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - k));
+      return days.has(back(0)) && days.has(back(1)) && days.has(back(2)) ? 3 : null;
+    }],
+    ["echecs", () => {
+      if (ctx.success) return null;
+      const key = norm(ctx.command);
+      const n = tasks.filter((e) => e.issue === "echouee" && dayKey(e.t) === dayKey(now) && norm(e.texte) === key).length;
+      return n >= 3 ? n : null;
+    }],
+    ["nuit", () => (now.getHours() < 5 ? now.getHours() : null)],
+    ["retour", () => {
+      const before = tasks.slice(0, -1).at(-1);
+      if (!before) return null;
+      const gap = now.getTime() - before.t.getTime();
+      return gap >= 2 * DAY ? Math.floor(gap / DAY) : null;
+    }],
+    ["cap", () => (ctx.success && [10, 100, 1000].includes(ctx.tachesReussies) ? ctx.tachesReussies : null)],
+    ["session", () => {
+      let start = now.getTime();
+      for (let k = tasks.length - 1; k > 0; k--) {
+        if (tasks[k].t.getTime() - tasks[k - 1].t.getTime() > 30 * 60 * 1000) break;
+        start = tasks[k - 1].t.getTime();
+      }
+      return now.getTime() - start >= 2 * HOUR ? 2 : null;
+    }],
+  ];
+  for (const [type, test] of candidates) {
+    const n = test();
+    if (n !== null && allowed(j, type, now)) return { type, line: remarkLine(type, stage, n) };
+  }
+  return null;
+}
