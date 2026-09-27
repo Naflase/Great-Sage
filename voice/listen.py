@@ -122,6 +122,7 @@ class Listener:
         self.transcriber = transcriber or Transcriber(settings.model, settings.language)
         self.segmenter = Segmenter(threshold=settings.threshold, silence_ms=settings.silence_ms)
         self.paused = False
+        self.variants = list(getattr(settings, "wake_variants", []))
         self.last_error: str | None = None
         self._frames: queue.Queue = queue.Queue(maxsize=MAX_QUEUE)
         self._lock = threading.Lock()  # guards segmenter state between the worker and pause/resume
@@ -162,7 +163,7 @@ class Listener:
         if self.debug_dir is not None:
             self._record(utterance, text)
         if text and not self.paused and not is_hint_echo(text):
-            self.on_heard(classify(text))
+            self.on_heard(classify(text, self.variants))
 
     def _record(self, utterance: np.ndarray, text: str) -> None:
         self.debug_dir.mkdir(parents=True, exist_ok=True)
@@ -173,7 +174,7 @@ class Listener:
             w.setsampwidth(2)
             w.setframerate(RATE)
             w.writeframes((np.clip(utterance, -1, 1) * 32767).astype(np.int16).tobytes())
-        heard = classify(text)
+        heard = classify(text, self.variants)
         entry = {"file": name, "seconds": round(len(utterance) / RATE, 2), "text": text,
                  "raw": getattr(self.transcriber, "last_raw", text), "wake": heard.wake, "command": heard.command,
                  "echo_filtered": bool(text) and is_hint_echo(text)}

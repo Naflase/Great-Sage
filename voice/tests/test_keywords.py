@@ -55,3 +55,14 @@ def test_parse_confirmation(text, answer):
 def test_negated_or_hesitant_answers_are_no(text):
     """A refusal must never authorize an action (review finding C-1)."""
     assert parse_confirmation(text) == "no"
+
+
+def test_learned_variants_wake_the_sage():
+    h = classify("De Vansage, lance YouTube", variants=["de vansage"])
+    assert h.wake is True and h.command == "lance YouTube"
+    assert classify("de van sage lance les tests", variants=["de vansage"]).wake is False  # exact words only
+    assert classify("De Vansage", variants=["de vansage"]).command == ""
+
+
+def test_too_short_variants_are_ignored():
+    assert classify("le chat", variants=["le", " "]).wake is False

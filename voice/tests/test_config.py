@@ -34,3 +34,10 @@ def test_file_overrides_and_ignores_unknown_keys(tmp_path):
 def test_default_whisper_model_is_large_turbo(tmp_path):
     """whisper-small mis-transcribed real French commands ("Adalice, au coucher" for "analyse ce projet")."""
     assert load_settings(tmp_path / "absent.json").listen.model == "mlx-community/whisper-large-v3-turbo"
+
+
+def test_wake_variants_are_read(tmp_path):
+    p = tmp_path / "settings.json"
+    p.write_text('{"voice_service": {"listen": {"wake_variants": ["de vansage"]}}}', encoding="utf-8")
+    assert load_settings(p).listen.wake_variants == ["de vansage"]
+    assert load_settings(tmp_path / "absent.json").listen.wake_variants == []

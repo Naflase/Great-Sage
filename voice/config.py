@@ -21,6 +21,7 @@ class ListenSettings:
     language: str = "fr"
     silence_ms: int = 700
     threshold: float = 0.5
+    wake_variants: list[str] = field(default_factory=list)  # learned mis-hearings of "Grand Sage" (spec 3c §3)
 
 
 @dataclass
