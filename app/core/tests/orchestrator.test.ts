@@ -2,18 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH } from "../growth.js";
-import { type BrainPort, type ConversationContext, type GrowthPort, type MemoryPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
+import { type BrainPort, type ConversationContext, type GrowthPort, type JournalPort, type MemoryPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
 import type { HeardLogEntry } from "../voiceLog.js";
 import type { MemoryContext } from "../../brain/prompt.js";
 import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
+import { EMPTY_JOURNAL, type JournalData } from "../journal.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
 function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
   now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void; memory?: MemoryPort;
-  onMemoryChanged?: () => void } = {}) {
+  onMemoryChanged?: () => void; journal?: JournalPort;
+  narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null> } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -38,7 +40,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const opened: string[] = [];
   const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
-    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged,
+    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged, journal: opts.journal, narrate: opts.narrate,
     onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
@@ -673,5 +675,88 @@ describe("learned memory", () => {
     await tick();
     expect(t.memStore.saves).toBe(1); // only the habit of the command
     expect(t.growthStore.data.preferences).toEqual([]);
+  });
+});
+
+describe("consciousness", () => {
+  function withJournal(opts: { now?: () => number; narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
+    seed?: Partial<JournalData>; growth?: Partial<import("../growth.js").GrowthData> } = {}) {
+    const growthStore = { data: { ...EMPTY_GROWTH, ...opts.growth } };
+    const journalStore = { data: { ...EMPTY_JOURNAL, ...opts.seed } as JournalData };
+    const growth: GrowthPort = { load: () => growthStore.data, save: (d) => { growthStore.data = d; }, objectif: 100_000, warning: null,
+      findApp: () => null, lookupSite: async () => null };
+    const memory: MemoryPort = { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: "/p" };
+    const journal: JournalPort = { load: () => journalStore.data, save: (j) => { journalStore.data = j; }, warning: null };
+    const t = setup({ growth, memory, journal, now: opts.now ?? (() => new Date(2026, 8, 27, 10).getTime()), narrate: opts.narrate });
+    return { ...t, journalStore, growthStore };
+  }
+  const endTask = async (t: ReturnType<typeof setup>, status: "success" | "failure" = "success") => {
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status }, estimatedCostUsd: 0 });
+    await tick();
+  };
+
+  it("writes the task, the first time on a project, into the journal", async () => {
+    const t = withJournal();
+    t.hear({ wake: true, command: "analyse ce projet" });
+    await endTask(t);
+    expect(t.journalStore.data.entries.map((e) => [e.type, e.texte, e.issue])).toEqual([
+      ["projet", "/p", undefined], ["tache", "analyse ce projet", "reussie"]]);
+  });
+
+  it("makes a rare remark after the announcement, never during the task", async () => {
+    const t = withJournal({ now: () => new Date(2026, 8, 27, 2, 10).getTime() }); // 2 am
+    t.hear({ wake: true, command: "analyse" });
+    await endTask(t);
+    expect(t.spoken).not.toContain("告。午前2時です。"); // not before the task's announcement ends
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.spoken.at(-1)).toBe("告。午前2時です。");
+    expect(t.journalStore.data.remarques.types).toEqual(["nuit"]);
+  });
+
+  it("tells what it lived, with Claude, then falls back to a local summary", async () => {
+    const t = withJournal({ narrate: async (j, p, ton) => (j.length && p === "aujourd'hui" && ton.startsWith("Ton :")
+      ? { jp: "解。今日は解析をしました。", fr: "Aujourd'hui, j'ai analysé ton projet." } : null) });
+    t.hear({ wake: true, command: "analyse ce projet" });
+    await endTask(t);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "qu'as-tu vécu aujourd'hui" });
+    await tick(); await tick();
+    expect(t.spoken.at(-1)).toBe("解。今日は解析をしました。");
+    const u = withJournal({ narrate: async () => null });
+    u.hear({ wake: true, command: "qu'as-tu vécu hier" });
+    await tick(); await tick();
+    expect(u.spoken.at(-1)).toBe("告。特筆すべき出来事はありません。");
+  });
+
+  it("Escape cancels the narration: no late announcement", async () => {
+    let finish: (v: { jp: string; fr: string } | null) => void = () => {};
+    const t = withJournal({ narrate: () => new Promise((r) => { finish = r; }),
+      seed: { entries: [{ date: new Date(2026, 8, 27, 9).toISOString(), type: "tache", texte: "a", issue: "reussie" }] } });
+    t.hear({ wake: true, command: "raconte ta journée" });
+    expect(t.orch.phase).toBe("reflexion");
+    t.orch.dispatch({ type: "escape" });
+    await tick();
+    expect(t.spoken.at(-1)).toBe("了。中止しました。");
+    const count = t.spoken.length;
+    finish({ jp: "解。遅い。", fr: "trop tard" });
+    await tick();
+    expect(t.spoken).toHaveLength(count);
+  });
+
+  it("shows its inner state in the view and the Mémoire window", async () => {
+    const at = (h: number) => new Date(2026, 8, 27, h).toISOString();
+    const t = withJournal({ seed: { entries: [
+      { date: at(9), type: "tache", texte: "a", issue: "echouee" }, { date: at(9), type: "tache", texte: "b", issue: "echouee" }] } });
+    t.orch.refresh();
+    expect(t.views.at(-1)?.mood).toBe("preoccupe");
+    expect(t.orch.memorySnapshot()?.etat).toBe("préoccupé");
+  });
+
+  it("gives Claude the tone of its current stage", () => {
+    const t = withJournal({ growth: { points: 60_000 } });
+    t.hear({ wake: true, command: "analyse" });
+    expect(t.task.memory?.ton).toContain("attentif");
   });
 });

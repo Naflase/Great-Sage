@@ -43,3 +43,5 @@ export const projectLine = (resume: string | undefined): Line => resume
   : { jp: "告。このプロジェクトについての記憶はありません。", fr: "Je ne sais encore rien de ce projet." };
 export const memoryCorruptLine = (warning: string): Line => ({ jp: "告。記憶データを初期化しました。", fr: warning });
 export const MEMORY_SAVE_FAILED: Line = { jp: "告。記憶を保存できませんでした。", fr: "Impossible d'enregistrer la mémoire (data/memoire.json)." };
+export const NARRATION_CANCELLED: Line = { jp: "了。中止しました。", fr: "Compris, j'arrête." };
+export const journalCorruptLine = (warning: string): Line => ({ jp: "告。日誌を初期化しました。", fr: warning });

@@ -6,7 +6,8 @@ import {
   ALREADY_KNOWN, EVOLUTION_LINE, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   skillLine,
-  FORGOT_LAST, MEMORY_SAVE_FAILED, NOTHING_RECENT, learnedLine, memoryCorruptLine, projectLine,
+  FORGOT_LAST, MEMORY_SAVE_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
+  projectLine,
 } from "./growthLines.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
@@ -18,6 +19,9 @@ import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
   memoryView, undoLearning } from "./knowledge.js";
 import type { MemoryData } from "./memoryStore.js";
+import { type JournalData, addEntry, commandText, describeEntry, entriesFor, localSummary } from "./journal.js";
+import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
+import { noteRemark, pickRemark } from "./remarks.js";
 import type { Summary } from "../brain/events.js";
 
 export interface VoicePort {
@@ -55,6 +59,13 @@ export interface MemoryPort {
   readonly projectDir: string;
 }
 
+export interface JournalPort {
+  load(): JournalData;
+  save(j: JournalData): void;
+  /** Set when data/journal.json was unreadable and put aside. */
+  readonly warning: string | null;
+}
+
 /** « oublie ça » takes back what was learned within this delay. */
 export const FORGET_WINDOW_MS = 120_000;
 
@@ -88,6 +99,9 @@ export interface OrchestratorOptions {
   memory?: MemoryPort;
   /** The memory changed (learned, forgotten): the Mémoire window refreshes. */
   onMemoryChanged?: () => void;
+  journal?: JournalPort;
+  /** « qu'as-tu vécu … »: Claude's account of the journal, or null (local summary instead). */
+  narrate?: (journal: string[], periode: string, ton: string) => Promise<Line | null>;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -115,6 +129,11 @@ export class Orchestrator {
   private memoryData: MemoryData | null = null;
   private lastLearned: { record: LearnedRecord; at: number } | null = null;
   private memoryWarned = false;
+  private journalData: JournalData | null = null;
+  private journalWarned = false;
+  /** Token of the narration in flight (0 = none): a cancelled or late one is ignored. */
+  private narration = 0;
+  private narrationSeq = 0;
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -130,6 +149,10 @@ export class Orchestrator {
     if (opts.memory) {
       this.memoryData = opts.memory.load();
       if (opts.memory.warning) this.announcements.push({ line: memoryCorruptLine(opts.memory.warning), celebration: null });
+    }
+    if (opts.journal) {
+      this.journalData = opts.journal.load();
+      if (opts.journal.warning) this.announcements.push({ line: journalCorruptLine(opts.journal.warning), celebration: null });
     }
   }
 
@@ -177,6 +200,8 @@ export class Orchestrator {
     this.save(gain.data);
     for (const u of gain.unlocked) this.announcements.push({ line: skillLine(u.nom), celebration: { kind: "skill", nom: u.nom } });
     if (gain.evolved) this.announcements.push({ line: EVOLUTION_LINE, celebration: { kind: "evolution" } });
+    for (const u of gain.unlocked) this.note({ type: "competence", texte: u.nom });
+    if (gain.evolved) this.note({ type: "evolution", texte: "智慧之王 · Raphael" });
   }
 
   /** A failed save (full disk, locked folder) is announced once and never blocks the Sage. */
@@ -189,6 +214,48 @@ export class Orchestrator {
         this.announcements.push({ line: SAVE_FAILED, celebration: null });
       }
     }
+  }
+
+  private get stage() {
+    return stageOf(this.growthViewNow);
+  }
+
+  private get mood(): Mood {
+    return this.journalData ? moodOf(this.journalData, this.growthData?.journal ?? [], new Date(this.now())) : "repos";
+  }
+
+  /** Never blocks: a failed write is announced once (like the progression and the memory). */
+  private note(e: Parameters<typeof addEntry>[1]): void {
+    const j = this.journalData;
+    if (!j) return;
+    this.journalData = addEntry(j, e, new Date(this.now()));
+    this.saveJournal();
+  }
+
+  private saveJournal(): void {
+    try {
+      if (this.journalData) this.opts.journal?.save(this.journalData);
+    } catch {
+      if (!this.journalWarned) {
+        this.journalWarned = true;
+        this.announcements.push({ line: { jp: "告。日誌を保存できませんでした。", fr: "Impossible d'enregistrer le journal (data/journal.json)." }, celebration: null });
+      }
+    }
+  }
+
+  /** End of a task: journal, first time on the project, then at most one rare remark queued after the others. */
+  private live(command: string, issue: "reussie" | "echouee" | "arretee"): void {
+    const j = this.journalData;
+    if (!j) return;
+    const projet = this.opts.memory?.projectDir ?? null;
+    if (projet && !j.entries.some((e) => e.type === "projet" && e.texte === projet)) this.note({ type: "projet", texte: projet });
+    this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}) });
+    const remark = pickRemark(this.journalData!, { now: new Date(this.now()), projet, command, success: issue === "reussie",
+      tachesReussies: this.growthData?.compteurs.taches ?? 0 }, this.stage);
+    if (!remark) return;
+    this.journalData = noteRemark(this.journalData!, remark.type, new Date(this.now()));
+    this.note({ type: "remarque", texte: remark.type });
+    this.announcements.push({ line: remark.line, celebration: null });
   }
 
   /** A failed save is announced once and never blocks the Sage (same rule as the progression). */
@@ -221,16 +288,20 @@ export class Orchestrator {
     this.saveMemory(r.memory);
     this.lastLearned = { record: r.record, at: this.now() };
     this.announcements.push({ line: learnedLine(r.record), celebration: null });
+    this.note({ type: "appris", texte: [...r.record.faits, ...(r.record.lecon ? [r.record.lecon] : []),
+      ...(r.record.projet ? ["projet mis à jour"] : [])].join(" ; ") });
   }
 
   /** Menu ◇ → Mémoire… */
   memorySnapshot(): MemoryView | null {
-    return this.memoryData && this.growthData ? memoryView(this.memoryData, this.growthData, new Date(this.now())) : null;
+    return this.memoryData && this.growthData
+      ? { ...memoryView(this.memoryData, this.growthData, new Date(this.now())), etat: MOOD_LABELS[this.mood] } : null;
   }
 
   forgetMemoryItem(kind: MemoryKind, id: string): void {
     if (!this.memoryData || !this.growthData) return;
     const r = forgetItem(this.memoryData, this.growthData, kind, id);
+    this.note({ type: "oubli", texte: id });
     if (r.growth !== this.growthData) {
       this.growthData = r.growth;
       this.save(r.growth);
@@ -241,6 +312,7 @@ export class Orchestrator {
   forgetAllMemory(): void {
     if (!this.memoryData || !this.growthData) return;
     const r = forgetAll(this.memoryData, this.growthData);
+    this.note({ type: "oubli", texte: "tout" });
     this.growthData = r.growth;
     this.save(r.growth);
     this.lastLearned = null;
@@ -280,7 +352,22 @@ export class Orchestrator {
       this.growthData = back.growth;
       this.save(back.growth);
       this.saveMemory(back.memory);
+      this.note({ type: "oubli", texte: [...last.record.faits, ...(last.record.lecon ? [last.record.lecon] : [])].join(" ; ") || "projet" });
       return this.announce(FORGOT_LAST);
+    }
+    if (cmd.kind === "vecu") {
+      const j = this.journalData;
+      const entries = j ? entriesFor(j, cmd.periode, new Date(this.now())) : [];
+      const periode = cmd.periode === "aujourdhui" ? "aujourd'hui" : cmd.periode === "hier" ? "hier" : "cette semaine";
+      if (!entries.length || !this.opts.narrate) return this.announce(localSummary(entries, cmd.periode));
+      const token = ++this.narrationSeq;
+      this.narration = token;
+      void this.opts.narrate(entries.map(describeEntry), periode, toneLine(this.stage)).catch(() => null).then((line) => {
+        if (this.narration !== token) return; // cancelled by Escape / "stop", or superseded
+        this.narration = 0;
+        this.announce(line ?? localSummary(entries, cmd.periode));
+      });
+      return;
     }
     if (cmd.kind === "projetSais") {
       return this.announce(projectLine(this.memoryData && this.opts.memory ? this.memoryData.projets[this.opts.memory.projectDir]?.resume : undefined));
@@ -310,6 +397,7 @@ export class Orchestrator {
           this.save(r.growth);
         }
         this.saveMemory(r.memory);
+        this.note({ type: "oubli", texte: r.removed });
         return this.announce(forgotLine(r.removed));
       }
       case "sais":
@@ -345,7 +433,7 @@ export class Orchestrator {
 
   refresh(): void {
     this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
-      this.voice.micOnline, this.growthViewNow), continued: this.continued });
+      this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood });
   }
 
   dispatch(input: Input): void {
@@ -412,18 +500,25 @@ export class Orchestrator {
             if (event.type === "done") this.safely(() => this.learn(event.summary));
           }
           if (event.type === "done" || event.type === "failed" || event.type === "stopped") {
+            const issue = event.type === "done" && event.summary.status === "success" ? "reussie" : event.type === "stopped" ? "arretee" : "echouee";
+            this.safely(() => this.live(e.command, issue));
             this.task = null;
             for (const resolve of this.pending.values()) resolve(false);
             this.pending.clear();
           }
           this.dispatch({ type: "brain", event });
         }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
-        this.memoryData && this.opts.memory ? memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())) : undefined);
+        this.memoryData && this.opts.memory
+          ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage) }
+          : { ton: toneLine(this.stage) });
         return;
       }
       case "stopTask":
         if (this.task) {
           this.task.stop();
+        } else if (this.narration) { // Escape / "stop" while narrating
+          this.narration = 0;
+          this.announce(NARRATION_CANCELLED);
         } else if (this.siteLookup) { // Escape / "stop" while looking a site up
           this.siteLookup = 0;
           this.announce(SITE_NOT_ADDED);

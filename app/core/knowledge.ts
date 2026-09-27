@@ -130,6 +130,8 @@ export interface MemoryView {
   projets: Array<{ id: string; resume: string }>;
   lecons: Array<{ id: string; texte: string; projet: string | null }>;
   habitudes: Array<{ id: string; libelle: string; fois: number }>;
+  /** The Sage's inner state, in words (spec conscience §5). */
+  etat?: string;
 }
 
 export function memoryView(mem: MemoryData, growth: GrowthData, now: Date): MemoryView {

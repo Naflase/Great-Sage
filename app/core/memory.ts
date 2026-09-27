@@ -1,3 +1,4 @@
+import type { Period } from "./journal.js";
 import { norm } from "./quick.js";
 
 export type GrowthCommand =
@@ -11,7 +12,8 @@ export type GrowthCommand =
   | { kind: "recharge" }
   | { kind: "heure" }
   | { kind: "oublieCa" }
-  | { kind: "projetSais" };
+  | { kind: "projetSais" }
+  | { kind: "vecu"; periode: Period };
 
 // The remembered text keeps the user's own wording, so these run on the original sentence.
 const RETIENS = /^\s*(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)(.+?)[\s.!]*$/i;
@@ -33,6 +35,11 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
     return site ? { kind: "ajouteSite", name } : { kind: "ajouteApp", name };
   }
   const n = norm(command);
+  const vecu = /^(?:qu est ce que tu as vecu|qu as tu vecu|raconte(?: moi)? ta (journee|semaine))(?: (aujourd hui|hier|cette semaine))?$/.exec(n);
+  if (vecu) {
+    const when = vecu[2] ?? (vecu[1] === "semaine" ? "cette semaine" : "aujourd hui");
+    return { kind: "vecu", periode: when === "hier" ? "hier" : when === "cette semaine" ? "semaine" : "aujourdhui" };
+  }
   if (/^(?:oublie|efface) (?:ca|cela|ceci)$/.test(n)) return { kind: "oublieCa" };
   if (/^(?:qu est ce que tu as appris|qu as tu appris|que sais tu|qu est ce que tu sais) (?:sur|de) (?:ce|mon|le) projet$/.test(n)) {
     return { kind: "projetSais" };
