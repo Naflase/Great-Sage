@@ -1,5 +1,6 @@
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
+import { retryLine } from "./retry.js";
 import type { GrowthView } from "./growth.js";
 import { siteReason } from "./growthLines.js";
 import { matchGrowthCommand } from "./memory.js";
@@ -12,7 +13,7 @@ export const API_KEY_WARNING = "Attention : Claude Code utilise une clé API (fa
 
 export const INITIAL: SageState = {
   phase: "veille", command: "", mode: null, tools: [], scene: EMPTY_SCENE, confirms: [], outcome: null, announceId: null, askedId: null,
-  asked: false, celebration: null, warning: null, speakSeq: 0,
+  asked: false, celebration: null, warning: null, speakSeq: 0, retry: null,
 };
 
 type Result = { state: SageState; effects: Effect[] };
@@ -131,7 +132,7 @@ function onBrain(s: SageState, e: BrainEvent): Result {
     case "failed":
     case "stopped": {
       const actions = s.tools.filter((t) => !t.denied).length;
-      const [state, eff] = say({ ...s, phase: "annonce", confirms: [], outcome: e }, outcomeLine(e, actions));
+      const [state, eff] = say({ ...s, phase: "annonce", confirms: [], outcome: e, retry: null }, outcomeLine(e, actions, s.retry?.attempt ?? 1));
       return { state: { ...state, announceId: eff.id }, effects: [eff] };
     }
   }
@@ -159,6 +160,9 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
     case "click": // the id ties the click to the question the user actually saw
       return s.phase === "confirmation" && s.confirms[0]?.id === input.id ? answer(s, input.ok || input.all === true, input.all === true) : same;
     case "speechEnded":
+      if (s.retry?.stage === "failed" && input.id === s.retry.sayId) {
+        return { state: { ...s, retry: { ...s.retry, stage: "retrying", sayId: null } }, effects: [{ type: "retryTask", attempt: s.retry.attempt }] };
+      }
       if (input.id === s.askedId) return { state: { ...s, asked: true }, effects: [] };
       return s.phase === "annonce" && input.id === s.announceId ? { state: rest(s), effects: [] } : same;
     case "brain":
@@ -179,6 +183,12 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       const c = { id: `sugg:${input.id}`, kind: "suggestion" as const, detail: input.titre, reason: "Suggestion" };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
+    }
+    case "attemptFailed": {
+      if (!ACTIVE.has(s.phase)) return same;
+      const [state, eff] = say({ ...s, phase: "travail", tools: [], scene: EMPTY_SCENE, confirms: [], askedId: null, asked: false, outcome: null },
+        retryLine(input.attempt));
+      return { state: { ...state, retry: { attempt: input.attempt, max: input.max, stage: "failed", sayId: eff.id } }, effects: [eff] };
     }
     case "run": {
       const free = s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode);
@@ -212,4 +222,5 @@ export const toView = (s: SageState, subtitle: Line | null, voiceOnline: boolean
   growth: GrowthView | null = null): View => ({
   phase: s.phase, mode: s.mode, command: s.command, tools: s.tools, confirm: s.confirms[0] ?? null, outcome: s.outcome,
   subtitle, warning: s.warning, voiceOnline, micOnline, celebration: s.celebration, growth, scene: s.scene,
+  retry: s.retry ? { attempt: s.retry.attempt, max: s.retry.max, stage: s.retry.stage } : null,
 });

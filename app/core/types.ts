@@ -34,6 +34,9 @@ export interface PendingConfirm {
 /** What an announcement shows besides the subtitle. */
 export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution" } | { kind: "croissance" };
 
+/** Between two attempts of the same task (spec réessai §3). */
+export interface RetryState { attempt: number; max: number; stage: "failed" | "retrying"; sayId: string | null }
+
 export interface SageState {
   phase: Phase;
   command: string;
@@ -51,6 +54,7 @@ export interface SageState {
   celebration: Celebration | null;
   warning: string | null;
   speakSeq: number;
+  retry: RetryState | null;
 }
 
 export type Input =
@@ -64,7 +68,8 @@ export type Input =
   | { type: "announce"; line: Line; celebration: Celebration | null }
   | { type: "siteFound"; name: string; url: string }
   | { type: "suggest"; id: string; titre: string }
-  | { type: "run"; command: string; prompt?: string; workdir?: string };
+  | { type: "run"; command: string; prompt?: string; workdir?: string }
+  | { type: "attemptFailed"; attempt: number; max: number };
 
 export type Effect =
   | { type: "startTask"; command: string; prompt?: string; workdir?: string }
@@ -73,7 +78,8 @@ export type Effect =
   | { type: "say"; id: string; jp: string; fr: string }
   | { type: "listenTimer"; on: boolean }
   | { type: "open"; target: string }
-  | { type: "growth"; command: GrowthCommand };
+  | { type: "growth"; command: GrowthCommand }
+  | { type: "retryTask"; attempt: number };
 
 /** Everything the screen needs. */
 export interface View {
@@ -96,4 +102,6 @@ export interface View {
   animations?: "complet" | "reduit";
   /** Inner state, shown on the orb only (spec conscience §5). */
   mood?: Mood;
+  /** Failure of an attempt, then the new attempt (panels in app/ui/panels.ts). */
+  retry?: { attempt: number; max: number; stage: "failed" | "retrying" } | null;
 }

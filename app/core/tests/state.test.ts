@@ -340,3 +340,40 @@ describe("suggestions in the reducer", () => {
     expect(r.effects).toContainEqual({ type: "answer", id: "c1", ok: true, all: true });
   });
 });
+
+describe("retry", () => {
+  const working2 = () => run([brain({ type: "tool", tool: "Read", detail: "Read a.ts" })], working()).state;
+
+  it("an attempt that failed shows the failure, clears the tools and says the retry line", () => {
+    const r = reduce(working2(), { type: "attemptFailed", attempt: 2, max: 3 });
+    expect(r.state.phase).toBe("travail");
+    expect(r.state.tools).toEqual([]);
+    expect(r.state.retry).toMatchObject({ attempt: 2, max: 3, stage: "failed" });
+    expect(r.effects).toEqual([{ type: "say", id: r.state.retry!.sayId, jp: "失敗。再度実行します。", fr: "Échec — nouvelle tentative (2/3)" }]);
+    expect(toView(r.state, null, true, true).retry).toEqual({ attempt: 2, max: 3, stage: "failed" });
+  });
+
+  it("when the line ends, the new attempt starts", () => {
+    const failed = reduce(working2(), { type: "attemptFailed", attempt: 2, max: 3 }).state;
+    const r = reduce(failed, { type: "speechEnded", id: failed.retry!.sayId! });
+    expect(r.state.retry).toMatchObject({ stage: "retrying", attempt: 2 });
+    expect(r.effects).toEqual([{ type: "retryTask", attempt: 2 }]);
+  });
+
+  it("is ignored at rest", () => {
+    expect(reduce(INITIAL, { type: "attemptFailed", attempt: 2, max: 3 }).state).toBe(INITIAL);
+  });
+
+  it("the final report counts the attempts and the retry state ends", () => {
+    const s = { ...working(), retry: { attempt: 2, max: 3, stage: "retrying" as const, sayId: null } };
+    const r = reduce(s, brain({ type: "done", mode: "execution", estimatedCostUsd: 0,
+      summary: { status: "success", jp: "告。成功しました。", fr: "Réparé.", chips: [] } }));
+    expect(r.state.retry).toBeNull();
+    expect(r.effects[0]).toMatchObject({ type: "say", fr: "Réussi à la 2ᵉ tentative. Réparé." });
+  });
+
+  it("a retry does not greet the mode a second time", () => {
+    const s = { ...working(), retry: { attempt: 2, max: 3, stage: "retrying" as const, sayId: null } };
+    expect(reduce(s, brain({ type: "mode", mode: "execution" })).effects).toEqual([]);
+  });
+});
