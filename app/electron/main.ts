@@ -1,4 +1,4 @@
-import { BrowserWindow, Menu, Tray, app, clipboard, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
+import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,6 +25,7 @@ import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
+import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, restore, saveBackupConfig } from "./backup.js";
 import { narrate } from "../brain/narrate.js";
 import type { MemoryKind } from "../core/knowledge.js";
 import { findApp } from "./apps.js";
@@ -202,6 +203,9 @@ function update(onFailed: () => void, refresh: () => void): void {
   build.once("exit", (code) => done(code === 0));
 }
 
+/** Encrypted backup of the memory (menu ◇ ▸ Sauvegarde); null when not configured or in fake mode. */
+let backupActions: { now(): void; restore(): void } | null = null;
+
 function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean,
   onUpdateFailed: () => void): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
@@ -229,6 +233,10 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
       ] },
       { label: "Mémoire…", click: openMemoire },
       { label: "Suggestions…", click: openSuggestions },
+      ...(backupActions ? [{ label: "Sauvegarde", submenu: [
+        { label: "Sauvegarder maintenant", click: () => backupActions?.now() },
+        { label: "Restaurer la mémoire…", click: () => backupActions?.restore() },
+      ] }] : []),
       { label: "Debug", submenu: [{ label: "Log voix", click: openVoiceLog }] },
       { type: "separator" },
       { label: "Recharger", click: reload },
@@ -359,6 +367,44 @@ async function main(): Promise<void> {
   memorySource = { snapshot: () => orch.memorySnapshot() };
   suggestionsSource = { snapshot: () => orch.suggestionsSnapshot() };
   orch.detectAll(); // suggestions from what was observed before this start
+
+  // encrypted backup of data/*.json to the private repository, once a day (key in the macOS Keychain)
+  const backupDir = join(app.getPath("userData"), "sauvegarde");
+  const backupOpts = (remote: string) => ({ dataDir: join(ROOT, "data"), workDir: join(backupDir, "depot"), remote,
+    sshKey: join(backupDir, "cle_github"), key: keychainKey() });
+  let backingUp = false;
+  const runBackup = async (asked: boolean) => {
+    const c = loadBackupConfig(backupDir);
+    if (!c || backingUp) return;
+    backingUp = true;
+    const r = await backup(backupOpts(c.remote));
+    backingUp = false;
+    log(`[sauvegarde] ${r.ok ? `ok : ${r.files.join(", ")}` : `échec : ${r.reason}`}\n`);
+    if (r.ok) saveBackupConfig(backupDir, { ...c, derniere: new Date().toISOString() });
+    if (r.ok && asked) orch.announce({ jp: "了。記憶を保存しました。", fr: "Mémoire sauvegardée, chiffrée, sur GitHub." });
+    if (!r.ok) orch.announce({ jp: "告。記憶の保存に失敗しました。", fr: `Sauvegarde impossible : ${r.reason}` });
+  };
+  if (!FAKE && loadBackupConfig(backupDir)) {
+    const check = () => { const c = loadBackupConfig(backupDir); if (c && backupDue(c.derniere, new Date())) void runBackup(false); };
+    setTimeout(check, 60_000); // not during start-up
+    setInterval(check, Math.min(BACKUP_EVERY_MS, 60 * 60_000)); // hourly check: a Mac asleep at the due time catches up
+    backupActions = {
+      now: () => void runBackup(true),
+      restore: async () => {
+        const c = loadBackupConfig(backupDir);
+        if (!c) return;
+        const { response } = await dialog.showMessageBox({ type: "warning", buttons: ["Restaurer", "Annuler"], defaultId: 1, cancelId: 1,
+          message: "Restaurer la mémoire depuis la sauvegarde ?",
+          detail: "La mémoire actuelle est d'abord mise de côté dans data/avant-restauration-…, puis le Sage se recharge." });
+        if (response !== 0) return;
+        const r = await restore(backupOpts(c.remote));
+        log(`[sauvegarde] restauration ${r.ok ? `ok : ${r.files.join(", ")}` : `échec : ${r.reason}`}\n`);
+        if (r.ok) reload();
+        else orch.announce({ jp: "告。復元に失敗しました。", fr: `Restauration impossible : ${r.reason}` });
+      },
+    };
+    tray?.refreshMenu();
+  }
   if (FAKE && process.env.SAGE_SUGGESTIONS === "1") openSuggestions(); // end-to-end test of the Suggestions window
   if (FAKE && process.env.SAGE_MEMOIRE === "1") openMemoire(); // end-to-end test of the Mémoire window
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
