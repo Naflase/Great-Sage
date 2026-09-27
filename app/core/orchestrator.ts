@@ -615,6 +615,7 @@ export class Orchestrator {
     this.growthData = r.growth;
     this.save(r.growth);
     this.lastLearned = null;
+    this.conversation = null; // Claude's session still holds what was said: the next request starts afresh
     this.saveMemory(r.memory);
   }
 
