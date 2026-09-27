@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH } from "../growth.js";
-import { type BrainPort, type ConversationContext, type GrowthPort, type JournalPort, type MemoryPort, Orchestrator, type UiPort, type VoicePort } from "../orchestrator.js";
+import { type BrainPort, type ConversationContext, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort,
+  type MemoryPort, Orchestrator, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
 import type { HeardLogEntry } from "../voiceLog.js";
 import type { MemoryContext } from "../../brain/prompt.js";
 import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
 import { EMPTY_JOURNAL, type JournalData } from "../journal.js";
+import { EMPTY_SUGGESTIONS, type SuggestionsData } from "../suggestions.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
@@ -15,7 +17,9 @@ const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "
 function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
   now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void; memory?: MemoryPort;
   onMemoryChanged?: () => void; journal?: JournalPort;
-  narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null> } = {}) {
+  narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
+  suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
+  onUpdateRequested?: () => void } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -29,10 +33,10 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms) => plays.push({ id, path, ms }) };
   const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false,
     preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined,
-    memory: undefined as MemoryContext | undefined };
+    memory: undefined as MemoryContext | undefined, workdir: undefined as string | undefined };
   const brain: BrainPort = {
-    run: (command, confirmer, onEvent, preferences, context, memory) => {
-      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory });
+    run: (command, confirmer, onEvent, preferences, context, memory, workdir) => {
+      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir });
       return { stop: () => { task.stopped = true; } };
     },
   };
@@ -41,6 +45,8 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
     growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged, journal: opts.journal, narrate: opts.narrate,
+    suggestions: opts.suggestions, self: opts.self, improve: opts.improve, onImprovementReady: opts.onImprovementReady,
+    onUpdateRequested: opts.onUpdateRequested,
     onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
@@ -793,5 +799,109 @@ describe("consciousness review fixes", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("suggestions", () => {
+  function withSuggestions(over: { self?: Partial<SelfPort>; improve?: Partial<ImprovePort>; now?: () => number; seed?: Partial<SuggestionsData> } = {}) {
+    const store = { data: { ...EMPTY_SUGGESTIONS, ...over.seed } as SuggestionsData };
+    const written: string[] = [];
+    const self: SelfPort = {
+      readListen: () => ({ silenceMs: 700, variants: [] }), confirmation: () => "toujours",
+      addWakeVariant: (v) => { written.push(`variante:${v}`); }, setSilenceMs: (ms) => { written.push(`silence:${ms}`); },
+      setConfirmation: (v) => { written.push(`confirmation:${v}`); }, readBacklog: () => null, readLog: () => null, ...over.self,
+    };
+    const suggestions: SuggestionsPort = { load: () => store.data, save: (d) => { store.data = d; }, warning: null };
+    let ready: ImprovementView | null = null;
+    let updates = 0;
+    const improve: ImprovePort = {
+      prepare: async (id) => `/copies/${id}`, verify: async () => ({ ok: true, reason: "" }), diff: async () => "app/a.ts | 2 +-",
+      accept: async () => ({ ok: true, reason: "" }), discard: async () => {}, publish: async () => ({ ok: true, reason: "" }), ...over.improve,
+    };
+    const journal: JournalPort = { load: () => EMPTY_JOURNAL, save: () => {}, warning: null };
+    const t = setup({ suggestions, self, improve, journal, now: over.now ?? (() => new Date(2026, 8, 27, 10).getTime()),
+      onImprovementReady: (v) => { ready = v; }, onUpdateRequested: () => { updates++; } });
+    return { ...t, store, written, ready: () => ready, updates: () => updates };
+  }
+  const seedVariant = () => ({ observations: { variantes: { "de vansage": ["2026-09-25T08:00:00.000Z", "2026-09-26T08:00:00.000Z", "2026-09-27T07:00:00.000Z"] }, coupures: [], confirmations: [] } });
+
+  it("observes a mis-hearing followed by the right name within 10 s", () => {
+    let clock = new Date(2026, 8, 27, 10).getTime();
+    const t = withSuggestions({ now: () => clock });
+    t.hear({ text: "De Vansage, lance les tests" });
+    clock += 4000;
+    t.hear({ wake: true, command: "lance les tests" });
+    expect(t.store.data.observations.variantes["de vansage"]).toHaveLength(1);
+  });
+
+  it("proposes a detected suggestion by voice after an announcement, and applies it on « oui »", async () => {
+    const t = withSuggestions({ seed: seedVariant() });
+    t.orch.detectAll();
+    expect(t.orch.suggestionsSnapshot().map((s) => s.cle)).toEqual(["variante:de vansage"]);
+    t.hear({ wake: true, command: "quelle heure est-il" });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id); // the announcement ends
+    await tick();
+    expect(t.views.at(-1)?.confirm).toMatchObject({ kind: "suggestion", detail: "Ajouter « de vansage » comme variante de mon nom" });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ text: "oui", confirm: "yes" });
+    await tick();
+    expect(t.written).toEqual(["variante:de vansage"]);
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
+    expect(t.spoken.at(-1)).toBe("了。設定を変更しました。");
+  });
+
+  it("a refused suggestion is kept as refused; nothing is written", async () => {
+    const t = withSuggestions({ seed: seedVariant() });
+    t.orch.detectAll();
+    t.orch.refuseSuggestion(t.orch.suggestionsSnapshot()[0].id);
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("refusee");
+    expect(t.written).toEqual([]);
+  });
+
+  it("a « cause » suggestion accepted from the window during a task waits for rest", async () => {
+    const t = withSuggestions({ seed: { items: [{ id: "c1", cle: "cause:x", famille: "projet", titre: "Chercher pourquoi « x » échoue", detail: "",
+      etat: "nouvelle", date: "d", maj: "d", action: { type: "cause", commande: "x" } }] } });
+    t.hear({ wake: true, command: "analyse" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.orch.acceptSuggestion("c1");
+    expect(t.task.command).toBe("analyse");
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.task.command).toBe("Cherche pourquoi « x » échoue et explique la cause probable.");
+  });
+
+  it("a code suggestion works in a copy, is verified, then waits for « Accepter » before merging and updating", async () => {
+    const t = withSuggestions({ seed: { items: [{ id: "k1", cle: "code:backlog:x", famille: "code", titre: "Améliorer mon code : x", detail: "",
+      etat: "nouvelle", date: "d", maj: "d", action: { type: "code", source: "backlog", ligne: "x" } }] } });
+    t.orch.acceptSuggestion("k1");
+    await tick(); await tick();
+    expect(t.task.workdir).toBe("/copies/k1");
+    expect(t.task.command).toContain("x");
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, fr: "J'ai corrigé x." }, estimatedCostUsd: 0 });
+    await tick(); await tick();
+    expect(t.ready()).toEqual({ id: "k1", titre: "Améliorer mon code : x", resume: "J'ai corrigé x.", diff: "app/a.ts | 2 +-" });
+    expect(t.updates()).toBe(0); // nothing merged yet
+    await t.orch.acceptImprovement("k1");
+    expect(t.updates()).toBe(1);
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
+  });
+
+  it("failing checks discard the copy and mark it failed", async () => {
+    let discarded = "";
+    const t = withSuggestions({ improve: { verify: async () => ({ ok: false, reason: "tests rouges" }), discard: async (d) => { discarded = d; } },
+      seed: { items: [{ id: "k2", cle: "code:log:y", famille: "code", titre: "t", detail: "", etat: "nouvelle", date: "d", maj: "d",
+        action: { type: "code", source: "log", ligne: "y" } }] } });
+    t.orch.acceptSuggestion("k2");
+    await tick(); await tick();
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick(); await tick();
+    expect(discarded).toBe("/copies/k2");
+    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("echouee");
+    expect(t.ready()).toBeNull();
   });
 });

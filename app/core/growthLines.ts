@@ -45,3 +45,9 @@ export const memoryCorruptLine = (warning: string): Line => ({ jp: "告。記憶
 export const MEMORY_SAVE_FAILED: Line = { jp: "告。記憶を保存できませんでした。", fr: "Impossible d'enregistrer la mémoire (data/memoire.json)." };
 export const NARRATION_CANCELLED: Line = { jp: "了。中止しました。", fr: "Compris, j'arrête." };
 export const journalCorruptLine = (warning: string): Line => ({ jp: "告。日誌を初期化しました。", fr: warning });
+export const SUGGESTION_APPLIED: Line = { jp: "了。設定を変更しました。", fr: "Compris, c'est réglé." };
+export const SUGGESTION_FAILED = (reason: string): Line => ({ jp: "告。提案を適用できませんでした。", fr: `Je n'ai pas pu l'appliquer : ${reason}` });
+export const IMPROVE_STARTED: Line = { jp: "了。改善を開始します。", fr: "Compris, je travaille sur cette amélioration dans une copie à part." };
+export const IMPROVE_READY: Line = { jp: "告。改善の準備ができました。", fr: "L'amélioration est prête et testée : regarde-la avant que je l'applique." };
+export const IMPROVE_FAILED = (reason: string): Line => ({ jp: "告。改善は失敗しました。", fr: `Amélioration abandonnée, rien n'a changé : ${reason}` });
+export const IMPROVE_DONE: Line = { jp: "了。改善を適用しました。", fr: "Amélioration appliquée. Je me mets à jour." };

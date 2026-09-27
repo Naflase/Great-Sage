@@ -6,7 +6,8 @@ import {
   ALREADY_KNOWN, EVOLUTION_LINE, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   skillLine,
-  FORGOT_LAST, MEMORY_SAVE_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
+  FORGOT_LAST, IMPROVE_DONE, IMPROVE_FAILED, IMPROVE_READY, IMPROVE_STARTED, MEMORY_SAVE_FAILED, SUGGESTION_APPLIED,
+  SUGGESTION_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
   projectLine,
 } from "./growthLines.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
@@ -22,6 +23,8 @@ import type { MemoryData } from "./memoryStore.js";
 import { type JournalData, addEntry, commandText, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
 import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
 import { noteRemark, pickRemark } from "./remarks.js";
+import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat } from "./suggestions.js";
+import { detectCode, detectFailures, detectSelf, variantFrom } from "./detectors.js";
 import type { Summary } from "../brain/events.js";
 
 export interface VoicePort {
@@ -47,7 +50,7 @@ export interface ConversationContext {
 
 export interface BrainPort {
   run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[],
-    context?: ConversationContext, memory?: MemoryContext): { stop(): void };
+    context?: ConversationContext, memory?: MemoryContext, workdir?: string): { stop(): void };
 }
 
 export interface MemoryPort {
@@ -65,6 +68,40 @@ export interface JournalPort {
   /** Set when data/journal.json was unreadable and put aside. */
   readonly warning: string | null;
 }
+
+export interface SuggestionsPort {
+  load(): SuggestionsData;
+  save(d: SuggestionsData): void;
+  readonly warning: string | null;
+}
+
+/** Reads and writes the Sage's own settings and sources of ideas (spec 3c §3, §5). */
+export interface SelfPort {
+  readListen(): { silenceMs: number; variants: string[] };
+  confirmation(): "toujours" | "risque";
+  addWakeVariant(v: string): void;
+  setSilenceMs(ms: number): void;
+  setConfirmation(v: "risque"): void;
+  readBacklog(): string | null;
+  readLog(): string | null;
+}
+
+export interface ImprovePort {
+  prepare(id: string): Promise<string>;
+  verify(dir: string): Promise<{ ok: boolean; reason: string }>;
+  diff(dir: string): Promise<string>;
+  accept(dir: string, ligne: string | null): Promise<{ ok: boolean; reason: string }>;
+  discard(dir: string): Promise<void>;
+  publish(): Promise<{ ok: boolean; reason: string }>;
+}
+
+export interface ImprovementView { id: string; titre: string; resume: string; diff: string }
+
+const improvementPrompt = (ligne: string) => [
+  `Améliore le code du Grand Sage (ce dépôt) : ${ligne}`,
+  "Fais uniquement ce changement précis. Écris d'abord un test qui échoue, puis le code, puis lance « cd app && npx vitest run ».",
+  "Ne modifie jamais .gitignore, settings.json ni le dossier data/. Ne publie rien (pas de git push).",
+].join("\n");
 
 /** How often a mood other than « au repos » is checked again at rest. */
 export const MOOD_RECHECK_MS = 5 * 60_000;
@@ -105,6 +142,13 @@ export interface OrchestratorOptions {
   journal?: JournalPort;
   /** « qu'as-tu vécu … »: Claude's account of the journal, or null (local summary instead). */
   narrate?: (journal: string[], periode: string, ton: string) => Promise<Line | null>;
+  suggestions?: SuggestionsPort;
+  self?: SelfPort;
+  improve?: ImprovePort;
+  onSuggestionsChanged?: () => void;
+  onImprovementReady?: (v: ImprovementView) => void;
+  onUpdateRequested?: () => void;
+  onSettingsChanged?: () => void;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -116,7 +160,7 @@ export class Orchestrator {
   private listenTimer: ReturnType<typeof setTimeout> | undefined;
   private lastSayId: string | null = null;
   private growthData: GrowthData | null = null;
-  private announcements: Array<{ line: Line; celebration: Celebration | null }> = [];
+  private announcements: Array<{ line: Line; celebration: Celebration | null; remark?: boolean }> = [];
   private taskFiles: string[] = [];
   private pendingSites = new Map<string, { name: string; url: string }>();
   /** Token of the site lookup in flight (0 = none): a cancelled or late lookup is ignored. */
@@ -138,6 +182,16 @@ export class Orchestrator {
   private narration = 0;
   private narrationSeq = 0;
   private moodTimer: ReturnType<typeof setTimeout> | undefined;
+  private suggestionsData: SuggestionsData | null = null;
+  private lastHeard: { text: string; at: number } | null = null;
+  private taskStartedAt = 0;
+  private lastWasRemark = false;
+  private announceEnded = false;
+  /** Reason of each confirmation asked, read when it is answered (the reducer has already removed it). */
+  private confirmReasons = new Map<string, string>();
+  /** Suggested tasks wait for rest when accepted during another task. */
+  private pendingRuns: Array<{ command: string; prompt?: string; workdir?: string }> = [];
+  private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string } | null = null;
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -153,6 +207,10 @@ export class Orchestrator {
     if (opts.memory) {
       this.memoryData = opts.memory.load();
       if (opts.memory.warning) this.announcements.push({ line: memoryCorruptLine(opts.memory.warning), celebration: null });
+    }
+    if (opts.suggestions) {
+      this.suggestionsData = opts.suggestions.load();
+      if (opts.suggestions.warning) this.announcements.push({ line: { jp: "告。提案データを初期化しました。", fr: opts.suggestions.warning }, celebration: null });
     }
     if (opts.journal) {
       this.journalData = opts.journal.load();
@@ -186,11 +244,153 @@ export class Orchestrator {
   flushAnnouncements(): void {
     if (this.state.phase !== "veille") return;
     const next = this.announcements.shift();
-    if (!next) return;
+    if (!next) {
+      const waiting = this.pendingRuns.shift();
+      if (waiting) return this.dispatch({ type: "run", ...waiting });
+      // at most one suggestion by voice, when an announcement ends, never right after a remark
+      if (this.announceEnded && !this.lastWasRemark && this.suggestionsData) {
+        this.announceEnded = false;
+        const s = nextToPropose(this.suggestionsData, new Date(this.now()));
+        if (s) {
+          this.saveSuggestions(markProposed(this.suggestionsData, s.id, new Date(this.now())));
+          this.dispatch({ type: "suggest", id: s.id, titre: s.titre });
+          return;
+        }
+      }
+      this.announceEnded = false;
+      this.lastWasRemark = false;
+      return;
+    }
+    this.lastWasRemark = next.remark === true;
     const reveal = next.celebration?.kind === "evolution";
     if (reveal) this.evolutionShown = true;
     this.dispatch({ type: "announce", line: next.line, celebration: next.celebration });
     if (reveal) this.opts.onEvolved?.();
+  }
+
+  private saveSuggestions(d: SuggestionsData): void {
+    this.suggestionsData = d;
+    this.safely(() => this.opts.suggestions?.save(d));
+    this.opts.onSuggestionsChanged?.();
+  }
+
+  suggestionsSnapshot(): Suggestion[] {
+    return [...(this.suggestionsData?.items ?? [])].reverse();
+  }
+
+  /** Runs every detector and records new suggestions (end of task, start-up). */
+  detectAll(): void {
+    const d = this.suggestionsData, self = this.opts.self;
+    if (!d || !self) return;
+    const now = new Date(this.now());
+    const found = [
+      ...detectSelf(d.observations, now, { ...self.readListen(), confirmation: self.confirmation() }),
+      ...(this.journalData ? detectFailures(this.journalData, now) : []),
+      ...detectCode(self.readBacklog(), self.readLog()),
+    ];
+    let next = d;
+    for (const s of found) next = addSuggestion(next, s, now);
+    if (next !== d) this.saveSuggestions(next);
+  }
+
+  private startRun(r: { command: string; prompt?: string; workdir?: string }): void {
+    const p = this.state.phase;
+    if (p === "veille" || p === "annonce") this.dispatch({ type: "run", ...r });
+    else this.pendingRuns.push(r);
+  }
+
+  acceptSuggestion(id: string): void {
+    const d = this.suggestionsData, self = this.opts.self;
+    const s = d?.items.find((x) => x.id === id);
+    if (!d || !s || s.etat !== "nouvelle") return;
+    const now = new Date(this.now());
+    const done = (etat: "faite" | "echouee" | "acceptee") => this.saveSuggestions(setEtat(this.suggestionsData!, id, etat, now));
+    const a = s.action;
+    try {
+      if (a.type === "variante" || a.type === "silence" || a.type === "confirmation") {
+        if (!self) throw new Error("réglages indisponibles");
+        if (a.type === "variante") self.addWakeVariant(a.texte);
+        else if (a.type === "silence") self.setSilenceMs(a.ms);
+        else self.setConfirmation("risque");
+        done("faite");
+        this.announce(SUGGESTION_APPLIED);
+        if (a.type === "confirmation") this.opts.onSettingsChanged?.();
+        else this.reloadPending = true; // the voice service reads its settings at start-up
+        return;
+      }
+      if (a.type === "cause") {
+        done("faite");
+        this.startRun({ command: `Cherche pourquoi « ${a.commande} » échoue et explique la cause probable.` });
+        return;
+      }
+      if (!this.opts.improve || this.improving) throw new Error(this.improving ? "une amélioration est déjà en cours" : "amélioration indisponible");
+      done("acceptee");
+      const ligne = a.source === "backlog" ? a.ligne : null;
+      this.announce(IMPROVE_STARTED);
+      void this.opts.improve.prepare(id).then((dir) => {
+        this.improving = { id, dir, ligne, titre: s.titre, resume: "" };
+        this.startRun({ command: `Amélioration : ${a.ligne}`, prompt: improvementPrompt(a.ligne), workdir: dir });
+      }).catch((e: unknown) => {
+        this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
+        this.announce(IMPROVE_FAILED(e instanceof Error ? e.message : String(e)));
+      });
+    } catch (e) {
+      done("echouee");
+      this.announce(SUGGESTION_FAILED(e instanceof Error ? e.message : String(e)));
+    }
+  }
+
+  refuseSuggestion(id: string): void {
+    if (this.suggestionsData) this.saveSuggestions(setEtat(this.suggestionsData, id, "refusee", new Date(this.now())));
+  }
+
+  /** After the improvement task: the app runs the checks itself, then shows the result — nothing is merged yet. */
+  private async finishImprovement(success: boolean, resume: string): Promise<void> {
+    const imp = this.improving, port = this.opts.improve;
+    if (!imp || !port) return;
+    const fail = async (reason: string) => {
+      this.improving = null;
+      await port.discard(imp.dir).catch(() => {});
+      this.saveSuggestions(setEtat(this.suggestionsData!, imp.id, "echouee", new Date(this.now())));
+      this.announcements.push({ line: IMPROVE_FAILED(reason), celebration: null });
+      this.flushAnnouncements();
+    };
+    if (!success) return fail("la tâche n'a pas abouti");
+    const v = await port.verify(imp.dir);
+    if (!v.ok) return fail(v.reason);
+    const diff = await port.diff(imp.dir);
+    this.improving = { ...imp, resume };
+    this.announcements.push({ line: IMPROVE_READY, celebration: null });
+    this.flushAnnouncements();
+    this.opts.onImprovementReady?.({ id: imp.id, titre: imp.titre, resume, diff });
+  }
+
+  async acceptImprovement(id: string): Promise<void> {
+    const imp = this.improving, port = this.opts.improve;
+    if (!imp || imp.id !== id || !port) return;
+    this.improving = null;
+    const r = await port.accept(imp.dir, imp.ligne);
+    if (!r.ok) {
+      await port.discard(imp.dir).catch(() => {});
+      this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
+      this.announce(IMPROVE_FAILED(r.reason));
+      return;
+    }
+    this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
+    this.announce(IMPROVE_DONE);
+    this.opts.onUpdateRequested?.();
+  }
+
+  async rejectImprovement(id: string): Promise<void> {
+    const imp = this.improving, port = this.opts.improve;
+    if (!imp || imp.id !== id || !port) return;
+    this.improving = null;
+    await port.discard(imp.dir).catch(() => {});
+    this.saveSuggestions(setEtat(this.suggestionsData!, id, "refusee", new Date(this.now())));
+  }
+
+  async publishImprovement(): Promise<{ ok: boolean; reason: string }> {
+    return this.opts.improve ? this.opts.improve.publish() : { ok: false, reason: "indisponible" };
   }
 
   /** Menu entry "Croissance". */
@@ -266,7 +466,7 @@ export class Orchestrator {
     if (!remark) return;
     this.journalData = noteRemark(this.journalData!, remark.type, new Date(this.now()));
     this.note({ type: "remarque", texte: remark.type });
-    this.announcements.push({ line: remark.line, celebration: null });
+    this.announcements.push({ line: remark.line, celebration: null, remark: true });
   }
 
   /** A failed save is announced once and never blocks the Sage (same rule as the progression). */
@@ -456,8 +656,20 @@ export class Orchestrator {
   dispatch(input: Input): void {
     const previous = this.state;
     const before = previous.phase;
+    if (input.type === "heard" && this.suggestionsData) {
+      const h = input.heard, now = this.now();
+      let d = this.suggestionsData;
+      if (h.wake && h.command && this.lastHeard && now - this.lastHeard.at <= 10_000) {
+        const v = variantFrom(this.lastHeard.text, h.command);
+        if (v) d = observe(d, { variante: v }, new Date(now));
+      }
+      if ((before === "reflexion" || before === "travail") && now - this.taskStartedAt < 2000) d = observe(d, { coupure: true }, new Date(now));
+      if (d !== this.suggestionsData) this.saveSuggestions(d);
+      this.lastHeard = h.wake ? null : { text: h.text, at: now };
+    }
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts });
     this.state = state;
+    if (before === "annonce" && state.phase === "veille") this.announceEnded = true;
     if (input.type === "heard" && this.opts.onHeardLog) {
       const h = input.heard;
       this.opts.onHeardLog({ at: this.now(), text: h.text, understood: understood(h), outcome: heardOutcome(h, previous, state, effects) });
@@ -492,13 +704,15 @@ export class Orchestrator {
           return new Promise<boolean>((resolve) => this.pending.set(req.id, resolve));
         };
         this.taskFiles = [];
-        const c = this.conversation;
+        this.taskStartedAt = this.now();
+        const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
         const context = c && this.now() - c.at <= CONVERSATION_MS ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
         let sessionId = context?.sessionId ?? null;
-        this.observe(habitOfCommand(e.command));
-        this.task = this.brain.run(e.command, confirmer, (event) => {
+        if (!e.workdir) this.observe(habitOfCommand(e.command));
+        this.task = this.brain.run(e.prompt ?? e.command, confirmer, (event) => {
           if (event.type === "session" && event.sessionId) sessionId = event.sessionId;
+          if (event.type === "confirm") this.confirmReasons.set(event.id, event.reason);
           if (event.type === "done" || event.type === "stopped") {
             this.conversation = sessionId ? { sessionId, previous: e.command, at: this.now() } : null;
           } else if (event.type === "failed") {
@@ -519,6 +733,12 @@ export class Orchestrator {
           if (event.type === "done" || event.type === "failed" || event.type === "stopped") {
             const issue = event.type === "done" && event.summary.status === "success" ? "reussie" : event.type === "stopped" ? "arretee" : "echouee";
             this.safely(() => this.live(e.command, issue));
+            if (e.workdir && this.improving?.dir === e.workdir) {
+              const ok = event.type === "done" && event.summary.status === "success";
+              void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "");
+            } else {
+              this.safely(() => this.detectAll());
+            }
             this.task = null;
             for (const resolve of this.pending.values()) resolve(false);
             this.pending.clear();
@@ -527,7 +747,7 @@ export class Orchestrator {
         }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
         this.memoryData && this.opts.memory
           ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage) }
-          : { ton: toneLine(this.stage) });
+          : { ton: toneLine(this.stage) }, e.workdir);
         return;
       }
       case "stopTask":
@@ -539,11 +759,21 @@ export class Orchestrator {
         } else if (this.siteLookup) { // Escape / "stop" while looking a site up
           this.siteLookup = 0;
           this.announce(SITE_NOT_ADDED);
-        } else if (this.state.phase === "confirmation" && this.state.confirms[0]?.id.startsWith("site:")) {
+        } else if (this.state.phase === "confirmation"
+          && (this.state.confirms[0]?.id.startsWith("site:") || this.state.confirms[0]?.id.startsWith("sugg:"))) {
           this.dispatch({ type: "click", id: this.state.confirms[0].id, ok: false });
         }
         return;
       case "answer": {
+        if (e.id.startsWith("sugg:")) {
+          const id = e.id.slice(5);
+          if (e.ok) this.acceptSuggestion(id);
+          else {
+            this.refuseSuggestion(id);
+            this.announce({ jp: "了。", fr: "Compris." });
+          }
+          return;
+        }
         const site = this.pendingSites.get(e.id);
         if (site) {
           this.pendingSites.delete(e.id);
@@ -557,6 +787,11 @@ export class Orchestrator {
         }
         const resolve = this.pending.get(e.id);
         this.pending.delete(e.id);
+        const reason = this.confirmReasons.get(e.id);
+        this.confirmReasons.delete(e.id);
+        if (resolve && this.suggestionsData && reason === "modification de fichier") {
+          this.saveSuggestions(observe(this.suggestionsData, { confirmation: e.ok }, new Date(this.now())));
+        }
         const g = this.opts.growth;
         const data = this.growthData;
         if (resolve && data && g) {

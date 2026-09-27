@@ -42,7 +42,8 @@ export function render(doc: Document, v: View): void {
   }
 
   const c = v.confirm;
-  setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? "Continuer la tâche ?" : `${c.reason} — ${c.detail}`);
+  setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? "Continuer la tâche ?"
+    : c.kind === "suggestion" ? `Suggestion : ${c.detail}` : `${c.reason} — ${c.detail}`);
 
   const result = doc.getElementById("result");
   const o = v.outcome;

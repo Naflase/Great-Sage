@@ -24,7 +24,7 @@ export interface ToolLine {
 
 export interface PendingConfirm {
   id: string;
-  kind: "action" | "continue";
+  kind: "action" | "continue" | "suggestion";
   detail: string;
   reason: string;
 }
@@ -60,10 +60,12 @@ export type Input =
   | { type: "speechEnded"; id: string }
   | { type: "listenTimeout" }
   | { type: "announce"; line: Line; celebration: Celebration | null }
-  | { type: "siteFound"; name: string; url: string };
+  | { type: "siteFound"; name: string; url: string }
+  | { type: "suggest"; id: string; titre: string }
+  | { type: "run"; command: string; prompt?: string; workdir?: string };
 
 export type Effect =
-  | { type: "startTask"; command: string }
+  | { type: "startTask"; command: string; prompt?: string; workdir?: string }
   | { type: "stopTask" }
   | { type: "answer"; id: string; ok: boolean }
   | { type: "say"; id: string; jp: string; fr: string }

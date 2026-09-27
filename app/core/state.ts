@@ -71,7 +71,7 @@ function answer(s: SageState, ok: boolean): Result {
   let state: SageState = {
     ...s, tools, scene, confirms: queued, askedId: null, asked: false,
     // a site confirmation belongs to a growth command: back to thinking until its result is announced
-    phase: queued.length ? "confirmation" : current.id.startsWith("site:") ? "reflexion" : "travail",
+    phase: queued.length ? "confirmation" : current.id.startsWith("site:") || current.id.startsWith("sugg:") ? "reflexion" : "travail",
   };
   if (queued.length) {
     const [next, e] = ask(state, queued[0]);
@@ -169,6 +169,19 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       const c = { id: `site:${input.name}`, kind: "action" as const, detail: input.url, reason: siteReason(input.name) };
       const [state, eff] = ask({ ...s, phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
+    }
+    case "suggest": {
+      if (s.phase !== "veille") return same;
+      const c = { id: `sugg:${input.id}`, kind: "suggestion" as const, detail: input.titre, reason: "Suggestion" };
+      const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
+      return { state, effects: [eff] };
+    }
+    case "run": {
+      const free = s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode);
+      if (!free) return same;
+      return { state: { ...rest(s), phase: "reflexion", command: input.command },
+        effects: [{ type: "startTask", command: input.command, ...(input.prompt ? { prompt: input.prompt } : {}),
+          ...(input.workdir ? { workdir: input.workdir } : {}) }] };
     }
     case "heard": {
       const h = input.heard;

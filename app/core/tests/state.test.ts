@@ -304,3 +304,22 @@ describe("work scene", () => {
     expect(s.scene.items).toEqual([]);
   });
 });
+
+describe("suggestions in the reducer", () => {
+  it("a suggestion is asked like a confirmation from rest, and its answer goes back to thinking", () => {
+    const { state, effects } = run([{ type: "suggest", id: "s1", titre: "Ajouter « de vansage »" }]);
+    expect(state.phase).toBe("confirmation");
+    expect(state.confirms[0]).toMatchObject({ id: "sugg:s1", kind: "suggestion", detail: "Ajouter « de vansage »" });
+    expect(effects[0]).toMatchObject({ type: "say", jp: "問。提案があります。" });
+    const after = reduce({ ...state, asked: true }, { type: "click", id: "sugg:s1", ok: true }).state;
+    expect(after.phase).toBe("reflexion");
+    expect(run([{ type: "suggest", id: "s2", titre: "x" }], working()).state.phase).toBe("travail"); // never during a task
+  });
+
+  it("run starts a task with its own prompt and folder", () => {
+    const { state, effects } = run([{ type: "run", command: "Amélioration : x", prompt: "fais x", workdir: "/copie" }]);
+    expect(state.phase).toBe("reflexion");
+    expect(effects).toEqual([{ type: "startTask", command: "Amélioration : x", prompt: "fais x", workdir: "/copie" }]);
+    expect(run([{ type: "run", command: "y" }], working()).effects).toEqual([]);
+  });
+});

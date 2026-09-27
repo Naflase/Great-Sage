@@ -24,7 +24,9 @@ export const ackLine = (mode: Mode): Line =>
 export const confirmLine = (c: PendingConfirm): Line =>
   c.kind === "continue"
     ? { jp: "問。処理に時間がかかっています。続けますか？", fr: "La tâche est longue. Voulez-vous continuer ?" }
-    : { jp: "問。この操作を実行してもよろしいですか？", fr: `Confirmez-vous ? ${c.reason} — ${c.detail}` };
+    : c.kind === "suggestion"
+      ? { jp: "問。提案があります。", fr: `Suggestion : ${c.detail}` }
+      : { jp: "問。この操作を実行してもよろしいですか？", fr: `Confirmez-vous ? ${c.reason} — ${c.detail}` };
 
 export const REPEAT: Line = { jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" };
 export const NEW_CONVERSATION: Line = { jp: "了。新しい会話を始めます。", fr: "Compris, nouvelle conversation." };
