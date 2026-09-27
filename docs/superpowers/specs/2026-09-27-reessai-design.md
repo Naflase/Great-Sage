@@ -62,7 +62,7 @@ Quand une tâche échoue, le Sage ne s'arrête pas au premier échec : il annonc
 | Problème | Réaction |
 |---|---|
 | La reprise échoue à démarrer (session introuvable) | échec final avec la raison, pas de nouvelle reprise |
-| L'utilisateur relance une commande pendant l'annonce d'échec | la nouvelle commande prime ; plus de reprise |
+| L'utilisateur parle pendant une reprise | comme pendant toute tâche : ignoré ; « stop » ou Échap arrêtent tout |
 
 ## 6. Tests
 

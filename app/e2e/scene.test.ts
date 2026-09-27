@@ -42,9 +42,9 @@ describe.skipIf(!process.env.RUN_E2E)("work scene (fake mode)", () => {
 
   it("a failed task is announced over a red scene", async () => {
     const { app, page } = await launch(false, "vérifie que le projet échoue");
-    await page.waitForSelector('#sage[data-phase="annonce"][data-result="failure"]', { timeout: 20_000 });
+    await page.waitForSelector('#sage[data-phase="annonce"][data-result="failure"]', { timeout: 40_000 }); // after 3 attempts
     await page.waitForTimeout(900);
     await page.screenshot({ path: join(OUT, "annonce-echec.png") });
     await app.close();
-  }, 60_000);
+  }, 90_000);
 });

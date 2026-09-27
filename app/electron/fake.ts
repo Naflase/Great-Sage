@@ -24,7 +24,13 @@ export class FakeVoice implements VoicePort {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Scripted brain for demos and the end-to-end test: "corrige…" runs an Exécution with one confirmation. */
+/** The current fake task keeps failing on its retries (« échoue » demo). */
+let failing = false;
+
+/**
+ * Scripted brain for demos and the end-to-end tests: "corrige…" runs an Exécution with one confirmation,
+ * "…échoue…" fails on every attempt, "réessaie…" fails once and succeeds on the second attempt.
+ */
 export const fakeBrain: BrainPort = {
   run(command, confirmer, onEvent) {
     let stopped = false;
@@ -32,6 +38,9 @@ export const fakeBrain: BrainPort = {
       if (!stopped) onEvent(e);
     };
     void (async () => {
+      const retry = /Tentative \d\/\d/.test(command); // a new attempt (spec réessai §3)
+      if (!retry) failing = /échoue/i.test(command);
+      const fail = retry ? failing : failing || /réessai/i.test(command);
       const execution = /corrige|crée|supprime/i.test(command);
       await wait(300);
       emit({ type: "session", apiKeySource: "none", sessionId: "fake-session" });
@@ -47,11 +56,11 @@ export const fakeBrain: BrainPort = {
         ["WebFetch", "WebFetch developer.mozilla.org", "developer.mozilla.org"],
         ["Read", "Read tests/date.test.ts", "tests/date.test.ts"],
       ];
-      for (const [tool, detail, target] of steps) {
-        await wait(350);
+      for (const [tool, detail, target] of retry ? steps.slice(0, 2) : steps) {
+        await wait(retry ? 250 : 350);
         emit({ type: "tool", tool, detail, ...(target ? { target } : {}), ...(tool === "Read" ? { file: `/fake/${target}` } : {}) });
       }
-      if (execution) {
+      if (execution && !retry) {
         await wait(300);
         emit({ type: "tool", tool: "Bash", detail: "Bash npm test" });
         emit({ type: "tool", tool: "Edit", detail: "Edit src/utils/date.ts", target: "src/utils/date.ts" });
@@ -61,11 +70,13 @@ export const fakeBrain: BrainPort = {
         emit({ type: "confirmed", id: "c1", ok });
         if (!ok) emit({ type: "denied", tool: "Edit", detail: "Edit src/utils/date.ts", reason: "refusé" });
       }
-      await wait(1200);
+      await wait(retry ? 500 : 1200);
       emit({
         type: "done", mode: execution ? "execution" : "analyse", estimatedCostUsd: 0,
-        summary: /échoue/i.test(command)
+        summary: fail
           ? { status: "failure", jp: "告。失敗しました。", fr: "Le projet ne compile pas : 2 erreurs de type.", chips: ["2 erreurs"] }
+          : retry
+          ? { status: "success", jp: "告。成功しました。ビルドを修復しました。", fr: "Build réparé.", chips: ["build ✓"] }
           : execution
           ? { status: "success", jp: "告。成功しました。テストを三件修正しました。", fr: "3 tests corrigés, 14/14 réussis.", chips: ["3 tests", "14/14 ✓"] }
           : { status: "success", jp: "解。ファイルは四十二件です。", fr: "Le projet contient 42 fichiers.", chips: ["42 fichiers", "0 modification"],
