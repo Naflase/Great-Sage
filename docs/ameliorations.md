@@ -43,3 +43,8 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] amélioration : les tâches d'amélioration comptent dans le journal, la croissance et les statistiques de confirmation
 - [ ] suggestions : une suggestion « échouée » peut être recréée aussitôt par la détection suivante
 - [ ] amélioration : mettre en évidence les fichiers de test modifiés par Claude dans la fenêtre
+- [ ] réessai : si l'état « échec d'une tentative » est refusé hors tâche active, la tâche reste orpheline (pas de journal)
+- [ ] réessai : la reprise attend la fin de la phrase ; une phrase remplacée pourrait bloquer la reprise (ajouter un minuteur de secours)
+- [ ] réessai : le panneau couvre une confirmation qui arriverait dans les 1,9 premières secondes d'une reprise
+- [ ] réessai : « retryTask » sans identifiant de session retourne sans fermer la tâche (cas impossible aujourd'hui)
+- [ ] réessai : la question « continuer ? » repart de zéro à chaque tentative
