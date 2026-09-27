@@ -241,3 +241,101 @@ button { pointer-events: auto; }
 #sage[data-result="failure"] #chips span { background: #2a0a0f; color: #ffd6da; border: 1px solid #ff4d5e; }
 #sage[data-result="failure"] #stage .speaker { color: rgba(255,170,175,.85); } /* as specific as the gold rule, declared later */
 #sage[data-result="failure"] #sub-fr { color: #ffc2c8; }
+
+/* ---- retry panels ---- */
+#retry { position: absolute; inset: 0; z-index: 30; pointer-events: none; display: none; overflow: hidden;
+  font-family: "Hiragino Mincho ProN", Georgia, serif; color: #fff; }
+#retry[data-stage="failed"], #retry[data-stage="retrying"] { display: block; }
+#retry > div, #retry .shake { position: absolute; inset: 0; }
+#retry .c { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+#retry .cap { position: absolute; left: 50%; top: 5%; translate: -50% 0; font: italic 15px Georgia, serif; white-space: nowrap; text-shadow: 0 0 6px #000; }
+#retry .kj { position: absolute; top: 50%; translate: 0 -50%; font-size: 72px; font-weight: 800; }
+#retry .kl { left: 7%; } #retry .kr { right: 7%; }
+#retry .mid { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 700 18px Georgia, serif; text-align: center; line-height: 1.15; }
+#retry .attempt { background: radial-gradient(circle at 50% 50%, #17425a 0%, #07142a 62%); opacity: 0; }
+#retry .attempt .rays { width: 140%; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(rgba(234,255,251,.4) 0 .5deg, transparent .5deg 9deg);
+  -webkit-mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%); mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%);
+  animation: retry-spin 60s linear infinite; }
+#retry .attempt .core { width: 15%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #f4fffd 0 28%, #7ff0e4 55%, transparent 72%);
+  filter: drop-shadow(0 0 22px #5ff5e6); }
+#retry .attempt .ring { border-radius: 50%; border: 2px solid rgba(234,255,251,.7); }
+#retry .attempt .r1 { width: 30%; aspect-ratio: 1; border-style: dashed; animation: retry-spin 14s linear infinite; }
+#retry .attempt .r2 { width: 42%; aspect-ratio: 1; border-width: 1px; border-color: #6aa8ff; animation: retry-spin 20s linear infinite reverse; }
+#retry .attempt .kj { color: #e8fbff; text-shadow: 0 0 14px rgba(95,245,230,.7); }
+#retry .attempt .mid { color: #0b1b2b; background: rgba(234,255,251,.85); padding: 8px 14px; border-radius: 4px; }
+#retry .failed { background: radial-gradient(circle, #5a1d2a 0%, #2d0b14 45%, #12040a 85%); opacity: 0; }
+#retry .failed .big { position: absolute; left: 50%; translate: -50% 0; font: 900 110px Impact, "Arial Black", sans-serif; letter-spacing: 6px;
+  color: rgba(200,90,110,.32); -webkit-text-stroke: 2px rgba(255,200,210,.6); white-space: nowrap; }
+#retry .failed .top { top: -16px; } #retry .failed .bot { bottom: -16px; transform: scaleY(-1); }
+#retry .failed .kj { font-size: 88px; color: #f1c9d0; text-shadow: 0 0 12px rgba(200,80,100,.6); }
+#retry .failed .mid { font-size: 22px; color: #f6dde2; }
+#retry .wave, #retry .waveR { aspect-ratio: 1; border-radius: 50%; opacity: 0; }
+#retry .wave { width: 8%; border: 6px solid rgba(234,255,251,.8); }
+#retry .waveR { width: 2%; border: 14px solid rgba(240,160,180,.75); }
+#retry .speed { width: 160%; aspect-ratio: 1; border-radius: 50%; opacity: 0;
+  background: repeating-conic-gradient(rgba(234,255,251,.55) 0 .35deg, transparent .35deg 4deg);
+  -webkit-mask: radial-gradient(circle, transparent 22%, #000 30%, transparent 62%); mask: radial-gradient(circle, transparent 22%, #000 30%, transparent 62%); }
+#retry .failed .speed { background: repeating-conic-gradient(rgba(240,170,185,.45) 0 .35deg, transparent .35deg 4deg); }
+#retry .shut { position: absolute; left: 0; right: 0; height: 50%; background: #03060c; scale: 1 0; z-index: 5; }
+#retry .shut.t { top: 0; transform-origin: 50% 0; } #retry .shut.b { bottom: 0; transform-origin: 50% 100%; }
+
+@keyframes retry-spin { to { rotate: 360deg; } }
+@keyframes retry-shake { 0% { translate: 0 0; } 12% { translate: calc(var(--s) * -1px) calc(var(--s) * .6px); } 26% { translate: calc(var(--s) * .9px) calc(var(--s) * -.7px); }
+  42% { translate: calc(var(--s) * -.6px) calc(var(--s) * .5px); } 60% { translate: calc(var(--s) * .35px) calc(var(--s) * -.3px); } 100% { translate: 0 0; } }
+@keyframes retry-slamL { 0% { translate: -160px -50%; scale: 1.8; opacity: 0; } 55% { translate: 8px -50%; scale: .96; opacity: 1; } 100% { translate: 0 -50%; scale: 1; opacity: 1; } }
+@keyframes retry-slamR { 0% { translate: 160px -50%; scale: 1.8; opacity: 0; } 55% { translate: -8px -50%; scale: .96; opacity: 1; } 100% { translate: 0 -50%; scale: 1; opacity: 1; } }
+@keyframes retry-heavy { 0% { scale: 3.2; opacity: 0; filter: blur(4px); } 40% { scale: .9; opacity: 1; filter: none; } 55% { scale: 1.05; } 100% { scale: 1; opacity: 1; } }
+@keyframes retry-split { 0%, 100% { text-shadow: 0 0 12px rgba(200,80,100,.6); } 20% { text-shadow: -6px 0 0 rgba(255,120,150,.8), 6px 0 0 rgba(120,200,255,.5); }
+  50% { text-shadow: -2px 0 0 rgba(255,120,150,.6), 2px 0 0 rgba(120,200,255,.3); } }
+@keyframes retry-pushL { 0% { translate: -260px -50%; } 60% { translate: 14px -50%; } 100% { translate: 0 -50%; } }
+@keyframes retry-pushR { 0% { translate: 260px -50%; } 60% { translate: -14px -50%; } 100% { translate: 0 -50%; } }
+@keyframes retry-dropT { 0% { translate: -50% -140px; } 60% { translate: -50% 6px; } 100% { translate: -50% 0; } }
+@keyframes retry-dropB { 0% { translate: -50% 140px; } 60% { translate: -50% -6px; } 100% { translate: -50% 0; } }
+@keyframes retry-wave { 0% { width: 8%; opacity: .9; } 100% { width: 120%; opacity: 0; } }
+@keyframes retry-waveR { 0% { width: 2%; opacity: 1; border-width: 14px; } 100% { width: 160%; opacity: 0; border-width: 2px; } }
+@keyframes retry-lines { 0% { opacity: 0; scale: .6; } 20% { opacity: .9; } 100% { opacity: 0; scale: 1.5; } }
+@keyframes retry-implode { to { scale: .05; opacity: 0; } }
+@keyframes retry-coreDie { to { filter: drop-shadow(0 0 4px #6a2231) grayscale(1); scale: .3; opacity: .4; } }
+@keyframes retry-show { from { opacity: 1; } to { opacity: 1; } }
+@keyframes retry-hideAt { to { opacity: 0; } }
+@keyframes retry-shutter { 0% { scale: 1 0; } 45%, 55% { scale: 1 1; } 100% { scale: 1 0; } }
+@keyframes retry-out { to { opacity: 0; } }
+
+/* Failed (E4 → E1): the attempt collapses and goes out, a beat of stillness, then the heavy slam — no crack */
+#retry[data-stage="failed"] .attempt { opacity: 1; animation: retry-hideAt .01s linear .43s forwards; }
+#retry[data-stage="failed"] .attempt .ring, #retry[data-stage="failed"] .attempt .rays { animation: retry-implode .36s cubic-bezier(.6,0,.9,.5) forwards; }
+#retry[data-stage="failed"] .attempt .core { animation: retry-coreDie .36s cubic-bezier(.6,0,.9,.5) forwards; }
+#retry[data-stage="failed"] .attempt .kj, #retry[data-stage="failed"] .attempt .mid { transition: scale .3s, opacity .3s; scale: .2; opacity: 0; }
+#retry[data-stage="failed"] .failed { animation: retry-show .01s linear .43s forwards; }
+#retry[data-stage="failed"] .failed .shake { --s: 24; animation: retry-shake .5s ease-out .52s, retry-shake .5s ease-out .84s; }
+#retry[data-stage="failed"] .failed .kl { animation: retry-pushL .34s cubic-bezier(.2,.9,.3,1.2) .43s both, retry-heavy .42s cubic-bezier(.2,.9,.3,1.2) .43s both, retry-split .5s ease-out .6s; }
+#retry[data-stage="failed"] .failed .kr { animation: retry-pushR .34s cubic-bezier(.2,.9,.3,1.2) .49s both, retry-heavy .42s cubic-bezier(.2,.9,.3,1.2) .49s both, retry-split .5s ease-out .66s; }
+#retry[data-stage="failed"] .failed .mid { animation: retry-heavy .4s cubic-bezier(.2,.9,.3,1.2) .55s both; }
+#retry[data-stage="failed"] .failed .top { animation: retry-dropT .4s cubic-bezier(.2,.9,.3,1.5) .51s both; }
+#retry[data-stage="failed"] .failed .bot { animation: retry-dropB .4s cubic-bezier(.2,.9,.3,1.5) .51s both; }
+#retry[data-stage="failed"] .failed .waveR { animation: retry-waveR .7s cubic-bezier(.1,.7,.3,1) .43s; }
+#retry[data-stage="failed"] .failed .speed { animation: retry-lines .55s ease-out .43s; }
+
+/* Repeating attempt: a dark shutter, then the kanji slam, the ring whirls, then the panel leaves the work scene */
+#retry[data-stage="retrying"] { animation: retry-out .4s ease-in 1.5s forwards; }
+#retry[data-stage="retrying"] .shut { animation: retry-shutter .24s ease-in-out; }
+#retry[data-stage="retrying"] .attempt { opacity: 1; }
+#retry[data-stage="retrying"] .attempt .shake { --s: 20; animation: retry-shake .42s ease-out .16s; }
+#retry[data-stage="retrying"] .attempt .kl { animation: retry-slamL .32s cubic-bezier(.2,.9,.3,1.2) .1s both; }
+#retry[data-stage="retrying"] .attempt .kr { animation: retry-slamR .32s cubic-bezier(.2,.9,.3,1.2) .17s both; }
+#retry[data-stage="retrying"] .attempt .mid { animation: retry-heavy .3s cubic-bezier(.2,.9,.3,1.2) .24s both; }
+#retry[data-stage="retrying"] .attempt .wave { animation: retry-wave .7s cubic-bezier(.1,.7,.3,1) .2s; }
+#retry[data-stage="retrying"] .attempt .speed { animation: retry-lines .55s ease-out .1s; }
+
+/* Reduced motion: the panels appear still, in a fade */
+#retry[data-still="on"] *, #retry[data-still="on"] { animation: none !important; transition: none !important; }
+#retry[data-still="on"][data-stage="failed"] .attempt { display: none; }
+#retry[data-still="on"][data-stage="failed"] .failed { opacity: 1; }
+#retry[data-still="on"][data-stage="retrying"] { display: none; } /* still: the subtitle says the new attempt, the work scene stays visible */
+@media (prefers-reduced-motion: reduce) {
+  #retry *, #retry { animation: none !important; transition: none !important; }
+  #retry[data-stage="failed"] .attempt { display: none; }
+  #retry[data-stage="failed"] .failed { opacity: 1; }
+  #retry[data-stage="retrying"] { display: none; }
+}
+/* ---- end retry panels ---- */
