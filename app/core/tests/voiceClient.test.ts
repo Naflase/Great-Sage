@@ -65,10 +65,12 @@ describe("VoiceClient", () => {
     ready();
     sockets[0].receive({ type: "heard", text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null });
     sockets[0].receive({ type: "heard", text: "oui", confirm: "yes" });
+    sockets[0].receive({ type: "heard", text: "oui pour tout", confirm: "all" });
     sockets[0].receive("pas du json" as never);
     expect(got).toEqual([
       { text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null },
       { text: "oui", wake: false, command: "", stop: false, confirm: "yes" },
+      { text: "oui pour tout", wake: false, command: "", stop: false, confirm: "all" },
     ]);
   });
 

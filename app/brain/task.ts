@@ -105,11 +105,15 @@ export function runTask(o: RunTaskOptions): TaskHandle {
   };
   let stopped = false;
   let seq = 0;
+  /** After « oui pour tout »: the rest of this task runs in "auto" (never for an improvement of the Sage's code). */
+  let acceptAll = false;
 
-  const ask = async (kind: "action" | "continue", tool: string, detail: string, reason: string) => {
+  const ask = async (kind: "action" | "continue", tool: string, detail: string, reason: string, auto = false) => {
     const id = `c${++seq}`;
-    emit({ type: "confirm", id, kind, tool, detail, reason });
-    const ok = await confirm({ id, kind, tool, detail, reason }, AbortSignal.any([abort.signal, confirmAbort.signal]));
+    emit({ type: "confirm", id, kind, tool, detail, reason, auto: auto && !o.restricted });
+    const answer = await confirm({ id, kind, tool, detail, reason }, AbortSignal.any([abort.signal, confirmAbort.signal]));
+    if (answer === "all" && !o.restricted) acceptAll = true;
+    const ok = answer !== false;
     emit({ type: "confirmed", id, ok });
     return ok;
   };
@@ -134,13 +138,19 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           emit({ type: "denied", tool: toolName, detail, reason });
           return { behavior: "deny", message: reason };
         }
-        const d = decide(toolName, input, mode, o.restricted ? "toujours" : o.settings.confirmation, o.settings.projectDir);
+        const level = o.restricted ? "toujours" : acceptAll ? "auto" : o.settings.confirmation;
+        const d = decide(toolName, input, mode, level, o.settings.projectDir);
         if (d.action === "allow") return { behavior: "allow", updatedInput: input };
         if (d.action === "deny") {
           emit({ type: "denied", tool: toolName, detail, reason: d.reason });
           return { behavior: "deny", message: d.reason };
         }
-        const ok = await ask("action", toolName, detail, d.reason);
+        // re-checked now: « tout accepter » may have been answered while this call waited
+        if (acceptAll && !o.restricted && decide(toolName, input, mode, "auto", o.settings.projectDir).action === "allow") {
+          return { behavior: "allow", updatedInput: input };
+        }
+        const ok = await ask("action", toolName, detail, d.reason,
+          decide(toolName, input, mode, "auto", o.settings.projectDir).action === "allow");
         return ok
           ? { behavior: "allow", updatedInput: input }
           : { behavior: "deny", message: "L'utilisateur a refusé cette action. N'insiste pas." };

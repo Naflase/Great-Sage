@@ -55,4 +55,10 @@ describe("resolveRoot", () => {
     expect(resolveRoot("/r/app/dist/brain", {}, () => "{oops")).toBe("/r");
     expect(resolveRoot("/r/app/dist/brain", {}, () => '{"root": 3}')).toBe("/r");
   });
+
+  it("reads the automatic mode chosen in the menu", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ brain: { confirmation: "auto" } }));
+    expect(loadBrainSettings(p).confirmation).toBe("auto");
+  });
 });

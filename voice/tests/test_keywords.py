@@ -71,3 +71,11 @@ def test_too_short_variants_are_ignored():
 def test_learned_variants_only_wake_at_the_start():
     assert classify("il a dit de vansage lance YouTube", variants=["de vansage"]).wake is False
     assert classify("  De Vansage lance YouTube", variants=["de vansage"]).command == "lance YouTube"
+
+
+@pytest.mark.parametrize("text,answer", [
+    ("oui pour tout", "all"), ("Tout accepter", "all"), ("accepte tout", "all"), ("oui à tout", "all"),
+    ("non pas tout", "no"), ("oui", "yes"),
+])
+def test_accept_everything(text, answer):
+    assert parse_confirmation(text) == answer

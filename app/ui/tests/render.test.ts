@@ -74,6 +74,18 @@ describe("render", () => {
     expect($("confirm-text").textContent).toBe("Continuer la tâche ?");
   });
 
+  it("offers « Tout accepter » only for a task's actions", () => {
+    const all = () => (document.getElementById("all") as HTMLButtonElement).hidden;
+    render(document, { ...base, phase: "confirmation", confirm: { id: "c1", kind: "action", detail: "Edit a.ts", reason: "modification de fichier" } });
+    expect(all()).toBe(false);
+    render(document, { ...base, phase: "confirmation", confirm: { id: "c2", kind: "continue", detail: "", reason: "" } });
+    expect(all()).toBe(true);
+    render(document, { ...base, phase: "confirmation", confirm: { id: "sugg:s1", kind: "suggestion", detail: "x", reason: "" } });
+    expect(all()).toBe(true);
+    render(document, { ...base, phase: "confirmation", confirm: { id: "site:x", kind: "action", detail: "x", reason: "" } });
+    expect(all()).toBe(true);
+  });
+
   it("announces success per mode, failure and stop", () => {
     render(document, { ...base, phase: "annonce", mode: "analyse", outcome: { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 } });
     expect($("result-title").textContent).toBe("解析完了。");

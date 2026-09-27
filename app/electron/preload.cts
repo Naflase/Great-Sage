@@ -5,6 +5,6 @@ contextBridge.exposeInMainWorld("sage", {
   onView: (cb: (view: unknown) => void) => ipcRenderer.on("view", (_e, view) => cb(view)),
   onPlay: (cb: (p: unknown) => void) => ipcRenderer.on("play", (_e, p) => cb(p)),
   speechEnded: (id: string) => ipcRenderer.send("speech-ended", id),
-  click: (id: string, ok: boolean) => ipcRenderer.send("click", id, ok),
+  click: (id: string, ok: boolean, all?: boolean) => ipcRenderer.send("click", id, ok, all === true),
   setInteractive: (on: boolean) => ipcRenderer.send("interactive", on),
 });

@@ -12,7 +12,7 @@ export interface Heard {
   wake: boolean;
   command: string;
   stop: boolean;
-  confirm: "yes" | "no" | null;
+  confirm: "yes" | "no" | "all" | null;
 }
 
 export type Phase = "veille" | "ecoute" | "reflexion" | "travail" | "confirmation" | "annonce";
@@ -27,6 +27,8 @@ export interface PendingConfirm {
   kind: "action" | "continue" | "suggestion";
   detail: string;
   reason: string;
+  /** « tout accepter » answers it too (an ordinary action of the task). */
+  auto?: boolean;
 }
 
 /** What an announcement shows besides the subtitle. */
@@ -55,7 +57,7 @@ export type Input =
   | { type: "heard"; heard: Heard }
   | { type: "hotkey" }
   | { type: "escape" }
-  | { type: "click"; id: string; ok: boolean }
+  | { type: "click"; id: string; ok: boolean; all?: boolean }
   | { type: "brain"; event: BrainEvent }
   | { type: "speechEnded"; id: string }
   | { type: "listenTimeout" }
@@ -67,7 +69,7 @@ export type Input =
 export type Effect =
   | { type: "startTask"; command: string; prompt?: string; workdir?: string }
   | { type: "stopTask" }
-  | { type: "answer"; id: string; ok: boolean }
+  | { type: "answer"; id: string; ok: boolean; all?: boolean }
   | { type: "say"; id: string; jp: string; fr: string }
   | { type: "listenTimer"; on: boolean }
   | { type: "open"; target: string }

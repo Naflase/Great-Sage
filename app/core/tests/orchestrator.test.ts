@@ -84,6 +84,16 @@ describe("Orchestrator", () => {
     expect(t.orch.phase).toBe("travail");
   });
 
+  it("« tout accepter » resolves the question with \"all\"", async () => {
+    const t = setup();
+    t.hear({ wake: true, command: "corrige les tests" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" }, new AbortController().signal);
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier", auto: true });
+    t.orch.dispatch({ type: "click", id: "c1", ok: true, all: true });
+    expect(await answer).toBe("all");
+  });
+
   it("refuses at once when no confirmation is possible", async () => {
     const t = setup({ online: false, canConfirm: false });
     t.hear({ wake: true, command: "corrige" });

@@ -34,6 +34,25 @@ export function riskyBash(command: string): string | null {
   return null;
 }
 
+// Still asked in "auto" mode and after « oui pour tout »: every pattern is checked, not only the first match.
+const DANGER: Array<[RegExp, string]> = [
+  ...RISKY.filter(([, reason]) => ["suppression de fichiers", "opération git irréversible", "droits système",
+    "arrêt de processus ou du système", "exécution d'un script téléchargé", "écriture hors du projet"].includes(reason)),
+  [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, "écrasement de disque"],
+  [/\b(eval|exec)\b|\b(ba|z)?sh\s+-c\b|\bosascript\b/, "commande indirecte"],
+];
+
+/** A path leaving the project in a command: absolute, home or parent (except /dev/null). */
+function outsidePath(command: string): boolean {
+  return command.split(/[\s=;&|<>()'"`]+/).some((t) => (t.startsWith("/") && t !== "/dev/null") || t.startsWith("~") || t.includes("$HOME")
+    || t.split("/").includes(".."));
+}
+
+export function dangerousBash(command: string): string | null {
+  for (const [re, reason] of DANGER) if (re.test(command)) return reason;
+  return outsidePath(command) ? "chemin hors du projet" : null;
+}
+
 // "risque" only auto-allows known-safe shapes: no shell metacharacters, no path leaving the project.
 const SHELL_META = /[;&|<>$`(){}\\\n\r~]/;
 const ARGS = String.raw`( [\w@./:=,*?%+-]+)*`;
@@ -102,11 +121,15 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   }
   if (tool === "Bash") {
     const command = String(input.command ?? "");
+    if (confirmation === "auto") {
+      const danger = dangerousBash(command);
+      return danger ? { action: "ask", reason: danger } : { action: "allow" };
+    }
     const risk = riskyBash(command);
     if (risk) return { action: "ask", reason: risk };
     if (confirmation === "risque" && isSafeBash(command)) return { action: "allow" };
     return { action: "ask", reason: confirmation === "risque" ? "commande non reconnue comme sûre" : "exécution d'une commande" };
   }
-  if (NETWORK_TOOLS.has(tool)) return { action: "ask", reason: "accès à internet" };
+  if (NETWORK_TOOLS.has(tool)) return confirmation === "auto" ? { action: "allow" } : { action: "ask", reason: "accès à internet" };
   return { action: "ask", reason: `outil ${tool}` };
 }

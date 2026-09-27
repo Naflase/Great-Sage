@@ -150,7 +150,7 @@ export class VoiceClient {
     } else if (m.type === "heard") {
       const h: Heard = {
         text: String(m.text ?? ""), wake: m.wake === true, command: String(m.command ?? ""), stop: m.stop === true,
-        confirm: m.confirm === "yes" || m.confirm === "no" ? m.confirm : null,
+        confirm: m.confirm === "yes" || m.confirm === "no" || m.confirm === "all" ? m.confirm : null,
       };
       for (const cb of this.heardCbs) cb(h);
     } else if (m.type === "spoken" || m.type === "error") {

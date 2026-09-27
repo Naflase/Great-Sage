@@ -123,6 +123,8 @@ button { pointer-events: auto; }
 .buttons button { font: 700 18px Menlo, monospace; padding: 8px 26px; border-radius: 8px; border: 0; cursor: pointer; }
 #yes { background: var(--cyan); color: var(--ink); }
 #no { background: #3a4760; color: #fff; }
+#all { background: transparent; color: var(--cyan); box-shadow: inset 0 0 0 2px var(--cyan); }
+#all[hidden] { display: none; }
 
 /* ---- 報告 · RAPPORT card: opens every report (original frame: corner brackets, glyph rulers, glitch-in) ---- */
 #report { --c: #7fe8dc; display: none; position: absolute; left: 50%; bottom: 190px; transform: translateX(-50%);

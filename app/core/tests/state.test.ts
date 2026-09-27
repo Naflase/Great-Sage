@@ -322,4 +322,21 @@ describe("suggestions in the reducer", () => {
     expect(effects).toEqual([{ type: "startTask", command: "Amélioration : x", prompt: "fais x", workdir: "/copie" }]);
     expect(run([{ type: "run", command: "y" }], working()).effects).toEqual([]);
   });
+
+  it("« tout accepter » answers the question on screen and the ordinary ones waiting behind it", () => {
+    const ev = (id: string, auto: boolean): Input =>
+      brain({ type: "confirm", id, kind: "action", tool: "Edit", detail: `Edit ${id}`, reason: "modification de fichier", auto });
+    const s0 = run([ev("c1", true), ev("c2", true), ev("c3", false), ev("c4", true)], working()).state;
+    const r = reduce(s0, { type: "click", id: "c1", ok: true, all: true });
+    expect(r.effects.filter((e) => e.type === "answer")).toEqual([
+      { type: "answer", id: "c1", ok: true, all: true }, { type: "answer", id: "c2", ok: true, all: true }, { type: "answer", id: "c4", ok: true, all: true }]);
+    expect(r.state.confirms.map((c) => c.id)).toEqual(["c3"]); // the dangerous one is still asked
+    expect(r.state.phase).toBe("confirmation");
+  });
+
+  it("« oui pour tout » by voice", () => {
+    const s0 = run([confirmEvent("c1")], working()).state;
+    const r = reduce({ ...s0, asked: true }, { type: "heard", heard: { text: "oui pour tout", wake: false, command: "", stop: false, confirm: "all" } });
+    expect(r.effects).toContainEqual({ type: "answer", id: "c1", ok: true, all: true });
+  });
 });

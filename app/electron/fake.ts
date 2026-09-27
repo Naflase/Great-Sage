@@ -56,8 +56,8 @@ export const fakeBrain: BrainPort = {
         emit({ type: "tool", tool: "Bash", detail: "Bash npm test" });
         emit({ type: "tool", tool: "Edit", detail: "Edit src/utils/date.ts", target: "src/utils/date.ts" });
         const req = { id: "c1", kind: "action" as const, tool: "Edit", detail: "Edit src/utils/date.ts", reason: "modification de fichier" };
-        emit({ type: "confirm", ...req });
-        const ok = await confirmer(req, new AbortController().signal);
+        emit({ type: "confirm", ...req, auto: true });
+        const ok = (await confirmer(req, new AbortController().signal)) !== false;
         emit({ type: "confirmed", id: "c1", ok });
         if (!ok) emit({ type: "denied", tool: "Edit", detail: "Edit src/utils/date.ts", reason: "refusé" });
       }

@@ -10,6 +10,8 @@ _STOP = re.compile(r"^(?:stop|arrete(?: toi)?|halte|tais toi)\b")
 # Any negation or hesitation counts as a refusal: "ne valide pas" must never read as "valide".
 _NO = re.compile(r"\b(?:non|annule|annuler|refuse|pas|ne|n|jamais|attends|attend|stop|arrete)\b")
 _YES = re.compile(r"\b(?:oui|vas y|ok|okay|d accord|confirme|fais le|go|valide)\b")
+# « oui pour tout », « tout accepter », « accepte tout », « oui à tout »: yes for the rest of the task.
+_ALL = re.compile(r"\b(?:(?:oui|ok|d accord) (?:pour|a) tout|tout accepter|accepte tout|accepter tout)\b")
 
 
 @dataclass
@@ -33,6 +35,8 @@ def parse_confirmation(text: str) -> str | None:
     n = normalize(text)
     if _NO.search(n):  # "no" wins: refusing is the safe reading of a mixed answer
         return "no"
+    if _ALL.search(n):
+        return "all"
     if _YES.search(n):
         return "yes"
     return None

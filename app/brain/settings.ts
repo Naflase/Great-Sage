@@ -36,7 +36,7 @@ export function resolveRoot(dir: string, env: Record<string, string | undefined>
 
 export const ROOT = resolveRoot(dirname(fileURLToPath(import.meta.url)));
 
-export type Confirmation = "toujours" | "risque";
+export type Confirmation = "toujours" | "risque" | "auto";
 
 export interface BrainSettings {
   projectDir: string;
@@ -61,7 +61,9 @@ export function loadBrainSettings(path: string = resolve(ROOT, "settings.json"))
   if (!existsSync(path)) return s;
   const section = (JSON.parse(readFileSync(path, "utf8")).brain ?? {}) as Record<string, unknown>;
   if (typeof section.projectDir === "string" && section.projectDir) s.projectDir = resolve(ROOT, section.projectDir);
-  if (section.confirmation === "toujours" || section.confirmation === "risque") s.confirmation = section.confirmation;
+  if (section.confirmation === "toujours" || section.confirmation === "risque" || section.confirmation === "auto") {
+    s.confirmation = section.confirmation;
+  }
   if (typeof section.model === "string" && section.model) s.model = section.model;
   for (const key of ["maxTurns", "confirmTimeoutMs", "longTaskMs"] as const) {
     const v = section[key];

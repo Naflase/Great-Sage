@@ -1,4 +1,5 @@
-import type { Confirmer } from "../brain/confirm.js";
+import type { Answer, Confirmer } from "../brain/confirm.js";
+import type { Confirmation } from "../brain/settings.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Gain, type GrowthData, addShortcut, forget, growthView, learn, record } from "./growth.js";
@@ -78,7 +79,7 @@ export interface SuggestionsPort {
 /** Reads and writes the Sage's own settings and sources of ideas (spec 3c §3, §5). */
 export interface SelfPort {
   readListen(): { silenceMs: number; variants: string[] };
-  confirmation(): "toujours" | "risque";
+  confirmation(): Confirmation;
   addWakeVariant(v: string): void;
   setSilenceMs(ms: number): void;
   setConfirmation(v: "risque"): void;
@@ -159,7 +160,7 @@ export class Orchestrator {
   private state: SageState = INITIAL;
   private subtitle: Line | null = null;
   private task: { stop(): void } | null = null;
-  private pending = new Map<string, (ok: boolean) => void>();
+  private pending = new Map<string, (answer: Answer) => void>();
   private listenTimer: ReturnType<typeof setTimeout> | undefined;
   private lastSayId: string | null = null;
   private growthData: GrowthData | null = null;
@@ -764,7 +765,7 @@ export class Orchestrator {
       case "startTask": {
         const confirmer: Confirmer = (req) => {
           if (!this.ui.canConfirm && !this.voice.online) return Promise.resolve(false);
-          return new Promise<boolean>((resolve) => this.pending.set(req.id, resolve));
+          return new Promise<Answer>((resolve) => this.pending.set(req.id, resolve));
         };
         this.taskFiles = [];
         this.taskStartedAt = this.now();
@@ -869,7 +870,7 @@ export class Orchestrator {
         if (resolve && data && g) {
           this.safely(() => this.apply(record(data, { type: "confirmation" }, g.objectif, new Date().toISOString())));
         }
-        resolve?.(e.ok);
+        resolve?.(e.all ? "all" : e.ok);
         return;
       }
       case "listenTimer":

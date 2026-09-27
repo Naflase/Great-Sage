@@ -6,7 +6,7 @@ export interface SageBridge {
   onView(cb: (view: View) => void): void;
   onPlay(cb: (p: { id: string; url: string | null; ms: number }) => void): void;
   speechEnded(id: string): void;
-  click(id: string, ok: boolean): void;
+  click(id: string, ok: boolean, all?: boolean): void;
   setInteractive(on: boolean): void;
 }
 
@@ -64,8 +64,9 @@ window.sage.onPlay(({ id, url, ms }) => {
   audio.play().catch(byTime);
 });
 
-const answer = (ok: boolean) => () => {
-  if (confirmId) window.sage.click(confirmId, ok); // the id ties the click to the question on screen
+const answer = (ok: boolean, all = false) => () => {
+  if (confirmId) window.sage.click(confirmId, ok, all); // the id ties the click to the question on screen
 };
 document.getElementById("yes")!.addEventListener("click", answer(true));
 document.getElementById("no")!.addEventListener("click", answer(false));
+document.getElementById("all")!.addEventListener("click", answer(true, true));

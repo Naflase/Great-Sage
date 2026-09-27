@@ -31,7 +31,9 @@ describe("screen bridge (review fixes)", () => {
     box.dispatchEvent(new Event("mouseenter"));
     expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
     document.getElementById("yes")!.click();
-    expect(calls.at(-1)).toEqual(["click", ["c7", true]]);
+    expect(calls.at(-1)).toEqual(["click", ["c7", true, false]]);
+    document.getElementById("all")!.click();
+    expect(calls.at(-1)).toEqual(["click", ["c7", true, true]]);
     box.dispatchEvent(new Event("mouseleave"));
     expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
   });

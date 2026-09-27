@@ -147,7 +147,7 @@ describe("runTask", () => {
     await handle.done;
     expect(decisions[0]).toMatchObject({ behavior: "allow" });
     expect(decisions[1]).toMatchObject({ behavior: "deny" });
-    expect(events).toContainEqual({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
+    expect(events).toContainEqual({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier", auto: true });
     expect(events).toContainEqual({ type: "confirmed", id: "c1", ok: true });
     expect(events).toContainEqual({ type: "confirmed", id: "c2", ok: false });
   });
@@ -354,5 +354,49 @@ describe("improvement tasks", () => {
       confirmer: async (c) => { asked.push(c.reason); return true; }, onEvent: () => {}, query: q, classify: async () => "execution",
       restricted: true }).done;
     expect(asked).toEqual(["modification de fichier"]);
+  });
+});
+
+describe("« oui pour tout »", () => {
+  it("accepts the rest of the task's ordinary actions, but still asks for dangerous ones", async () => {
+    const asked: string[] = [];
+    const decisions: string[] = [];
+    const q = fakeQuery(async function* (o: Options) {
+      decisions.push((await tryTool(o, "Edit", { file_path: `${P}/a.ts` }))!.behavior);
+      decisions.push((await tryTool(o, "Edit", { file_path: `${P}/b.ts` }))!.behavior);
+      decisions.push((await tryTool(o, "Bash", { command: "npm install x" }))!.behavior);
+      decisions.push((await tryTool(o, "Bash", { command: "rm -rf build" }))!.behavior);
+      yield resultSuccess(SUMMARY);
+    });
+    await runTask({ command: "fais-le", settings: { ...DEFAULTS, projectDir: P, confirmation: "toujours" },
+      confirmer: async (c) => { asked.push(c.detail); return asked.length === 1 ? "all" : true; }, onEvent: () => {}, query: q,
+      classify: async () => "execution" }).done;
+    expect(decisions).toEqual(["allow", "allow", "allow", "allow"]);
+    expect(asked).toHaveLength(2); // the first edit, then only « rm »
+    expect(asked[1]).toContain("rm");
+  });
+
+  it("tells the screen which questions « tout accepter » would answer", async () => {
+    const events: BrainEvent[] = [];
+    const q = fakeQuery(async function* (o: Options) {
+      await tryTool(o, "Edit", { file_path: `${P}/a.ts` });
+      await tryTool(o, "Bash", { command: "git push" });
+      yield resultSuccess(SUMMARY);
+    });
+    await runTask({ command: "fais-le", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => true, onEvent: (e) => events.push(e),
+      query: q, classify: async () => "execution" }).done;
+    expect(events.filter((e) => e.type === "confirm").map((e) => (e as { auto: boolean }).auto)).toEqual([true, false]);
+  });
+
+  it("does not widen an improvement of the Sage's own code", async () => {
+    let asked = 0;
+    const q = fakeQuery(async function* (o: Options) {
+      await tryTool(o, "Edit", { file_path: `${P}/a.ts` });
+      await tryTool(o, "Edit", { file_path: `${P}/b.ts` });
+      yield resultSuccess(SUMMARY);
+    });
+    await runTask({ command: "améliore", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => { asked++; return "all"; },
+      onEvent: () => {}, query: q, classify: async () => "execution", restricted: true }).done;
+    expect(asked).toBe(2);
   });
 });

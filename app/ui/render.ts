@@ -42,6 +42,9 @@ export function render(doc: Document, v: View): void {
   }
 
   const c = v.confirm;
+  // « Tout accepter » belongs to a task's actions, not to a site, a suggestion or « continuer ? »
+  const all = doc.getElementById("all");
+  if (all) all.hidden = !(c?.kind === "action" && !c.id.includes(":"));
   setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? "Continuer la tâche ?"
     : c.kind === "suggestion" ? `Suggestion : ${c.detail}` : `${c.reason} — ${c.detail}`);
 

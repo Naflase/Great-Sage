@@ -2,7 +2,7 @@ import { BrowserWindow, Menu, Tray, app, clipboard, globalShortcut, ipcMain, nat
 import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ROOT, loadBrainSettings } from "../brain/settings.js";
+import { type Confirmation, ROOT, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
 import { loadAppSettings, saveConfirmation, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -213,7 +213,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
       tray.setTitle("◇");
     }
     const current = loadBrainSettings().confirmation;
-    const choose = (value: "toujours" | "risque") => () => {
+    const choose = (value: Confirmation) => () => {
       saveConfirmation(value);
       refresh();
     };
@@ -224,6 +224,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
       { label: "Confirmation", submenu: [
         { label: "Toujours demander", type: "radio", checked: current === "toujours", click: choose("toujours") },
         { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
+        { label: "Automatique (sauf actions dangereuses)", type: "radio", checked: current === "auto", click: choose("auto") },
       ] },
       { label: "Mémoire…", click: openMemoire },
       { label: "Suggestions…", click: openSuggestions },
@@ -367,7 +368,7 @@ async function main(): Promise<void> {
   fakeVoice?.start();
 
   ipcMain.on("speech-ended", (_e, id) => orch.speechDone(String(id)));
-  ipcMain.on("click", (_e, id, ok) => orch.dispatch({ type: "click", id: String(id), ok: ok === true }));
+  ipcMain.on("click", (_e, id, ok, all) => orch.dispatch({ type: "click", id: String(id), ok: ok === true, all: all === true }));
   ipcMain.on("memoire-forget", (_e, kind, id) => orch.forgetMemoryItem(String(kind) as MemoryKind, String(id)));
   ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory());
   ipcMain.on("suggestions-accept", (_e, id) => orch.acceptSuggestion(String(id)));

@@ -22,7 +22,7 @@ export function variantFrom(previous: string, command: string): string | null {
 }
 
 export function detectSelf(o: Observations, now: Date,
-  current: { silenceMs: number; confirmation: "toujours" | "risque"; variants: string[] }): Detected[] {
+  current: { silenceMs: number; confirmation: "toujours" | "risque" | "auto"; variants: string[] }): Detected[] {
   const found: Detected[] = [];
   for (const [variante, dates] of Object.entries(o.variantes)) {
     const n = dates.filter((d) => within(d, now, 14)).length;

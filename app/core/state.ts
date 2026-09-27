@@ -62,10 +62,14 @@ function ask(s: SageState, c: PendingConfirm): [SageState, Effect] {
   return [{ ...state, askedId: eff.id, asked: false }, eff];
 }
 
-function answer(s: SageState, ok: boolean): Result {
-  const [current, ...queued] = s.confirms;
+function answer(s: SageState, ok: boolean, all = false): Result {
+  const [current, ...waiting] = s.confirms;
   if (!current) return { state: s, effects: [] };
-  const effects: Effect[] = [{ type: "answer", id: current.id, ok }];
+  // « tout accepter »: the ordinary questions waiting behind it are answered too; dangerous ones are still asked
+  const queued = all ? waiting.filter((c) => !c.auto) : waiting;
+  const effects: Effect[] = all
+    ? [current, ...waiting.filter((c) => c.auto)].map((c) => ({ type: "answer" as const, id: c.id, ok: true, all: true }))
+    : [{ type: "answer", id: current.id, ok }];
   const tools = ok ? s.tools : markDenied(s.tools, current.detail) ?? s.tools;
   const scene = ok ? s.scene : sceneDeny(s.scene, current.detail);
   let state: SageState = {
@@ -101,7 +105,7 @@ function onBrain(s: SageState, e: BrainEvent): Result {
     }
     case "confirm": {
       if (!ACTIVE.has(s.phase)) return same;
-      const c = { id: e.id, kind: e.kind, detail: e.detail, reason: e.reason };
+      const c = { id: e.id, kind: e.kind, detail: e.detail, reason: e.reason, ...(e.auto ? { auto: true } : {}) };
       const confirms = [...s.confirms, c];
       if (s.phase === "confirmation") return { state: { ...s, confirms }, effects: [] };
       const [state, eff] = ask({ ...s, confirms, phase: "confirmation" }, c);
@@ -153,7 +157,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       return { state, effects: [eff] };
     }
     case "click": // the id ties the click to the question the user actually saw
-      return s.phase === "confirmation" && s.confirms[0]?.id === input.id ? answer(s, input.ok) : same;
+      return s.phase === "confirmation" && s.confirms[0]?.id === input.id ? answer(s, input.ok || input.all === true, input.all === true) : same;
     case "speechEnded":
       if (input.id === s.askedId) return { state: { ...s, asked: true }, effects: [] };
       return s.phase === "annonce" && input.id === s.announceId ? { state: rest(s), effects: [] } : same;
@@ -187,7 +191,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       const h = input.heard;
       if (ACTIVE.has(s.phase)) {
         if (h.wake && h.stop) return { state: s, effects: [{ type: "stopTask" }] };
-        if (s.phase === "confirmation" && h.confirm && s.asked) return answer(s, h.confirm === "yes");
+        if (s.phase === "confirmation" && h.confirm && s.asked) return answer(s, h.confirm !== "no", h.confirm === "all");
         return same; // one task at a time; a stray "oui" approves nothing
       }
       if (s.phase === "ecoute") {
