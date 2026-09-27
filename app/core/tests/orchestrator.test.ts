@@ -1361,8 +1361,9 @@ describe("priorité moyenne", () => {
   });
 
   it("« tout oublier » also ends the current conversation: the next request starts afresh", async () => {
+    const data = { ...EMPTY_GROWTH };
     const t = setup({ memory: { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: "/p" } as never,
-      growth: { data: { ...EMPTY_GROWTH }, objectif: 100_000, warning: null, load() { return this.data; }, save() {}, findApp: () => null, lookupSite: async () => null } as never });
+      growth: { objectif: 100_000, warning: null, load: () => data, save: () => {}, findApp: () => null, lookupSite: async () => null } as never });
     t.hear({ wake: true, command: "analyse" });
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-1" });
     t.task.emit({ type: "mode", mode: "analyse" });
