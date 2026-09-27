@@ -31,15 +31,24 @@ describe.skipIf(!process.env.RUN_E2E)("growth (fake mode)", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).competences.map((c: { id: string }) => c.id)).toEqual(["analyste"]);
   }, 60_000);
 
-  it("evolves into Raphael and stays gold", async () => {
+  it("the Sage offers the evolution, « Oui » plays the sequence, then he stays gold", async () => {
     const file = growthFile({});
     const { app, page } = await launch(file, 10);
-    await page.waitForSelector('#sage[data-celebration="evolution"]', { timeout: 20_000 });
-    await page.waitForTimeout(1500); // middle of the sequence: the white flash between the two worlds
-    await page.screenshot({ path: join(OUT, "6-evolution.png") });
-    await page.waitForSelector('#sage[data-phase="veille"][data-theme="raphael"]', { timeout: 20_000 });
+    await page.waitForSelector('#evo[data-step="notice"]', { timeout: 30_000 });
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: join(OUT, "evo-1-notice.png") });
+    await page.waitForSelector('#evo[data-step="world"]', { timeout: 10_000 });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: join(OUT, "evo-2-question.png") });
+    await page.click("#evo-yes");
+    for (const [step, name] of [["prog", "3-en-cours"], ["failed", "4-echec"], ["tiles", "5-tuiles"], ["veins", "6-veines"], ["ring", "7-successful"], ["emb", "8-raphael"]] as const) {
+      await page.waitForSelector(`#evo[data-step="${step}"]`, { timeout: 30_000 });
+      await page.waitForTimeout(step === "tiles" ? 3000 : step === "veins" ? 3500 : 800);
+      await page.screenshot({ path: join(OUT, `evo-${name}.png`) });
+    }
+    expect(JSON.parse(readFileSync(file, "utf8")).evolution).not.toBeNull();
+    await page.waitForSelector('#sage[data-phase="veille"][data-theme="raphael"]', { timeout: 30_000 });
     await page.screenshot({ path: join(OUT, "7-raphael-veille.png") });
     await app.close();
-    expect(JSON.parse(readFileSync(file, "utf8")).evolution).not.toBeNull();
-  }, 60_000);
+  }, 180_000);
 });

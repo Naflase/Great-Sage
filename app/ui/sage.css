@@ -364,7 +364,7 @@ button { pointer-events: auto; }
 /* the 告 Notice card, same look as the end-of-task Notice (diamond, « Notice. » / « Notice ») */
 #evo .notice .diamond { width: min(30vw, 50vh); aspect-ratio: 1; rotate: 45deg; border: 3px solid #eaf4ff;
   box-shadow: 0 0 22px rgba(120,180,255,.8), inset 0 0 22px rgba(120,180,255,.45); background: radial-gradient(circle, rgba(120,170,255,.2), rgba(4,9,22,.6)); }
-#evo .notice .bottom { left: 50%; bottom: 8%; translate: -50% 0; font: 700 clamp(26px, 3vw, 46px) Georgia, "Times New Roman", serif; color: #eef6ff;
+#evo .notice .bottom { left: 50%; bottom: 24%; translate: -50% 0; font: 700 clamp(26px, 3vw, 46px) Georgia, "Times New Roman", serif; color: #eef6ff;
   text-shadow: 0 0 12px rgba(120,180,255,.8), 0 0 3px #000; white-space: nowrap; }
 #evo[data-step="notice"] .notice .diamond { animation: evo-emb .6s cubic-bezier(.2,.8,.3,1) both; }
 #evo .world .label { left: 50%; top: 9%; translate: -50% 0; font: clamp(12px, 1.2vw, 18px) Menlo, monospace; letter-spacing: 5px; color: #9cc3ff; }
@@ -426,8 +426,8 @@ button { pointer-events: auto; }
 #evo .emb .dm2 { width: min(13vw, 22vh); border-width: 1px; background: none; }
 #evo .emb .dm3 { width: min(28vw, 48vh); border: 1px dashed rgba(255,241,196,.5); border-radius: 50%; background: none; box-shadow: none; animation: evo-spin 30s linear infinite; }
 #evo .emb .gem { width: min(5vw, 8vh); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 0 40%, var(--au) 70%, transparent); filter: drop-shadow(0 0 12px #fff3c9); }
-#evo .emb .title { left: 50%; bottom: 14%; translate: -50% 0; font: 900 min(7vw, 12vh) "Hiragino Mincho ProN", serif; letter-spacing: 10px; color: #fff4d0; text-shadow: 0 0 16px var(--au), 0 0 4px #000; white-space: nowrap; }
-#evo .emb .sub { left: 50%; bottom: 9%; translate: -50% 0; font: clamp(11px, 1.1vw, 16px) Menlo, monospace; letter-spacing: 6px; color: #ffe6a8; white-space: nowrap; }
+#evo .emb .title { left: 50%; bottom: 27%; translate: -50% 0; font: 900 min(7vw, 12vh) "Hiragino Mincho ProN", serif; letter-spacing: 10px; color: #fff4d0; text-shadow: 0 0 16px var(--au), 0 0 4px #000; white-space: nowrap; }
+#evo .emb .sub { left: 50%; bottom: 23%; translate: -50% 0; font: clamp(11px, 1.1vw, 16px) Menlo, monospace; letter-spacing: 6px; color: #ffe6a8; white-space: nowrap; }
 #evo[data-step="emb"] .emb .title { animation: evo-settle 1.4s ease-out; }
 #evo[data-step="emb"] .emb .dm:not(.dm3) { animation: evo-emb 1.4s ease-out; }
 /* the panels inside the evolution use the retry panel rules (.panels) */
@@ -467,6 +467,7 @@ button { pointer-events: auto; }
 #panel-flash { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 800 72px "Hiragino Mincho ProN", serif; color: #f4fffd;
   text-shadow: 0 0 18px #5ff5e6; opacity: 0; pointer-events: none; }
 #sage[data-phase="travail"] #panel-flash, #sage[data-phase="confirmation"] #panel-flash { animation: panel-flash 1.3s ease-out both; }
+#report-jp, #report-fr { display: none !important; }
 /* the 告 Notice card (replaces « Rapport »): the diamond draws itself, 告 prints in the middle, « Notice. » / « Notice » */
 #report { background: none !important; box-shadow: none !important; padding: 0; min-width: 0; width: min(26vw, 34vh); aspect-ratio: 1; bottom: 150px; }
 #report > * { position: absolute; }

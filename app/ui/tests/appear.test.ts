@@ -66,4 +66,15 @@ describe("appearances", () => {
     expect(section()).not.toMatch(/background:\s*#fff\b/);
     expect(section()).toMatch(/prefers-reduced-motion/);
   });
+
+  it("the card follows what the Sage says: 告 Notice, 解 Answer; the old labels stay hidden", () => {
+    render(document, { ...base, phase: "annonce", subtitle: { jp: "解。四十二件です。", fr: "x" } });
+    expect($("report").querySelector(".kanji")!.textContent).toBe("解");
+    expect($("report").querySelector(".bottom")!.textContent).toBe("Answer");
+    expect($("report").querySelector(".top")!.textContent).toBe("Answer.");
+    render(document, { ...base, phase: "annonce", subtitle: { jp: "告。成功しました。", fr: "x" } });
+    expect($("report").querySelector(".kanji")!.textContent).toBe("告");
+    expect($("report").querySelector(".bottom")!.textContent).toBe("Notice");
+    expect(css).toMatch(/#report-jp, #report-fr \{ display: none !important; \}/);
+  });
 });

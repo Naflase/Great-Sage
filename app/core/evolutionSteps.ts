@@ -14,7 +14,7 @@ const S = (name: EvoStepName, ms: number, voice: EvoStep["voice"] = null, jp?: s
   ({ name, ms, voice, line: jp ? { jp, fr: fr ?? "" } : null });
 
 /** Shown before the question, at rest. */
-export const NOTICE_STEP = S("notice", 2200, "sage", "告。", "Notice.");
+export const NOTICE_STEP = S("notice", 2200, "sage", "告。", "J'ai quelque chose à te proposer.");
 
 /** The Sage offers the evolution himself (spec 4b §4.1); the Voix du Monde answers after « oui ». */
 export const EVOLUTION_QUESTION: Line = {

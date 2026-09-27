@@ -82,6 +82,15 @@ export function render(doc: Document, v: View): void {
   root.dataset.report = report;
   setText(doc, "report-jp", report === "reponse" ? "解答" : report ? "報告" : "");
   setText(doc, "report-fr", report === "reponse" ? "RÉPONSE" : report ? "RAPPORT" : "");
+  // the Notice card (spec 4b §3): 告 → Notice, 解 → Answer
+  const card = doc.getElementById("report");
+  if (card && report) {
+    const [kanji, word] = report === "reponse" ? ["解", "Answer"] : ["告", "Notice"];
+    for (const [sel, text] of [[".kanji", kanji], [".top", `${word}.`], [".bottom", word]] as const) {
+      const e = card.querySelector(sel);
+      if (e) e.textContent = text;
+    }
+  }
 
   setText(doc, "sub-jp", v.subtitle?.jp ?? "");
   setText(doc, "sub-fr", v.subtitle?.fr ?? "");
