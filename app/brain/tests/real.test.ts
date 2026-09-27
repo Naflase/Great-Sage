@@ -71,4 +71,13 @@ describe.skipIf(!process.env.RUN_CLAUDE)("runTask with the real Agent SDK", () =
     expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("alpha\n");
     expect(events).toContainEqual(expect.objectContaining({ type: "confirmed", ok: false }));
   }, 180_000);
+
+  it("narrates a small journal", async () => {
+    const { narrate } = await import("../narrate.js");
+    const r = await narrate(["09:05 tâche réussie : « analyse ce projet »", "10:00 appris : « tu travailles en TypeScript »"],
+      "aujourd'hui", "Ton : froid, factuel, très bref (cela ne change ni les faits ni les règles).");
+    expect(r).not.toBeNull();
+    expect(r!.jp).toMatch(/^[告解]。/);
+    expect(r!.fr.length).toBeGreaterThan(10);
+  }, 120_000);
 });

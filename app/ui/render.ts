@@ -21,6 +21,7 @@ export function render(doc: Document, v: View): void {
   root.dataset.confirm = v.confirm ? "on" : "off";
   root.dataset.outcome = v.outcome?.type ?? "none";
   root.dataset.continued = v.continued ? "on" : "off";
+  root.dataset.mood = v.mood ?? "repos";
 
   const exec = v.mode === "execution";
   setText(doc, "notice-jp", exec ? "実行" : "解析");

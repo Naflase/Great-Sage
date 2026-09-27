@@ -81,3 +81,8 @@ export async function fakeLookupSite(name: string): Promise<string | null> {
   const known: Record<string, string> = { netflix: "https://www.netflix.com", github: "https://github.com" };
   return known[name.toLowerCase()] ?? null;
 }
+
+/** Fake narration for demos: a short account from the journal lines. */
+export async function fakeNarrate(journal: string[], periode: string): Promise<{ jp: string; fr: string } | null> {
+  return { jp: "解。今日は穏やかな一日でした。", fr: `${periode.charAt(0).toUpperCase()}${periode.slice(1)}, j'ai vécu ${journal.length} moment(s) avec toi.` };
+}

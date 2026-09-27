@@ -33,6 +33,8 @@ function list(doc: Document, id: string, rows: Array<{ text: string; kind: Memor
 let armedTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function renderMemory(doc: Document, v: MemoryView, act: MemoryActions): void {
+  const etat = doc.getElementById("etat");
+  if (etat) etat.textContent = v.etat ? `État : ${v.etat}` : "";
   list(doc, "faits", v.faits.map((f) => ({ text: f.texte, kind: "fait" as const, id: f.id, auto: f.auto })), act);
   list(doc, "projets", v.projets.map((p) => ({ text: `${p.id} — ${p.resume}`, kind: "projet" as const, id: p.id })), act);
   list(doc, "lecons", v.lecons.map((l) => ({ text: l.texte, kind: "lecon" as const, id: l.id })), act);

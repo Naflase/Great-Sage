@@ -17,6 +17,11 @@ describe("memory window", () => {
     document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
   });
 
+  it("shows the inner state in the header", () => {
+    renderMemory(document, { ...view, etat: "curieux" }, { forget: () => {}, forgetAll: () => {} });
+    expect(document.getElementById("etat")!.textContent).toBe("État : curieux");
+  });
+
   it("lists the four sections as text, auto-learned facts marked", () => {
     renderMemory(document, view, { forget: () => {}, forgetAll: () => {} });
     const faits = [...document.querySelectorAll("#faits li")];

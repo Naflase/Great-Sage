@@ -44,6 +44,17 @@ button { pointer-events: auto; }
   background: #ff5a6e; transform: rotate(-35deg); border-radius: 2px; box-shadow: 0 0 6px #ff5a6e; }
 #mini[data-still="on"] * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { #mini * { animation: none !important; } }
+/* inner state (spec conscience §5): breathing, speed and a light tint; reduced motion keeps only the tint */
+#mini .orb { transition: filter .8s; }
+#sage[data-mood="curieux"] #mini .spin { animation-duration: calc(var(--t, 20s) / 1.8); }
+#sage[data-mood="curieux"] #mini .breathe { animation-duration: 2s; }
+#sage[data-mood="curieux"] #mini .orb { filter: saturate(1.35) brightness(1.12); }
+#sage[data-mood="satisfait"] #mini .spin { animation-duration: calc(var(--t, 20s) * 1.6); }
+#sage[data-mood="satisfait"] #mini .breathe { animation-duration: 5s; }
+#sage[data-mood="satisfait"] #mini .orb { filter: brightness(1.05) saturate(.9); }
+#sage[data-mood="preoccupe"] #mini .breathe { animation: mini-uneasy 2.6s ease-in-out infinite; }
+#sage[data-mood="preoccupe"] #mini .orb { filter: sepia(.35) hue-rotate(-12deg) saturate(1.2); }
+@keyframes mini-uneasy { 30% { transform: scale(1.06); } 45% { transform: scale(.98); } 70% { transform: scale(1.04); } }
 @keyframes mini-spin { to { transform: rotate(360deg); } }
 @keyframes mini-gyro { 50% { transform: scaleY(var(--m, .35)); } }
 @keyframes mini-breathe { 50% { transform: scale(1.08); opacity: .85; } }

@@ -5,14 +5,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
 import { loadAppSettings, saveConfirmation, voiceCredit } from "../core/appSettings.js";
-import { type BrainPort, type GrowthPort, type MemoryPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
+import { type BrainPort, type GrowthPort, type JournalPort, type MemoryPort, Orchestrator, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import type { HeardLogEntry } from "../core/voiceLog.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { PREPARED_PHRASES } from "../core/phrases.js";
 import { UPDATE_FAILED } from "../core/lines.js";
-import { FakeVoice, fakeBrain, fakeLookupSite } from "./fake.js";
+import { FakeVoice, fakeBrain, fakeLookupSite, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
 import { appendFileSync, mkdirSync, openSync } from "node:fs";
@@ -20,6 +20,8 @@ import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
 import { loadMemory, saveMemory } from "../core/memoryStore.js";
+import { loadJournal, saveJournal } from "../core/journalStore.js";
+import { narrate } from "../brain/narrate.js";
 import type { MemoryKind } from "../core/knowledge.js";
 import { findApp } from "./apps.js";
 import { withToolPaths } from "./macos.js";
@@ -254,11 +256,16 @@ async function main(): Promise<void> {
     warning: loadedMemory.warning,
     get projectDir() { return loadBrainSettings().projectDir; },
   };
+  const journalFile = FAKE ? process.env.SAGE_JOURNAL_FILE ?? join(tmpdir(), "sage-fake-journal.json")
+    : join(ROOT, "data", "journal.json");
+  const loadedJournal = loadJournal(journalFile);
+  const journal: JournalPort = { load: () => loadedJournal.data, save: (j) => saveJournal(journalFile, j), warning: loadedJournal.warning };
   const orch = new Orchestrator(voice, ui, brain, {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     open: (target) => void openTarget(target, openDeps),
     growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, onMemoryChanged: () => sendMemory(),
+    journal, narrate: FAKE ? fakeNarrate : (j, p, t) => narrate(j, p, t),
   });
 
   memorySource = { snapshot: () => orch.memorySnapshot() };

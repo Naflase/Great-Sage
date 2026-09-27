@@ -15,6 +15,13 @@ describe("render", () => {
     document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
   });
 
+  it("shows the inner state on the root, at rest by default", () => {
+    render(document, base);
+    expect($("sage").dataset.mood).toBe("repos");
+    render(document, { ...base, mood: "curieux" });
+    expect($("sage").dataset.mood).toBe("curieux");
+  });
+
   it("draws the miniature of the current theme, once per theme", () => {
     render(document, base);
     const mini = $("mini");
