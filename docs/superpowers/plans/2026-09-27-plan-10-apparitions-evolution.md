@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** New appearance animations (wake A, work panel C, report B, announcements combo 2) and an evolution into Raphael that the Voix du Monde asks for, then plays as a ~40 s sequence (attempts, failures, tiles ×2, gold veins, 智慧之王).
+**Goal:** New appearance animations (wake A, work panel C, the 「告」 Notice card that replaces « Rapport », announcements combo 2) and an evolution into Raphael that the Grand Sage offers himself (the Voix du Monde answers 了), then plays as a ~40 s sequence (attempts, failures, tiles ×2, gold veins, 智慧之王).
 
-**Architecture:** Growth no longer evolves by itself: it says when the evolution is *available*; the orchestrator offers it at rest (「告」 then a `world:evolution` confirmation spoken by a distinct VOICEVOX voice). On « oui » the orchestrator walks a pure step list (`core/evolutionSteps.ts`) with timers, dispatching `evolutionStep` inputs; the reducer puts the step in `celebration` and says its line; the screen (`ui/evolution.ts`) shows the layer of the current step, reusing the 4a panels for attempts/failures. Appearances are CSS keyed on existing `data-*` attributes plus a small `#herald` overlay.
+**Architecture:** Growth no longer evolves by itself: it says when the evolution is *available*; the orchestrator offers it at rest (「告」 Notice card, then an `evolution` confirmation spoken by the Sage); after « oui » the Voix du Monde (a distinct VOICEVOX voice) speaks the sequence. On « oui » the orchestrator walks a pure step list (`core/evolutionSteps.ts`) with timers, dispatching `evolutionStep` inputs; the reducer puts the step in `celebration` and says its line; the screen (`ui/evolution.ts`) shows the layer of the current step, reusing the 4a panels for attempts/failures. Appearances are CSS keyed on existing `data-*` attributes plus a small `#herald` overlay.
 
 **Tech Stack:** TypeScript, Electron 44, vitest + happy-dom, Playwright `_electron` e2e (fake mode), Python voice service (VOICEVOX, pytest).
 
@@ -12,8 +12,8 @@
 
 ## Global Constraints
 
-- Réveil **A** (l'œil s'ouvre), panneau **C** (rayon qui se déplie, 「解析」/「実行」), rapport **B** (「報」「告」 des côtés), annonces **combo 2** : compétence 「獲 · 得」 vert, croissance 「成 · 長」 turquoise, suggestion 「提 · 案」 bleu.
-- Évolution : plus automatique ; 「告」 Notice. puis la Voix du Monde : 「ユニークスキル「大賢者」の進化を実行しますか？」 — « Souhaitez-vous faire évoluer la compétence unique « Grand Sage » ? » ; Oui → séquence ; Non, Échap, « stop » ou 30 s → report de **24 h**.
+- Réveil **A** (l'œil s'ouvre), panneau **C** (rayon qui se déplie, 「解析」/「実行」), **Notice** en fin de tâche (carte 「告」 dans un losange, « Notice. » / « Notice », sous-titre « Notice : »), annonces **combo 2** : compétence 「獲 · 得」 vert, croissance 「成 · 長」 turquoise, suggestion 「提 · 案」 bleu.
+- Évolution : plus automatique ; carte 「告」 Notice. puis **le Sage propose** : 「告。進化が可能です。大賢者の進化を申請しますか？」 — « Je peux évoluer. Veux-tu que je demande l'évolution du Grand Sage ? » ; Oui → séquence ; Non, Échap, « stop » ou 30 s → report de **24 h**.
 - Séquence (après « oui ») : 了 → 大賢者、進化中 → tentative/échec ×3 (1,5/1,3 · 1,1/1,0 · 0,8/0,8 s) → tuiles T1 → Repeating attempt → tuiles T1 (12×12) → tentative puis échec E4 → E1 → veines d'or F2 (s'estompent en 2 s) → anneau « Successful. » → emblème + 「智慧之王」.
 - Échap / « stop » pendant la séquence → étape finale (l'évolution est acquise).
 - Voix du Monde : autre locuteur VOICEVOX, sans RVC, `settings.json` `voice_service.world_speaker` (défaut 14) ; phrases préparées.
@@ -320,21 +320,21 @@ git commit -m "feat(growth): the evolution is offered, not automatic"
 - Produces:
   - `export type EvoStepName = "notice" | "world" | "ok" | "prog" | "attempt" | "failed" | "tiles" | "tiles2" | "veins" | "ring" | "emb";`
   - `export interface EvoStep { name: EvoStepName; ms: number; voice: "sage" | "world" | null; line: Line | null }`
-  - `export const NOTICE_STEP: EvoStep` (before the question), `export const WORLD_QUESTION: Line`, `export const EVOLUTION_STEPS: EvoStep[]` (after « oui »), `export const REDUCED_STEPS: EvoStep[]`, `export const WORLD_PHRASES: string[]`, `export const EVOLUTION_POSTPONED: Line`.
+  - `export const NOTICE_STEP: EvoStep` (before the question), `export const EVOLUTION_QUESTION: Line`, `export const EVOLUTION_STEPS: EvoStep[]` (after « oui »), `export const REDUCED_STEPS: EvoStep[]`, `export const WORLD_PHRASES: string[]`, `export const EVOLUTION_POSTPONED: Line`.
 
 - [ ] **Step 1: Write the failing tests** — `app/core/tests/evolutionSteps.test.ts`:
 ```ts
 import { describe, expect, it } from "vitest";
 import { PREPARED_PHRASES } from "../phrases.js";
-import { EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS, WORLD_PHRASES, WORLD_QUESTION } from "../evolutionSteps.js";
+import { EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS, WORLD_PHRASES, EVOLUTION_QUESTION } from "../evolutionSteps.js";
 
 const names = (s: typeof EVOLUTION_STEPS) => s.map((x) => x.name);
 
 describe("evolution steps", () => {
   it("follow the validated storyline", () => {
     expect(NOTICE_STEP).toMatchObject({ name: "notice", voice: "sage", line: { jp: "告。" } });
-    expect(WORLD_QUESTION.jp).toBe("ユニークスキル「大賢者」の進化を実行しますか？");
-    expect(WORLD_QUESTION.fr).toBe("Souhaitez-vous faire évoluer la compétence unique « Grand Sage » ?");
+    expect(EVOLUTION_QUESTION.jp).toBe("告。進化が可能です。大賢者の進化を申請しますか？");
+    expect(EVOLUTION_QUESTION.fr).toBe("Je peux évoluer. Veux-tu que je demande l'évolution du Grand Sage ?");
     expect(names(EVOLUTION_STEPS)).toEqual(["ok", "prog", "attempt", "failed", "attempt", "failed", "attempt", "failed",
       "tiles", "attempt", "tiles2", "attempt", "failed", "veins", "ring", "emb"]);
     expect(EVOLUTION_STEPS.slice(2, 8).map((s) => s.ms)).toEqual([1500, 1300, 1100, 1000, 800, 800]);
@@ -364,7 +364,8 @@ describe("evolution steps", () => {
       if (s.voice === "world") expect(WORLD_PHRASES, s.line.jp).toContain(s.line.jp);
       else expect(PREPARED_PHRASES, s.line.jp).toContain(s.line.jp);
     }
-    expect(WORLD_PHRASES).toContain(WORLD_QUESTION.jp);
+    expect(PREPARED_PHRASES).toContain(EVOLUTION_QUESTION.jp);
+    expect(WORLD_PHRASES).not.toContain(EVOLUTION_QUESTION.jp);
   });
 });
 ```
@@ -394,9 +395,10 @@ const S = (name: EvoStepName, ms: number, voice: EvoStep["voice"] = null, jp?: s
 /** Shown before the question, at rest. */
 export const NOTICE_STEP = S("notice", 2200, "sage", "告。", "Notice.");
 
-export const WORLD_QUESTION: Line = {
-  jp: "ユニークスキル「大賢者」の進化を実行しますか？",
-  fr: "Souhaitez-vous faire évoluer la compétence unique « Grand Sage » ?",
+/** The Sage offers the evolution himself (spec 4b §4.1); the Voix du Monde answers after « oui ». */
+export const EVOLUTION_QUESTION: Line = {
+  jp: "告。進化が可能です。大賢者の進化を申請しますか？",
+  fr: "Je peux évoluer. Veux-tu que je demande l'évolution du Grand Sage ?",
 };
 
 export const EVOLUTION_POSTPONED: Line = { jp: "了。", fr: "Compris. Je te le proposerai de nouveau demain." };
@@ -428,8 +430,8 @@ export const EVOLUTION_STEPS: EvoStep[] = [
 export const REDUCED_STEPS: EvoStep[] = [EVOLUTION_STEPS[0], FINAL];
 
 const spoken = (voice: EvoStep["voice"]) => [NOTICE_STEP, ...EVOLUTION_STEPS].filter((s) => s.voice === voice && s.line).map((s) => s.line!.jp);
-export const WORLD_PHRASES: string[] = [...new Set([WORLD_QUESTION.jp, ...spoken("world")])];
-export const SAGE_EVOLUTION_PHRASES: string[] = [...new Set([...spoken("sage"), EVOLUTION_POSTPONED.jp])];
+export const WORLD_PHRASES: string[] = [...new Set(spoken("world"))];
+export const SAGE_EVOLUTION_PHRASES: string[] = [...new Set([...spoken("sage"), EVOLUTION_QUESTION.jp, EVOLUTION_POSTPONED.jp])];
 ```
 `app/core/phrases.ts`: import `SAGE_EVOLUTION_PHRASES` and spread it into `PREPARED_PHRASES`. `app/electron/main.ts`: `prepareWorld: WORLD_PHRASES` (import from `../core/evolutionSteps.js`).
 
@@ -450,19 +452,19 @@ git commit -m "feat(core): evolution steps as data, prepared voices"
 ### Task 5: Reducer + orchestrator — the question and the sequence
 
 **Files:**
-- Modify: `app/core/types.ts` (`PendingConfirm.kind` + `"world"`, `Celebration` evolution `step`, `Input` `worldAsk` / `evolutionStep`, `Effect` `skipEvolution`)
+- Modify: `app/core/types.ts` (`PendingConfirm.kind` + `"world"`, `Celebration` evolution `step`, `Input` `evolutionAsk` / `evolutionStep`, `Effect` `skipEvolution`)
 - Modify: `app/core/state.ts`, `app/core/lines.ts` (`confirmLine` for `world`)
 - Modify: `app/core/orchestrator.ts` (offer at rest, answer, timers, skip, `animations` option)
 - Modify: `app/electron/main.ts` (pass `animations: settings.animations`)
 - Test: `app/core/tests/state.test.ts`, `app/core/tests/orchestrator.test.ts` (rewrite the two skipped tests)
 
 **Interfaces:**
-- Consumes: `evolutionOffered`, `evolve`, `postponeEvolution` (Task 3); `NOTICE_STEP`, `WORLD_QUESTION`, `EVOLUTION_STEPS`, `REDUCED_STEPS`, `EVOLUTION_POSTPONED`, `EvoStepName` (Task 4); `say` voice (Task 2).
+- Consumes: `evolutionOffered`, `evolve`, `postponeEvolution` (Task 3); `NOTICE_STEP`, `EVOLUTION_QUESTION`, `EVOLUTION_STEPS`, `REDUCED_STEPS`, `EVOLUTION_POSTPONED`, `EvoStepName` (Task 4); `say` voice (Task 2).
 - Produces:
   - `Celebration` `{ kind: "evolution"; step: EvoStepName }` (replaces `{ kind: "evolution" }`).
-  - `Input` `| { type: "worldAsk" }` `| { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean }`.
+  - `Input` `| { type: "evolutionAsk" }` `| { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean }`.
   - `Effect` `| { type: "skipEvolution" }`.
-  - `PendingConfirm.kind` `"world"`; confirm id `"world:evolution"`.
+  - `PendingConfirm.kind` `"evolution"`; confirm id `"evolution"`.
   - `OrchestratorOptions.animations?: "complet" | "reduit"`, `evolutionQuestionMs?: number` (default 30 000), and `stepScale?: number` (tests: 0 → all steps immediate; default 1).
 
 - [ ] **Step 1: Write the failing tests**
@@ -470,11 +472,12 @@ git commit -m "feat(core): evolution steps as data, prepared voices"
 `state.test.ts` — append:
 ```ts
 describe("evolution", () => {
-  it("the Voix du Monde asks at rest, in the world voice", () => {
-    const r = reduce(INITIAL, { type: "worldAsk" });
+  it("the Sage offers the evolution at rest, in his own voice", () => {
+    const r = reduce(INITIAL, { type: "evolutionAsk" });
     expect(r.state.phase).toBe("confirmation");
-    expect(r.state.confirms[0]).toMatchObject({ id: "world:evolution", kind: "world" });
-    expect(r.effects[0]).toMatchObject({ type: "say", jp: "ユニークスキル「大賢者」の進化を実行しますか？", voice: "world" });
+    expect(r.state.confirms[0]).toMatchObject({ id: "evolution", kind: "evolution" });
+    expect(r.effects[0]).toMatchObject({ type: "say", jp: "告。進化が可能です。大賢者の進化を申請しますか？" });
+    expect(r.effects[0]).not.toHaveProperty("voice");
   });
 
   it("a step shows its layer and says its line; the last one ends the announcement", () => {
@@ -498,7 +501,7 @@ describe("evolution", () => {
 
 `orchestrator.test.ts` — replace the two skipped tests (« queues several celebrations… » and « M3: the gold theme appears with the evolution sequence ») by:
 ```ts
-  it("queues the skill, then offers the evolution: 告, then the Voix du Monde asks", async () => {
+  it("queues the skill, then the Sage offers the evolution: the 告 card, then his question", async () => {
     const t = withGrowth({ compteurs: { analyses: 9, executions: 0, confirmations: 0, taches: 9 } }, 100, { stepScale: 0 });
     t.hear({ wake: true, command: "analyse" });
     await finish(t);
@@ -507,9 +510,9 @@ describe("evolution", () => {
     expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "解析者 · Analyste" });
     t.orch.speechDone(t.plays.at(-1)!.id);
     await tick(); await tick();
-    expect(t.views.at(-1)?.confirm).toMatchObject({ id: "world:evolution", kind: "world" });
+    expect(t.views.at(-1)?.confirm).toMatchObject({ id: "evolution", kind: "evolution" });
     expect(t.spoken).toContain("告。");
-    expect(t.spoken).toContain("world:ユニークスキル「大賢者」の進化を実行しますか？");
+    expect(t.spoken).toContain("告。進化が可能です。大賢者の進化を申請しますか？");
     expect(t.evolvedCalls()).toBe(0);
   });
 ```
@@ -530,7 +533,7 @@ describe("evolution into Raphael", () => {
   it("« oui » records the evolution at once, plays every step, then the Sage is Raphael", async () => {
     const { t, g, evolved } = ready();
     await toQuestion(t);
-    t.orch.dispatch({ type: "click", id: "world:evolution", ok: true });
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     await tick(); await tick();
     expect(g.data.evolution).not.toBeNull();                       // saved at « oui »: a crash keeps it
     const steps = t.views.map((v) => (v.celebration?.kind === "evolution" ? v.celebration.step : null)).filter(Boolean);
@@ -546,7 +549,7 @@ describe("evolution into Raphael", () => {
   it("« non » postpones by 24 h and says so", async () => {
     const { t, g } = ready();
     await toQuestion(t);
-    t.orch.dispatch({ type: "click", id: "world:evolution", ok: false });
+    t.orch.dispatch({ type: "click", id: "evolution", ok: false });
     await tick();
     expect(g.data.evolution).toBeNull();
     expect(g.data.evolutionReportee).not.toBeNull();
@@ -566,14 +569,14 @@ describe("evolution into Raphael", () => {
     t.hear({ wake: true, command: "analyse" });
     t.orch.flushAnnouncements();
     await tick();
-    expect(t.views.at(-1)?.confirm?.id).not.toBe("world:evolution");
+    expect(t.views.at(-1)?.confirm?.id).not.toBe("evolution");
     expect(g.data.evolutionReportee).toBeNull();
   });
 
   it("reduced animations: only 了 and the emblem", async () => {
     const { t } = ready({ animations: "reduit" });
     await toQuestion(t);
-    t.orch.dispatch({ type: "click", id: "world:evolution", ok: true });
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     await tick(); await tick();
     const steps = t.views.map((v) => (v.celebration?.kind === "evolution" ? v.celebration.step : null)).filter(Boolean);
     expect([...new Set(steps)]).toEqual(["ok", "emb"]);
@@ -582,7 +585,7 @@ describe("evolution into Raphael", () => {
   it("stop during the sequence jumps to the emblem", async () => {
     const { t } = ready({ stepScale: 1 });
     await toQuestion(t);
-    t.orch.dispatch({ type: "click", id: "world:evolution", ok: true });
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     await tick();
     t.hear({ wake: true, stop: true });
     await tick();
@@ -602,7 +605,7 @@ Helper notes: `port(opts, data)` and `withGrowth` exist in this file (see the gr
 - [ ] **Step 2: Run to verify they fail**
 
 Run: `cd app && npx vitest run core/tests/state.test.ts core/tests/orchestrator.test.ts`
-Expected: FAIL — `worldAsk` / `evolutionStep` unknown, no question offered.
+Expected: FAIL — `evolutionAsk` / `evolutionStep` unknown, no question offered.
 
 - [ ] **Step 3: Implement**
 
@@ -610,18 +613,18 @@ Expected: FAIL — `worldAsk` / `evolutionStep` unknown, no question offered.
 ```ts
 export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution"; step: EvoStepName } | { kind: "croissance" };
 ```
-(import `type EvoStepName` from `./evolutionSteps.js`), `PendingConfirm.kind: "action" | "continue" | "suggestion" | "world"`, `Input` adds `| { type: "worldAsk" } | { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean }`, `Effect` adds `| { type: "skipEvolution" }`.
+(import `type EvoStepName` from `./evolutionSteps.js`), `PendingConfirm.kind: "action" | "continue" | "suggestion" | "evolution"`, `Input` adds `| { type: "evolutionAsk" } | { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean }`, `Effect` adds `| { type: "skipEvolution" }`.
 
-`lines.ts` `confirmLine`: before the final branch, `c.kind === "world" ? WORLD_QUESTION :` (import from `./evolutionSteps.js`).
+`lines.ts` `confirmLine`: before the final branch, `c.kind === "evolution" ? EVOLUTION_QUESTION :` (import from `./evolutionSteps.js`).
 
 `state.ts`:
-- `ask()` passes the voice: `const [state, eff] = say(s, confirmLine(c)); return [{ ...state, askedId: eff.id, asked: false }, c.kind === "world" ? { ...eff, voice: "world" } : eff];`
-- `answer()`: phase after a `world:` answer is `"reflexion"` (same rule as `site:` / `sugg:`).
+- `ask()` is unchanged: the Sage asks in his own voice.
+- `answer()`: phase after an answer to `evolution` is `"reflexion"` (same rule as `site:` / `sugg:`).
 - new cases in `reduce`:
 ```ts
-    case "worldAsk": {
+    case "evolutionAsk": {
       if (s.phase !== "veille" && s.phase !== "annonce") return same;
-      const c = { id: "world:evolution", kind: "world" as const, detail: "", reason: "Voix du Monde" };
+      const c = { id: "evolution", kind: "evolution" as const, detail: "", reason: "Voix du Monde" };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
     }
@@ -668,11 +671,11 @@ export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution"; 
     this.dispatch({ type: "evolutionStep", step: "notice", line: NOTICE_STEP.line, voice: "sage", last: false });
     if (!(await this.sleep(NOTICE_STEP.ms, run))) return;
     if (this.state.phase !== "annonce" || this.state.celebration?.kind !== "evolution") { this.evolutionRun = 0; return; } // a command took over
-    this.dispatch({ type: "worldAsk" });
+    this.dispatch({ type: "evolutionAsk" });
     clearTimeout(this.worldTimer);
     this.worldTimer = setTimeout(() => {
-      if (this.state.phase === "confirmation" && this.state.confirms[0]?.id === "world:evolution") {
-        this.dispatch({ type: "click", id: "world:evolution", ok: false });
+      if (this.state.phase === "confirmation" && this.state.confirms[0]?.id === "evolution") {
+        this.dispatch({ type: "click", id: "evolution", ok: false });
       }
     }, this.opts.evolutionQuestionMs ?? 30_000);
   }
@@ -718,8 +721,8 @@ export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution"; 
   }
 ```
 - `run()` new case: `case "skipEvolution": this.skipEvolution(); return;`
-- `answer` effect: at the top, `if (e.id === "world:evolution") { this.answerEvolution(e.ok); return; }`
-- `stopTask` / dismiss: Escape during the question → the reducer turns it into `stopTask` (phase confirmation is ACTIVE); in `case "stopTask"`, before `if (this.task)`, add `if (!this.task && this.state.confirms[0]?.id === "world:evolution") { this.dispatch({ type: "click", id: "world:evolution", ok: false }); return; }`.
+- `answer` effect: at the top, `if (e.id === "evolution") { this.answerEvolution(e.ok); return; }`
+- `stopTask` / dismiss: Escape during the question → the reducer turns it into `stopTask` (phase confirmation is ACTIVE); in `case "stopTask"`, before `if (this.task)`, add `if (!this.task && this.state.confirms[0]?.id === "evolution") { this.dispatch({ type: "click", id: "evolution", ok: false }); return; }`.
 - imports: `evolutionOffered, evolve, postponeEvolution` from `./growth.js`; `EVOLUTION_POSTPONED, EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS` from `./evolutionSteps.js`.
 - `EVOLUTION_LINE` is no longer queued; keep it exported (phrases test) but unused by `apply`.
 
@@ -748,7 +751,7 @@ git commit -m "feat(orchestrator): the Voix du Monde asks, then the evolution se
 - Test: `app/ui/tests/evolution.test.ts`
 
 **Interfaces:**
-- Consumes: `panelsMarkup()` (4a), `View.celebration` evolution `step`, `View.confirm.kind === "world"`.
+- Consumes: `panelsMarkup()` (4a), `View.celebration` evolution `step`, `View.confirm.kind === "evolution"`.
 - Produces: `export function showEvolution(doc: Document, step: EvoStepName | "world" | null, still: boolean): void`.
 
 - [ ] **Step 1: Write the failing tests** — `app/ui/tests/evolution.test.ts`:
@@ -774,7 +777,7 @@ describe("evolution screen", () => {
     render(document, step("notice"));
     expect(evo().dataset.step).toBe("notice");
     expect(evo().querySelector(".notice .kj")!.textContent).toBe("告");
-    render(document, { ...base, phase: "confirmation", confirm: { id: "world:evolution", kind: "world", detail: "", reason: "" } });
+    render(document, { ...base, phase: "confirmation", confirm: { id: "evolution", kind: "evolution", detail: "", reason: "" } });
     expect(evo().dataset.step).toBe("world");
     expect(evo().querySelector("#evo-yes")).not.toBeNull();
     render(document, step("failed"));
@@ -854,8 +857,8 @@ import { panelsMarkup } from "./panels.js";
 /** The evolution into Raphael (spec 4b §4.2): one layer per step, static markup, never user text. */
 const MARKUP = `
   <div class="layer notice"><div class="stars"></div><div class="glow c"></div><div class="kj c">告</div><div class="cap">Notice.</div></div>
-  <div class="layer world"><div class="stars"></div><div class="column"></div><div class="label">世界の言葉 · VOIX DU MONDE</div>
-    <div class="q"><span>ユニークスキル「大賢者」の</span><span>進化を実行しますか？</span></div>
+  <div class="layer world"><div class="stars"></div><div class="column"></div><div class="label">大賢者 · GREAT SAGE</div>
+    <div class="q"><span>進化が可能です。</span><span>大賢者の進化を申請しますか？</span></div>
     <div class="btns"><button id="evo-yes" type="button">Oui</button><button id="evo-no" type="button">Non</button></div></div>
   <div class="layer ok"><div class="stars"></div><div class="column"></div><div class="box c"><b>了</b><i>Compris</i></div><div class="cap">Understood.</div></div>
   <div class="layer prog"><div class="stars"></div><div class="column"></div>
@@ -1002,7 +1005,7 @@ Note: remove the no-op `if ((i + k) % 1 === 0)` guard when transcribing (it is a
 
 `render.ts`: `import { showEvolution } from "./evolution.js";` and after `showRetry(...)`:
 ```ts
-  const evoStep = v.celebration?.kind === "evolution" ? v.celebration.step : v.confirm?.kind === "world" ? "world" : null;
+  const evoStep = v.celebration?.kind === "evolution" ? v.celebration.step : v.confirm?.kind === "evolution" ? "world" : null;
   showEvolution(doc, evoStep, v.animations === "reduit");
 ```
 Also: `root.dataset.celebration` stays `evolution` for every step (the old `#evolution` card is gone). In `ui/scene/engine.ts`, `view.celebration?.kind === "evolution"` keeps working.
@@ -1144,10 +1147,11 @@ git commit -m "feat(ui): evolution screen, panels shared with the retry"
 
 ---
 
-### Task 7: Appearances — wake A, panel C, report B, announcements combo 2
+### Task 7: Appearances — wake A, panel C, the 「告」 Notice card, announcements combo 2
 
 **Files:**
-- Modify: `app/ui/index.html` (`#wake`, `#beam`, `#panel-flash`, report kanji, `#herald`), `app/ui/render.ts` (panel kanji, herald), `app/ui/sage.css` (section `/* ---- appearances ---- */`)
+- Modify: `app/ui/index.html` (`#wake`, `#beam`, `#panel-flash`, the Notice card in `#report`, `#herald`), `app/ui/render.ts` (panel kanji, herald), `app/ui/sage.css` (section `/* ---- appearances ---- */`)
+- Modify: `app/core/lines.ts` (label 告 → « Notice »), tests expecting « Rapport : » (`core/tests/memory.test.ts`, `ui/tests/render.test.ts`, `core/tests/orchestrator.test.ts:112`)
 - Test: `app/ui/tests/appear.test.ts`
 
 **Interfaces:**
@@ -1161,6 +1165,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { render } from "../render.js";
+import { labelled } from "../../core/lines.js";
 import type { View } from "../../core/types.js";
 
 const body = readFileSync(join(import.meta.dirname, "../index.html"), "utf8").replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
@@ -1190,10 +1195,16 @@ describe("appearances", () => {
     expect(c).toBe(t);
   });
 
-  it("report B: 報 and 告 come from the sides; the old red/cyan glitch is gone", () => {
-    expect($("report").querySelector(".rk.l")!.textContent).toBe("報");
-    expect($("report").querySelector(".rk.r")!.textContent).toBe("告");
+  it("the end of a task shows the 告 Notice card (it replaces « Rapport »); the old red/cyan glitch is gone", () => {
+    expect($("report").querySelector(".diamond")).not.toBeNull();
+    expect($("report").querySelector(".kanji")!.textContent).toBe("告");
+    expect($("report").querySelector(".top")!.textContent).toBe("Notice.");
+    expect($("report").querySelector(".bottom")!.textContent).toBe("Notice");
     expect(css).not.toMatch(/animation:\s*report-in/);
+  });
+
+  it("the subtitle opens with « Notice : » when the Sage says 告", () => {
+    expect(labelled({ jp: "告。成功しました。", fr: "3 tests corrigés." }).fr).toBe("Notice : 3 tests corrigés.");
   });
 
   it("announcements combo 2: kanji and colour by kind, the name as text", () => {
@@ -1230,8 +1241,14 @@ Expected: FAIL — `#wake`, `#panel-flash`, `.rk`, `#herald` missing.
 `index.html`:
 - after `<div id="mini" class="core"></div>`: `<div id="wake"><div class="rays"></div><div class="ring w1"></div><div class="ring w2"></div><div class="core"></div></div>`
 - inside `#panel`, first child: `<div id="panel-flash"></div>`; before `#panel`: `<div id="beam"></div>`
-- `#report` becomes `<div id="report"><div class="rays"></div><span class="rk l">報</span><span class="rk r">告</span><div class="ruler"></div><span id="report-jp"></span><span id="report-fr"></span><div class="ruler"></div></div>`
+- `#report` becomes the Notice card (like the reference image: a glowing diamond, a big 告 inside, « Notice. » above, « Notice » below):
+```html
+      <div id="report"><div class="glow"></div><div class="diamond"></div><span class="kanji">告</span><span class="top">Notice.</span><span class="bottom">Notice</span><span id="report-jp" hidden></span><span id="report-fr" hidden></span></div>
+```
+(`#report-jp` / `#report-fr` stay, hidden, because `render.ts` still writes them.)
 - before `#retry`: `<div id="herald" data-kind=""><div class="raysA"></div><div class="raysB"></div><div class="kl"></div><div class="kr"></div><div class="mid"></div><div class="dm"><i></i></div><div class="t"></div></div>`
+
+`app/core/lines.ts`: `const LABELS: Record<string, string> = { "告": "Notice", "解": "Réponse", "問": "Question" };` and the comment above `labelled` becomes « 告。 → « Notice : » ». Update the tests that expected « Rapport : » (`grep -rn "Rapport :" app/core/tests app/ui/tests`) to « Notice : ». Check `labelled` is exported from `lines.ts` (export it if it is not).
 
 `render.ts` (inside `render`):
 ```ts
@@ -1285,20 +1302,29 @@ Expected: FAIL — `#wake`, `#panel-flash`, `.rk`, `#herald` missing.
 #panel-flash { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 800 72px "Hiragino Mincho ProN", serif; color: #f4fffd;
   text-shadow: 0 0 18px #5ff5e6; opacity: 0; pointer-events: none; }
 #sage[data-phase="travail"] #panel-flash, #sage[data-phase="confirmation"] #panel-flash { animation: panel-flash 1.3s ease-out both; }
-/* report B: 報 and 告 come from the sides with rays, then close into the bar */
-#report .rk { position: absolute; top: 50%; translate: 0 -50%; font: 800 64px "Hiragino Mincho ProN", serif; color: #fff; text-shadow: 0 0 14px var(--c); opacity: 0; }
-#report .rk.l { left: -140px; } #report .rk.r { right: -140px; }
-#report .rays { position: absolute; left: 50%; top: 50%; width: 520px; height: 520px; translate: -50% -50%; border-radius: 50%; opacity: 0; pointer-events: none;
-  background: repeating-conic-gradient(rgba(234,255,251,.45) 0 1deg, transparent 1deg 12deg);
-  -webkit-mask: radial-gradient(circle, transparent 14%, #000 18%, transparent 62%); mask: radial-gradient(circle, transparent 14%, #000 18%, transparent 62%); }
-@keyframes rk-l { 0% { translate: -160px -50%; opacity: 0; } 30%, 60% { translate: 0 -50%; opacity: 1; } 100% { translate: 150px -50%; opacity: 0; } }
-@keyframes rk-r { 0% { translate: 160px -50%; opacity: 0; } 30%, 60% { translate: 0 -50%; opacity: 1; } 100% { translate: -150px -50%; opacity: 0; } }
-@keyframes rk-rays { 0% { opacity: 0; } 25%, 60% { opacity: .9; } 100% { opacity: 0; } }
-@keyframes report-bar { 0%, 55% { clip-path: inset(0 50% 0 50%); } 100% { clip-path: inset(0 0 0 0); } }
-#sage[data-phase="annonce"]:not([data-report=""]) #report { animation: report-bar 1.2s ease-out both; }
-#sage[data-phase="annonce"]:not([data-report=""]) #report .rk.l { animation: rk-l 1.2s cubic-bezier(.2,.9,.3,1.1) both; }
-#sage[data-phase="annonce"]:not([data-report=""]) #report .rk.r { animation: rk-r 1.2s cubic-bezier(.2,.9,.3,1.1) both; }
-#sage[data-phase="annonce"]:not([data-report=""]) #report .rays { animation: rk-rays 1.2s ease-out both; }
+/* the 告 Notice card (replaces « Rapport »): the diamond draws itself, 告 prints in the middle, « Notice. » / « Notice » */
+#report { background: none !important; box-shadow: none !important; padding: 0; min-width: 0; width: min(26vw, 34vh); aspect-ratio: 1; bottom: 150px; }
+#report > * { position: absolute; }
+#report .glow { inset: -30%; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c) 30%, transparent) 0%, transparent 65%); }
+#report .diamond { inset: 14%; rotate: 45deg; border: 3px solid color-mix(in srgb, var(--c) 45%, #fff3e0);
+  box-shadow: 0 0 18px var(--c), inset 0 0 18px color-mix(in srgb, var(--c) 60%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--c) 22%, transparent), rgba(10,6,4,.55)); }
+#report .kanji { left: 50%; top: 50%; translate: -50% -52%; font: 900 min(12vw, 16vh) "Hiragino Mincho ProN", serif; color: #fff3e0;
+  text-shadow: 0 0 14px var(--c); line-height: 1; }
+#report .top { left: 50%; top: -14%; translate: -50% 0; font: italic 700 clamp(15px, 1.6vw, 24px) -apple-system, "Helvetica Neue", sans-serif; color: #fff;
+  text-shadow: 0 0 6px #000; white-space: nowrap; }
+#report .bottom { left: 50%; bottom: -8%; translate: -50% 0; font: 700 clamp(22px, 2.6vw, 40px) Georgia, "Times New Roman", serif; color: #fff3e0;
+  text-shadow: 0 0 12px var(--c), 0 0 3px #000; white-space: nowrap; }
+@keyframes notice-diamond { from { clip-path: inset(50% 50% 50% 50%); opacity: 0; } to { clip-path: inset(0); opacity: 1; } }
+@keyframes notice-kanji { 0%, 30% { scale: 1.6; opacity: 0; filter: blur(6px); } 70% { scale: .96; opacity: 1; filter: none; } 100% { scale: 1; opacity: 1; } }
+@keyframes notice-text { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes notice-glow { from { opacity: 0; } to { opacity: 1; } }
+#sage[data-phase="annonce"]:not([data-report=""]) #report { animation: none; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .diamond { animation: notice-diamond .5s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .kanji { animation: notice-kanji .8s cubic-bezier(.2,.9,.3,1.1) both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .top,
+#sage[data-phase="annonce"]:not([data-report=""]) #report .bottom { animation: notice-text .8s ease-out both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .glow { animation: notice-glow .8s ease-out both; }
 /* announcements combo 2: kanji panel, then the kanji close in and burst into the diamond with the name */
 #herald { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 32; font-family: "Hiragino Mincho ProN", Georgia, serif; }
 #herald[data-kind="skill"] { --e: #6dffa0; } #herald[data-kind="croissance"] { --e: #5ff5e6; } #herald[data-kind="suggestion"] { --e: #6aa8ff; }
@@ -1332,8 +1358,8 @@ Expected: FAIL — `#wake`, `#panel-flash`, `.rk`, `#herald` missing.
 #herald[data-kind="croissance"], #herald[data-kind="suggestion"] { animation: h-out .5s ease-in 3.2s forwards; }
 #sage[data-celebration="skill"] #emblem { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  #wake, #beam, #panel-flash, #report .rk, #report .rays, #herald .raysA, #herald .kl, #herald .kr, #herald .mid { display: none !important; }
-  #panel, #report, #herald * { animation: none !important; }
+  #wake, #beam, #panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid { display: none !important; }
+  #panel, #report, #report *, #herald * { animation: none !important; }
   #herald .dm, #herald .t, #herald .raysB { opacity: 1; }
 }
 #sage[data-still="on"] #wake, #sage[data-still="on"] #beam { display: none !important; }
@@ -1350,7 +1376,7 @@ Expected: PASS (fix older render tests that asserted the removed `report-in` if 
 
 ```bash
 git add app/ui
-git commit -m "feat(ui): wake A, panel C, report B, announcements combo 2"
+git commit -m "feat(ui): wake A, panel C, the 告 Notice card, announcements combo 2"
 ```
 
 ---
@@ -1420,7 +1446,7 @@ describe.skipIf(!process.env.RUN_E2E)("appearances (fake mode)", () => {
 Run: `cd app && npm run build && RUN_E2E=1 npx vitest run e2e/growth.test.ts`
 Expected: FAIL until everything is wired (if it already passes after Tasks 5–7, note it in the ledger: the RED was the old test failing after Task 3).
 
-- [ ] **Step 3: Make it pass** — wire `SAGE_STEP_SCALE` in `main.ts` only if the 180 s budget is too tight (the sequence is ~40 s, it should fit); otherwise nothing to add. Read every screenshot in `app/e2e/out/` (evo-* and appear-*) and compare with the validated mockups (`evolution-finale.html` variant A, `apparitions-v2.html`, `annonces-combo.html`): no white flash, text readable, nothing cut off at the window size.
+- [ ] **Step 3: Make it pass** — wire `SAGE_STEP_SCALE` in `main.ts` only if the 180 s budget is too tight (the sequence is ~40 s, it should fit); otherwise nothing to add. Read every screenshot in `app/e2e/out/` (evo-* and appear-*) and compare with the validated mockups (`evolution-finale.html` variant A, `apparitions-v2.html`, `annonces-combo.html`, and the user's Notice reference: diamond + 告 + « Notice. » / « Notice »): no white flash, text readable, nothing cut off at the window size.
 
 - [ ] **Step 4: Full suites**
 
