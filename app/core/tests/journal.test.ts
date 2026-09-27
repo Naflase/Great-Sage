@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EMPTY_JOURNAL, MAX_ENTRIES, addEntry, commandText, dayKey, describeEntry, entriesFor, localSummary } from "../journal.js";
+import { EMPTY_JOURNAL, MAX_ENTRIES, addEntry, forgetInJournal, commandText, dayKey, describeEntry, entriesFor, localSummary } from "../journal.js";
 import { loadJournal, saveJournal } from "../journalStore.js";
 
 const at = (day: number, hour: number, min = 0) => new Date(2026, 8, day, hour, min); // September 2026, local
@@ -70,5 +70,15 @@ describe("journal.json", () => {
     expect(loadJournal(p).data).toEqual({ ...EMPTY_JOURNAL, entries: [{ date: "2026-09-27T09:00:00.000Z", type: "appris", texte: "ok" }] });
     writeFileSync(p, "{ cassé");
     expect(loadJournal(p).warning).toContain("journal.json.corrompu-");
+  });
+});
+
+describe("forgetting in the journal", () => {
+  it("removes forgotten text from what the journal says it learned", () => {
+    let j = addEntry(EMPTY_JOURNAL, { type: "appris", texte: "le code du wifi est X ; tu aimes Rust" }, at(27, 9));
+    j = addEntry(j, { type: "appris", texte: "tu travailles en TypeScript" }, at(27, 9));
+    const one = forgetInJournal(j, ["le code du wifi est X"]);
+    expect(one.entries.map((e) => e.texte)).toEqual(["(oublié) ; tu aimes Rust", "tu travailles en TypeScript"]);
+    expect(forgetInJournal(j, "tout").entries.map((e) => e.texte)).toEqual(["(oublié)", "(oublié)"]);
   });
 });

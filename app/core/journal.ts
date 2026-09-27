@@ -79,3 +79,14 @@ export function localSummary(entries: JournalEntry[], period: Period): Line {
     fr: `${head} : ${plural(tasks.length, "tâche", "tâches")}${fails}, j'ai appris ${plural(learned, "chose", "choses")}.`,
   };
 }
+
+/** « Oublie »: what was forgotten leaves the journal too (spec conscience §2, review fix). */
+export function forgetInJournal(j: JournalData, texts: string[] | "tout"): JournalData {
+  const entries = j.entries.map((e) => {
+    if (e.type !== "appris") return e;
+    if (texts === "tout") return { ...e, texte: "(oublié)" };
+    const parts = e.texte.split(" ; ").map((p) => (texts.some((t) => t && (p === t || p.includes(t))) ? "(oublié)" : p));
+    return { ...e, texte: parts.join(" ; ") };
+  });
+  return { ...j, entries };
+}

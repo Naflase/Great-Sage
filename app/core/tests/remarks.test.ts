@@ -75,3 +75,10 @@ describe("variants", () => {
     }
   });
 });
+
+describe("clock", () => {
+  it("a last remark dated in the future (wrong clock once) does not silence the Sage forever", () => {
+    const j = { ...task(EMPTY_JOURNAL, at(27, 2)), remarques: { derniere: new Date(2099, 0, 1).toISOString(), jour: "2099-01-01", types: [] } };
+    expect(pickRemark(j, ctx(at(27, 2)), "froid")?.type).toBe("nuit");
+  });
+});

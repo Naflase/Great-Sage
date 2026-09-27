@@ -192,3 +192,12 @@ describe("growth screen", () => {
     expect([d.theme, d.stage, d.celebration]).toEqual(["sage", "0", ""]);
   });
 });
+
+describe("inner state vs listening", () => {
+  it("mood rules apply only at rest, so listening keeps its own animation", () => {
+    const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
+    const moodRules = css.split("\n").filter((l) => l.includes("[data-mood=") && l.includes("#mini") && l.includes("animation"));
+    expect(moodRules.length).toBeGreaterThan(0);
+    for (const rule of moodRules) expect(rule).toContain('[data-phase="veille"]');
+  });
+});

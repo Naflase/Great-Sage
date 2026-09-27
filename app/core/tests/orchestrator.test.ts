@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH } from "../growth.js";
@@ -758,5 +758,40 @@ describe("consciousness", () => {
     const t = withJournal({ growth: { points: 60_000 } });
     t.hear({ wake: true, command: "analyse" });
     expect(t.task.memory?.ton).toContain("attentif");
+  });
+});
+
+describe("consciousness review fixes", () => {
+  it("forgetting leaves no forgotten text in the journal", async () => {
+    const journalStore = { data: { ...EMPTY_JOURNAL, entries: [{ date: new Date(2026, 8, 27, 9).toISOString(), type: "appris" as const, texte: "le code du wifi est X" }] } as JournalData };
+    const growthStore = { data: { ...EMPTY_GROWTH, preferences: [{ texte: "le code du wifi est X", date: "d" }] } };
+    const growth: GrowthPort = { load: () => growthStore.data, save: (d) => { growthStore.data = d; }, objectif: 100_000, warning: null,
+      findApp: () => null, lookupSite: async () => null };
+    const memory: MemoryPort = { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: "/p" };
+    const journal: JournalPort = { load: () => journalStore.data, save: (j) => { journalStore.data = j; }, warning: null };
+    const t = setup({ growth, memory, journal, now: () => new Date(2026, 8, 27, 10).getTime() });
+    t.hear({ wake: true, command: "oublie que le code du wifi est X" });
+    await tick();
+    expect(JSON.stringify(journalStore.data)).not.toContain("wifi");
+    expect(journalStore.data.entries.at(-1)).toMatchObject({ type: "oubli", texte: "un fait" });
+  });
+
+  it("the orb's mood goes back to rest by itself once the 2 hours are over", async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = new Date(2026, 8, 27, 10).getTime();
+      const at = (h: number) => new Date(2026, 8, 27, h).toISOString();
+      const journalStore = { data: { ...EMPTY_JOURNAL, entries: [
+        { date: at(9), type: "tache" as const, texte: "a", issue: "echouee" as const }, { date: at(9), type: "tache" as const, texte: "b", issue: "echouee" as const }] } as JournalData };
+      const journal: JournalPort = { load: () => journalStore.data, save: () => {}, warning: null };
+      const t = setup({ journal, now: () => clock });
+      t.orch.refresh();
+      expect(t.views.at(-1)?.mood).toBe("preoccupe");
+      clock += 3 * 60 * 60 * 1000;
+      vi.advanceTimersByTime(10 * 60 * 1000);
+      expect(t.views.at(-1)?.mood).toBe("repos");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

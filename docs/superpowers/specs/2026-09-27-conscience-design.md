@@ -22,7 +22,7 @@ Donner au Sage une **continuité** qui ressemble à une conscience : il se souvi
 |---|---|---|
 | `tache` | fin de tâche | commande (≤ 80 caractères), mode, issue (`reussie` / `echouee` / `arretee`), projet |
 | `appris` | apprentissage retenu | textes des faits / leçon, « projet mis à jour » |
-| `oubli` | « oublie ça », « oublie que », fenêtre Mémoire | ce qui a été oublié (pour « tout oublier » : « tout ») |
+| `oubli` | « oublie ça », « oublie que », fenêtre Mémoire | seulement le genre (« un fait », « une leçon », « tout »…) ; le texte oublié est aussi effacé des entrées `appris` |
 | `competence` | compétence débloquée | nom |
 | `evolution` | évolution en Raphael | — |
 | `projet` | première tâche sur un projet | chemin |

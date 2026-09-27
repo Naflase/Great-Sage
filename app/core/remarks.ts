@@ -59,7 +59,9 @@ function allowed(j: JournalData, type: RemarkType, now: Date): boolean {
   const r = j.remarques;
   const today = r.jour === dayKey(now) ? r.types : [];
   if (today.length >= PER_DAY || today.includes(type)) return false;
-  return !r.derniere || now.getTime() - new Date(r.derniere).getTime() >= HOUR;
+  const last = r.derniere ? new Date(r.derniere).getTime() : Number.NaN;
+  // a date in the future (clock wrong once, hand-edited file) must not silence the Sage until then
+  return Number.isNaN(last) || last > now.getTime() || now.getTime() - last >= HOUR;
 }
 
 export function noteRemark(j: JournalData, type: RemarkType, now: Date): JournalData {

@@ -19,7 +19,7 @@ import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
   memoryView, undoLearning } from "./knowledge.js";
 import type { MemoryData } from "./memoryStore.js";
-import { type JournalData, addEntry, commandText, describeEntry, entriesFor, localSummary } from "./journal.js";
+import { type JournalData, addEntry, commandText, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
 import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
 import { noteRemark, pickRemark } from "./remarks.js";
 import type { Summary } from "../brain/events.js";
@@ -65,6 +65,9 @@ export interface JournalPort {
   /** Set when data/journal.json was unreadable and put aside. */
   readonly warning: string | null;
 }
+
+/** How often a mood other than « au repos » is checked again at rest. */
+export const MOOD_RECHECK_MS = 5 * 60_000;
 
 /** « oublie ça » takes back what was learned within this delay. */
 export const FORGET_WINDOW_MS = 120_000;
@@ -134,6 +137,7 @@ export class Orchestrator {
   /** Token of the narration in flight (0 = none): a cancelled or late one is ignored. */
   private narration = 0;
   private narrationSeq = 0;
+  private moodTimer: ReturnType<typeof setTimeout> | undefined;
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -224,6 +228,13 @@ export class Orchestrator {
     return this.journalData ? moodOf(this.journalData, this.growthData?.journal ?? [], new Date(this.now())) : "repos";
   }
 
+  /** What was forgotten leaves the journal, which then only notes the kind of thing forgotten. */
+  private forgetInJournal(texts: string[] | "tout", kind: string): void {
+    if (!this.journalData) return;
+    this.journalData = forgetInJournal(this.journalData, texts);
+    this.note({ type: "oubli", texte: kind });
+  }
+
   /** Never blocks: a failed write is announced once (like the progression and the memory). */
   private note(e: Parameters<typeof addEntry>[1]): void {
     const j = this.journalData;
@@ -301,7 +312,10 @@ export class Orchestrator {
   forgetMemoryItem(kind: MemoryKind, id: string): void {
     if (!this.memoryData || !this.growthData) return;
     const r = forgetItem(this.memoryData, this.growthData, kind, id);
-    this.note({ type: "oubli", texte: id });
+    if (r.memory !== this.memoryData || r.growth !== this.growthData) {
+      const kinds = { fait: "un fait", projet: "un projet", lecon: "une leçon", habitude: "une habitude" };
+      this.forgetInJournal(kind === "fait" || kind === "lecon" ? [id] : [], kinds[kind]);
+    }
     if (r.growth !== this.growthData) {
       this.growthData = r.growth;
       this.save(r.growth);
@@ -312,7 +326,7 @@ export class Orchestrator {
   forgetAllMemory(): void {
     if (!this.memoryData || !this.growthData) return;
     const r = forgetAll(this.memoryData, this.growthData);
-    this.note({ type: "oubli", texte: "tout" });
+    this.forgetInJournal("tout", "tout");
     this.growthData = r.growth;
     this.save(r.growth);
     this.lastLearned = null;
@@ -352,7 +366,7 @@ export class Orchestrator {
       this.growthData = back.growth;
       this.save(back.growth);
       this.saveMemory(back.memory);
-      this.note({ type: "oubli", texte: [...last.record.faits, ...(last.record.lecon ? [last.record.lecon] : [])].join(" ; ") || "projet" });
+      this.forgetInJournal([...last.record.faits, ...(last.record.lecon ? [last.record.lecon] : [])], "ce que je venais d'apprendre");
       return this.announce(FORGOT_LAST);
     }
     if (cmd.kind === "vecu") {
@@ -397,7 +411,7 @@ export class Orchestrator {
           this.save(r.growth);
         }
         this.saveMemory(r.memory);
-        this.note({ type: "oubli", texte: r.removed });
+        this.forgetInJournal([r.removed], r.growth !== d ? "un fait" : "une leçon");
         return this.announce(forgotLine(r.removed));
       }
       case "sais":
@@ -434,6 +448,9 @@ export class Orchestrator {
   refresh(): void {
     this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
       this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood });
+    // a mood fades by itself after its 2-hour window: check again while it is not at rest
+    clearTimeout(this.moodTimer);
+    if (this.journalData && this.mood !== "repos") this.moodTimer = setTimeout(() => this.refresh(), MOOD_RECHECK_MS);
   }
 
   dispatch(input: Input): void {
