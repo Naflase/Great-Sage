@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** When a task fails, the Sage announces the failure with the « Failed » panel (E4 → E1), resumes the same Claude session with « essaie une approche différente », up to 3 attempts in total, then reports normally.
+**Goal:** When a task fails, the Sage announces the failure with the « Failed » panel (E4 → E1), resumes the same Claude session asking Claude to find the cause of the failure and fix it, up to 3 attempts in total, then reports normally.
 
 **Architecture:** `runTask` marks each `failed` with `retryable` and can start in a given mode with « tout accepter » already on. A pure `core/retry.ts` decides whether to retry and writes the instruction. The reducer gets a `retry` sub-state (`failed` → `retrying`) and a `retryTask` effect; the orchestrator keeps the attempt context (session, mode, refusals) and relaunches through one shared `launch()` method. The two panels live in a reusable DOM/CSS module `app/ui/panels.ts`, driven by `data-stage` on `#retry` (4b reuses it).
 
@@ -16,7 +16,7 @@
 - Réessai seulement pour : `done` avec `summary.status = "failure"`, `failed` `error_max_turns`, `error_during_execution`, `error_max_structured_output_retries`.
 - Jamais de réessai : `stopped`, confirmation refusée (non, clic Non, sans réponse), `failed` non réessayable (budget, session sans résultat, exception), tâche d'amélioration (`workdir`), session sans identifiant.
 - La reprise continue la même session (`resume`), même mode, même dossier ; pas de nouvelle classification.
-- Consigne : « La tentative précédente a échoué : <raison>. Essaie une approche différente. Tentative <n>/3. »
+- Consigne : « La tentative précédente a échoué : <raison>. Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative <n>/3. »
 - Voix de l'échec d'une tentative : 「失敗。再度実行します。」 (phrase préparée) ; sous-titre « Échec — nouvelle tentative (<n>/3) ».
 - Réussite après reprise : « Réussi à la <n>ᵉ tentative. » avant le résumé ; échec final : « (après <n> tentatives) ».
 - Journal : une seule entrée `tache` avec `tentatives` ; croissance comptée une fois ; apprentissages seulement de la tentative finale réussie.
@@ -237,7 +237,7 @@ describe("retryReason", () => {
 describe("retry texts", () => {
   it("asks Claude for a different approach, with the attempt number", () => {
     expect(retryPrompt("Le build casse encore.", 2)).toBe(
-      "La tentative précédente a échoué : Le build casse encore. Essaie une approche différente. Tentative 2/3.");
+      "La tentative précédente a échoué : Le build casse encore. Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative 2/3.");
   });
 
   it("says the failure and the new attempt; the Japanese phrase is prepared", () => {
@@ -290,7 +290,7 @@ export function retryReason(o: TaskOutcome, a: AttemptInfo): string | null {
 
 /** Sent in the resumed session: Claude remembers what it tried. */
 export function retryPrompt(reason: string, attempt: number): string {
-  return `La tentative précédente a échoué : ${reason} Essaie une approche différente. Tentative ${attempt}/${MAX_ATTEMPTS}.`;
+  return `La tentative précédente a échoué : ${reason} Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative ${attempt}/${MAX_ATTEMPTS}.`;
 }
 
 export function retryLine(attempt: number): Line {
@@ -298,7 +298,7 @@ export function retryLine(attempt: number): Line {
 }
 ```
 
-Note: `retryPrompt("Le build casse encore.", 2)` must produce « …échoué : Le build casse encore. Essaie… » — the reason keeps its own final period; if a reason has none, that is acceptable.
+Note: `retryPrompt("Le build casse encore.", 2)` must produce « …échoué : Le build casse encore. Trouve… » — the reason keeps its own final period; if a reason has none, that is acceptable.
 
 `app/core/lines.ts`:
 ```ts
@@ -505,7 +505,7 @@ describe("retry", () => {
     begin(t);
     await failAttempt(t);
     expect(t.task.runs).toBe(2);
-    expect(t.task.command).toBe("La tentative précédente a échoué : Le build casse encore. Essaie une approche différente. Tentative 2/3.");
+    expect(t.task.command).toBe("La tentative précédente a échoué : Le build casse encore. Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative 2/3.");
     expect(t.task.context).toEqual({ sessionId: "sess-9", previous: "répare le build" });
     expect(t.task.extra).toEqual({ mode: "execution", acceptAll: false });
     expect(t.spoken).toContain("失敗。再度実行します。");

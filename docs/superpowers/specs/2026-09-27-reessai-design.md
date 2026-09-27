@@ -6,7 +6,7 @@
 
 ## 1. Intention
 
-Quand une tâche échoue, le Sage ne s'arrête pas au premier échec : il annonce l'échec, puis **réessaie** en reprenant la même conversation avec Claude, qui cherche une autre approche. Au bout de **3 tentatives** au total (la première + 2 reprises), il annonce l'échec final comme aujourd'hui.
+Quand une tâche échoue, le Sage ne s'arrête pas au premier échec : il annonce l'échec, puis **réessaie** en reprenant la même conversation avec Claude, qui cherche la cause de l'échec et la corrige pour réussir. Au bout de **3 tentatives** au total (la première + 2 reprises), il annonce l'échec final comme aujourd'hui.
 
 ### Ce que l'utilisateur a choisi
 - 3 tentatives au total, puis arrêt.
@@ -32,7 +32,7 @@ Quand une tâche échoue, le Sage ne s'arrête pas au premier échec : il annonc
 ## 3. Comment réessayer
 
 - La reprise **continue la même session** Claude (`resume` avec l'identifiant de session de la tentative), dans le même mode (Analyse / Exécution) et le même dossier de projet.
-- Consigne envoyée : « La tentative précédente a échoué : <raison>. Essaie une approche différente. Tentative <n>/3. » — la raison est le `fr` du résumé (échec déclaré) ou la raison du `failed`.
+- Consigne envoyée : « La tentative précédente a échoué : <raison>. Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative <n>/3. » — la raison est le `fr` du résumé (échec déclaré) ou la raison du `failed`.
 - Pas de nouvelle classification Analyse / Exécution : le mode de la première tentative est gardé.
 - Les confirmations fonctionnent comme d'habitude (y compris « tout accepter », qui reste valable pour les reprises de la même tâche).
 - Échap / « stop » pendant une reprise arrête tout (pas de reprise suivante).
