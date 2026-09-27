@@ -38,9 +38,13 @@ export function timeLine(d: Date): Line {
 export const RELOAD: Line = { jp: "了。再起動します。", fr: "Compris, je me recharge." };
 export const UPDATE_FAILED: Line = { jp: "告。更新に失敗しました。", fr: "La mise à jour a échoué : je garde la version actuelle." };
 
-/** `actions` = tool calls actually performed (not denied), announced after a stop (spec §5). */
-export function outcomeLine(o: TaskOutcome, actions: number): Line {
-  if (o.type === "done") return { jp: o.summary.jp, fr: o.summary.fr };
-  if (o.type === "failed") return { jp: "告。失敗しました。", fr: o.reason };
+/** `actions` = tool calls actually performed (not denied), announced after a stop (spec §5); `attempts` > 1 after retries. */
+export function outcomeLine(o: TaskOutcome, actions: number, attempts = 1): Line {
+  const after = attempts > 1 ? ` (après ${attempts} tentatives)` : "";
+  if (o.type === "done") {
+    if (o.summary.status === "failure") return { jp: o.summary.jp, fr: `${o.summary.fr}${after}` };
+    return { jp: o.summary.jp, fr: attempts > 1 ? `Réussi à la ${attempts}ᵉ tentative. ${o.summary.fr}` : o.summary.fr };
+  }
+  if (o.type === "failed") return { jp: "告。失敗しました。", fr: `${o.reason}${after}` };
   return { jp: "了。停止しました。", fr: actions ? `Arrêté. ${actions} action(s) déjà effectuée(s).` : "Arrêté. Aucune action effectuée." };
 }
