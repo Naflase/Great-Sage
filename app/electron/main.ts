@@ -12,6 +12,7 @@ import type { Heard, Phase } from "../core/types.js";
 import type { HeardLogEntry } from "../core/voiceLog.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { PREPARED_PHRASES } from "../core/phrases.js";
+import { WORLD_PHRASES } from "../core/evolutionSteps.js";
 import { UPDATE_FAILED } from "../core/lines.js";
 import { FakeVoice, fakeBrain, fakeLookupSite, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
@@ -268,7 +269,7 @@ async function main(): Promise<void> {
     command: settings.python, args: ["-m", "voice"], cwd: ROOT, log,
   });
   const fakeVoice = FAKE ? new FakeVoice() : null;
-  const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, { prepare: PREPARED_PHRASES, prepareWorld: [] });
+  const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, { prepare: PREPARED_PHRASES, prepareWorld: WORLD_PHRASES });
   const voice = fakeVoice ?? realVoice!;
 
   const ui: UiPort = {
