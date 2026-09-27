@@ -267,7 +267,7 @@ describe("growth", () => {
     await tick(); await tick();
     expect(t.views.at(-1)?.confirm).toMatchObject({ id: "evolution", kind: "evolution" });
     expect(t.spoken).toContain("告。");
-    expect(t.spoken).toContain("告。進化が可能です。大賢者の進化を申請しますか？");
+    expect(t.spoken).toContain("問。進化が可能です。大賢者の進化を申請しますか？");
     expect(t.evolvedCalls()).toBe(0);
   });
 

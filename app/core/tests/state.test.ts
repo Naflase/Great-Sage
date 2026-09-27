@@ -383,7 +383,7 @@ describe("evolution", () => {
     const r = reduce(INITIAL, { type: "evolutionAsk" });
     expect(r.state.phase).toBe("confirmation");
     expect(r.state.confirms[0]).toMatchObject({ id: "evolution", kind: "evolution" });
-    expect(r.effects[0]).toMatchObject({ type: "say", jp: "告。進化が可能です。大賢者の進化を申請しますか？" });
+    expect(r.effects[0]).toMatchObject({ type: "say", jp: "問。進化が可能です。大賢者の進化を申請しますか？" });
     expect(r.effects[0]).not.toHaveProperty("voice");
   });
 

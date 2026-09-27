@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PREPARED_PHRASES } from "../phrases.js";
+import { labelled } from "../lines.js";
 import { EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS, WORLD_PHRASES, EVOLUTION_QUESTION } from "../evolutionSteps.js";
 
 const names = (s: typeof EVOLUTION_STEPS) => s.map((x) => x.name);
@@ -7,7 +8,7 @@ const names = (s: typeof EVOLUTION_STEPS) => s.map((x) => x.name);
 describe("evolution steps", () => {
   it("follow the validated storyline", () => {
     expect(NOTICE_STEP).toMatchObject({ name: "notice", voice: "sage", line: { jp: "告。" } });
-    expect(EVOLUTION_QUESTION.jp).toBe("告。進化が可能です。大賢者の進化を申請しますか？");
+    expect(EVOLUTION_QUESTION.jp).toBe("問。進化が可能です。大賢者の進化を申請しますか？");
     expect(EVOLUTION_QUESTION.fr).toBe("Je peux évoluer. Veux-tu que je demande l'évolution du Grand Sage ?");
     expect(names(EVOLUTION_STEPS)).toEqual(["ok", "prog", "attempt", "failed", "attempt", "failed", "attempt", "failed",
       "tiles", "attempt", "tiles2", "attempt", "failed", "veins", "ring", "emb"]);
@@ -44,5 +45,9 @@ describe("evolution steps", () => {
 
   it("M2: the « en cours » step leaves time for its whole line", () => {
     expect(EVOLUTION_STEPS.find((s) => s.name === "prog")!.ms).toBeGreaterThanOrEqual(3800);
+  });
+
+  it("the offer is a question: 問, subtitle « Question : »", () => {
+    expect(labelled(EVOLUTION_QUESTION).fr).toBe("Question : Je peux évoluer. Veux-tu que je demande l'évolution du Grand Sage ?");
   });
 });

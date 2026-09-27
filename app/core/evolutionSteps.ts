@@ -18,7 +18,7 @@ export const NOTICE_STEP = S("notice", 2200, "sage", "告。", "J'ai quelque cho
 
 /** The Sage offers the evolution himself (spec 4b §4.1); the Voix du Monde answers after « oui ». */
 export const EVOLUTION_QUESTION: Line = {
-  jp: "告。進化が可能です。大賢者の進化を申請しますか？",
+  jp: "問。進化が可能です。大賢者の進化を申請しますか？",
   fr: "Je peux évoluer. Veux-tu que je demande l'évolution du Grand Sage ?",
 };
 
