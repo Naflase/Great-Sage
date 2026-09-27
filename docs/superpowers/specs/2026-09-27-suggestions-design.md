@@ -55,7 +55,7 @@ Le service vocal lit `wake_variants` (liste de textes) en plus de son mot d'éve
 
 ### Sources des idées
 - **`docs/ameliorations.md`** (dans le dépôt) : la liste des petits défauts laissés pour plus tard par les revues (projets 2, 3a, 3b…), un par ligne `- [ ] …` ; une ligne cochée `- [x]` est terminée.
-- **Erreurs répétées** dans `~/Library/Logs/Grand Sage/sage.log` : une même erreur (`Error`, `Traceback`, `Uncaught`) vue **≥ 3 fois en 7 jours** devient une idée (« Corriger l'erreur répétée : … »).
+- **Erreurs répétées** dans `~/Library/Logs/Grand Sage/sage.log` : une même erreur (`Error`, `Traceback`, `Uncaught`) vue **≥ 3 fois dans les 2 000 dernières lignes** (le journal technique n'est pas daté) devient une idée (« Corriger l'erreur répétée : … »).
 
 ### Déroulement si acceptée
 1. **Copie de travail séparée** : `git worktree` du dépôt sur une branche `sage/amelioration-<id>` à partir de `main`, dans `~/Library/Application Support/Grand Sage/ameliorations/<id>` (hors du dossier du projet). Jamais sur `main`, jamais sur le code en service. **Une seule amélioration à la fois.**
@@ -72,7 +72,9 @@ Le service vocal lit `wake_variants` (liste de textes) en plus de son mot d'éve
 |---|---|
 | `suggestions.json` abîmé | mis de côté, liste vide, avertissement |
 | Écriture de `settings.json` impossible | suggestion « échouée », message ; rien de partiel |
-| Git absent, dépôt modifié non commité sur `main`, copie impossible | suggestion « échouée » avec la raison ; rien ne change |
+| Git absent, copie impossible, `main` a bougé | suggestion « échouée » avec la raison ; rien ne change |
+
+Les modifications locales de l'utilisateur (`settings.json`, `.gitignore`) ne bloquent rien : la fusion `--ff-only` échoue d'elle-même si elle devait les toucher.
 
 ## 7. Tests
 
