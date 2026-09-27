@@ -19,14 +19,14 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] Annuler un apprentissage de projet après l'avoir oublié dans la fenêtre laisse une entrée sans date
 - [x] Une valeur inattendue venant de la fenêtre Mémoire peut faire planter le processus principal
 - [x] Les habitudes enregistrent les commandes telles quelles, sans filtre des secrets ; « oui » peut devenir une habitude
-- [ ] « n'utilise plus pnpm » est pris pour un doublon de « utilise pnpm »
+- [x] « n'utilise plus pnpm » est pris pour un doublon de « utilise pnpm »
 - [ ] Un memoire.json modifié à la main n'est pas raccourci au chargement
 - [x] Une erreur de renommage au démarrage (data/ en lecture seule) n'est pas gérée
-- [ ] La fenêtre Mémoire ne se met pas à jour après « retiens que »
-- [ ] « Tout oublier » ne coupe pas la conversation en cours
+- [x] La fenêtre Mémoire ne se met pas à jour après « retiens que »
+- [x] « Tout oublier » ne coupe pas la conversation en cours
 
 ## Conscience (projet 3b)
-- [ ] « hier » et « cette semaine » sont décalés d'une heure le jour du changement d'heure
+- [x] « hier » et « cette semaine » sont décalés d'une heure le jour du changement d'heure
 - [ ] La remarque « 3 échecs » ignore les commandes de plus de 80 caractères ou masquées
 - [ ] La remarque « échecs » dit toujours « 3 fois » ; une remarque bloquée par les limites est perdue
 - [ ] Un récit arrivé après une annonce de l'application pourrait réinitialiser l'écran d'une nouvelle tâche
@@ -40,8 +40,8 @@ chaque ligne cochée `- [x]` est faite.
 - [x] réglages : saveConfirmation écrit settings.json sans passer par un fichier temporaire (écriture non atomique)
 - [ ] amélioration : la fenêtre coupe les différences à 60 000 caractères sans le dire
 - [ ] amélioration : messages d'échec parfois techniques (sortie git brute)
-- [ ] amélioration : les tâches d'amélioration comptent dans le journal, la croissance et les statistiques de confirmation
-- [ ] suggestions : une suggestion « échouée » peut être recréée aussitôt par la détection suivante
+- [x] amélioration : les tâches d'amélioration comptent dans le journal, la croissance et les statistiques de confirmation
+- [x] suggestions : une suggestion « échouée » peut être recréée aussitôt par la détection suivante
 - [ ] amélioration : mettre en évidence les fichiers de test modifiés par Claude dans la fenêtre
 - [x] réessai : si l'état « échec d'une tentative » est refusé hors tâche active, la tâche reste orpheline (pas de journal)
 - [x] réessai : la reprise attend la fin de la phrase ; une phrase remplacée pourrait bloquer la reprise (ajouter un minuteur de secours)
@@ -49,9 +49,10 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] réessai : « retryTask » sans identifiant de session retourne sans fermer la tâche (cas impossible aujourd'hui)
 - [ ] réessai : la question « continuer ? » repart de zéro à chaque tentative
 - [x] évolution : une phrase qui arrive en retard peut empêcher la fin de l'annonce finale (vérifier lastSayId dans say())
-- [ ] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
-- [ ] croissance : afficher « Évolution disponible » (GrowthView.available) et pouvoir la demander avant 24 h
+- [x] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
+- [x] croissance : afficher « Évolution disponible » (GrowthView.available) et pouvoir la demander avant 24 h
 - [ ] évolution : EVOLUTION_LINE n'est plus utilisée mais reste préparée au démarrage
 - [ ] évolution : la scène canvas joue encore son ancien effet d'évolution sous #evo
 - [ ] évolution : le jeton evolutionRun repart de 0 (utiliser un compteur + un drapeau)
-- [ ] apparitions : règle #wake en double ; titre de suggestion long qui déborde de l'annonce ; fine ligne du volet sur Failed ; la question du Sage affiche « Notice : » au lieu de « Question : »
+- [x] apparitions : titre de suggestion long qui déborde de l'annonce ; la question du Sage affiche « Notice : » au lieu de « Question : »
+- [ ] apparitions : règle #wake en double ; fine ligne du volet sur Failed
