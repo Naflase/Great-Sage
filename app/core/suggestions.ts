@@ -45,10 +45,14 @@ const KEEP_DAYS = 14;
 
 const age = (iso: string | null | undefined, now: Date) => (iso ? now.getTime() - new Date(iso).getTime() : Infinity);
 
+/** A failed suggestion is not offered again right away: it would fail the same way. */
+export const FAILED_DAYS = 7;
+
 export function addSuggestion(d: SuggestionsData, s: Omit<Suggestion, "id" | "etat" | "date" | "maj">, now: Date): SuggestionsData {
   const same = d.items.filter((x) => x.cle === s.cle);
   const blocked = same.some((x) => x.etat === "nouvelle" || x.etat === "acceptee" || x.etat === "faite"
-    || (x.etat === "refusee" && age(x.maj, now) < REFUSAL_DAYS * DAY));
+    || (x.etat === "refusee" && age(x.maj, now) < REFUSAL_DAYS * DAY)
+    || (x.etat === "echouee" && age(x.maj, now) < FAILED_DAYS * DAY));
   if (blocked) return d;
   const iso = now.toISOString();
   const item: Suggestion = { ...s, id: `${now.getTime().toString(36)}-${d.items.length}`, etat: "nouvelle", date: iso, maj: iso };

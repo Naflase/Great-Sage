@@ -59,3 +59,14 @@ describe("suggestions.json", () => {
     expect(loadSuggestions(p).warning).toContain("suggestions.json.corrompu-");
   });
 });
+
+describe("failed suggestions", () => {
+  it("a failed suggestion is not recreated for 7 days, then it may come back", () => {
+    const t0 = new Date("2026-09-27T10:00:00Z");
+    const s = { cle: "code:backlog:x", famille: "code" as const, titre: "t", detail: "", action: { type: "code" as const, source: "backlog" as const, ligne: "x" } };
+    let d = addSuggestion(EMPTY_SUGGESTIONS, s, t0);
+    d = setEtat(d, d.items[0].id, "echouee", t0);
+    expect(addSuggestion(d, s, new Date("2026-09-27T11:00:00Z")).items).toHaveLength(1);
+    expect(addSuggestion(d, s, new Date("2026-10-04T11:00:00Z")).items).toHaveLength(2);
+  });
+});
