@@ -31,7 +31,7 @@ import { detectCode, detectFailures, detectSelf, variantFrom } from "./detectors
 import type { Summary } from "../brain/events.js";
 
 export interface VoicePort {
-  speak(id: string, text: string): Promise<{ path: string; duration: number } | null>;
+  speak(id: string, text: string, voice?: "world"): Promise<{ path: string; duration: number } | null>;
   setListening(on: boolean): void;
   readonly online: boolean;
   /** The service is up and its microphone started (spec §7: otherwise the mini core is crossed out). */
@@ -926,7 +926,7 @@ export class Orchestrator {
         if (e.on) this.listenTimer = setTimeout(() => this.dispatch({ type: "listenTimeout" }), this.opts.listenTimeoutMs);
         return;
       case "say":
-        void this.say(e.id, { jp: e.jp, fr: e.fr });
+        void this.say(e.id, { jp: e.jp, fr: e.fr }, e.voice);
         return;
       case "open":
         this.opts.open?.(e.target);
@@ -938,11 +938,11 @@ export class Orchestrator {
     }
   }
 
-  private async say(id: string, line: Line): Promise<void> {
+  private async say(id: string, line: Line, voice?: "world"): Promise<void> {
     this.subtitle = labelled(line);
     this.lastSayId = id;
     this.voice.setListening(false); // the Sage must not hear itself
-    const spoken = await this.voice.speak(id, line.jp).catch(() => null);
+    const spoken = await this.voice.speak(id, line.jp, voice).catch(() => null);
     const ms = spoken ? Math.round(spoken.duration * 1000) : Math.max(2500, line.fr.length * 60);
     this.refresh();
     this.ui.play(id, spoken?.path ?? null, ms);

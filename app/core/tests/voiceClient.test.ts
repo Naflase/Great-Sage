@@ -14,7 +14,7 @@ class FakeSocket implements SocketLike {
   receive(msg: object) { this.onmessage?.({ data: JSON.stringify(msg) }); }
 }
 
-function setup(opts: { retryMs?: number; speakTimeoutMs?: number; prepare?: string[] } = {}) {
+function setup(opts: { retryMs?: number; speakTimeoutMs?: number; prepare?: string[]; prepareWorld?: string[] } = {}) {
   const sockets: FakeSocket[] = [];
   const client = new VoiceClient("ws://test", { ...opts, connect: () => { const s = new FakeSocket(); sockets.push(s); return s; } });
   client.start();
@@ -106,5 +106,13 @@ describe("prepared phrases", () => {
     const { sockets, ready } = setup();
     ready();
     expect(sockets[0].sent.filter((m) => m.type === "prepare")).toEqual([]);
+  });
+
+  it("asks for the Voix du Monde by name and prepares its phrases apart", () => {
+    const { client, sockets, ready } = setup({ prepare: ["告。"], prepareWorld: ["了。"] });
+    ready();
+    expect(sockets[0].sent).toContainEqual({ type: "prepare", texts: ["告。"], world: ["了。"] });
+    void client.speak("s1", "了。", "world");
+    expect(sockets[0].sent.at(-1)).toEqual({ type: "speak", id: "s1", text: "了。", voice: "world" });
   });
 });

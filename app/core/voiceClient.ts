@@ -29,6 +29,8 @@ export interface VoiceClientOptions {
   speakTimeoutMs?: number;
   /** Fixed phrases the service prepares in advance, so they are spoken at once. */
   prepare?: string[];
+  /** Voix du Monde phrases, prepared with its own speaker (spec 4b §4.1). */
+  prepareWorld?: string[];
 }
 
 const OFFLINE: VoiceStatus = { connected: false, voicevox: false, rvc: false, listening: false };
@@ -76,7 +78,7 @@ export class VoiceClient {
     this.statusCbs.push(cb);
   }
 
-  speak(id: string, text: string): Promise<Spoken | null> {
+  speak(id: string, text: string, voice?: "world"): Promise<Spoken | null> {
     if (!this.socket || !this.online) return Promise.resolve(null);
     const socket = this.socket;
     return new Promise((resolve) => {
@@ -89,7 +91,7 @@ export class VoiceClient {
         resolve(r);
       });
       try {
-        socket.send(JSON.stringify({ type: "speak", id, text }));
+        socket.send(JSON.stringify({ type: "speak", id, text, ...(voice ? { voice } : {}) }));
       } catch {
         this.pending.get(id)?.(null);
         this.pending.delete(id);
@@ -146,7 +148,10 @@ export class VoiceClient {
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") {
       this.setStatus({ connected: true, voicevox: m.voicevox === true, rvc: m.rvc === true, listening: m.listening === true });
-      if (this.opts.prepare?.length) this.send({ type: "prepare", texts: this.opts.prepare });
+      const world = this.opts.prepareWorld ?? [];
+      if (this.opts.prepare?.length || world.length) {
+        this.send({ type: "prepare", texts: this.opts.prepare ?? [], ...(world.length ? { world } : {}) });
+      }
     } else if (m.type === "heard") {
       const h: Heard = {
         text: String(m.text ?? ""), wake: m.wake === true, command: String(m.command ?? ""), stop: m.stop === true,

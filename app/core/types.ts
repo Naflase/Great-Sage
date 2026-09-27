@@ -77,7 +77,7 @@ export type Effect =
   | { type: "startTask"; command: string; prompt?: string; workdir?: string }
   | { type: "stopTask" }
   | { type: "answer"; id: string; ok: boolean; all?: boolean }
-  | { type: "say"; id: string; jp: string; fr: string }
+  | { type: "say"; id: string; jp: string; fr: string; voice?: "world" }
   | { type: "listenTimer"; on: boolean }
   | { type: "open"; target: string }
   | { type: "growth"; command: GrowthCommand }
