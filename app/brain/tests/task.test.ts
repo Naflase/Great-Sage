@@ -210,17 +210,17 @@ describe("runTask", () => {
 
   it("reports SDK error results in French", async () => {
     const { handle } = setup({ script: async function* () { yield resultError("error_max_turns"); } });
-    expect(await handle.done).toEqual({ type: "failed", reason: "Nombre maximal d'étapes atteint." });
+    expect(await handle.done).toEqual({ type: "failed", reason: "Nombre maximal d'étapes atteint.", retryable: true });
   });
 
   it("reports a crashed session", async () => {
     const { handle } = setup({ script: async function* () { throw new Error("Claude Code not logged in"); } });
-    expect(await handle.done).toEqual({ type: "failed", reason: "Erreur : Claude Code not logged in" });
+    expect(await handle.done).toEqual({ type: "failed", reason: "Erreur : Claude Code not logged in", retryable: false });
   });
 
   it("reports a session that ends without a result", async () => {
     const { handle } = setup({ script: async function* () {} });
-    expect(await handle.done).toEqual({ type: "failed", reason: "La session s'est terminée sans résultat." });
+    expect(await handle.done).toEqual({ type: "failed", reason: "La session s'est terminée sans résultat.", retryable: false });
   });
 });
 
@@ -398,5 +398,50 @@ describe("« oui pour tout »", () => {
     await runTask({ command: "améliore", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => { asked++; return "all"; },
       onEvent: () => {}, query: q, classify: async () => "execution", restricted: true }).done;
     expect(asked).toBe(2);
+  });
+});
+
+describe("retry support", () => {
+  const base = (over: Partial<Parameters<typeof runTask>[0]>) => runTask({ command: "fais-le", settings: { ...DEFAULTS, projectDir: P },
+    confirmer: async () => true, onEvent: () => {}, classify: async () => "execution", ...over });
+
+  it("marks which failures are worth another attempt", async () => {
+    for (const [subtype, retryable] of [["error_max_turns", true], ["error_during_execution", true],
+      ["error_max_structured_output_retries", true], ["error_max_budget_usd", false]] as const) {
+      const q = fakeQuery(async function* () { yield resultError(subtype); });
+      expect(await base({ query: q }).done, subtype).toMatchObject({ type: "failed", retryable });
+    }
+  });
+
+  it("a session that ends without result is not retried", async () => {
+    const q = fakeQuery(async function* () { /* nothing */ });
+    expect(await base({ query: q }).done).toEqual({ type: "failed", reason: "La session s'est terminée sans résultat.", retryable: false });
+  });
+
+  it("keeps the mode it is given: no new classification", async () => {
+    const events: BrainEvent[] = [];
+    const q = fakeQuery(async function* () { yield resultSuccess(SUMMARY); });
+    await base({ query: q, mode: "analyse", classify: async () => { throw new Error("classified again"); }, onEvent: (e) => events.push(e) }).done;
+    expect(events[0]).toEqual({ type: "mode", mode: "analyse" });
+  });
+
+  it("starts with « tout accepter » on when the previous attempt had it", async () => {
+    const asked: string[] = [];
+    let decision = "";
+    const q = fakeQuery(async function* (o: Options) {
+      decision = (await tryTool(o, "Edit", { file_path: `${P}/a.ts` }))!.behavior;
+      yield resultSuccess(SUMMARY);
+    });
+    await base({ query: q, settings: { ...DEFAULTS, projectDir: P, confirmation: "toujours" }, acceptAll: true,
+      confirmer: async (c) => { asked.push(c.detail); return true; } }).done;
+    expect(decision).toBe("allow");
+    expect(asked).toEqual([]);
+  });
+
+  it("never starts an improvement with « tout accepter »", async () => {
+    let asked = 0;
+    const q = fakeQuery(async function* (o: Options) { await tryTool(o, "Edit", { file_path: `${P}/a.ts` }); yield resultSuccess(SUMMARY); });
+    await base({ query: q, acceptAll: true, restricted: true, confirmer: async () => { asked++; return true; } }).done;
+    expect(asked).toBe(1);
   });
 });

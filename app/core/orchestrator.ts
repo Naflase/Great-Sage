@@ -1,5 +1,6 @@
 import type { Answer, Confirmer } from "../brain/confirm.js";
 import type { Confirmation } from "../brain/settings.js";
+import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Gain, type GrowthData, addShortcut, forget, growthView, learn, record } from "./growth.js";
@@ -51,7 +52,9 @@ export interface ConversationContext {
 
 export interface BrainPort {
   run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[],
-    context?: ConversationContext, memory?: MemoryContext, workdir?: string): { stop(): void };
+    context?: ConversationContext, memory?: MemoryContext, workdir?: string,
+    /** A retry keeps the first attempt's mode and « tout accepter » (spec réessai §3). */
+    extra?: { mode?: Mode; acceptAll?: boolean }): { stop(): void };
 }
 
 export interface MemoryPort {

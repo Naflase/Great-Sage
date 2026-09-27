@@ -37,6 +37,9 @@ const FAILURES: Record<string, string> = {
   error_max_structured_output_retries: "Le résumé final n'a pas pu être produit.",
 };
 
+/** SDK results where another attempt can succeed; the others (budget, crash, no result) would fail the same way. */
+const RETRYABLE = new Set(["error_max_turns", "error_during_execution", "error_max_structured_output_retries"]);
+
 const FALLBACK_JP = "告。処理が完了しました。";
 
 /** SDK plumbing (fills outputFormat), not a user-visible action. */
@@ -77,6 +80,10 @@ export interface RunTaskOptions {
   memory?: MemoryContext;
   /** Improvement of the Sage's own code: no installs, no git history changes, every edit confirmed. */
   restricted?: boolean;
+  /** Mode of an earlier attempt of the same task: no new classification. */
+  mode?: Mode;
+  /** « oui pour tout » was answered in an earlier attempt of the same task. */
+  acceptAll?: boolean;
 }
 
 // Improvement tasks run in a scratch copy linked to the project's real node_modules and git repository.
@@ -106,7 +113,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
   let stopped = false;
   let seq = 0;
   /** After « oui pour tout »: the rest of this task runs in "auto" (never for an improvement of the Sage's code). */
-  let acceptAll = false;
+  let acceptAll = o.acceptAll === true && !o.restricted;
 
   const ask = async (kind: "action" | "continue", tool: string, detail: string, reason: string, auto = false) => {
     const id = `c${++seq}`;
@@ -127,7 +134,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const classify = o.classify ?? ((c: string, p?: string) => classifyMode(c, run, o.settings.model, abort, p));
-      const mode = await classify(o.command, o.resume?.previous);
+      const mode = o.mode ?? await classify(o.command, o.resume?.previous);
       if (stopped) return finish({ type: "stopped" });
       emit({ type: "mode", mode });
 
@@ -205,16 +212,16 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       }
 
       if (stopped) return finish({ type: "stopped" });
-      if (!result) return finish({ type: "failed", reason: "La session s'est terminée sans résultat." });
+      if (!result) return finish({ type: "failed", reason: "La session s'est terminée sans résultat.", retryable: false });
       if (result.subtype !== "success" || result.is_error) {
-        return finish({ type: "failed", reason: FAILURES[result.subtype] ?? "Échec de la tâche." });
+        return finish({ type: "failed", reason: FAILURES[result.subtype] ?? "Échec de la tâche.", retryable: RETRYABLE.has(result.subtype) });
       }
       const summary = parseSummary(result.structured_output) ??
         { status: "success", jp: FALLBACK_JP, fr: result.result.slice(0, 300) || "Tâche terminée.", chips: [] };
       return finish({ type: "done", mode, summary, estimatedCostUsd: result.total_cost_usd });
     } catch (err) {
       if (stopped) return finish({ type: "stopped" });
-      return finish({ type: "failed", reason: `Erreur : ${err instanceof Error ? err.message : String(err)}` });
+      return finish({ type: "failed", reason: `Erreur : ${err instanceof Error ? err.message : String(err)}`, retryable: false });
     } finally {
       finished = true;
       clearTimeout(timer);

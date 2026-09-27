@@ -29,7 +29,7 @@ export type BrainEvent =
   | { type: "confirm"; id: string; kind: "action" | "continue"; tool: string; detail: string; reason: string; auto?: boolean }
   | { type: "confirmed"; id: string; ok: boolean }
   | { type: "done"; mode: Mode; summary: Summary; estimatedCostUsd: number }
-  | { type: "failed"; reason: string }
+  | { type: "failed"; reason: string; /** another attempt could succeed (spec réessai §2) */ retryable?: boolean }
   | { type: "stopped" };
 
 export type TaskOutcome = Extract<BrainEvent, { type: "done" | "failed" | "stopped" }>;

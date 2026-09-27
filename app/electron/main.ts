@@ -277,9 +277,9 @@ async function main(): Promise<void> {
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
-    run: (command, confirmer, onEvent, preferences, context, memory, workdir) =>
+    run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) =>
       runTask({ command, settings: { ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, confirmer, onEvent,
-        preferences, resume: context, memory, restricted: workdir !== undefined }),
+        preferences, resume: context, memory, restricted: workdir !== undefined, mode: extra?.mode, acceptAll: extra?.acceptAll }),
   };
 
   let escapeOn = false;
