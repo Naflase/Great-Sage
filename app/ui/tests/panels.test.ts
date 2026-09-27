@@ -23,7 +23,7 @@ describe("retry panels", () => {
     render(document, { ...base, retry: { stage: "retrying", attempt: 2, max: 3 } });
     expect(retry().dataset.stage).toBe("retrying");
     expect(retry().querySelector(".attempt .kl")!.textContent).toBe("再度");
-    expect(document.getElementById("retry-count")!.textContent).toBe("2/3");
+    expect(document.querySelector("#retry .retry-count")!.textContent).toBe("2/3");
   });
 
   it("is hidden without a retry, and still when animations are reduced", () => {
@@ -59,11 +59,11 @@ describe("retry panels", () => {
 
   it("I-3: the panels fade in, the blue → red and red → blue swaps happen behind the dark shutter, reduced motion fades", () => {
     const section = css.slice(css.indexOf("/* ---- retry panels ---- */"), css.indexOf("/* ---- end retry panels ---- */"));
-    expect(section).toMatch(/#retry\[data-stage="failed"\]\s*\{[^}]*retry-fadein/);
-    expect(section).toMatch(/#retry\[data-stage="failed"\] \.shut\s*\{[^}]*retry-shutter/);
-    expect(section).toMatch(/#retry\[data-stage="retrying"\] \.attempt\s*\{[^}]*retry-show/);
-    expect(section).not.toMatch(/#retry\[data-still="on"\]\[data-stage="retrying"\]\s*\{\s*display:\s*none/);
-    expect(section).toMatch(/#retry\[data-still="on"\]\s*\{[^}]*retry-fadein/);
+    expect(section).toMatch(/\.panels\[data-stage="failed"\]\s*\{[^}]*retry-fadein/);
+    expect(section).toMatch(/\.panels\[data-stage="failed"\] \.shut\s*\{[^}]*retry-shutter/);
+    expect(section).toMatch(/\.panels\[data-stage="retrying"\] \.attempt\s*\{[^}]*retry-show/);
+    expect(section).not.toMatch(/\.panels\[data-still="on"\]\[data-stage="retrying"\]\s*\{\s*display:\s*none/);
+    expect(section).toMatch(/\.panels\[data-still="on"\]\s*\{[^}]*retry-fadein/);
   });
 
   it("M-3 → I: once faded out, the panel is hidden so its slow spins stop drawing", () => {

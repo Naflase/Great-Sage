@@ -66,7 +66,6 @@ button { pointer-events: auto; }
 #sage[data-phase="annonce"][data-outcome="none"] #stage { opacity: 0; }
 /* with the canvas scene, the old crystal, nebula and evolution rings give way to it (kept as the fallback) */
 #sage[data-scene="on"] #big, #sage[data-scene="on"] #stage .nebula,
-#sage[data-scene="on"] #evolution .gold-ring, #sage[data-scene="on"] #evolution .diamond { display: none; }
 
 /* ---- form B: the Sage's stage (thinking, announcement) ---- */
 #stage { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }
@@ -178,7 +177,7 @@ button { pointer-events: auto; }
 #sage[data-phase="annonce"][data-celebration="croissance"] #stage { opacity: 1; }
 #sage[data-phase="annonce"][data-celebration="skill"] #mini, #sage[data-phase="annonce"][data-celebration="evolution"] #mini,
 #sage[data-phase="annonce"][data-celebration="croissance"] #mini { opacity: 0; }
-#emblem, #evolution, #growth { display: none; }
+#emblem, #growth { display: none; }
 #sage[data-celebration="skill"] #emblem { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center; }
 #emblem .disc { width: 340px; height: 340px; border-radius: 50%; background: #000; border: 4px solid #e2ffff;
   box-shadow: 0 0 0 16px rgba(0,0,0,.6), 0 0 90px #4ff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
@@ -187,15 +186,6 @@ button { pointer-events: auto; }
 #emblem-fr { font: 700 24px Georgia, serif; letter-spacing: 4px; color: #cffaff; text-transform: uppercase; }
 #sage[data-celebration="skill"] #big, #sage[data-celebration="croissance"] #big { opacity: .25; }
 
-#sage[data-celebration="evolution"] #evolution { display: block; position: absolute; inset: 0;
-  background: radial-gradient(circle, rgba(255,246,216,.95) 0%, rgba(255,204,90,.7) 12%, rgba(179,90,0,.5) 36%, rgba(26,8,0,.9) 72%); }
-#evolution .gold-ring { position: absolute; left: 50%; top: 50%; border-radius: 50%; }
-#evolution .g1 { width: 620px; height: 620px; margin: -310px; border: 26px dotted rgba(255,190,80,.85); animation: spin 18s linear infinite; }
-#evolution .g2 { width: 480px; height: 480px; margin: -240px; border: 3px solid rgba(255,235,180,.9); outline: 2px dashed rgba(255,200,110,.8); outline-offset: 18px; animation: spin 12s linear infinite reverse; }
-#evolution .diamond { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px; transform: rotate(45deg);
-  border: 5px solid #fff3c4; box-shadow: 0 0 60px #ffd36b, inset 0 0 40px rgba(255,220,140,.6); }
-#evolution .title { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; font-size: 72px; font-weight: 900;
-  letter-spacing: 10px; text-shadow: 0 0 30px #a55200, 0 0 4px #000; }
 
 #sage[data-celebration="croissance"] #growth { display: block; position: absolute; left: 50%; top: 8%; width: 760px; margin-left: -380px;
   max-height: 76vh; overflow: hidden; padding: 28px 34px; border-radius: 16px; background: rgba(6,14,30,.9); border: 1px solid rgba(127,240,230,.7);
@@ -243,41 +233,42 @@ button { pointer-events: auto; }
 #sage[data-result="failure"] #sub-fr { color: #ffc2c8; }
 
 /* ---- retry panels ---- */
-#retry { position: absolute; inset: 0; z-index: 30; pointer-events: none; display: none; overflow: hidden;
+#retry { z-index: 30; }
+.panels { position: absolute; inset: 0; z-index: 30; pointer-events: none; display: none; overflow: hidden;
   font-family: "Hiragino Mincho ProN", Georgia, serif; color: #fff; }
-#retry[data-stage="failed"], #retry[data-stage="retrying"] { display: block; }
-#retry > div, #retry .shake { position: absolute; inset: 0; }
-#retry .c { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
-#retry .cap { position: absolute; left: 50%; top: 5%; translate: -50% 0; font: italic clamp(15px, 1.6vw, 26px) Georgia, serif; white-space: nowrap; text-shadow: 0 0 6px #000; }
-#retry .kj { position: absolute; top: 50%; translate: 0 -50%; font-size: min(10vw, 18vh); font-weight: 800; }
-#retry .kl { left: 7%; } #retry .kr { right: 7%; }
-#retry .mid { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 700 clamp(18px, 2.2vw, 36px) Georgia, serif; text-align: center; line-height: 1.15; }
-#retry .attempt { background: radial-gradient(circle at 50% 50%, #17425a 0%, #07142a 62%); opacity: 0; }
-#retry .attempt .rays { width: 140%; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(rgba(234,255,251,.4) 0 .5deg, transparent .5deg 9deg);
+.panels[data-stage="failed"], .panels[data-stage="retrying"] { display: block; }
+.panels > div, .panels .shake { position: absolute; inset: 0; }
+.panels .c { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+.panels .cap { position: absolute; left: 50%; top: 5%; translate: -50% 0; font: italic clamp(15px, 1.6vw, 26px) Georgia, serif; white-space: nowrap; text-shadow: 0 0 6px #000; }
+.panels .kj { position: absolute; top: 50%; translate: 0 -50%; font-size: min(10vw, 18vh); font-weight: 800; }
+.panels .kl { left: 7%; } .panels .kr { right: 7%; }
+.panels .mid { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 700 clamp(18px, 2.2vw, 36px) Georgia, serif; text-align: center; line-height: 1.15; }
+.panels .attempt { background: radial-gradient(circle at 50% 50%, #17425a 0%, #07142a 62%); opacity: 0; }
+.panels .attempt .rays { width: 140%; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(rgba(234,255,251,.4) 0 .5deg, transparent .5deg 9deg);
   -webkit-mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%); mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%);
   animation: retry-spin 60s linear infinite; }
-#retry .attempt .core { width: 15%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #f4fffd 0 28%, #7ff0e4 55%, transparent 72%);
+.panels .attempt .core { width: 15%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #f4fffd 0 28%, #7ff0e4 55%, transparent 72%);
   filter: drop-shadow(0 0 22px #5ff5e6); }
-#retry .attempt .ring { border-radius: 50%; border: 2px solid rgba(234,255,251,.7); }
-#retry .attempt .r1 { width: 30%; aspect-ratio: 1; border-style: dashed; animation: retry-spin 14s linear infinite; }
-#retry .attempt .r2 { width: 42%; aspect-ratio: 1; border-width: 1px; border-color: #6aa8ff; animation: retry-spin 20s linear infinite reverse; }
-#retry .attempt .kj { color: #e8fbff; text-shadow: 0 0 14px rgba(95,245,230,.7); }
-#retry .attempt .mid { color: #0b1b2b; background: rgba(234,255,251,.85); padding: 8px 14px; border-radius: 4px; }
-#retry .failed { background: radial-gradient(circle, #5a1d2a 0%, #2d0b14 45%, #12040a 85%); opacity: 0; }
-#retry .failed .big { position: absolute; left: 50%; translate: -50% 0; font: 900 min(14vw, 24vh) Impact, "Arial Black", sans-serif; letter-spacing: 6px;
+.panels .attempt .ring { border-radius: 50%; border: 2px solid rgba(234,255,251,.7); }
+.panels .attempt .r1 { width: 30%; aspect-ratio: 1; border-style: dashed; animation: retry-spin 14s linear infinite; }
+.panels .attempt .r2 { width: 42%; aspect-ratio: 1; border-width: 1px; border-color: #6aa8ff; animation: retry-spin 20s linear infinite reverse; }
+.panels .attempt .kj { color: #e8fbff; text-shadow: 0 0 14px rgba(95,245,230,.7); }
+.panels .attempt .mid { color: #0b1b2b; background: rgba(234,255,251,.85); padding: 8px 14px; border-radius: 4px; }
+.panels .failed { background: radial-gradient(circle, #5a1d2a 0%, #2d0b14 45%, #12040a 85%); opacity: 0; }
+.panels .failed .big { position: absolute; left: 50%; translate: -50% 0; font: 900 min(14vw, 24vh) Impact, "Arial Black", sans-serif; letter-spacing: 6px;
   color: rgba(200,90,110,.32); -webkit-text-stroke: 2px rgba(255,200,210,.6); white-space: nowrap; }
-#retry .failed .top { top: -16px; } #retry .failed .bot { bottom: -16px; transform: scaleY(-1); }
-#retry .failed .kj { font-size: min(12vw, 22vh); color: #f1c9d0; text-shadow: 0 0 12px rgba(200,80,100,.6); }
-#retry .failed .mid { font-size: clamp(22px, 2.6vw, 42px); color: #f6dde2; }
-#retry .wave, #retry .waveR { aspect-ratio: 1; border-radius: 50%; opacity: 0; }
-#retry .wave { width: 8%; border: 6px solid rgba(234,255,251,.8); }
-#retry .waveR { width: 2%; border: 14px solid rgba(240,160,180,.75); }
-#retry .speed { width: 160%; aspect-ratio: 1; border-radius: 50%; opacity: 0;
+.panels .failed .top { top: -16px; } .panels .failed .bot { bottom: -16px; transform: scaleY(-1); }
+.panels .failed .kj { font-size: min(12vw, 22vh); color: #f1c9d0; text-shadow: 0 0 12px rgba(200,80,100,.6); }
+.panels .failed .mid { font-size: clamp(22px, 2.6vw, 42px); color: #f6dde2; }
+.panels .wave, .panels .waveR { aspect-ratio: 1; border-radius: 50%; opacity: 0; }
+.panels .wave { width: 8%; border: 6px solid rgba(234,255,251,.8); }
+.panels .waveR { width: 2%; border: 14px solid rgba(240,160,180,.75); }
+.panels .speed { width: 160%; aspect-ratio: 1; border-radius: 50%; opacity: 0;
   background: repeating-conic-gradient(rgba(234,255,251,.55) 0 .35deg, transparent .35deg 4deg);
   -webkit-mask: radial-gradient(circle, transparent 22%, #000 30%, transparent 62%); mask: radial-gradient(circle, transparent 22%, #000 30%, transparent 62%); }
-#retry .failed .speed { background: repeating-conic-gradient(rgba(240,170,185,.45) 0 .35deg, transparent .35deg 4deg); }
-#retry .shut { position: absolute; left: 0; right: 0; height: 50%; background: #03060c; scale: 1 0; z-index: 5; }
-#retry .shut.t { top: 0; transform-origin: 50% 0; } #retry .shut.b { bottom: 0; transform-origin: 50% 100%; }
+.panels .failed .speed { background: repeating-conic-gradient(rgba(240,170,185,.45) 0 .35deg, transparent .35deg 4deg); }
+.panels .shut { position: absolute; left: 0; right: 0; height: 50%; background: #03060c; scale: 1 0; z-index: 5; }
+.panels .shut.t { top: 0; transform-origin: 50% 0; } .panels .shut.b { bottom: 0; transform-origin: 50% 100%; }
 
 @keyframes retry-spin { to { rotate: 360deg; } }
 @keyframes retry-shake { 0% { translate: 0 0; } 12% { translate: calc(var(--s) * -1px) calc(var(--s) * .6px); } 26% { translate: calc(var(--s) * .9px) calc(var(--s) * -.7px); }
@@ -303,45 +294,155 @@ button { pointer-events: auto; }
 @keyframes retry-fadein { from { opacity: 0; } to { opacity: 1; } }
 
 /* Failed (E4 → E1): the attempt collapses and goes out, a beat of stillness, then the heavy slam — no crack */
-#retry[data-stage="failed"] { animation: retry-fadein .3s ease-out both; }
-#retry[data-stage="failed"] .shut { animation: retry-shutter .24s ease-in-out .33s; }
-#retry[data-stage="failed"] .attempt { opacity: 1; animation: retry-hideAt .01s linear .43s forwards; }
-#retry[data-stage="failed"] .attempt .ring, #retry[data-stage="failed"] .attempt .rays { animation: retry-implode .36s cubic-bezier(.6,0,.9,.5) forwards; }
-#retry[data-stage="failed"] .attempt .core { animation: retry-coreDie .36s cubic-bezier(.6,0,.9,.5) forwards; }
-#retry[data-stage="failed"] .attempt .kj, #retry[data-stage="failed"] .attempt .mid { transition: scale .3s, opacity .3s; scale: .2; opacity: 0; }
-#retry[data-stage="failed"] .failed { animation: retry-show .01s linear .43s forwards; }
-#retry[data-stage="failed"] .failed .shake { --s: 24; animation: retry-shake .5s ease-out .52s, retry-shake .5s ease-out .84s; }
-#retry[data-stage="failed"] .failed .kl { animation: retry-pushL .34s cubic-bezier(.2,.9,.3,1.2) .43s both, retry-heavy .42s cubic-bezier(.2,.9,.3,1.2) .43s both, retry-split .5s ease-out .6s; }
-#retry[data-stage="failed"] .failed .kr { animation: retry-pushR .34s cubic-bezier(.2,.9,.3,1.2) .49s both, retry-heavy .42s cubic-bezier(.2,.9,.3,1.2) .49s both, retry-split .5s ease-out .66s; }
-#retry[data-stage="failed"] .failed .mid { animation: retry-heavy .4s cubic-bezier(.2,.9,.3,1.2) .55s both; }
-#retry[data-stage="failed"] .failed .top { animation: retry-dropT .4s cubic-bezier(.2,.9,.3,1.5) .51s both; }
-#retry[data-stage="failed"] .failed .bot { animation: retry-dropB .4s cubic-bezier(.2,.9,.3,1.5) .51s both; }
-#retry[data-stage="failed"] .failed .waveR { animation: retry-waveR .7s cubic-bezier(.1,.7,.3,1) .43s; }
-#retry[data-stage="failed"] .failed .speed { animation: retry-lines .55s ease-out .43s; }
+.panels[data-stage="failed"] { animation: retry-fadein .3s ease-out both; }
+.panels[data-stage="failed"] .shut { animation: retry-shutter .24s ease-in-out .33s; }
+.panels[data-stage="failed"] .attempt { opacity: 1; animation: retry-hideAt .01s linear .43s forwards; }
+.panels[data-stage="failed"] .attempt .ring, .panels[data-stage="failed"] .attempt .rays { animation: retry-implode .36s cubic-bezier(.6,0,.9,.5) forwards; }
+.panels[data-stage="failed"] .attempt .core { animation: retry-coreDie .36s cubic-bezier(.6,0,.9,.5) forwards; }
+.panels[data-stage="failed"] .attempt .kj, .panels[data-stage="failed"] .attempt .mid { transition: scale .3s, opacity .3s; scale: .2; opacity: 0; }
+.panels[data-stage="failed"] .failed { animation: retry-show .01s linear .43s forwards; }
+.panels[data-stage="failed"] .failed .shake { --s: 24; animation: retry-shake .5s ease-out .52s, retry-shake .5s ease-out .84s; }
+.panels[data-stage="failed"] .failed .kl { animation: retry-pushL .34s cubic-bezier(.2,.9,.3,1.2) .43s both, retry-heavy .42s cubic-bezier(.2,.9,.3,1.2) .43s both, retry-split .5s ease-out .6s; }
+.panels[data-stage="failed"] .failed .kr { animation: retry-pushR .34s cubic-bezier(.2,.9,.3,1.2) .49s both, retry-heavy .42s cubic-bezier(.2,.9,.3,1.2) .49s both, retry-split .5s ease-out .66s; }
+.panels[data-stage="failed"] .failed .mid { animation: retry-heavy .4s cubic-bezier(.2,.9,.3,1.2) .55s both; }
+.panels[data-stage="failed"] .failed .top { animation: retry-dropT .4s cubic-bezier(.2,.9,.3,1.5) .51s both; }
+.panels[data-stage="failed"] .failed .bot { animation: retry-dropB .4s cubic-bezier(.2,.9,.3,1.5) .51s both; }
+.panels[data-stage="failed"] .failed .waveR { animation: retry-waveR .7s cubic-bezier(.1,.7,.3,1) .43s; }
+.panels[data-stage="failed"] .failed .speed { animation: retry-lines .55s ease-out .43s; }
 
 /* Repeating attempt: a dark shutter, then the kanji slam, the ring whirls, then the panel leaves the work scene */
-#retry[data-stage="retrying"] { animation: retry-out .4s ease-in 1.5s forwards; }
-#retry[data-stage="retrying"] .failed { opacity: 1; animation: retry-hideAt .01s linear .12s forwards; }
-#retry[data-stage="retrying"] .shut { animation: retry-shutter .24s ease-in-out; }
-#retry[data-stage="retrying"] .attempt { animation: retry-show .01s linear .12s forwards; }
-#retry[data-stage="retrying"] .attempt .shake { --s: 20; animation: retry-shake .42s ease-out .16s; }
-#retry[data-stage="retrying"] .attempt .kl { animation: retry-slamL .32s cubic-bezier(.2,.9,.3,1.2) .1s both; }
-#retry[data-stage="retrying"] .attempt .kr { animation: retry-slamR .32s cubic-bezier(.2,.9,.3,1.2) .17s both; }
-#retry[data-stage="retrying"] .attempt .mid { animation: retry-heavy .3s cubic-bezier(.2,.9,.3,1.2) .24s both; }
-#retry[data-stage="retrying"] .attempt .wave { animation: retry-wave .7s cubic-bezier(.1,.7,.3,1) .2s; }
-#retry[data-stage="retrying"] .attempt .speed { animation: retry-lines .55s ease-out .1s; }
+.panels[data-stage="retrying"] { animation: retry-out .4s ease-in 1.5s forwards; }
+.panels[data-stage="retrying"] .failed { opacity: 1; animation: retry-hideAt .01s linear .12s forwards; }
+.panels[data-stage="retrying"] .shut { animation: retry-shutter .24s ease-in-out; }
+.panels[data-stage="retrying"] .attempt { animation: retry-show .01s linear .12s forwards; }
+.panels[data-stage="retrying"] .attempt .shake { --s: 20; animation: retry-shake .42s ease-out .16s; }
+.panels[data-stage="retrying"] .attempt .kl { animation: retry-slamL .32s cubic-bezier(.2,.9,.3,1.2) .1s both; }
+.panels[data-stage="retrying"] .attempt .kr { animation: retry-slamR .32s cubic-bezier(.2,.9,.3,1.2) .17s both; }
+.panels[data-stage="retrying"] .attempt .mid { animation: retry-heavy .3s cubic-bezier(.2,.9,.3,1.2) .24s both; }
+.panels[data-stage="retrying"] .attempt .wave { animation: retry-wave .7s cubic-bezier(.1,.7,.3,1) .2s; }
+.panels[data-stage="retrying"] .attempt .speed { animation: retry-lines .55s ease-out .1s; }
 
 /* Reduced motion: no movement at all; the panels only fade in and out */
-#retry[data-still="on"] *, #retry[data-still="on"] .shut { animation: none !important; transition: none !important; }
-#retry[data-still="on"] { animation: retry-fadein .4s ease-out both !important; }
-#retry[data-still="on"][data-stage="retrying"] { animation: retry-fadein .4s ease-out both, retry-out .4s ease-in 1.5s forwards !important; }
-#retry[data-still="on"][data-stage="failed"] .attempt, #retry[data-still="on"][data-stage="retrying"] .failed { display: none; }
-#retry[data-still="on"][data-stage="failed"] .failed, #retry[data-still="on"][data-stage="retrying"] .attempt { opacity: 1; }
+.panels[data-still="on"] *, .panels[data-still="on"] .shut { animation: none !important; transition: none !important; }
+.panels[data-still="on"] { animation: retry-fadein .4s ease-out both !important; }
+.panels[data-still="on"][data-stage="retrying"] { animation: retry-fadein .4s ease-out both, retry-out .4s ease-in 1.5s forwards !important; }
+.panels[data-still="on"][data-stage="failed"] .attempt, .panels[data-still="on"][data-stage="retrying"] .failed { display: none; }
+.panels[data-still="on"][data-stage="failed"] .failed, .panels[data-still="on"][data-stage="retrying"] .attempt { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  #retry * { animation: none !important; transition: none !important; }
-  #retry[data-stage="failed"] { animation: retry-fadein .4s ease-out both !important; }
-  #retry[data-stage="retrying"] { animation: retry-fadein .4s ease-out both, retry-out .4s ease-in 1.5s forwards !important; }
-  #retry[data-stage="failed"] .attempt, #retry[data-stage="retrying"] .failed { display: none; }
-  #retry[data-stage="failed"] .failed, #retry[data-stage="retrying"] .attempt { opacity: 1; }
+  .panels * { animation: none !important; transition: none !important; }
+  .panels[data-stage="failed"] { animation: retry-fadein .4s ease-out both !important; }
+  .panels[data-stage="retrying"] { animation: retry-fadein .4s ease-out both, retry-out .4s ease-in 1.5s forwards !important; }
+  .panels[data-stage="failed"] .attempt, .panels[data-stage="retrying"] .failed { display: none; }
+  .panels[data-stage="failed"] .failed, .panels[data-stage="retrying"] .attempt { opacity: 1; }
 }
 /* ---- end retry panels ---- */
+
+/* ---- evolution ---- */
+#evo { position: absolute; inset: 0; z-index: 35; display: none; overflow: hidden; pointer-events: none; background: #050a16;
+  font-family: "Hiragino Mincho ProN", Georgia, serif; color: #fff; --au: #ffc94a; --au2: #ffb45f; }
+#evo:not([data-step=""]) { display: block; animation: evo-in .6s ease-out both; }
+#evo .layer { position: absolute; inset: 0; opacity: 0; transition: opacity .6s ease-in-out; }
+#evo .layer * { position: absolute; box-sizing: border-box; }
+#evo .c { left: 50%; top: 50%; translate: -50% -50%; }
+#evo .cap { left: 50%; top: 5%; translate: -50% 0; font: italic clamp(15px, 1.6vw, 26px) Georgia, serif; white-space: nowrap; text-shadow: 0 0 6px #000; }
+#evo[data-step="notice"] .notice, #evo[data-step="world"] .world, #evo[data-step="ok"] .ok, #evo[data-step="prog"] .prog,
+#evo[data-step="attempt"] .evo-panels, #evo[data-step="failed"] .evo-panels,
+#evo[data-step="tiles"] .fxl, #evo[data-step="tiles2"] .fxl, #evo[data-step="veins"] .fxl,
+#evo[data-step="ring"] .ring, #evo[data-step="emb"] .emb { opacity: 1; }
+#evo .evo-panels, #evo .fxl { transition: opacity .12s linear; }
+#evo .evo-panels { display: block; }
+@keyframes evo-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes evo-spin { to { rotate: 360deg; } }
+@keyframes evo-breathe { 50% { opacity: .75; scale: 1.04; } }
+@keyframes evo-drift { to { background-position: 0 -400px; } }
+@keyframes evo-settle { from { scale: 1.25; opacity: 0; filter: blur(8px); } to { scale: 1; opacity: 1; filter: none; } }
+@keyframes evo-fill { to { width: 100%; } }
+@keyframes evo-emb { from { scale: .4; opacity: 0; } to { scale: 1; opacity: 1; } }
+#evo .stars { inset: 0; animation: evo-drift 40s linear infinite; background:
+    radial-gradient(1px 1px at 10% 20%, #fff, transparent), radial-gradient(1px 1px at 30% 70%, #cfe3ff, transparent),
+    radial-gradient(1.5px 1.5px at 55% 35%, #fff, transparent), radial-gradient(1px 1px at 75% 80%, #bcd, transparent),
+    radial-gradient(1px 1px at 88% 15%, #fff, transparent), radial-gradient(ellipse at 50% 100%, #1b3f7a 0%, #0a1a3a 35%, #040916 75%);
+  background-size: 220px 200px, 260px 240px, 300px 260px, 240px 220px, 280px 300px, 100% 100%; }
+#evo .column { left: 50%; bottom: 0; width: 18%; height: 100%; translate: -50% 0;
+  background: radial-gradient(ellipse at 50% 100%, rgba(140,200,255,.55) 0%, rgba(90,150,255,.18) 35%, transparent 70%); animation: evo-breathe 4s ease-in-out infinite; }
+#evo .notice .glow { width: 34%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(120,170,255,.35), transparent 70%); animation: evo-breathe 3s ease-in-out infinite; }
+#evo .notice .kj { font-size: min(14vw, 24vh); font-weight: 800; color: #eef6ff; text-shadow: 0 0 24px rgba(120,180,255,.8); }
+#evo[data-step="notice"] .notice .kj { animation: evo-settle 1.2s ease-out; }
+/* the 告 Notice card, same look as the end-of-task Notice (diamond, « Notice. » / « Notice ») */
+#evo .notice .diamond { width: min(30vw, 50vh); aspect-ratio: 1; rotate: 45deg; border: 3px solid #eaf4ff;
+  box-shadow: 0 0 22px rgba(120,180,255,.8), inset 0 0 22px rgba(120,180,255,.45); background: radial-gradient(circle, rgba(120,170,255,.2), rgba(4,9,22,.6)); }
+#evo .notice .bottom { left: 50%; bottom: 8%; translate: -50% 0; font: 700 clamp(26px, 3vw, 46px) Georgia, "Times New Roman", serif; color: #eef6ff;
+  text-shadow: 0 0 12px rgba(120,180,255,.8), 0 0 3px #000; white-space: nowrap; }
+#evo[data-step="notice"] .notice .diamond { animation: evo-emb .6s cubic-bezier(.2,.8,.3,1) both; }
+#evo .world .label { left: 50%; top: 9%; translate: -50% 0; font: clamp(12px, 1.2vw, 18px) Menlo, monospace; letter-spacing: 5px; color: #9cc3ff; }
+#evo .world .q { left: 50%; top: 32%; translate: -50% 0; text-align: center; white-space: nowrap; }
+#evo .world .q span { position: static; display: block; font-size: min(4.2vw, 7vh); font-weight: 800; color: #f2f7ff; text-shadow: 0 0 14px rgba(120,180,255,.7); line-height: 1.35; }
+#evo .world .btns { left: 50%; top: 66%; translate: -50% 0; display: flex; gap: 18px; pointer-events: auto; }
+#evo .world .btns button { position: static; font: 700 clamp(16px, 1.6vw, 24px) Menlo, monospace; padding: 10px 30px; border-radius: 8px; border: 1px solid #9cc3ff;
+  color: #e9f3ff; background: rgba(10,26,58,.7); cursor: pointer; }
+#evo .world .btns #evo-yes { background: #9cc3ff; color: #06101f; }
+#evo .ok .box { width: min(13vw, 22vh); aspect-ratio: 1; border: 2px solid #dbe9ff; background: rgba(6,16,31,.85); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#evo .ok .box b { position: static; font-size: min(8vw, 14vh); color: #fff; line-height: 1; }
+#evo .ok .box i { position: static; font: clamp(12px, 1.2vw, 18px) Georgia, serif; color: #dbe9ff; margin-top: 4px; font-style: normal; }
+#evo .prog .kj2 { left: 50%; top: 44%; translate: -50% -50%; text-align: center; white-space: nowrap; }
+#evo .prog .kj2 b { position: static; display: block; font-size: min(5vw, 9vh); font-weight: 800; color: #f2f7ff; text-shadow: 0 0 16px rgba(120,180,255,.8); line-height: 1.25; }
+#evo .prog .kj2 b.big { font-size: min(8vw, 13vh); }
+#evo .prog .bar { left: 30%; width: 40%; top: 72%; height: 3px; background: rgba(156,195,255,.25); overflow: hidden; }
+#evo .prog .bar i { left: 0; top: 0; height: 100%; width: 0; background: #9cc3ff; box-shadow: 0 0 8px #9cc3ff; }
+#evo[data-step="prog"] .prog .bar i { animation: evo-fill 2.6s ease-in-out forwards; }
+/* tiles (T1) and veins (F2) */
+#evo .fxl { background: #03060c; }
+#evo .fxl .cam, #evo .fxl .grid { position: absolute; inset: 0; transform-origin: 50% 50%; }
+#evo .fxl .tl { border: 1px solid #03060c; display: flex; align-items: center; justify-content: center; font: 800 min(1.6vw, 2.8vh) "Hiragino Mincho ProN", serif; transition: background .25s, color .25s; }
+#evo .fxl .tl.a { background: radial-gradient(circle, #f4fffd 0 7%, #7ff0e4 15%, #17425a 45%, #07142a 85%); color: #e8fbff; }
+#evo .fxl .tl.f { background: radial-gradient(circle, #6a2231 0%, #300b16 55%, #12040a 90%); color: #f1c9d0; }
+@keyframes evo-pop { 0% { scale: 1; } 35% { scale: .78; } 70% { scale: 1.1; } 100% { scale: 1; } }
+#evo .fxl .tl.pop { animation: evo-pop .28s cubic-bezier(.2,.9,.3,1.2); z-index: 2; }
+@keyframes evo-shake { 0% { translate: 0 0; } 15% { translate: calc(var(--s) * -1px) calc(var(--s) * .5px); } 30% { translate: calc(var(--s) * .8px) calc(var(--s) * -.6px); }
+  50% { translate: calc(var(--s) * -.5px) calc(var(--s) * .4px); } 70% { translate: calc(var(--s) * .3px) calc(var(--s) * -.2px); } 100% { translate: 0 0; } }
+#evo .shk { animation: evo-shake .38s ease-out; }
+@keyframes evo-stamp { 0% { scale: 3; opacity: 0; } 55% { scale: .92; opacity: 1; } 100% { scale: 1; opacity: 1; } }
+#evo .fxl .stamp { left: 50%; top: 50%; translate: -50% -50%; font-size: min(13vw, 22vh); font-weight: 900; color: #ffd9df; letter-spacing: 8px; white-space: nowrap;
+  text-shadow: 0 0 18px rgba(200,60,90,.9), 0 4px 0 #3a0a14; z-index: 10; animation: evo-stamp .34s cubic-bezier(.2,.9,.3,1.2) both; }
+@keyframes evo-bannerT { from { translate: 0 -110%; } to { translate: 0 0; } }
+@keyframes evo-bannerB { from { translate: 0 110%; } to { translate: 0 0; } }
+#evo .fxl .banner { left: 0; right: 0; height: 18%; display: flex; align-items: center; justify-content: center; font: 900 min(6vw, 10vh) Impact, "Arial Black", sans-serif;
+  letter-spacing: 14px; color: rgba(255,200,210,.85); background: rgba(40,6,14,.9); z-index: 9; }
+#evo .fxl .banner.t { top: 0; animation: evo-bannerT .3s cubic-bezier(.2,.9,.3,1.2) .26s both; }
+#evo .fxl .banner.b { bottom: 0; animation: evo-bannerB .3s cubic-bezier(.2,.9,.3,1.2) .26s both; }
+#evo .fxl .banner.b span { position: static; transform: scaleY(-1); display: block; }
+#evo .fxl svg { inset: 0; width: 100%; height: 100%; overflow: visible; }
+#evo .fxl .gold { stroke: #ffd36b; fill: none; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px #ffb04a) drop-shadow(0 0 10px #ff9a2e); }
+#evo .fxl .sunF { left: 50%; top: 50%; translate: -50% -50%; width: 190%; aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle, #fff3c9 0 3%, #ffd06a 10%, #e0851c 24%, #6b2c05 44%, transparent 62%); transition: scale 1.6s ease-in-out, opacity 1s; scale: .05; opacity: 0; }
+#evo .fxl .sunF.on { scale: 1; opacity: 1; }
+@keyframes evo-waveG { 0% { width: 4%; opacity: 1; border-width: 8px; } 100% { width: 150%; opacity: 0; border-width: 1px; } }
+#evo .fxl .waveG { left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: 1; border-radius: 50%; border: 8px solid #ffd36b; box-shadow: 0 0 20px #ffb04a; animation: evo-waveG .9s cubic-bezier(.1,.7,.3,1) forwards; }
+/* Successful · glyph ring */
+#evo .ring { background: radial-gradient(circle, #ffd98a 0 4%, #c9690c 22%, #3d1504 60%, #0e0502 90%); }
+#evo .ring .gr { width: min(46vw, 80vh); aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--au); box-shadow: 0 0 16px var(--au2), inset 0 0 16px var(--au2); animation: evo-spin 24s linear infinite; }
+#evo .ring .gr2 { width: min(58vw, 100vh); border-width: 1px; border-style: dashed; animation-duration: 30s; animation-direction: reverse; }
+#evo .ring .glyphs b { left: 50%; top: -10px; translate: -50% 0; transform-origin: 50% calc(min(23vw, 40vh) + 10px); font: 700 min(1.6vw, 2.8vh) "Hiragino Mincho ProN", serif; color: #fff1c4; text-shadow: 0 0 6px var(--au); }
+#evo .ring .core { width: min(10vw, 17vh); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff6dc 0 35%, var(--au) 60%, transparent 72%); filter: drop-shadow(0 0 20px var(--au)); }
+#evo .ring .cap { color: #fff4d0; }
+/* 智慧之王 · emblem */
+#evo .emb { background: radial-gradient(circle, #ffe9b0 0 4%, #d07a14 20%, #4a1a04 58%, #0e0502 90%); }
+#evo .emb .rays { width: 150vmax; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(rgba(255,225,150,.4) 0 .5deg, transparent .5deg 8deg);
+  -webkit-mask: radial-gradient(circle, transparent 12%, #000 15%, transparent 60%); mask: radial-gradient(circle, transparent 12%, #000 15%, transparent 60%); animation: evo-spin 60s linear infinite; }
+#evo .emb .dm { width: min(20vw, 34vh); aspect-ratio: 1; rotate: 45deg; border: 3px solid #fff1c4; box-shadow: 0 0 24px var(--au), inset 0 0 20px var(--au2); background: rgba(255,201,74,.16); }
+#evo .emb .dm2 { width: min(13vw, 22vh); border-width: 1px; background: none; }
+#evo .emb .dm3 { width: min(28vw, 48vh); border: 1px dashed rgba(255,241,196,.5); border-radius: 50%; background: none; box-shadow: none; animation: evo-spin 30s linear infinite; }
+#evo .emb .gem { width: min(5vw, 8vh); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 0 40%, var(--au) 70%, transparent); filter: drop-shadow(0 0 12px #fff3c9); }
+#evo .emb .title { left: 50%; bottom: 14%; translate: -50% 0; font: 900 min(7vw, 12vh) "Hiragino Mincho ProN", serif; letter-spacing: 10px; color: #fff4d0; text-shadow: 0 0 16px var(--au), 0 0 4px #000; white-space: nowrap; }
+#evo .emb .sub { left: 50%; bottom: 9%; translate: -50% 0; font: clamp(11px, 1.1vw, 16px) Menlo, monospace; letter-spacing: 6px; color: #ffe6a8; white-space: nowrap; }
+#evo[data-step="emb"] .emb .title { animation: evo-settle 1.4s ease-out; }
+#evo[data-step="emb"] .emb .dm:not(.dm3) { animation: evo-emb 1.4s ease-out; }
+/* the panels inside the evolution use the retry panel rules (.panels) */
+#evo[data-still="on"] *, #evo[data-still="on"] { animation: none !important; }
+#evo[data-still="on"] .layer { transition: opacity .6s ease-in-out !important; }
+#evo[data-still="on"] .fxl .sunF { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  #evo *, #evo { animation: none !important; }
+  #evo .layer { transition: opacity .6s ease-in-out !important; }
+}
+/* ---- end evolution ---- */

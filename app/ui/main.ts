@@ -70,3 +70,12 @@ const answer = (ok: boolean, all = false) => () => {
 document.getElementById("yes")!.addEventListener("click", answer(true));
 document.getElementById("no")!.addEventListener("click", answer(false));
 document.getElementById("all")!.addEventListener("click", answer(true, true));
+// the evolution offer has its own Oui / Non (spec 4b §4.1)
+const evoBox = document.getElementById("evo")!;
+evoBox.addEventListener("click", (ev) => {
+  const id = (ev.target as HTMLElement).id;
+  if (id === "evo-yes") answer(true)();
+  if (id === "evo-no") answer(false)();
+});
+evoBox.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.(".btns")) setInteractive(confirmId !== null); });
+evoBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.(".btns")) setInteractive(false); });

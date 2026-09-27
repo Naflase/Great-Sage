@@ -20,7 +20,7 @@ describe.skipIf(!process.env.RUN_E2E)("automatic retry (fake mode)", () => {
     await page.waitForTimeout(700);
     await page.screenshot({ path: join(OUT, "retry-1-failed.png") });
     await page.waitForSelector('#retry[data-stage="retrying"]', { timeout: 15_000 });
-    expect(await page.textContent("#retry-count")).toBe("2/3");
+    expect(await page.textContent("#retry .retry-count")).toBe("2/3");
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(OUT, "retry-2-repeating.png") });
     await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
