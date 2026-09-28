@@ -1,10 +1,95 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { EMPTY_GROWTH, type GrowthData } from "./growth.js";
+import { looksSecret } from "./learning.js";
+import { COUNTER_KEYS, type Counters, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type SignatureType,
+  type Tranche, isCheckTool } from "./skillTypes.js";
 
 // Same rule as settings.json shortcuts: only an https site or an app name.
 const SAFE_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const strings = (v: unknown): string[] => list<unknown>(v).filter((x): x is string => typeof x === "string");
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null);
+const whole = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
+/** A stored text is kept only if it is a short string without anything that looks like a secret. */
+const text = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() !== "" && v.length <= max && !looksSecret(v) ? v : undefined;
+const RANGS = new Set(["courante", "extraordinaire", "unique", "resistance"]);
+const TYPES = new Set(["action", "zone", "moment", "resistance"]);
+const EFFETS = new Set(["raccourci", "memoire", "conseil", "rappel"]);
+const TRANCHES = new Set(["nuit", "matin", "apresmidi", "soir"]);
+
+function counters(v: unknown): Counters {
+  const r = obj(v) ?? {};
+  const c = { ...EMPTY_COUNTERS };
+  for (const k of COUNTER_KEYS) c[k] = whole(r[k]) ?? 0;
+  return c;
+}
+
+function serie(v: unknown): GrowthData["serie"] {
+  const r = obj(v);
+  return r ? { dernier: typeof r.dernier === "string" ? r.dernier : null, jours: whole(r.jours) ?? 0, max: whole(r.max) ?? 0 }
+    : { dernier: null, jours: 0, max: 0 };
+}
+
+function competences(v: unknown): GrowthData["competences"] {
+  return list<unknown>(v).flatMap((x) => {
+    const r = obj(x);
+    if (!r || typeof r.id !== "string" || typeof r.date !== "string") return [];
+    return [{ id: r.id, date: r.date, ...(typeof r.remplacee === "string" ? { remplacee: r.remplacee } : {}) }];
+  });
+}
+
+function historique(v: unknown): GrowthData["historique"] {
+  return list<unknown>(v).flatMap((x) => {
+    const r = obj(x);
+    if (!r || typeof r.date !== "string" || (r.type !== "evolution" && r.type !== "fusion") || typeof r.vers !== "string") return [];
+    return [{ date: r.date, type: r.type, de: strings(r.de), vers: r.vers }];
+  });
+}
+
+const tranche = (v: unknown) => (TRANCHES.has(String(v)) ? { tranche: v as Tranche } : {});
+const weekend = (v: unknown) => (typeof v === "boolean" ? { weekend: v } : {});
+
+function emergent(v: unknown): EmergentSkill | null {
+  const r = obj(v);
+  if (!r) return null;
+  const kanji = text(r.kanji, 12), nom = text(r.nom, 40), signatures = strings(r.signatures);
+  if (typeof r.id !== "string" || !/^em:\d+$/.test(r.id) || !kanji || !nom || !RANGS.has(String(r.rang)) || !TYPES.has(String(r.type))
+    || typeof r.projet !== "string" || typeof r.date !== "string" || !signatures.length) return null;
+  const phrase = text(r.phrase, 60), commande = text(r.commande, 200), memoire = text(r.memoire, 600), conseil = text(r.conseil, 200);
+  const motsCles = strings(r.motsCles), sources = strings(r.sources);
+  const outil = isCheckTool(r.outil) ? r.outil : undefined; // a reminder only ever names a check of the closed list
+  // an effect whose data was dropped (a secret, a broken file, a check outside the list) is dropped too
+  const effets = strings(r.effets).filter((x): x is EmergentEffect => EFFETS.has(x))
+    .filter((x) => (x === "raccourci" ? Boolean(phrase && commande) : x === "memoire" ? Boolean(memoire) : x === "rappel" ? Boolean(outil)
+      : Boolean(conseil)));
+  return {
+    id: r.id, rang: r.rang as EmergentSkill["rang"], kanji, nom, description: text(r.description, 160) ?? "", type: r.type as SignatureType,
+    effets, signatures, projet: r.projet, date: r.date, fois: whole(r.fois) ?? 0, usages: strings(r.usages),
+    ...(sources.length ? { sources } : {}), ...(typeof r.remplacee === "string" ? { remplacee: r.remplacee } : {}),
+    ...(phrase ? { phrase } : {}), ...(commande ? { commande } : {}), ...(memoire ? { memoire } : {}),
+    ...(motsCles.length ? { motsCles } : {}), ...(conseil ? { conseil } : {}), ...(outil ? { outil } : {}), ...tranche(r.tranche),
+    ...weekend(r.weekend),
+  };
+}
+
+function signatures(v: unknown): Record<string, SignatureData> {
+  const entries: Array<[string, SignatureData]> = [];
+  for (const [key, x] of Object.entries(obj(v) ?? {})) {
+    const r = obj(x);
+    if (!r || !TYPES.has(String(r.type)) || typeof r.projet !== "string" || typeof r.libelle !== "string" || looksSecret(r.libelle)) continue;
+    const dates = strings(r.dates);
+    if (!dates.length) continue;
+    const clean = (k: string) => strings(r[k]).filter((s) => !looksSecret(s));
+    const commande = text(r.commande, 200), outil = isCheckTool(r.outil) ? r.outil : undefined;
+    const fichiers = clean("fichiers"), commandes = clean("commandes"), motsCles = clean("motsCles");
+    entries.push([key, { type: r.type as SignatureType, projet: r.projet, dates, libelle: r.libelle,
+      ...(commande ? { commande } : {}), ...(fichiers.length ? { fichiers } : {}), ...(commandes.length ? { commandes } : {}),
+      ...(motsCles.length ? { motsCles } : {}), ...tranche(r.tranche), ...weekend(r.weekend), ...(outil ? { outil } : {}) }]);
+  }
+  return Object.fromEntries(entries); // own properties only: a « __proto__ » key cannot change the prototype
+}
 
 function coerce(raw: unknown): GrowthData | null {
   if (!raw || typeof raw !== "object") return null;
@@ -14,11 +99,15 @@ function coerce(raw: unknown): GrowthData | null {
     ? Object.fromEntries(Object.entries(r.raccourcis).filter((e): e is [string, string] => typeof e[1] === "string" && SAFE_TARGET.test(e[1])))
     : {};
   return {
-    ...EMPTY_GROWTH, points: r.points, journal: list(r.journal),
-    compteurs: { ...EMPTY_GROWTH.compteurs, ...(r.compteurs && typeof r.compteurs === "object" ? r.compteurs : {}) },
-    fichiers: list(r.fichiers), competences: list(r.competences), preferences: list(r.preferences), raccourcis,
+    ...EMPTY_GROWTH, points: r.points, journal: list(r.journal), compteurs: counters(r.compteurs),
+    fichiers: list(r.fichiers), competences: competences(r.competences), preferences: list(r.preferences), raccourcis,
     evolution: typeof r.evolution === "string" ? r.evolution : null,
     evolutionReportee: typeof r.evolutionReportee === "string" && !Number.isNaN(Date.parse(r.evolutionReportee)) ? r.evolutionReportee : null,
+    projets: strings(r.projets), serie: serie(r.serie), historique: historique(r.historique),
+    emergentes: list<unknown>(r.emergentes).map(emergent).filter((e): e is EmergentSkill => e !== null),
+    signatures: signatures(r.signatures),
+    derniereEmergente: typeof r.derniereEmergente === "string" ? r.derniereEmergente : null,
+    dernierConseil: typeof r.dernierConseil === "string" ? r.dernierConseil : null,
   };
 }
 

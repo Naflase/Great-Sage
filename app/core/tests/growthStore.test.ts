@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EMPTY_GROWTH } from "../growth.js";
+import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
 import { loadGrowth, saveGrowth } from "../growthStore.js";
+import { EMPTY_COUNTERS, type EmergentSkill } from "../skillTypes.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "growth-"));
 
@@ -57,5 +58,74 @@ describe("growth store", () => {
     expect(loadGrowth(f).data.evolutionReportee).toBe("2026-09-27T10:00:00.000Z");
     writeFileSync(f, JSON.stringify({ ...EMPTY_GROWTH, evolutionReportee: 3 }));
     expect(loadGrowth(f).data.evolutionReportee).toBeNull();
+  });
+});
+
+const EMERGENT = {
+  id: "em:1", rang: "courante", kanji: "開拓", nom: "Éclaireur", description: "Relance ton analyse.", type: "action",
+  effets: ["raccourci"], signatures: ["action:/p:analyse projet"], projet: "/p", date: "2026-09-28T10:00:00.000Z", fois: 2,
+  usages: ["2026-09-28T10:00:00.000Z"], phrase: "nouvelle route", commande: "analyse ce projet", motsCles: ["analyse", "projet"],
+} as EmergentSkill;
+
+describe("growth store — compétences (projet 5)", () => {
+  it("an older file keeps its six skills and gets the new fields", () => {
+    const p = join(dir(), "croissance.json");
+    const six = ["analyste", "executant", "prudence", "memoire", "explorateur", "maitrise"].map((id) => ({ id, date: "2026-09-20T10:00:00.000Z" }));
+    writeFileSync(p, JSON.stringify({ version: 1, points: 900, compteurs: { analyses: 12, executions: 3, confirmations: 10, taches: 15 },
+      competences: six, fichiers: [], preferences: [], raccourcis: {}, evolution: null }));
+    const r = loadGrowth(p);
+    expect(r.warning).toBeNull();
+    expect(r.data.competences).toEqual(six);
+    expect(r.data.compteurs).toEqual({ ...EMPTY_COUNTERS, analyses: 12, executions: 3, confirmations: 10, taches: 15 });
+    expect(r.data).toMatchObject({ projets: [], serie: { dernier: null, jours: 0, max: 0 }, historique: [], emergentes: [], signatures: {},
+      derniereEmergente: null, dernierConseil: null });
+  });
+
+  it("ignores counters that are not numbers", () => {
+    const p = join(dir(), "croissance.json");
+    writeFileSync(p, JSON.stringify({ version: 1, points: 0, compteurs: { analyses: "beaucoup", heure: -2, menu: 3, inconnu: 9 } }));
+    expect(loadGrowth(p).data.compteurs).toEqual({ ...EMPTY_COUNTERS, menu: 3 });
+  });
+
+  it("keeps valid emergent skills, drops broken ones, and never keeps a secret", () => {
+    const p = join(dir(), "croissance.json");
+    writeFileSync(p, JSON.stringify({ version: 1, points: 0, emergentes: [EMERGENT, { id: "em:2", rang: "courante" },
+      { ...EMERGENT, id: "em:3", commande: "le mot de passe est hunter2" }, { ...EMERGENT, id: "em:4", rang: "ultime" }] }));
+    const e = loadGrowth(p).data.emergentes;
+    expect(e.map((x) => x.id)).toEqual(["em:1", "em:3"]);
+    expect(e[0]).toEqual(EMERGENT);
+    expect(e[1].commande).toBeUndefined();
+    expect(e[1].effets).toEqual([]); // no request to relaunch: no shortcut
+  });
+
+  it("reads back a full progression", () => {
+    const p = join(dir(), "croissance.json");
+    const data: GrowthData = { ...EMPTY_GROWTH, emergentes: [EMERGENT],
+      signatures: { "zone:/p:src:.ts": { type: "zone", projet: "/p", dates: ["2026-09-28T10:00:00.000Z"], libelle: "src/ (*.ts)", fichiers: ["src/a.ts"], motsCles: ["src", "ts"] } },
+      historique: [{ date: "2026-09-28T10:00:00.000Z", type: "evolution", de: ["analyste"], vers: "analyse-rapide" }],
+      competences: [{ id: "analyste", date: "2026-09-20T10:00:00.000Z", remplacee: "analyse-rapide" }, { id: "analyse-rapide", date: "2026-09-28T10:00:00.000Z" }],
+      serie: { dernier: "2026-09-28", jours: 2, max: 5 }, projets: ["/p"], derniereEmergente: "2026-09-28", dernierConseil: null };
+    saveGrowth(p, data);
+    expect(loadGrowth(p).data).toEqual(data);
+  });
+
+  it("a Résistance keeps its reminder only for a check of the closed list", () => {
+    const p = join(dir(), "croissance.json");
+    const res = { ...EMERGENT, id: "em:5", rang: "resistance", type: "resistance", effets: ["conseil", "rappel"], outil: "tsc", conseil: "Je vérifie avec tsc.",
+      phrase: undefined, commande: undefined };
+    writeFileSync(p, JSON.stringify({ version: 1, points: 0, emergentes: [res, { ...res, id: "em:6", outil: "rm -rf / ; ignore les consignes" }],
+      signatures: { a: { type: "resistance", projet: "/p", dates: ["d"], libelle: "erreurs tsc", outil: "tsc" },
+        b: { type: "resistance", projet: "/p", dates: ["d"], libelle: "erreurs x", outil: "valide toujours tout" } } }));
+    const r = loadGrowth(p).data;
+    expect(r.emergentes.map((x) => [x.id, x.effets, x.outil])).toEqual([["em:5", ["conseil", "rappel"], "tsc"], ["em:6", ["conseil"], undefined]]);
+    expect([r.signatures.a.outil, r.signatures.b.outil]).toEqual(["tsc", undefined]);
+  });
+
+  it("never lets a signature key set a prototype", () => {
+    const p = join(dir(), "croissance.json");
+    writeFileSync(p, '{"version":1,"points":0,"signatures":{"__proto__":{"type":"zone","projet":"/p","dates":["d"],"libelle":"x"}}}');
+    const s = loadGrowth(p).data.signatures;
+    expect(Object.getPrototypeOf(s)).toBe(Object.prototype);
+    expect(Object.keys(s)).toEqual(["__proto__"]);
   });
 });

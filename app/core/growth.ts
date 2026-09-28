@@ -1,5 +1,7 @@
 import type { Mode } from "../brain/policy.js";
+import { dayKey } from "./journal.js";
 import { opposite } from "./learning.js";
+import { type CounterKey, type Counters, EMPTY_COUNTERS, type EmergentSkill, type SignatureData, type ToolUse } from "./skillTypes.js";
 
 export interface JournalEntry {
   date: string;
@@ -11,19 +13,32 @@ export interface GrowthData {
   version: 1;
   points: number;
   journal: JournalEntry[];
-  compteurs: { analyses: number; executions: number; confirmations: number; taches: number };
+  compteurs: Counters;
   fichiers: string[];
-  competences: Array<{ id: string; date: string }>;
+  /** Earned catalogue skills and portals; `remplacee` = absorbed by an evolution or a fusion (still owned). */
+  competences: Array<{ id: string; date: string; remplacee?: string }>;
   preferences: Array<{ texte: string; date: string; origine?: "voix" | "auto" }>;
   raccourcis: Record<string, string>;
   evolution: string | null;
   /** When « non » was answered to the evolution offer (spec 4b §4.1): offered again 24 h later. */
   evolutionReportee: string | null;
+  /** Projects where a task succeeded (Pionnier). */
+  projets: string[];
+  /** Days in a row with a successful task (local days). */
+  serie: { dernier: string | null; jours: number; max: number };
+  historique: Array<{ date: string; type: "evolution" | "fusion"; de: string[]; vers: string }>;
+  emergentes: EmergentSkill[];
+  signatures: Record<string, SignatureData>;
+  /** Local day of the last new emergent skill: at most one a day (spec §5). */
+  derniereEmergente: string | null;
+  /** Local day of the last advice given: at most one a day. */
+  dernierConseil: string | null;
 }
 
 export const EMPTY_GROWTH: GrowthData = {
-  version: 1, points: 0, journal: [], compteurs: { analyses: 0, executions: 0, confirmations: 0, taches: 0 },
-  fichiers: [], competences: [], preferences: [], raccourcis: {}, evolution: null, evolutionReportee: null,
+  version: 1, points: 0, journal: [], compteurs: EMPTY_COUNTERS, fichiers: [], competences: [], preferences: [], raccourcis: {},
+  evolution: null, evolutionReportee: null, projets: [], serie: { dernier: null, jours: 0, max: 0 }, historique: [], emergentes: [],
+  signatures: {}, derniereEmergente: null, dernierConseil: null,
 };
 
 export const POINTS = { fichier: 1, analyse: 10, execution: 25, preference: 50, competence: 100, apprentissage: 20 } as const;
@@ -48,7 +63,18 @@ export const SKILLS: SkillDef[] = [
 export const portalId = (name: string) => `portail:${name}`;
 export const portalName = (name: string) => `開門 · ${name}`;
 
-export type GrowthEvent = { type: "task"; mode: Mode; success: boolean; files: string[] } | { type: "confirmation" };
+export type TaskEvent = {
+  type: "task"; mode: Mode; success: boolean; files: string[];
+  /** tool calls of every attempt (counters by tool) */
+  tools?: ToolUse[];
+  /** local time of the end of the task (time slots, days in a row) */
+  at?: Date;
+  projet?: string;
+  attempts?: number;
+  /** an attempt failed on tests, then the task succeeded */
+  testsRepares?: boolean;
+};
+export type GrowthEvent = TaskEvent | { type: "confirmation" };
 
 export const EVOLUTION_DELAY_MS = 24 * 60 * 60 * 1000;
 
@@ -90,6 +116,38 @@ function settle(d: GrowthData, objectif: number, now: string, already: Gain["unl
   return { data, unlocked };
 }
 
+const TOOL_COUNTERS: Record<string, CounterKey> = {
+  Read: "lectures", Grep: "recherchesCode", Glob: "recherchesCode", Bash: "commandes", WebFetch: "pagesWeb", WebSearch: "recherchesWeb",
+};
+const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+
+function taskCounters(c: Counters, e: TaskEvent): Counters {
+  const next: Counters = { ...c, taches: c.taches + 1, analyses: c.analyses + (e.mode === "analyse" ? 1 : 0),
+    executions: c.executions + (e.mode === "execution" ? 1 : 0) };
+  const written = new Set<string>();
+  for (const t of e.tools ?? []) {
+    const k = TOOL_COUNTERS[t.tool];
+    if (k) next[k]++;
+    if (WRITE_TOOLS.has(t.tool)) written.add(t.target ?? t.detail ?? "");
+  }
+  next.fichiersModifies += written.size; // a file edited twice in a task is one file
+  const h = e.at?.getHours(); // time slots only when the caller gives the local time (the orchestrator always does)
+  if (h !== undefined && h >= 5 && h < 8) next.tachesAube++;
+  if (h !== undefined && h < 5) next.tachesNuit++;
+  if ((e.attempts ?? 1) > 1) next.reprisesReussies++;
+  if (e.testsRepares) next.testsRougesVerts++;
+  return next;
+}
+
+function streak(s: GrowthData["serie"], at: Date): GrowthData["serie"] {
+  const day = dayKey(at);
+  if (s.dernier === day) return s;
+  const before = new Date(at);
+  before.setDate(before.getDate() - 1);
+  const jours = s.dernier === dayKey(before) ? s.jours + 1 : 1;
+  return { dernier: day, jours, max: Math.max(s.max, jours) };
+}
+
 export function record(d: GrowthData, e: GrowthEvent, objectif: number, now: string): Gain {
   if (e.type === "confirmation") {
     return settle({ ...d, compteurs: { ...d.compteurs, confirmations: d.compteurs.confirmations + 1 } }, objectif, now);
@@ -97,15 +155,19 @@ export function record(d: GrowthData, e: GrowthEvent, objectif: number, now: str
   if (!e.success) return nothing(d); // a failed or partial task teaches nothing
   const known = new Set(d.fichiers);
   const fresh = [...new Set(e.files)].filter((f) => !known.has(f));
-  const c = d.compteurs;
   let data: GrowthData = {
-    ...d, fichiers: [...d.fichiers, ...fresh],
-    compteurs: { ...c, taches: c.taches + 1, analyses: c.analyses + (e.mode === "analyse" ? 1 : 0),
-      executions: c.executions + (e.mode === "execution" ? 1 : 0) },
+    ...d, fichiers: [...d.fichiers, ...fresh], compteurs: taskCounters(d.compteurs, e), serie: e.at ? streak(d.serie, e.at) : d.serie,
+    projets: e.projet && !d.projets.includes(e.projet) ? [...d.projets, e.projet] : d.projets,
   };
   data = add(data, "fichiers", fresh.length * POINTS.fichier, now);
   data = add(data, e.mode, e.mode === "analyse" ? POINTS.analyse : POINTS.execution, now);
   return settle(data, objectif, now);
+}
+
+/** One more of a counter kept outside tasks (menu opened, time asked, backup…), then the catalogue is checked. */
+export function count(d: GrowthData, key: CounterKey, n: number, objectif: number, now: string): Gain {
+  if (n <= 0) return nothing(d);
+  return settle({ ...d, compteurs: { ...d.compteurs, [key]: d.compteurs[key] + n } }, objectif, now);
 }
 
 const key = (t: string) =>
@@ -147,7 +209,9 @@ export function forget(d: GrowthData, texte: string): { data: GrowthData; remove
 
 export function addShortcut(d: GrowthData, name: string, target: string, objectif: number, now: string): Gain & { added: boolean } {
   if (d.raccourcis[name] === target) return { ...nothing(d), added: false };
-  let data: GrowthData = { ...d, raccourcis: { ...d.raccourcis, [name]: target } };
+  const fresh = !Object.hasOwn(d.raccourcis, name);
+  let data: GrowthData = { ...d, raccourcis: { ...d.raccourcis, [name]: target },
+    compteurs: fresh ? { ...d.compteurs, raccourcisAjoutes: d.compteurs.raccourcisAjoutes + 1 } : d.compteurs };
   const id = portalId(name);
   const extra: Gain["unlocked"] = [];
   if (!data.competences.some((c) => c.id === id)) {

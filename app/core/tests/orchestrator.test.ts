@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH } from "../growth.js";
+import { EMPTY_COUNTERS } from "../skillTypes.js";
 import { type BrainPort, type ConversationContext, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort,
   type MemoryPort, Orchestrator, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
@@ -259,7 +260,7 @@ describe("growth", () => {
   });
 
   it("queues the skill, then the Sage offers the evolution: the 告 card, then his question", async () => {
-    const t = withGrowth({ compteurs: { analyses: 9, executions: 0, confirmations: 0, taches: 9 } }, 100, { stepScale: 0 });
+    const t = withGrowth({ compteurs: { ...EMPTY_COUNTERS, analyses: 9, taches: 9 } }, 100, { stepScale: 0 });
     t.hear({ wake: true, command: "analyse" });
     await finish(t);
     t.orch.speechDone(t.plays.at(-1)!.id);

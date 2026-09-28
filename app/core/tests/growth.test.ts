@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_GROWTH, type GrowthData, addShortcut, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record, learnAuto, reward } from "../growth.js";
+import { EMPTY_GROWTH, type GrowthData, addShortcut, count, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record, learnAuto, reward } from "../growth.js";
+import { EMPTY_COUNTERS } from "../skillTypes.js";
 
 const NOW = "2026-09-26T12:00:00.000Z";
 const OBJ = 100_000;
@@ -169,5 +170,51 @@ describe("« retiens que » and contradictions", () => {
     const r = learn(d, "je n'utilise plus pnpm", 100_000, NOW);
     expect(r.added).toBe(true);
     expect(r.data.preferences.map((p) => p.texte)).toEqual(["je n'utilise plus pnpm"]);
+  });
+});
+
+describe("counters (spec compétences §3)", () => {
+  it("counts each tool of a successful task once, by kind", () => {
+    const at = new Date(2026, 8, 28, 6, 30); // 6 h 30 local: a dawn task
+    const tools = [{ tool: "Read", target: "a.ts" }, { tool: "Read", target: "b.ts" }, { tool: "Grep", target: "x" }, { tool: "Glob" },
+      { tool: "Edit", target: "a.ts" }, { tool: "Edit", target: "a.ts" }, { tool: "Write", target: "c.ts" }, { tool: "Bash", detail: "Bash npm test" },
+      { tool: "WebFetch", target: "developer.mozilla.org" }, { tool: "WebSearch", target: "vitest" }, { tool: "TodoWrite" }];
+    const c = record(EMPTY_GROWTH, { ...task("execution"), tools, at }, OBJ, NOW).data.compteurs;
+    expect(c).toEqual({ ...EMPTY_COUNTERS, taches: 1, executions: 1, lectures: 2, recherchesCode: 2, fichiersModifies: 2, commandes: 1,
+      pagesWeb: 1, recherchesWeb: 1, tachesAube: 1 });
+  });
+
+  it("a failed task counts nothing", () => {
+    expect(record(EMPTY_GROWTH, { ...task("analyse", false), tools: [{ tool: "Read", target: "a.ts" }] }, OBJ, NOW).data).toBe(EMPTY_GROWTH);
+  });
+
+  it("counts night tasks, successes after a retry and tests repaired", () => {
+    const c = record(EMPTY_GROWTH, { ...task("analyse"), at: new Date(2026, 8, 28, 2, 0), attempts: 2, testsRepares: true }, OBJ, NOW).data.compteurs;
+    expect(c).toMatchObject({ tachesNuit: 1, tachesAube: 0, reprisesReussies: 1, testsRougesVerts: 1, taches: 1 });
+  });
+
+  it("keeps the longest run of days with a task", () => {
+    let d = EMPTY_GROWTH;
+    for (const day of [1, 2, 3, 3, 5, 6]) d = record(d, { ...task("analyse"), at: new Date(2026, 8, day, 12) }, OBJ, NOW).data;
+    expect(d.serie).toEqual({ dernier: "2026-09-06", jours: 2, max: 3 });
+  });
+
+  it("lists each project once", () => {
+    let d = record(EMPTY_GROWTH, { ...task("analyse"), projet: "/p" }, OBJ, NOW).data;
+    d = record(d, { ...task("analyse"), projet: "/p" }, OBJ, NOW).data;
+    d = record(d, { ...task("analyse"), projet: "/q" }, OBJ, NOW).data;
+    expect(d.projets).toEqual(["/p", "/q"]);
+  });
+
+  it("count() adds to one counter, and 0 changes nothing", () => {
+    expect(count(EMPTY_GROWTH, "heure", 1, OBJ, NOW).data.compteurs.heure).toBe(1);
+    expect(count(EMPTY_GROWTH, "echecsReseau", 3, OBJ, NOW).data.compteurs.echecsReseau).toBe(3);
+    expect(count(EMPTY_GROWTH, "heure", 0, OBJ, NOW).data).toBe(EMPTY_GROWTH);
+  });
+
+  it("adding a shortcut counts it, adding it again does not", () => {
+    const one = addShortcut(EMPTY_GROWTH, "Spotify", "app:Spotify", OBJ, NOW).data;
+    expect(one.compteurs.raccourcisAjoutes).toBe(1);
+    expect(addShortcut(one, "Spotify", "app:Spotify", OBJ, NOW).data.compteurs.raccourcisAjoutes).toBe(1);
   });
 });
