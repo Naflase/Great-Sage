@@ -78,6 +78,39 @@ Une **signature** est calculée pour chaque tâche réussie à partir de donnée
 - Une émergente peut aussi fusionner avec une compétence du catalogue quand leurs zones se recouvrent (même règle).
 - Les émergentes ne deviennent jamais Ultimes ni Origine d'elles-mêmes (ces rangs restent ceux du catalogue).
 
+## 5 bis. Observation du code par battements (sans parler au Sage)
+
+Inspiré de WakaTime, mais **entièrement local** : le Sage apprend de ton travail dans l'éditeur, même quand tu ne lui parles pas.
+
+### Battements
+- Une **extension d'éditeur** envoie un battement au Sage à chaque événement utile : fichier ouvert, modifié, enregistré ; au plus **un toutes les 2 minutes par fichier** tant que rien ne change.
+- Contenu d'un battement : `{ time, project, file (chemin relatif au projet), language, branch, isWrite, editor }`. **Jamais** le contenu des fichiers, les frappes, la position du curseur ni l'écran.
+- Transport : HTTP `POST http://127.0.0.1:<port>/battement`, avec un **jeton local** (fichier `~/Library/Application Support/Grand Sage/battements.json`, lisible par l'utilisateur seulement) : un autre programme ne peut pas injecter de faux battements.
+- **Protocole commun à tous les éditeurs** ; première extension : **VS Code** (et ses dérivés : Cursor, VSCodium) ; JetBrains, Xcode… plus tard avec le même protocole.
+
+### Consentement et garde-fous
+- **Projet par projet** : la première fois, l'extension demande « Autoriser Grand Sage à observer ce projet ? » (Oui / Non, retenu). Rien n'est envoyé pour un projet non autorisé.
+- **Barre d'état VS Code** : « ◇ Grand Sage · observe » / « en pause » ; un clic met en pause.
+- Jamais de battement pour les fichiers ignorés par git, `.env*`, clés et fichiers sensibles (même règle que la politique de sécurité) ; chemins passés par le filtre de secrets.
+- Tout reste **local** (`data/`), inclus dans la sauvegarde chiffrée ; les battements bruts sont gardés **14 jours**, seuls les totaux (temps par jour, langage, projet) restent.
+- **Lecture des fichiers de dépendances** (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`…) pour reconnaître les frameworks : **option séparée**, par projet, désactivée par défaut ; seuls les **noms** des dépendances sont retenus.
+
+### Temps de travail
+Comme WakaTime : des battements séparés de **moins de 15 minutes** forment du temps continu. Totaux par jour, langage, projet, dossier, tranche horaire.
+
+### Compétences de langage (apprentissage continu)
+- Chaque langage a sa compétence, créée au **niveau 1 après 5 h** ; nom et kanji par Claude (appel isolé, sans outil ; repli local : « 熟練 Pratique de <langage> »).
+- **Niveaux sans plafond** : le niveau *n* est atteint à **5·n² heures** (1 : 5 h, 2 : 20 h, 3 : 45 h, 4 : 80 h, 10 : 500 h…).
+- Rang : niveaux 1–2 **Courante**, 3–5 **Extraordinaire** (nouveau nom), 6 et plus **Extraordinaire** qui peut **fusionner** (avec un framework, une compétence de tests, une émergente du même projet) en Unique.
+- Effet : **mémoire ciblée** du langage (tes conventions vues dans les battements : dossiers, frameworks, outils de test) ajoutée au contexte de Claude quand une tâche touche ce langage.
+- Frameworks (si l'option est activée) : même mécanisme que les langages, à partir du temps passé dans les fichiers qui les utilisent.
+
+### Signaux pour les émergentes
+Les battements alimentent aussi la détection du §5 (zones de travail, moments récurrents, alternance code / tests), avec les mêmes seuils et le même rythme d'une nouvelle émergente par jour.
+
+### Croissance
+Le temps de code donne des points (1 point par 10 minutes de travail), et Croissance affiche le temps par langage (semaine, total) à côté des compétences.
+
 ## 6. Croissance (affichage)
 
 La fenêtre / l'annonce Croissance affiche les compétences **par rang** (Origine, Ultimes, Uniques, Extraordinaires, Courantes, Résistances, Intrinsèques), chacune avec kanji, nom, effet, date ; les émergentes ont une petite marque « émergente ». Défilement si la liste est longue. Aucune action (ni renommer, ni supprimer). Les compétences à activer ont un interrupteur **dans le menu ◇ / l'anneau**, pas dans Croissance.
@@ -85,6 +118,7 @@ La fenêtre / l'annonce Croissance affiche les compétences **par rang** (Origin
 ## 7. Phases
 
 1. **Socle** : rangs, compteurs, catalogue (titres et bonus chiffrés), évolutions / fusions / résistances, émergentes (détection, nom, trois effets sûrs, évolution, fusion), annonces par rang, affichage Croissance.
+1 bis. **Battements** : serveur local, extension VS Code (consentement par projet, pause, filtres), temps de travail, compétences de langage et leurs niveaux, frameworks (option), signaux pour les émergentes.
 2. **Aptitudes** du catalogue (bonjour du matin, récits hebdomadaire / mensuel, rappel de pause, propositions de raccourcis, lignes d'amélioration proposées, relecture de ses modifications, découpage en étapes, proposition de la suite…).
 3. **Activations et grandes compétences** : sous-agents, web sans confirmation, « tout accepter » proposé, routines planifiées validées, Prédiction.
 
@@ -110,4 +144,6 @@ Chaque phase a son plan ; les compétences d'une phase non encore faite sont obt
 - Émergentes : signature, seuil 5 / 14 jours, 1 par jour, nom isolé sans outil + repli, filtres, trois effets (le raccourci passe par la politique normale), évolution à 30, fusion, pas d'Ultime émergente.
 - Sécurité : aucun effet ne modifie la politique des actions dangereuses ; mémoire ciblée filtrée.
 - Écran : annonces par rang (couleur, kanji), Croissance par rang, marque « émergente », défilement.
+- Battements : jeton obligatoire, projet non autorisé ignoré, fichiers sensibles jamais envoyés, 1 battement / 2 min / fichier, regroupement 15 min, niveaux 5·n², rétention 14 jours, dépendances seulement si l'option est activée (noms seulement).
+- Extension VS Code : consentement, pause, aucun contenu envoyé (tests de l'extension).
 - Bout en bout : une compétence du catalogue et une émergente obtenues en mode factice, avec captures.
