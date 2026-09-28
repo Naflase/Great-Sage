@@ -2,7 +2,7 @@ import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcM
 import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type Confirmation, ROOT, loadBrainSettings } from "../brain/settings.js";
+import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
 import { effectiveAnimations, loadAppSettings, saveConfirmation, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -288,7 +288,7 @@ async function main(): Promise<void> {
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) =>
-      runTask({ command, settings: { ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, confirmer, onEvent,
+      runTask({ command, settings: applyFactors({ ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
         preferences, resume: context, memory, restricted: workdir !== undefined, mode: extra?.mode, acceptAll: extra?.acceptAll }),
   };
 

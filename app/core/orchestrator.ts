@@ -18,7 +18,8 @@ import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
-import { MAX_ATTEMPTS, retryPrompt, retryReason } from "./retry.js";
+import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
+import { MAX_ATTEMPTS, isNetworkFailure, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS } from "./menu.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
@@ -53,11 +54,19 @@ export interface ConversationContext {
   previous: string;
 }
 
+/** What a run passes besides the request: a retry keeps the first attempt's mode and « tout accepter » (spec réessai §3). */
+export interface RunExtra {
+  mode?: Mode;
+  acceptAll?: boolean;
+  /** skill bonuses (spec compétences §4): more steps, « continuer ? » later — never the policy */
+  facteurs?: { etapes: number; continuer: number };
+}
+
 export interface BrainPort {
   run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[],
     context?: ConversationContext, memory?: MemoryContext, workdir?: string,
     /** A retry keeps the first attempt's mode and « tout accepter » (spec réessai §3). */
-    extra?: { mode?: Mode; acceptAll?: boolean }): { stop(): void };
+    extra?: RunExtra): { stop(): void };
 }
 
 export interface MemoryPort {
@@ -216,7 +225,7 @@ export class Orchestrator {
   private pendingRuns: Array<{ command: string; prompt?: string; workdir?: string }> = [];
   /** The task being attempted (spec réessai §3): what a new attempt needs. */
   private attempt: { e: Extract<Effect, { type: "startTask" }>; n: number; mode: Mode | null; sessionId: string | null;
-    refused: boolean; acceptAll: boolean; reason: string } | null = null;
+    refused: boolean; acceptAll: boolean; reason: string; max: number; netRetries: number; coupure: boolean } | null = null;
   private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string; ready?: boolean } | null = null;
   /** « Publier » only right after a successful merge, and only once. */
   private publishable = false;
@@ -229,6 +238,18 @@ export class Orchestrator {
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
+  }
+
+  /** Numeric skill bonuses (spec compétences §4); the base values without a progression. */
+  private get bonus(): Bonuses {
+    return this.growthData ? bonuses(this.growthData) : BASE_BONUSES;
+  }
+
+  /** What a user's task passes to the brain; an improvement of the Sage's own code gets no bonus. */
+  private factors(e: { workdir?: string }): { facteurs: { etapes: number; continuer: number } } | undefined {
+    if (e.workdir !== undefined) return undefined;
+    const b = this.bonus;
+    return b.etapes === 1 && b.continuer === 1 ? undefined : { facteurs: { etapes: b.etapes, continuer: b.continuer } };
   }
 
   constructor(private readonly voice: VoicePort, private readonly ui: UiPort, private readonly brain: BrainPort,
@@ -330,7 +351,7 @@ export class Orchestrator {
     if (!d || !self) return;
     const now = new Date(this.now());
     const found = [
-      ...detectSelf(d.observations, now, { ...self.readListen(), confirmation: self.confirmation() }),
+      ...detectSelf(d.observations, now, { ...self.readListen(), confirmation: self.confirmation(), seuilVariante: this.bonus.variantes }),
       ...(this.journalData ? detectFailures(this.journalData, now) : []),
       ...detectCode(self.readBacklog(), self.readLog()),
     ];
@@ -593,7 +614,8 @@ export class Orchestrator {
     const m = this.memoryData, g = this.opts.growth, port = this.opts.memory;
     if (!m || !g || !this.growthData || !port || !summary.apprentissages) return;
     const raw = summary.status === "success" ? summary.apprentissages : { faits: [], projet: null, lecon: summary.apprentissages.lecon };
-    const r = learnFrom(m, this.growthData, raw, port.projectDir, g.objectif, new Date(this.now()).toISOString());
+    const r = learnFrom(m, this.growthData, raw, port.projectDir, g.objectif, new Date(this.now()).toISOString(),
+      { faits: this.bonus.faits, lecons: this.bonus.lecons });
     if (!r.record) return;
     this.apply(r.gain);
     this.saveMemory(r.memory);
@@ -962,7 +984,7 @@ export class Orchestrator {
   }
 
   /** Runs one attempt of the current task; the end of the last attempt closes the task. */
-  private launch(prompt: string, context: ConversationContext | undefined, extra?: { mode?: Mode; acceptAll?: boolean }): void {
+  private launch(prompt: string, context: ConversationContext | undefined, extra?: RunExtra): void {
     const a = this.attempt!;
     const e = a.e;
     const confirmer: Confirmer = (req) => {
@@ -977,8 +999,12 @@ export class Orchestrator {
       if (event.type === "confirmed" && !event.ok) a.refused = true;
       if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
       if (event.type === "done" || event.type === "failed") {
-        const reason = retryReason(event, { attempt: a.n, refused: a.refused, improvement: e.workdir !== undefined, sessionId: a.sessionId });
-        if (reason !== null) this.dispatch({ type: "attemptFailed", attempt: a.n + 1, max: MAX_ATTEMPTS });
+        const network = { allowed: e.workdir !== undefined ? 0 : this.bonus.reprisesReseau, used: a.netRetries };
+        const reason = retryReason(event, { attempt: a.n, refused: a.refused, improvement: e.workdir !== undefined, sessionId: a.sessionId,
+          max: a.max, network });
+        a.coupure = reason !== null && event.type === "failed" && event.retryable !== true; // retried thanks to a skill
+        if (a.coupure) a.netRetries++;
+        if (reason !== null) this.dispatch({ type: "attemptFailed", attempt: a.n + 1, max: a.max });
         if (reason !== null && this.state.retry) { // otherwise (not accepted now) the task ends normally below
           a.reason = reason;
           this.task = null;
@@ -1003,14 +1029,15 @@ export class Orchestrator {
     switch (e.type) {
       case "startTask": {
         const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
-        const context = c && this.now() - c.at <= CONVERSATION_MS ? { sessionId: c.sessionId, previous: c.previous } : undefined;
+        const context = c && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
         const habit = e.workdir ? null : habitOfCommand(e.command);
         if (habit) this.observe(habit);
         this.taskFiles = [];
         this.taskStartedAt = this.now();
-        this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "" };
-        this.launch(e.prompt ?? e.command, context);
+        this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
+          max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false };
+        this.launch(e.prompt ?? e.command, context, this.factors(e));
         return;
       }
       case "retryTask": {
@@ -1018,8 +1045,8 @@ export class Orchestrator {
         if (!a || !a.sessionId) return;
         a.n = e.attempt;
         a.refused = false;
-        this.launch(retryPrompt(a.reason, a.n), { sessionId: a.sessionId, previous: a.e.command },
-          { mode: a.mode ?? undefined, acceptAll: a.acceptAll });
+        this.launch(a.coupure ? networkRetryPrompt(a.n, a.max) : retryPrompt(a.reason, a.n, a.max), { sessionId: a.sessionId, previous: a.e.command },
+          { mode: a.mode ?? undefined, acceptAll: a.acceptAll, ...this.factors(a.e) });
         return;
       }
       case "stopTask":

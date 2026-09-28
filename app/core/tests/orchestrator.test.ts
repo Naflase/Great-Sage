@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
-import { EMPTY_GROWTH } from "../growth.js";
+import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
+import { networkRetryPrompt } from "../retry.js";
 import { EMPTY_COUNTERS } from "../skillTypes.js";
 import { type BrainPort, type ConversationContext, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort,
-  type MemoryPort, Orchestrator, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
+  type MemoryPort, Orchestrator, type RunExtra, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
 import type { HeardLogEntry } from "../voiceLog.js";
 import type { MemoryContext } from "../../brain/prompt.js";
@@ -37,7 +38,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false,
     preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined,
     memory: undefined as MemoryContext | undefined, workdir: undefined as string | undefined,
-    extra: undefined as { mode?: Mode; acceptAll?: boolean } | undefined, runs: 0 };
+    extra: undefined as RunExtra | undefined, runs: 0 };
   const brain: BrainPort = {
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
       Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir, extra, stopped: false, runs: task.runs + 1 });
@@ -1457,5 +1458,82 @@ describe("priorité moyenne", () => {
     t.hear({ wake: true, command: "évolue" });
     for (let i = 0; i < 50 && t.views.at(-1)?.confirm?.id !== "evolution"; i++) await tick(5);
     expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
+  });
+});
+
+describe("compétences — bonus", () => {
+  const FAIL = { status: "failure" as const, jp: "告。失敗しました。", fr: "Le build casse encore.", chips: [] };
+  function withOwned(ids: string[], extra: Parameters<typeof setup>[0] = {}) {
+    const store = { data: { ...EMPTY_GROWTH, competences: ids.map((id) => ({ id, date: "2026-09-01T00:00:00.000Z" })) } as GrowthData };
+    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
+      findApp: () => null, lookupSite: async () => null };
+    return { ...setup({ growth, ...extra }), store };
+  }
+  const begin = (t: ReturnType<typeof setup>, command: string, mode: Mode) => {
+    t.hear({ wake: true, command });
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
+    t.task.emit({ type: "mode", mode });
+  };
+
+  it("passes the step and « continuer ? » factors of owned skills to the brain, and nothing else", () => {
+    const t = withOwned(["execution-precise", "concentration"]);
+    t.hear({ wake: true, command: "corrige les tests" });
+    expect(t.task.extra).toEqual({ facteurs: { etapes: 1.25, continuer: 2 } });
+    const u = withOwned([]);
+    u.hear({ wake: true, command: "corrige les tests" });
+    expect(u.task.extra).toBeUndefined();
+  });
+
+  it("Indomptable gives a task 4 attempts", async () => {
+    const t = withOwned(["indomptable"]);
+    begin(t, "répare le build", "execution");
+    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.views.at(-1)?.retry).toMatchObject({ attempt: 2, max: 4 });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.task.command).toContain("Tentative 2/4.");
+  });
+
+  it("with Résistance réseau a network cut is retried once, with a neutral prompt", async () => {
+    const t = withOwned(["resistance-reseau"]);
+    begin(t, "analyse le projet", "analyse");
+    t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.task.runs).toBe(2);
+    expect(t.task.command).toBe(networkRetryPrompt(2, 3)); // never « Trouve la cause… » for a cut
+    expect(t.task.extra).toEqual({ mode: "analyse", acceptAll: false });
+    t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+    await tick();
+    expect(t.task.runs).toBe(2);
+    expect(t.views.at(-1)?.outcome).toMatchObject({ type: "failed" });
+  });
+
+  it("without it a network cut ends the task", async () => {
+    const t = withOwned([]);
+    begin(t, "analyse le projet", "analyse");
+    t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+    await tick();
+    expect(t.task.runs).toBe(1);
+    expect(t.views.at(-1)?.outcome).toMatchObject({ type: "failed" });
+  });
+
+  it("Maître du dialogue keeps a conversation twice as long", async () => {
+    let clock = Date.parse("2026-09-28T10:00:00.000Z");
+    const later = async (ids: string[]) => {
+      clock = Date.parse("2026-09-28T10:00:00.000Z");
+      const t = withOwned(ids, { now: () => clock });
+      begin(t, "analyse le projet", "analyse");
+      t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+      await tick();
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      clock += 20 * 60_000;
+      t.hear({ wake: true, command: "et les tests ?" });
+      return t.task.context;
+    };
+    expect(await later([])).toBeUndefined();
+    expect(await later(["maitre-dialogue"])).toEqual({ sessionId: "s1", previous: "analyse le projet" });
   });
 });
