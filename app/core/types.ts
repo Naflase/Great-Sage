@@ -1,3 +1,5 @@
+import type { MenuKey, MenuPage } from "./menu.js";
+import type { Confirmation } from "../brain/settings.js";
 import type { EvoStepName } from "./evolutionSteps.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
 import type { Mode } from "../brain/policy.js";
@@ -16,7 +18,7 @@ export interface Heard {
   confirm: "yes" | "no" | "all" | null;
 }
 
-export type Phase = "veille" | "ecoute" | "reflexion" | "travail" | "confirmation" | "annonce";
+export type Phase = "veille" | "ecoute" | "reflexion" | "travail" | "confirmation" | "annonce" | "menu";
 
 export interface ToolLine {
   detail: string;
@@ -58,6 +60,8 @@ export interface SageState {
   warning: string | null;
   speakSeq: number;
   retry: RetryState | null;
+  /** The ring menu is open on this page (« Grand Sage, menu »). */
+  menu: { page: MenuPage } | null;
 }
 
 export type Input =
@@ -74,6 +78,9 @@ export type Input =
   | { type: "run"; command: string; prompt?: string; workdir?: string }
   | { type: "attemptFailed"; attempt: number; max: number }
   | { type: "evolutionAsk" }
+  | { type: "menuOpen" }
+  | { type: "menuPick"; key: MenuKey }
+  | { type: "menuClose" }
   | { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean };
 
 export type Effect =
@@ -86,7 +93,8 @@ export type Effect =
   | { type: "growth"; command: GrowthCommand }
   | { type: "retryTask"; attempt: number }
   | { type: "skipEvolution" }
-  | { type: "withdrawEvolution" };
+  | { type: "withdrawEvolution" }
+  | { type: "menuAction"; action: "memoire" | "amelioration" | "majour" | "confirmation"; value?: Confirmation };
 
 /** Everything the screen needs. */
 export interface View {
@@ -111,4 +119,6 @@ export interface View {
   mood?: Mood;
   /** Failure of an attempt, then the new attempt (panels in app/ui/panels.ts). */
   retry?: { attempt: number; max: number; stage: "failed" | "retrying" } | null;
+  /** The ring menu: its page and options with their current value (« 64 % », « Automatique »…). */
+  menu?: { page: MenuPage; items: Array<{ key: MenuKey; k: string; fr: string; v?: string; sel?: boolean }> } | null;
 }

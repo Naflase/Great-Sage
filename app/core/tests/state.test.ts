@@ -404,3 +404,48 @@ describe("evolution", () => {
     expect(reduce(s, { type: "heard", heard: { text: "", wake: true, command: "", stop: true, confirm: null } }).effects).toEqual([{ type: "skipEvolution" }]);
   });
 });
+
+describe("ring menu", () => {
+  const open = () => reduce(INITIAL, { type: "menuOpen" }).state;
+  const say = (s: SageState, text: string) => reduce({ ...s, asked: true }, { type: "heard", heard: { text, wake: false, command: "", stop: false, confirm: null } });
+
+  it("opens with a question; Escape closes it", () => {
+    const r = reduce(INITIAL, { type: "menuOpen" });
+    expect(r.state).toMatchObject({ phase: "menu", menu: { page: "main" } });
+    expect(r.effects[0]).toMatchObject({ type: "say", jp: "問。どれを開きますか？" });
+    expect(wantsEscape("menu")).toBe(true);
+    expect(reduce(r.state, { type: "escape" }).state.phase).toBe("veille");
+  });
+
+  it("an option said without the wake word, or clicked, is chosen", () => {
+    expect(say(open(), "Croissance").effects).toContainEqual({ type: "growth", command: { kind: "croissance" } });
+    expect(say(open(), "la mémoire").effects).toContainEqual({ type: "menuAction", action: "memoire" });
+    expect(reduce(open(), { type: "menuPick", key: "amelioration" }).effects).toContainEqual({ type: "menuAction", action: "amelioration" });
+    expect(say(open(), "quelque chose d'autre").state.phase).toBe("menu");
+  });
+
+  it("Confirmations opens its own page; « automatique » sets it and closes; « retour » goes back", () => {
+    const c = say(open(), "confirmations").state;
+    expect(c.menu).toEqual({ page: "confirmations" });
+    const r = say(c, "automatique");
+    expect(r.effects).toContainEqual({ type: "menuAction", action: "confirmation", value: "auto" });
+    expect(r.state.phase).not.toBe("menu");
+    expect(say(c, "retour").state.menu).toEqual({ page: "main" });
+  });
+
+  it("Recharger and Mettre à jour ask before acting", () => {
+    const r = say(open(), "recharger");
+    expect(r.state.phase).toBe("confirmation");
+    expect(r.state.confirms[0].id).toBe("menu:recharger");
+    const yes = reduce({ ...r.state, asked: true }, { type: "click", id: "menu:recharger", ok: true });
+    expect(yes.effects).toContainEqual({ type: "growth", command: { kind: "recharge" } });
+    const maj = reduce({ ...say(open(), "mettre à jour").state, asked: true }, { type: "click", id: "menu:majour", ok: true });
+    expect(maj.effects).toContainEqual({ type: "menuAction", action: "majour" });
+  });
+
+  it("a new request with the wake word closes the menu and starts", () => {
+    const r = reduce(open(), { type: "heard", heard: { text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null } });
+    expect(r.state.phase).toBe("reflexion");
+    expect(r.state.menu).toBeNull();
+  });
+});

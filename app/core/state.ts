@@ -1,3 +1,5 @@
+import { norm } from "./quick.js";
+import { CONFIRMATION_OF, CONFIRMATION_QUESTION, MENU_CLOSE, MENU_QUESTION, type MenuKey, menuKey } from "./menu.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
 import { retryLine } from "./retry.js";
@@ -13,7 +15,7 @@ export const API_KEY_WARNING = "Attention : Claude Code utilise une clé API (fa
 
 export const INITIAL: SageState = {
   phase: "veille", command: "", mode: null, tools: [], scene: EMPTY_SCENE, confirms: [], outcome: null, announceId: null, askedId: null,
-  asked: false, celebration: null, warning: null, speakSeq: 0, retry: null,
+  asked: false, celebration: null, warning: null, speakSeq: 0, retry: null, menu: null,
 };
 
 type Result = { state: SageState; effects: Effect[] };
@@ -47,7 +49,7 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
 }
 
 /** Escape is only taken from other apps while the user is talking to the Sage, not during a long task. */
-export const wantsEscape = (phase: Phase) => phase === "ecoute" || phase === "confirmation" || phase === "annonce";
+export const wantsEscape = (phase: Phase) => phase === "ecoute" || phase === "confirmation" || phase === "annonce" || phase === "menu";
 
 /** The SDK announces a tool call before asking: a refused or denied call marks that line instead of counting as done. */
 function markDenied(tools: ToolLine[], detail: string): ToolLine[] | null {
@@ -63,9 +65,42 @@ function ask(s: SageState, c: PendingConfirm): [SageState, Effect] {
   return [{ ...state, askedId: eff.id, asked: false }, eff];
 }
 
+/** An option of the ring menu (spec: « Grand Sage, menu »). */
+function menuPick(s: SageState, key: MenuKey): Result {
+  switch (key) {
+    case "croissance": // the growth announcement, as « montre ta croissance »
+      return { state: { ...rest(s), phase: "reflexion", command: "croissance" }, effects: [{ type: "growth", command: { kind: "croissance" } }] };
+    case "confirmations": {
+      const [state, eff] = say({ ...s, menu: { page: "confirmations" } }, CONFIRMATION_QUESTION);
+      return { state, effects: [eff] };
+    }
+    case "memoire":
+    case "amelioration":
+      return { state: rest(s), effects: [{ type: "menuAction", action: key }] };
+    case "recharger":
+    case "majour": { // both restart the Sage: asked first
+      const c = { id: `menu:${key}`, kind: "action" as const, detail: "",
+        reason: key === "recharger" ? "Recharger le Grand Sage" : "Mettre à jour le Grand Sage" };
+      const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
+      return { state, effects: [eff] };
+    }
+    case "retour":
+      return { state: { ...s, menu: { page: "main" } }, effects: [] };
+    default: {
+      const value = CONFIRMATION_OF[key];
+      return value ? { state: rest(s), effects: [{ type: "menuAction", action: "confirmation", value }] } : { state: s, effects: [] };
+    }
+  }
+}
+
 function answer(s: SageState, ok: boolean, all = false): Result {
   const [current, ...waiting] = s.confirms;
   if (!current) return { state: s, effects: [] };
+  if (current.id.startsWith("menu:")) { // Recharger / Mettre à jour chosen in the menu
+    if (!ok) return { state: rest(s), effects: [] };
+    const effect: Effect = current.id === "menu:recharger" ? { type: "growth", command: { kind: "recharge" } } : { type: "menuAction", action: "majour" };
+    return { state: { ...rest(s), phase: "reflexion" }, effects: [effect] };
+  }
   // « tout accepter »: the ordinary questions waiting behind it are answered too; dangerous ones are still asked
   const queued = all ? waiting.filter((c) => !c.auto) : waiting;
   const effects: Effect[] = all
@@ -162,6 +197,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (s.phase === "ecoute") return { state: rest(s), effects: [{ type: "listenTimer", on: false }] };
       return same;
     case "escape":
+      if (s.phase === "menu") return { state: rest(s), effects: [] };
       if (ACTIVE.has(s.phase)) return { state: s, effects: [{ type: "stopTask" }] };
       if (s.phase === "ecoute") return { state: rest(s), effects: [{ type: "listenTimer", on: false }] };
       if (s.phase === "annonce") return { state: rest(s), effects: [] };
@@ -198,6 +234,15 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
     }
+    case "menuOpen": {
+      if (!(s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.mode && !s.confirms.length))) return same;
+      const [state, eff] = say({ ...rest(s), phase: "menu", menu: { page: "main" } }, MENU_QUESTION);
+      return { state, effects: [eff] };
+    }
+    case "menuPick":
+      return s.phase === "menu" && s.menu ? menuPick(s, input.key) : same;
+    case "menuClose":
+      return s.phase === "menu" ? { state: rest(s), effects: [] } : same;
     case "evolutionAsk": {
       if (s.phase !== "veille" && s.phase !== "annonce") return same;
       const c = { id: "evolution", kind: "evolution" as const, detail: "", reason: "Évolution" };
@@ -227,6 +272,12 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
     }
     case "heard": {
       const h = input.heard;
+      if (s.phase === "menu" && s.menu) { // the menu listens without the wake word
+        if ((h.wake && h.stop) || MENU_CLOSE.test(norm(h.wake ? h.command : h.text))) return { state: rest(s), effects: [] };
+        if (h.wake && h.command.trim()) return start(rest(s), h.command.trim(), ctx);
+        const key = menuKey(s.menu.page, h.wake ? h.command : h.text);
+        return key ? menuPick(s, key) : same;
+      }
       if (ACTIVE.has(s.phase)) {
         if (h.wake && h.stop) return { state: s, effects: [{ type: "stopTask" }] };
         if (s.phase === "confirmation" && h.confirm && s.asked) return answer(s, h.confirm !== "no", h.confirm === "all");

@@ -20,7 +20,8 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   onMemoryChanged?: () => void; journal?: JournalPort;
   narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
-  onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number; retryFallbackMs?: number } = {}) {
+  onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number; retryFallbackMs?: number;
+  openMemoire?: () => void; openImprovements?: () => void; menuTimeoutMs?: number } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -50,6 +51,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
     suggestions: opts.suggestions, self: opts.self, improve: opts.improve, onImprovementReady: opts.onImprovementReady,
     onUpdateRequested: opts.onUpdateRequested, suggestTimeoutMs: opts.suggestTimeoutMs,
     stepScale: opts.stepScale, animations: opts.animations, evolutionQuestionMs: opts.evolutionQuestionMs, retryFallbackMs: opts.retryFallbackMs,
+    openMemoire: opts.openMemoire, openImprovements: opts.openImprovements, menuTimeoutMs: opts.menuTimeoutMs,
     onHeardLog: opts.onHeardLog, onReload: opts.onReload });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
@@ -1053,6 +1055,44 @@ describe("suggestions", () => {
     await tick();
     expect(t.views.at(-1)?.subtitle?.fr).toContain("Rien à améliorer");
     expect(t.task.workdir).toBeUndefined();
+  });
+
+  it("« Grand Sage, menu » shows the ring with the current values", async () => {
+    const t = withSuggestions({ self: { readBacklog: () => "- [ ] a\n- [ ] b\n- [x] c\n", confirmation: () => "risque" } });
+    t.hear({ wake: true, command: "menu" });
+    await tick();
+    const m = t.views.at(-1)?.menu;
+    expect(m?.page).toBe("main");
+    expect(m?.items.map((x) => x.key)).toEqual(["croissance", "confirmations", "memoire", "amelioration", "recharger", "majour"]);
+    expect(m?.items.find((x) => x.key === "confirmations")?.v).toBe("Actions risquées");
+    expect(m?.items.find((x) => x.key === "amelioration")?.v).toBe("2 en attente");
+  });
+
+  it("choosing in the menu acts: confirmation mode, Mémoire, Amélioration", async () => {
+    let memoire = 0, ameliorations = 0;
+    const t = withSuggestions({});
+    const o = t.orch as unknown as { opts: { openMemoire?: () => void; openImprovements?: () => void } };
+    o.opts.openMemoire = () => { memoire++; };
+    o.opts.openImprovements = () => { ameliorations++; };
+    t.hear({ wake: true, command: "menu" });
+    t.hear({ text: "confirmations" });
+    expect(t.views.at(-1)?.menu?.page).toBe("confirmations");
+    t.hear({ text: "automatique" });
+    await tick();
+    expect(t.written).toContain("confirmation:auto");
+    t.hear({ wake: true, command: "menu" });
+    t.hear({ text: "mémoire" });
+    t.hear({ wake: true, command: "menu" });
+    t.orch.dispatch({ type: "menuPick", key: "amelioration" });
+    expect([memoire, ameliorations]).toEqual([1, 1]);
+  });
+
+  it("the menu closes by itself after a while without an answer", async () => {
+    const t = withSuggestions({});
+    (t.orch as unknown as { opts: { menuTimeoutMs?: number } }).opts.menuTimeoutMs = 20;
+    t.hear({ wake: true, command: "menu" });
+    await tick(40);
+    expect(t.orch.phase).toBe("veille");
   });
 
 });

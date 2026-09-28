@@ -19,6 +19,7 @@ import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { MAX_ATTEMPTS, retryPrompt, retryReason } from "./retry.js";
+import { CONFIRMATION_LABELS } from "./menu.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
@@ -87,7 +88,7 @@ export interface SelfPort {
   confirmation(): Confirmation;
   addWakeVariant(v: string): void;
   setSilenceMs(ms: number): void;
-  setConfirmation(v: "risque"): void;
+  setConfirmation(v: Confirmation): void;
   readBacklog(): string | null;
   readLog(): string | null;
 }
@@ -166,6 +167,11 @@ export interface OrchestratorOptions {
   /** Tests: multiplies every evolution step duration (0 = immediate). */
   stepScale?: number;
   onSettingsChanged?: () => void;
+  /** Menu « Mémoire » and « Amélioration » open their windows. */
+  openMemoire?: () => void;
+  openImprovements?: () => void;
+  /** The ring menu closes by itself after this delay without an answer (20 s by default). */
+  menuTimeoutMs?: number;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -658,6 +664,7 @@ export class Orchestrator {
     const g = this.opts.growth;
     if (cmd.kind === "heure") return this.announce(timeLine(new Date(this.now())));
     if (cmd.kind === "ameliore") return this.improveNext();
+    if (cmd.kind === "menu") return this.dispatch({ type: "menuOpen" });
     if (cmd.kind === "recharge") {
       this.reloadPending = true;
       return this.announce(RELOAD);
@@ -765,11 +772,35 @@ export class Orchestrator {
 
   refresh(): void {
     this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
-      this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood });
+      this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView() });
     // a mood fades by itself after its 2-hour window: check again while it is not at rest
     clearTimeout(this.moodTimer);
     if (this.journalData && this.mood !== "repos") this.moodTimer = setTimeout(() => this.refresh(), MOOD_RECHECK_MS);
   }
+
+  /** Options of the ring menu with what they currently are. */
+  private menuView(): View["menu"] {
+    const m = this.state.menu;
+    if (!m) return null;
+    const current = this.opts.self?.confirmation();
+    if (m.page === "confirmations") {
+      const KANJI = { toujours: "毎回", risque: "危険", auto: "自動" } as const;
+      return { page: m.page, items: [...(["toujours", "risque", "auto"] as const).map((key) => ({ key, k: KANJI[key], fr: CONFIRMATION_LABELS[key],
+        ...(current === key ? { v: "✓", sel: true } : {}) })), { key: "retour" as const, k: "戻る", fr: "Retour" }] };
+    }
+    const g = this.opts.growth && this.growthData ? growthView(this.growthData, this.opts.growth.objectif) : null;
+    const open = [...(this.opts.self?.readBacklog() ?? "").matchAll(/^- \[ \] /gm)].length;
+    return { page: m.page, items: [
+      { key: "croissance", k: "成長", fr: "Croissance", ...(g ? { v: g.evolved ? "Raphael" : `${Math.floor(g.ratio * 100)} %` } : {}) },
+      { key: "confirmations", k: "確認", fr: "Confirmations", ...(current ? { v: CONFIRMATION_LABELS[current] } : {}) },
+      { key: "memoire", k: "記憶", fr: "Mémoire", ...(this.growthData ? { v: `${this.growthData.preferences.length} faits` } : {}) },
+      { key: "amelioration", k: "改善", fr: "Amélioration", ...(this.opts.self ? { v: `${open} en attente` } : {}) },
+      { key: "recharger", k: "再起動", fr: "Recharger" },
+      { key: "majour", k: "更新", fr: "Mettre à jour" },
+    ] };
+  }
+
+  private menuTimer: ReturnType<typeof setTimeout> | undefined;
 
   dispatch(input: Input): void {
     const previous = this.state;
@@ -798,6 +829,11 @@ export class Orchestrator {
       this.continued = false;
     }
     for (const e of effects) this.run(e);
+    // the ring menu closes by itself after a while without an answer
+    clearTimeout(this.menuTimer);
+    if (this.state.phase === "menu") {
+      this.menuTimer = setTimeout(() => this.dispatch({ type: "menuClose" }), this.opts.menuTimeoutMs ?? 20_000);
+    }
     this.refresh();
     if (this.state.phase !== before) this.opts.onPhase?.(this.state.phase);
     if (this.state.phase === "veille" && this.reloadPending && !this.pendingRuns.length && !this.improving) {
@@ -1075,6 +1111,19 @@ export class Orchestrator {
         return;
       case "growth":
         this.growthCommand(e.command);
+        return;
+      case "menuAction":
+        if (e.action === "memoire") this.opts.openMemoire?.();
+        else if (e.action === "amelioration") this.opts.openImprovements?.();
+        else if (e.action === "majour") {
+          if (this.opts.onUpdateRequested) this.opts.onUpdateRequested();
+          else this.announce(RELOAD);
+        } else if (e.action === "confirmation" && e.value && this.opts.self) {
+          const value = e.value;
+          this.safely(() => this.opts.self!.setConfirmation(value));
+          this.opts.onSettingsChanged?.();
+          this.announce({ jp: "了。確認方法を変更しました。", fr: `Confirmation : ${CONFIRMATION_LABELS[value]}.` });
+        }
         return;
     }
   }
