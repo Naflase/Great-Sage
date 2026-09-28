@@ -21,9 +21,9 @@ function merge(a: Gain, b: Gain): Gain {
 }
 
 /** Oldest auto-learned facts leave first; dictated preferences are kept. */
-function capFacts(d: GrowthData): GrowthData {
+function capFacts(d: GrowthData, max: number): GrowthData {
   const prefs = [...d.preferences];
-  while (prefs.length > MAX_FAITS) {
+  while (prefs.length > max) {
     const i = prefs.findIndex((p) => p.origine === "auto");
     if (i < 0) break;
     prefs.splice(i, 1);
@@ -31,7 +31,9 @@ function capFacts(d: GrowthData): GrowthData {
   return prefs.length === d.preferences.length ? d : { ...d, preferences: prefs };
 }
 
-export function learnFrom(mem: MemoryData, growth: GrowthData, raw: Learned, projectDir: string, objectif: number, now: string):
+/** `limits`: facts and lessons kept, raised by skills (Mémoire étendue, Palais de mémoire…). */
+export function learnFrom(mem: MemoryData, growth: GrowthData, raw: Learned, projectDir: string, objectif: number, now: string,
+  limits: { faits: number; lecons: number } = { faits: MAX_FAITS, lecons: MAX_LECONS }):
   { memory: MemoryData; gain: Gain; record: LearnedRecord | null } {
   const f = filterLearned(raw, { faits: growth.preferences.map((p) => p.texte), lecons: mem.lecons.map((l) => l.texte) });
   let gain: Gain = { data: growth, unlocked: [] };
@@ -45,10 +47,10 @@ export function learnFrom(mem: MemoryData, growth: GrowthData, raw: Learned, pro
     const r = learnAuto(gain.data, fact, objectif, now);
     if (r.added) { faits.push(r.data.preferences.at(-1)!.texte); gain = merge(gain, r); } // as stored (final period removed)
   }
-  if (faits.length) gain = { ...gain, data: capFacts(gain.data) };
+  if (faits.length) gain = { ...gain, data: capFacts(gain.data, limits.faits) };
   let memory = mem;
   if (f.lecon) {
-    memory = { ...memory, lecons: [...memory.lecons, { texte: f.lecon, projet: projectDir, date: now }].slice(-MAX_LECONS) };
+    memory = { ...memory, lecons: [...memory.lecons, { texte: f.lecon, projet: projectDir, date: now }].slice(-limits.lecons) };
     gain = merge(gain, reward(gain.data, "leçon", 20, objectif, now));
   }
   let projet: LearnedRecord["projet"] = null;

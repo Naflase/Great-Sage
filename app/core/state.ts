@@ -259,7 +259,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
     case "attemptFailed": {
       if (!ACTIVE.has(s.phase)) return same;
       const [state, eff] = say({ ...s, phase: "travail", tools: [], scene: EMPTY_SCENE, confirms: [], askedId: null, asked: false, outcome: null },
-        retryLine(input.attempt));
+        retryLine(input.attempt, input.max));
       const actions = s.tools.filter((t) => !t.denied).length + (s.retry?.actions ?? 0);
       return { state: { ...state, retry: { attempt: input.attempt, max: input.max, stage: "failed", sayId: eff.id, actions } }, effects: [eff] };
     }

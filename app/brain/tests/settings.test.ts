@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, ROOT, loadBrainSettings, resolveRoot } from "../settings.js";
+import { DEFAULTS, ROOT, applyFactors, loadBrainSettings, resolveRoot } from "../settings.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "brain-"));
 
@@ -60,5 +60,18 @@ describe("resolveRoot", () => {
     const p = join(tmp(), "settings.json");
     writeFileSync(p, JSON.stringify({ brain: { confirmation: "auto" } }));
     expect(loadBrainSettings(p).confirmation).toBe("auto");
+  });
+});
+
+describe("applyFactors (skill bonuses)", () => {
+  it("lengthens the steps and the delay before « continuer ? », nothing else", () => {
+    const s = { ...DEFAULTS, confirmation: "risque" as const, projectDir: "/p" };
+    expect(applyFactors(s, { etapes: 1.25, continuer: 2 })).toEqual({ ...s, maxTurns: 50, longTaskMs: 1_200_000 });
+    expect(applyFactors(s, undefined)).toEqual(s);
+  });
+
+  it("never shortens them nor takes absurd values", () => {
+    expect(applyFactors(DEFAULTS, { etapes: 0.1, continuer: 50 })).toEqual(DEFAULTS);
+    expect(applyFactors(DEFAULTS, { etapes: Number.NaN, continuer: -1 })).toEqual(DEFAULTS);
   });
 });

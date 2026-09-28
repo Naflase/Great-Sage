@@ -9,6 +9,17 @@ const P = "/Users/me/projet";
 const learned = (over: object = {}) => ({ faits: [], projet: null, lecon: null, ...over });
 
 describe("learnFrom", () => {
+  it("keeps as many facts and lessons as the skills allow", () => {
+    const prefs = Array.from({ length: 150 }, (_, i) => ({ texte: `fait automatique ${i} unique${i}`, date: "0", origine: "auto" as const }));
+    const growth: GrowthData = { ...EMPTY_GROWTH, preferences: prefs };
+    const mem: MemoryData = { ...EMPTY_MEMORY, lecons: Array.from({ length: 50 }, (_, i) => ({ texte: `leçon ${i} unique${i}`, projet: P, date: "0" })) };
+    const raw = learned({ faits: ["tu aimes le Rust"], lecon: "tester avant de pousser" });
+    const base = learnFrom(mem, growth, raw, P, 1e9, NOW);
+    expect([base.gain.data.preferences.length, base.memory.lecons.length]).toEqual([100, 50]);
+    const more = learnFrom(mem, growth, raw, P, 1e9, NOW, { faits: 150, lecons: 200 });
+    expect([more.gain.data.preferences.length, more.memory.lecons.length]).toEqual([150, 51]);
+  });
+
   it("keeps facts, lesson and project summary, earning points for facts and lessons", () => {
     const r = learnFrom(EMPTY_MEMORY, EMPTY_GROWTH, learned({ faits: ["tu travailles en TypeScript"], projet: "Projet Node.", lecon: "utiliser pnpm test" }), P, 100_000, NOW);
     expect(r.gain.data.preferences).toEqual([{ texte: "tu travailles en TypeScript", date: NOW, origine: "auto" }]);

@@ -71,3 +71,9 @@ export function loadBrainSettings(path: string = resolve(ROOT, "settings.json"))
   }
   return s;
 }
+
+/** Skill bonuses (spec compétences §4): only longer tasks and a later « continuer ? » — never the confirmation or the project. */
+export function applyFactors(s: BrainSettings, f?: { etapes?: number; continuer?: number }): BrainSettings {
+  const k = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 3 ? v : 1);
+  return { ...s, maxTurns: Math.round(s.maxTurns * k(f?.etapes)), longTaskMs: Math.round(s.longTaskMs * k(f?.continuer)) };
+}

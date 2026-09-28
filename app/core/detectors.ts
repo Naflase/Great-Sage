@@ -22,11 +22,12 @@ export function variantFrom(previous: string, command: string): string | null {
 }
 
 export function detectSelf(o: Observations, now: Date,
-  current: { silenceMs: number; confirmation: "toujours" | "risque" | "auto"; variants: string[] }): Detected[] {
+  current: { silenceMs: number; confirmation: "toujours" | "risque" | "auto"; variants: string[];
+    /** hearings before a variant is proposed (3; 2 with Écoute parfaite / Résistance à la confusion) */ seuilVariante?: number }): Detected[] {
   const found: Detected[] = [];
   for (const [variante, dates] of Object.entries(o.variantes)) {
     const n = dates.filter((d) => within(d, now, 14)).length;
-    if (n >= 3 && !current.variants.includes(variante)) {
+    if (n >= (current.seuilVariante ?? 3) && !current.variants.includes(variante)) {
       found.push({ cle: `variante:${variante}`, famille: "reglage", titre: `Ajouter « ${variante} » comme variante de mon nom`,
         detail: `Entendu ${n} fois juste avant que tu répètes « Grand Sage ».`, action: { type: "variante", texte: variante } });
     }

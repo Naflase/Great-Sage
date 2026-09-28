@@ -1,3 +1,4 @@
+import { bonuses } from "./bonuses.js";
 import type { Mode } from "../brain/policy.js";
 import { CATALOGUE, conditionText, displayName } from "./catalogue.js";
 import { dayKey } from "./journal.js";
@@ -82,8 +83,12 @@ const nothing = (data: GrowthData): Gain => ({ data, unlocked: [] });
 
 function add(d: GrowthData, source: string, points: number, now: string): GrowthData {
   if (points <= 0) return d;
-  return { ...d, points: d.points + points, journal: [...d.journal, { date: now, source, points }].slice(-JOURNAL_MAX) };
+  const earned = Math.round(points * bonuses(d).points); // Expert, Volonté d'acier
+  return { ...d, points: d.points + earned, journal: [...d.journal, { date: now, source, points: earned }].slice(-JOURNAL_MAX) };
 }
+
+/** Points for an emergent skill (core/emergent.ts), with the same bonus and journal. */
+export const addPoints = add;
 
 function grant(d: GrowthData, id: string, now: string): GrowthData {
   return add({ ...d, competences: [...d.competences, { id, date: now }] }, `compétence ${id}`, POINTS.competence, now);

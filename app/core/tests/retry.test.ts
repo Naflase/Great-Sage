@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { outcomeLine } from "../lines.js";
 import { PREPARED_PHRASES } from "../phrases.js";
-import { MAX_ATTEMPTS, retryLine, retryPrompt, retryReason } from "../retry.js";
+import { MAX_ATTEMPTS, isNetworkFailure, networkRetryPrompt, retryLine, retryPrompt, retryReason } from "../retry.js";
 
 const SUMMARY = { status: "failure" as const, jp: "告。失敗しました。", fr: "Le build casse encore.", chips: [] };
 const info = { attempt: 1, refused: false, improvement: false, sessionId: "s1" };
@@ -49,5 +49,40 @@ describe("retry texts", () => {
     expect(outcomeLine({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 }, 0, 3).fr)
       .toBe("Le build casse encore. (après 3 tentatives)");
     expect(outcomeLine({ type: "failed", reason: "Erreur : réseau", retryable: false }, 0, 2).fr).toBe("Erreur : réseau (après 2 tentatives)");
+  });
+});
+
+describe("retry with skill bonuses", () => {
+  const failed = { type: "failed" as const, reason: "x", retryable: true };
+
+  it("a task may get more attempts", () => {
+    expect(retryReason(failed, { ...info, attempt: 3, max: 4 })).toBe("x");
+    expect(retryReason(failed, { ...info, attempt: 4, max: 4 })).toBeNull();
+  });
+
+  it("a network cut is retried only while a skill allows it", () => {
+    const cut = { type: "failed" as const, reason: "Erreur : fetch failed", retryable: false };
+    expect(retryReason(cut, info)).toBeNull();
+    expect(retryReason(cut, { ...info, network: { allowed: 1, used: 0 } })).toBe("Erreur : fetch failed");
+    expect(retryReason(cut, { ...info, network: { allowed: 1, used: 1 } })).toBeNull();
+    expect(retryReason({ ...cut, reason: "Erreur : quota dépassé" }, { ...info, network: { allowed: 2, used: 0 } })).toBeNull();
+  });
+
+  it("recognises network failures", () => {
+    for (const r of ["Erreur : réseau", "Erreur : fetch failed", "connect ECONNREFUSED 127.0.0.1:443", "getaddrinfo ENOTFOUND api.anthropic.com", "socket hang up"]) {
+      expect(isNetworkFailure(r), r).toBe(true);
+    }
+    expect(isNetworkFailure("Erreur : type incorrect")).toBe(false);
+  });
+
+  it("says the real number of attempts", () => {
+    expect(retryLine(2, 4)).toEqual({ jp: "失敗。再度実行します。", fr: "Échec — nouvelle tentative (2/4)" });
+    expect(retryPrompt("Le build casse.", 3, 4)).toContain("Tentative 3/4.");
+  });
+
+  it("after a network cut, only asks to take the task up again (no cause to fix)", () => {
+    expect(networkRetryPrompt(2, 3)).toBe("La connexion a été coupée pendant la tentative précédente. Reprends la tâche là où elle s'était arrêtée, "
+      + "sans refaire ce qui est déjà fait. Tentative 2/3.");
+    expect(networkRetryPrompt(2, 3)).not.toContain("Trouve la cause");
   });
 });

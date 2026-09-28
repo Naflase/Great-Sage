@@ -18,6 +18,13 @@ describe("variantFrom", () => {
 });
 
 describe("detectSelf", () => {
+  it("a skill lowers the hearings needed before a variant is proposed", () => {
+    let o = EMPTY_SUGGESTIONS;
+    for (const d of [21, 22]) o = observe(o, { variante: "de vansage" }, at(d));
+    expect(detectSelf(o.observations, at(22), current)).toEqual([]);
+    expect(detectSelf(o.observations, at(22), { ...current, seuilVariante: 2 })).toEqual([expect.objectContaining({ cle: "variante:de vansage" })]);
+  });
+
   it("a mis-hearing seen 3 times becomes a variant suggestion", () => {
     let o = EMPTY_SUGGESTIONS;
     for (const d of [20, 21, 22]) o = observe(o, { variante: "de vansage" }, at(d));
