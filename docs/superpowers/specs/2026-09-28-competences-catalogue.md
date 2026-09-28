@@ -1,6 +1,6 @@
-# Catalogue des compétences (100) — proposition
+# Catalogue des compétences (100)
 
-**Date :** 2026-09-28 · **Statut :** proposition, à valider par l'utilisateur
+**Date :** 2026-09-28 · **Statut :** validé (2026-09-28)
 
 Règles :
 - **Usage → évolution → fusion** : une Courante s'obtient par l'usage ; elle **évolue** en Extraordinaire quand on continue à l'utiliser ; deux Extraordinaires **fusionnent** en Unique ; les Ultimes demandent **Raphael** + des Uniques ; l'Origine demande les Ultimes.
@@ -8,6 +8,7 @@ Règles :
 - **Intrinsèques** : dès le départ (nature du Sage).
 - Effets : **[Titre]** seulement l'annonce et le titre · **[Bonus]** une valeur augmente · **[Aptitude]** un nouveau comportement · **[Activation]** touche aux permissions : débloquée, mais **c'est toi qui l'actives** dans le menu. Les actions dangereuses restent toujours demandées.
 - Couleurs : Courante vert · Extraordinaire bleu · Unique violet · Ultime or · Origine blanc nacré · Résistance / Annulation argent · Intrinsèque turquoise.
+- **Niveau** : les Ultimes et l'Origine ne s'obtiennent qu'après l'évolution en Raphael (accordées à la première vérification qui suit). Huit Uniques ont en plus une **condition sous Raphael**, plus facile (voir la dernière section).
 
 ## Intrinsèques (5) — dès le départ
 
@@ -143,3 +144,18 @@ Règles :
 | 98 | 失敗無効 Annulation de l'échec | Résistance à l'échec + 100 échecs | [Bonus] une tentative de plus |
 | 99 | 混乱無効 Annulation de la confusion | Résistance à la confusion + 100 | [Bonus] demande moins souvent de répéter |
 | 100 | 疲労無効 Annulation de la fatigue | Résistance à la fatigue + 100 | [Titre] |
+
+## Conditions sous Raphael (8 Uniques)
+
+Valables seulement une fois le Sage devenu Raphael, **en plus** de la condition habituelle (la première remplie suffit). Chacune garde une des deux sources et remplace l'autre par un seuil plus bas de sa propre mesure. Le Grand Sage ne les révèle pas ; Raphael, si.
+
+| # | Compétence | Condition habituelle | Sous Raphael |
+|---|---|---|---|
+| 63 | 万象解析 Analyse universelle | Lecture rapide + Recherche étendue (2 000 recherches) | Lecture rapide + 1 000 recherches dans le code |
+| 64 | 不撓不屈 Indomptable | Ténacité + Constance (30 jours d'affilée) | Ténacité + 15 jours d'affilée avec une tâche |
+| 65 | 集中 Concentration profonde | Exécution précise + Constance (30 jours d'affilée) | Exécution précise + 15 jours d'affilée avec une tâche |
+| 66 | 記憶の宮殿 Palais de mémoire | Mémoire étendue + Archiviste (30 récits) | Mémoire étendue + 15 récits |
+| 67 | 地脈 Lignes de force | Cartographe + Conquérant (20 projets) | Cartographe + 10 projets différents |
+| 70 | 暁と宵 Aube et crépuscule | Aurore + Maître de la nuit (50 tâches nocturnes) | Aurore + 25 tâches entre 0 h et 5 h |
+| 75 | 記録の王 Roi des archives | Archiviste + Chroniqueur (500 cartes Notice) | Archiviste + 250 cartes Notice |
+| 76 | 鋼の意志 Volonté d'acier | Constance + Expert (30 jours d'affilée) | Expert + 15 jours d'affilée avec une tâche |
