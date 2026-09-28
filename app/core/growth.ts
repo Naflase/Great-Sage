@@ -1,6 +1,8 @@
 import type { Mode } from "../brain/policy.js";
+import { CATALOGUE, conditionText, displayName } from "./catalogue.js";
 import { dayKey } from "./journal.js";
 import { opposite } from "./learning.js";
+import { type Acquisition, absorbed, acquisitionOf, newlyMet, owned } from "./obtention.js";
 import { type CounterKey, type Counters, EMPTY_COUNTERS, type EmergentSkill, type SignatureData, type ToolUse } from "./skillTypes.js";
 
 export interface JournalEntry {
@@ -44,22 +46,6 @@ export const EMPTY_GROWTH: GrowthData = {
 export const POINTS = { fichier: 1, analyse: 10, execution: 25, preference: 50, competence: 100, apprentissage: 20 } as const;
 export const JOURNAL_MAX = 500;
 
-export interface SkillDef {
-  id: string;
-  nom: string;
-  condition: string;
-  met(d: GrowthData): boolean;
-}
-
-export const SKILLS: SkillDef[] = [
-  { id: "analyste", nom: "解析者 · Analyste", condition: "10 analyses réussies", met: (d) => d.compteurs.analyses >= 10 },
-  { id: "executant", nom: "実行者 · Exécutant", condition: "10 exécutions réussies", met: (d) => d.compteurs.executions >= 10 },
-  { id: "prudence", nom: "慎重 · Prudence", condition: "10 confirmations répondues", met: (d) => d.compteurs.confirmations >= 10 },
-  { id: "memoire", nom: "記憶者 · Mémoire", condition: "5 préférences apprises", met: (d) => d.preferences.length >= 5 },
-  { id: "explorateur", nom: "探索者 · Explorateur", condition: "1 000 fichiers différents lus", met: (d) => d.fichiers.length >= 1000 },
-  { id: "maitrise", nom: "熟練 · Maîtrise", condition: "100 tâches réussies", met: (d) => d.compteurs.taches >= 100 },
-];
-
 export const portalId = (name: string) => `portail:${name}`;
 export const portalName = (name: string) => `開門 · ${name}`;
 
@@ -89,7 +75,7 @@ export const postponeEvolution = (d: GrowthData, now: string): GrowthData => ({ 
 
 export interface Gain {
   data: GrowthData;
-  unlocked: Array<{ id: string; nom: string }>;
+  unlocked: Acquisition[];
 }
 
 const nothing = (data: GrowthData): Gain => ({ data, unlocked: [] });
@@ -103,18 +89,33 @@ function grant(d: GrowthData, id: string, now: string): GrowthData {
   return add({ ...d, competences: [...d.competences, { id, date: now }] }, `compétence ${id}`, POINTS.competence, now);
 }
 
-/** Unlocks every skill whose condition is now met; the evolution itself is offered, never automatic (spec 4b §4.1). */
-function settle(d: GrowthData, objectif: number, now: string, already: Gain["unlocked"] = []): Gain {
+/**
+ * Obtains every catalogue skill whose condition is now met, pass after pass (an evolution can follow its Courante),
+ * in the order they will be announced. The evolution into Raphael stays offered, never automatic (spec 4b §4.1).
+ */
+function settle(d: GrowthData, _objectif: number, now: string, already: Acquisition[] = []): Gain {
   let data = d;
   const unlocked = [...already];
-  for (const s of SKILLS) {
-    if (!data.competences.some((c) => c.id === s.id) && s.met(data)) {
+  for (let pass = 0; pass < 12; pass++) {
+    const found = newlyMet(data);
+    if (!found.length) break;
+    for (const s of found) {
+      const had = owned(data);
       data = grant(data, s.id, now);
-      unlocked.push({ id: s.id, nom: s.nom });
+      const from = absorbed(s).filter((id) => had.has(id)); // what it really absorbs (a Raphael condition needs one source only)
+      const hidden = new Set(data.competences.filter((c) => from.includes(c.id) && !c.remplacee).map((c) => c.id));
+      if (hidden.size) data = { ...data, competences: data.competences.map((c) => (hidden.has(c.id) && !c.remplacee ? { ...c, remplacee: s.id } : c)) };
+      if (s.obtention.type === "evolution" || s.obtention.type === "fusion") {
+        data = { ...data, historique: [...data.historique, { date: now, type: s.obtention.type, de: from, vers: s.id }] };
+      }
+      unlocked.push(acquisitionOf(s));
     }
   }
   return { data, unlocked };
 }
+
+/** Start-up check (spec §3: « à chaque fin de tâche et au démarrage »). */
+export const settleNow = (d: GrowthData, objectif: number, now: string): Gain => settle(d, objectif, now);
 
 const TOOL_COUNTERS: Record<string, CounterKey> = {
   Read: "lectures", Grep: "recherchesCode", Glob: "recherchesCode", Bash: "commandes", WebFetch: "pagesWeb", WebSearch: "recherchesWeb",
@@ -213,10 +214,10 @@ export function addShortcut(d: GrowthData, name: string, target: string, objecti
   let data: GrowthData = { ...d, raccourcis: { ...d.raccourcis, [name]: target },
     compteurs: fresh ? { ...d.compteurs, raccourcisAjoutes: d.compteurs.raccourcisAjoutes + 1 } : d.compteurs };
   const id = portalId(name);
-  const extra: Gain["unlocked"] = [];
+  const extra: Acquisition[] = [];
   if (!data.competences.some((c) => c.id === id)) {
     data = grant(data, id, now);
-    extra.push({ id, nom: portalName(name) });
+    extra.push({ id, nom: portalName(name), rang: "courante", motif: "acquisition", aVenir: false });
   }
   return { ...settle(data, objectif, now, extra), added: true };
 }
@@ -248,7 +249,8 @@ export function growthView(d: GrowthData, objectif: number): GrowthView {
   const evolved = d.evolution !== null;
   const stage = evolved ? 4 : ratio >= 0.75 ? 3 : ratio >= 0.5 ? 2 : ratio >= 0.25 ? 1 : 0;
   const has = new Set(d.competences.map((c) => c.id));
-  const usage = SKILLS.map((s) => ({ id: s.id, nom: s.nom, condition: s.condition, acquise: has.has(s.id) }));
+  const usage = CATALOGUE.filter((s) => s.rang === "courante")
+    .map((s) => ({ id: s.id, nom: displayName(s), condition: conditionText(s), acquise: has.has(s.id) }));
   const portals = d.competences.filter((c) => c.id.startsWith("portail:"))
     .map((c) => ({ id: c.id, nom: portalName(c.id.slice("portail:".length)), condition: "raccourci ajouté", acquise: true }));
   return {

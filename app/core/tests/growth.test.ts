@@ -49,7 +49,7 @@ describe("record", () => {
   it("unlocks Analyste after 10 successful analyses, once", () => {
     const nine = times(9, EMPTY_GROWTH, (x) => record(x, task("analyse"), OBJ, NOW).data);
     const g = record(nine, task("analyse"), OBJ, NOW);
-    expect(g.unlocked).toEqual([{ id: "analyste", nom: "解析者 · Analyste" }]);
+    expect(g.unlocked).toEqual([{ id: "analyste", nom: "解析者 · Analyste", rang: "courante", motif: "acquisition", aVenir: false }]);
     expect(g.data.points).toBe(100 + 100);
     expect(record(g.data, task("analyse"), OBJ, NOW).unlocked).toEqual([]);
   });
@@ -119,7 +119,7 @@ describe("addShortcut", () => {
     const g = addShortcut(EMPTY_GROWTH, "Spotify", "app:Spotify", OBJ, NOW);
     expect(g.added).toBe(true);
     expect(g.data.raccourcis).toEqual({ Spotify: "app:Spotify" });
-    expect(g.unlocked).toEqual([{ id: "portail:Spotify", nom: "開門 · Spotify" }]);
+    expect(g.unlocked).toEqual([{ id: "portail:Spotify", nom: "開門 · Spotify", rang: "courante", motif: "acquisition", aVenir: false }]);
     expect(g.data.points).toBe(100);
     const again = addShortcut(g.data, "Spotify", "app:Spotify", OBJ, NOW);
     expect(again.added).toBe(false);
