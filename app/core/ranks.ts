@@ -1,0 +1,33 @@
+export type Rank = "intrinseque" | "courante" | "extraordinaire" | "unique" | "ultime" | "origine" | "resistance";
+/** How a skill was obtained: it decides the kanji and the spoken word of its announcement. */
+export type Motif = "acquisition" | "evolution" | "fusion" | "resistance" | "annulation";
+
+/** Order of the Croissance window (spec §6). */
+export const RANK_ORDER: Rank[] = ["origine", "ultime", "unique", "extraordinaire", "courante", "resistance", "intrinseque"];
+
+export const RANK_TITLES: Record<Rank, string> = {
+  origine: "Origine", ultime: "Ultimes", unique: "Uniques", extraordinaire: "Extraordinaires", courante: "Courantes",
+  resistance: "Résistances et Annulations", intrinseque: "Intrinsèques",
+};
+
+/** Ranks the Grand Sage can neither obtain nor analyse: they wait for the evolution into Raphael (spec §3, §3 bis). */
+export const RAPHAEL_RANKS: ReadonlySet<Rank> = new Set<Rank>(["ultime", "origine"]);
+
+/** How long the herald of an announcement lasts on screen (app/ui/sage.css `--d`); the phase `annonce` lasts at least this. */
+export const HERALD_MS = 4200;
+export const HERALD_LONG_MS = 6400;
+export const heraldMs = (rang?: Rank): number => (rang !== undefined && RAPHAEL_RANKS.has(rang) ? HERALD_LONG_MS : HERALD_MS);
+
+export interface Herald { l: string; r: string; mid: string; voix: string }
+
+/** Kanji on both sides, middle word and spoken word of an announcement (spec §2). */
+export function heraldOf(rang: Rank, motif: Motif): Herald {
+  if (rang === "origine") return { l: "起", r: "源", mid: "Origine", voix: "起源" };
+  if (rang === "ultime") return { l: "究", r: "極", mid: "Compétence ultime", voix: "究極" };
+  if (motif === "annulation") return { l: "無", r: "効", mid: "Annulation acquise", voix: "無効獲得" };
+  if (motif === "resistance") return { l: "耐", r: "性", mid: "Résistance acquise", voix: "耐性獲得" };
+  if (motif === "fusion") return { l: "統", r: "合", mid: "Fusion", voix: "統合" };
+  if (motif === "evolution") return { l: "進", r: "化", mid: "Évolution", voix: "進化" };
+  if (rang === "intrinseque") return { l: "固", r: "有", mid: "Compétence intrinsèque", voix: "固有" };
+  return { l: "獲", r: "得", mid: "Compétence acquise", voix: "獲得" };
+}
