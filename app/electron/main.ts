@@ -25,6 +25,7 @@ import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
+import type { MenuKey } from "../core/menu.js";
 import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, restore, saveBackupConfig } from "./backup.js";
 import { narrate } from "../brain/narrate.js";
 import type { MemoryKind } from "../core/knowledge.js";
@@ -112,7 +113,7 @@ function openSuggestions(): void {
     return;
   }
   suggestionsWin = new BrowserWindow({
-    width: 760, height: 620, title: "Suggestions — Grand Sage", backgroundColor: "#0a1220",
+    width: 760, height: 620, title: "Amélioration — Grand Sage", backgroundColor: "#0a1220",
     webPreferences: { preload: join(here, "suggestionsPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   suggestionsWin.on("closed", () => { suggestionsWin = null; });
@@ -232,7 +233,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: "Automatique (sauf actions dangereuses)", type: "radio", checked: current === "auto", click: choose("auto") },
       ] },
       { label: "Mémoire…", click: openMemoire },
-      { label: "Suggestions…", click: openSuggestions },
+      { label: "Amélioration…", click: openSuggestions },
       ...(backupActions ? [{ label: "Sauvegarde", submenu: [
         { label: "Sauvegarder maintenant", click: () => backupActions?.now() },
         { label: "Restaurer la mémoire…", click: () => backupActions?.restore() },
@@ -363,6 +364,7 @@ async function main(): Promise<void> {
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
     onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
     onSettingsChanged: () => tray?.refreshMenu(),
+    openMemoire, openImprovements: openSuggestions,
   });
 
   memorySource = { snapshot: () => orch.memorySnapshot() };
@@ -421,6 +423,8 @@ async function main(): Promise<void> {
   ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory());
   ipcMain.on("suggestions-accept", (_e, id) => orch.acceptSuggestion(String(id)));
   ipcMain.on("suggestions-refuse", (_e, id) => orch.refuseSuggestion(String(id)));
+  ipcMain.on("ameliore-prochaine", () => orch.improveNext());
+  ipcMain.on("menu-pick", (_e, key) => orch.dispatch({ type: "menuPick", key: String(key) as MenuKey })); // unknown keys change nothing
   ipcMain.on("amelioration-accept", (_e, id) => void orch.acceptImprovement(String(id)).then((r) => setImprovementState(r.ok ? "applique" : "echec")));
   ipcMain.on("amelioration-refuse", (_e, id) => void orch.rejectImprovement(String(id)).then(() => improvementWin?.close()));
   ipcMain.on("amelioration-publish", () => void orch.publishImprovement().then((r) => setImprovementState(r.ok ? "publie" : "nonpublie")));

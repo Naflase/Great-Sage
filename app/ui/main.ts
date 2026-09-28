@@ -7,6 +7,7 @@ export interface SageBridge {
   onPlay(cb: (p: { id: string; url: string | null; ms: number }) => void): void;
   speechEnded(id: string): void;
   click(id: string, ok: boolean, all?: boolean): void;
+  menuPick(key: string): void;
   setInteractive(on: boolean): void;
 }
 
@@ -70,6 +71,14 @@ const answer = (ok: boolean, all = false) => () => {
 document.getElementById("yes")!.addEventListener("click", answer(true));
 document.getElementById("no")!.addEventListener("click", answer(false));
 document.getElementById("all")!.addEventListener("click", answer(true, true));
+// the ring menu: a click chooses; the ring takes the mouse only while an option is pointed
+const ringMenu = document.getElementById("ring-menu")!;
+ringMenu.addEventListener("click", (ev) => {
+  const key = (ev.target as HTMLElement).closest?.(".node")?.getAttribute("data-key");
+  if (key) window.sage.menuPick(key);
+});
+ringMenu.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.(".node")) setInteractive(true); });
+ringMenu.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.(".node")) setInteractive(false); });
 // the evolution offer has its own Oui / Non (spec 4b §4.1)
 const evoBox = document.getElementById("evo")!;
 evoBox.addEventListener("click", (ev) => {

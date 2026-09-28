@@ -535,3 +535,34 @@ button { pointer-events: auto; }
 #sage[data-still="on"] :is(#panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid) { display: none !important; }
 #sage[data-still="on"] :is(#herald .dm, #herald .t, #herald .raysB, #report .diamond, #report .kanji, #report .top, #report .bottom, #report .glow) { opacity: 1; }
 /* ---- end appearances ---- */
+
+/* ---- ring menu ---- */
+/* « Grand Sage, menu »: the orb comes to the centre, the ring and the options unfold around it (validated demo, variant B) */
+#mini { transition: opacity .3s, transform .6s cubic-bezier(.2,.8,.3,1), right .6s cubic-bezier(.2,.8,.3,1), bottom .6s cubic-bezier(.2,.8,.3,1); }
+#sage[data-phase="menu"] #mini { right: calc(50% - 60px); bottom: calc(50% - 60px); transform: scale(1.7); opacity: 1; z-index: 20; }
+#sage[data-phase="menu"] #mini .spin { animation-duration: calc(var(--t, 20s) / 4); }
+#sage[data-phase="menu"] #mini .gyro { animation-duration: calc(var(--g, 8s) / 3); }
+#ring-menu { position: absolute; left: 50%; top: 50%; width: min(70vw, 124vh); aspect-ratio: 16 / 9; translate: -50% -50%; display: none; z-index: 21; pointer-events: none; }
+#ring-menu:not([data-page=""]) { display: block; }
+#ring-menu .ring { position: absolute; left: 50%; top: 50%; width: 56%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+  border: 1px dashed rgba(95,245,230,.5); animation: menu-ring-in .5s cubic-bezier(.2,.9,.3,1.1) both, spin 40s linear infinite; }
+#ring-menu .node { position: absolute; width: 17%; translate: -50% -50%; padding: 10px 8px; border-radius: 10px; text-align: center; cursor: pointer; pointer-events: auto;
+  background: rgba(6,14,30,.93); border: 1px solid rgba(127,240,230,.6); box-shadow: 0 0 16px rgba(40,200,190,.28); color: #eafffb;
+  font-family: "Hiragino Mincho ProN", Georgia, serif; animation: menu-node-in .45s cubic-bezier(.2,.9,.3,1.2) both; animation-delay: calc(var(--i, 0) * 70ms);
+  transition: background .2s, box-shadow .2s, scale .2s; }
+#ring-menu .node:hover, #ring-menu .node.sel { background: rgba(95,245,230,.24); box-shadow: 0 0 22px rgba(95,245,230,.7); scale: 1.06; }
+#ring-menu .node span { display: block; }
+#ring-menu .node .k { font: 800 clamp(16px, 1.8vw, 26px) "Hiragino Mincho ProN", serif; color: #fff; text-shadow: 0 0 8px #5ff5e6; }
+#ring-menu .node .fr { font: clamp(11px, 1vw, 15px) -apple-system, "Helvetica Neue", sans-serif; color: #d8f6f2; margin-top: 2px; }
+#ring-menu .node .v { font: clamp(10px, .85vw, 13px) Menlo, monospace; color: #7fd8ff; margin-top: 2px; }
+#ring-menu .node .v:empty { display: none; }
+#ring-menu .hint { position: absolute; left: 50%; bottom: -6%; translate: -50% 0; font: italic clamp(12px, 1.1vw, 16px) Georgia, serif; color: #bfe9e3;
+  white-space: nowrap; text-shadow: 0 0 6px #000; }
+#sage[data-theme="raphael"] #ring-menu .node { border-color: rgba(255,210,122,.6); }
+#sage[data-theme="raphael"] #ring-menu .node .k { text-shadow: 0 0 8px #ffc94a; }
+#sage[data-theme="raphael"] #ring-menu .ring { border-color: rgba(255,210,122,.5); }
+@keyframes menu-ring-in { from { scale: .2; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes menu-node-in { from { left: 50%; top: 50%; scale: .1; opacity: 0; } to { scale: 1; opacity: 1; } }
+#sage[data-still="on"] #ring-menu *, #sage[data-still="on"] #mini { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { #ring-menu *, #mini { animation: none !important; transition: none !important; } }
+/* ---- end ring menu ---- */

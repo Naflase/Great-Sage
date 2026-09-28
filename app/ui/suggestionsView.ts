@@ -2,7 +2,15 @@ import type { Etat, Suggestion } from "../core/suggestions.js";
 
 const ETATS: Record<Etat, string> = { nouvelle: "nouvelle", acceptee: "acceptée", refusee: "refusée", faite: "faite", echouee: "échouée" };
 
-export function renderSuggestions(doc: Document, items: Suggestion[], act: { accept(id: string): void; refuse(id: string): void }): void {
+const bound = new WeakSet<Element>();
+
+export function renderSuggestions(doc: Document, items: Suggestion[],
+  act: { accept(id: string): void; refuse(id: string): void; next?(): void }): void {
+  const next = doc.getElementById("prochaine");
+  if (next && act.next && !bound.has(next)) {
+    bound.add(next);
+    next.addEventListener("click", () => act.next?.());
+  }
   const ul = doc.getElementById("liste");
   if (!ul) return;
   if (!items.length) {

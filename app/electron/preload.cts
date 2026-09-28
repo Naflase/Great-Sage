@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld("sage", {
   speechEnded: (id: string) => ipcRenderer.send("speech-ended", id),
   click: (id: string, ok: boolean, all?: boolean) => ipcRenderer.send("click", id, ok, all === true),
   setInteractive: (on: boolean) => ipcRenderer.send("interactive", on),
+  menuPick: (key: string) => ipcRenderer.send("menu-pick", String(key)),
 });

@@ -19,6 +19,7 @@ describe("screen bridge (review fixes)", () => {
       speechEnded: (...a: unknown[]) => calls.push(["speechEnded", a]),
       click: (...a: unknown[]) => calls.push(["click", a]),
       setInteractive: (...a: unknown[]) => calls.push(["setInteractive", a]),
+      menuPick: (...a: unknown[]) => calls.push(["menuPick", a]),
     };
     await import("../main.js");
   });
@@ -42,5 +43,15 @@ describe("screen bridge (review fixes)", () => {
     document.getElementById("confirm")!.dispatchEvent(new Event("mouseenter"));
     pushView({ ...base, phase: "travail", mode: "execution" });
     expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
+  });
+
+  it("the ring menu: an option clicked is sent, and the ring takes the mouse only while pointed", () => {
+    pushView({ ...base, phase: "menu", menu: { page: "main", items: [{ key: "croissance", k: "成長", fr: "Croissance", v: "64 %" },
+      { key: "memoire", k: "記憶", fr: "Mémoire" }] } });
+    const node = document.querySelector('#ring-menu .node[data-key="memoire"]') as HTMLElement;
+    node.dispatchEvent(new Event("mouseover", { bubbles: true }));
+    expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+    node.click();
+    expect(calls.at(-1)).toEqual(["menuPick", ["memoire"]]);
   });
 });

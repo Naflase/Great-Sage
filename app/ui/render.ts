@@ -2,6 +2,7 @@ import type { View } from "../core/types.js";
 import { miniMarkup } from "./mini.js";
 import { showRetry } from "./panels.js";
 import { showEvolution } from "./evolution.js";
+import { showMenu } from "./menu.js";
 
 const RESULT_TITLES = {
   analyse: ["解析完了。", "Analysis complete."],
@@ -131,6 +132,7 @@ export function render(doc: Document, v: View): void {
   showRetry(doc, v.retry ?? null, v.animations === "reduit");
   const evoStep = v.celebration?.kind === "evolution" ? v.celebration.step : v.confirm?.kind === "evolution" ? "world" : null;
   showEvolution(doc, evoStep, v.animations === "reduit");
+  showMenu(doc, v.phase === "menu" ? v.menu ?? null : null);
   setText(doc, "speaker", g?.evolved ? "智慧之王 · RAPHAEL" : "大賢者 · GREAT SAGE");
   const [jp, fr] = v.celebration?.kind === "skill" ? v.celebration.nom.split(" · ") : ["", ""];
   setText(doc, "emblem-jp", jp);

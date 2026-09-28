@@ -13,6 +13,14 @@ const item = (id: string, etat: string, titre = `<b>${id}</b>`) =>
 describe("Suggestions window", () => {
   beforeEach(() => { document.body.innerHTML = body("suggestions.html"); });
 
+  it("is the « Amélioration » window, with « Améliorer la prochaine »", () => {
+    const next = vi.fn();
+    renderSuggestions(document, [], { accept: vi.fn(), refuse: vi.fn(), next });
+    expect(document.querySelector("h1")!.textContent).toContain("AMÉLIORATION");
+    (document.getElementById("prochaine") as HTMLButtonElement).click();
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
   it("lists suggestions as text with their state; only new ones can be accepted or refused", () => {
     const accept = vi.fn(), refuse = vi.fn();
     renderSuggestions(document, [item("a", "nouvelle"), item("b", "faite")], { accept, refuse });
