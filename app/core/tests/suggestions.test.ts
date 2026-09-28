@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EMPTY_SUGGESTIONS, MAX_SUGGESTIONS, addSuggestion, markProposed, nextToPropose, observe, setEtat } from "../suggestions.js";
+import { EMPTY_SUGGESTIONS, syncBacklog, MAX_SUGGESTIONS, addSuggestion, markProposed, nextToPropose, observe, setEtat } from "../suggestions.js";
 import { loadSuggestions, saveSuggestions } from "../suggestionsStore.js";
 
 const at = (day: number, h = 10) => new Date(2026, 8, day, h);
@@ -68,5 +68,21 @@ describe("failed suggestions", () => {
     d = setEtat(d, d.items[0].id, "echouee", t0);
     expect(addSuggestion(d, s, new Date("2026-09-27T11:00:00Z")).items).toHaveLength(1);
     expect(addSuggestion(d, s, new Date("2026-10-04T11:00:00Z")).items).toHaveLength(2);
+  });
+});
+
+describe("backlog sync", () => {
+  it("a code suggestion whose line was ticked or removed becomes « faite »", () => {
+    const t0 = new Date("2026-09-28T10:00:00Z");
+    const code = (ligne: string) => ({ cle: `code:backlog:${ligne}`, famille: "code" as const, titre: `Améliorer mon code : ${ligne}`, detail: "",
+      action: { type: "code" as const, source: "backlog" as const, ligne } });
+    let d = addSuggestion(EMPTY_SUGGESTIONS, code("ligne a"), t0);
+    d = addSuggestion(d, code("ligne b"), t0);
+    d = addSuggestion(d, code("ligne c"), t0);
+    const backlog = "# Améliorations\n- [x] ligne a\n- [ ] ligne c\n";
+    const r = syncBacklog(d, backlog, t0);
+    expect(r.items.map((x) => [x.action.type === "code" ? x.action.ligne : "", x.etat])).toEqual([["ligne a", "faite"], ["ligne b", "faite"], ["ligne c", "nouvelle"]]);
+    expect(syncBacklog(r, backlog, t0)).toBe(r); // nothing changed: same object
+    expect(syncBacklog(d, null, t0)).toBe(d);   // no backlog file: nothing is touched
   });
 });

@@ -27,7 +27,7 @@ import type { MemoryData } from "./memoryStore.js";
 import { type JournalData, addEntry, commandText, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
 import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
 import { noteRemark, pickRemark } from "./remarks.js";
-import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat } from "./suggestions.js";
+import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat, syncBacklog } from "./suggestions.js";
 import { detectCode, detectFailures, detectSelf, variantFrom } from "./detectors.js";
 import type { Summary } from "../brain/events.js";
 
@@ -328,7 +328,7 @@ export class Orchestrator {
       ...(this.journalData ? detectFailures(this.journalData, now) : []),
       ...detectCode(self.readBacklog(), self.readLog()),
     ];
-    let next = d;
+    let next = syncBacklog(d, self.readBacklog(), now); // lines ticked or removed: their suggestions are done
     for (const s of found) next = addSuggestion(next, s, now);
     if (next !== d) this.saveSuggestions(next);
   }

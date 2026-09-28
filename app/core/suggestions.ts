@@ -95,3 +95,16 @@ export function observe(d: SuggestionsData, o: { variante?: string; coupure?: tr
     ...(o.confirmation === undefined ? [] : [{ date: iso, ok: o.confirmation }])];
   return { ...d, observations: { variantes, coupures, confirmations } };
 }
+
+/** A new code suggestion whose backlog line was ticked or removed is done: nobody should work on it any more. */
+export function syncBacklog(d: SuggestionsData, backlog: string | null, now: Date): SuggestionsData {
+  if (backlog === null) return d;
+  const open = new Set([...backlog.matchAll(/^- \[ \] (.+)$/gm)].map((m) => m[1].trim()));
+  let next = d;
+  for (const x of d.items) {
+    if (x.etat === "nouvelle" && x.action.type === "code" && x.action.source === "backlog" && !open.has(x.action.ligne)) {
+      next = setEtat(next, x.id, "faite", now);
+    }
+  }
+  return next;
+}
