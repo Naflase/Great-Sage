@@ -1,6 +1,8 @@
 import type { GrowthView } from "./growth.js";
 import type { LearnedRecord } from "./knowledge.js";
 import type { Line } from "./lines.js";
+import type { Acquisition } from "./obtention.js";
+import { heraldOf } from "./ranks.js";
 
 const fmt = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
 const [jpOf, frOf] = [(nom: string) => nom.split(" · ")[0], (nom: string) => nom.split(" · ")[1] ?? nom];
@@ -22,7 +24,6 @@ export const siteNotFoundLine = (name: string): Line => ({ jp: "告。サイト�
 export const siteAddedLine = (name: string): Line => ({ jp: `了。${name}を追加しました。`, fr: `Compris. Le site ${name} est ajouté à tes raccourcis.` });
 export const SITE_NOT_ADDED: Line = { jp: "了。追加しませんでした。", fr: "Compris, je n'ajoute rien." };
 export const siteReason = (name: string) => `ajouter le site ${name} à tes raccourcis`;
-export const skillLine = (nom: string): Line => ({ jp: `告。スキル「${jpOf(nom)}」を獲得しました。`, fr: `Compétence acquise : ${frOf(nom)}.` });
 export const EVOLUTION_LINE: Line = { jp: "告。進化が完了しました。智慧之王、ラファエルです。", fr: "Évolution terminée : le Grand Sage devient Raphael." };
 export const corruptLine = (warning: string): Line => ({ jp: "告。成長データを初期化しました。", fr: warning });
 export const SAVE_FAILED: Line = { jp: "告。成長データを保存できませんでした。", fr: "Impossible d'enregistrer la progression (data/croissance.json)." };
@@ -51,3 +52,13 @@ export const IMPROVE_STARTED: Line = { jp: "了。改善を開始します。", 
 export const IMPROVE_READY: Line = { jp: "告。改善の準備ができました。", fr: "L'amélioration est prête et testée : regarde-la avant que je l'applique." };
 export const IMPROVE_FAILED = (reason: string): Line => ({ jp: "告。改善は失敗しました。", fr: `Amélioration abandonnée, rien n'a changé : ${reason}` });
 export const IMPROVE_DONE: Line = { jp: "了。改善を適用しました。", fr: "Amélioration appliquée. Je me mets à jour." };
+
+/** 「獲得。解析者。」 / 「進化。…」 / 「統合。…」 / 「耐性獲得。…」 (spec compétences §2), the French name in the subtitle. */
+export function acquisitionLine(a: Acquisition): Line {
+  const name = frOf(a.nom);
+  const fr = a.motif === "evolution" ? `Évolution : ${name}.` : a.motif === "fusion" ? `Fusion : ${name}.`
+    : a.motif === "resistance" ? `Résistance acquise : ${name}.` : a.motif === "annulation" ? `Annulation acquise : ${name}.`
+    : `Compétence acquise : ${name}.`;
+  return { jp: `${heraldOf(a.rang, a.motif).voix}。${jpOf(a.nom)}。`,
+    fr: `${fr}${a.emergente ? " Compétence émergente." : ""}${a.aVenir ? " Effet à venir." : ""}` };
+}

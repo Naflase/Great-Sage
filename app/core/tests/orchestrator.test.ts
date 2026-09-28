@@ -3,7 +3,8 @@ import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
 import { networkRetryPrompt } from "../retry.js";
-import { EMPTY_COUNTERS } from "../skillTypes.js";
+import { type Counters, EMPTY_COUNTERS } from "../skillTypes.js";
+import type { Rank } from "../ranks.js";
 import { type BrainPort, type ConversationContext, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort,
   type MemoryPort, Orchestrator, type RunExtra, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
 import type { Heard, View } from "../types.js";
@@ -23,7 +24,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
   onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number; retryFallbackMs?: number;
-  openMemoire?: () => void; openImprovements?: () => void; menuTimeoutMs?: number } = {}) {
+  openMemoire?: () => void; openImprovements?: () => void; menuTimeoutMs?: number; heraldScale?: number } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -54,7 +55,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
     onUpdateRequested: opts.onUpdateRequested, suggestTimeoutMs: opts.suggestTimeoutMs,
     stepScale: opts.stepScale, animations: opts.animations, evolutionQuestionMs: opts.evolutionQuestionMs, retryFallbackMs: opts.retryFallbackMs,
     openMemoire: opts.openMemoire, openImprovements: opts.openImprovements, menuTimeoutMs: opts.menuTimeoutMs,
-    onHeardLog: opts.onHeardLog, onReload: opts.onReload });
+    onHeardLog: opts.onHeardLog, onReload: opts.onReload, heraldScale: opts.heraldScale ?? 0 });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
@@ -266,7 +267,7 @@ describe("growth", () => {
     await finish(t);
     t.orch.speechDone(t.plays.at(-1)!.id);
     await tick();
-    expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "解析者 · Analyste" });
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "解析者 · Analyste", rang: "courante", motif: "acquisition" });
     t.orch.speechDone(t.plays.at(-1)!.id);
     await tick(); await tick();
     expect(t.views.at(-1)?.confirm).toMatchObject({ id: "evolution", kind: "evolution" });
@@ -1364,6 +1365,14 @@ describe("evolution into Raphael", () => {
     expect(tiles.length).toBeGreaterThan(0);
     expect(tiles.every((v) => v.subtitle === null)).toBe(true);
   });
+
+  it("« oui » checks the catalogue at once: an Ultime that waited for Raphael is granted", async () => {
+    const { t, g } = ready({}, { points: 10, competences: [{ id: "palais-memoire", date: "2026-09-01T00:00:00.000Z" }] });
+    await toQuestion(t);
+    expect(g.data.competences.map((c) => c.id)).toEqual(["palais-memoire"]); // met, but the Grand Sage cannot hold it
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    expect(g.data.competences.map((c) => c.id)).toEqual(["palais-memoire", "roi-memoire"]);
+  });
 });
 
 describe("late speech", () => {
@@ -1535,5 +1544,231 @@ describe("compétences — bonus", () => {
     };
     expect(await later([])).toBeUndefined();
     expect(await later(["maitre-dialogue"])).toEqual({ sessionId: "s1", previous: "analyse le projet" });
+  });
+});
+
+describe("compétences — compteurs et annonces", () => {
+  function withSkills(seed: Partial<GrowthData> = {}, c: Partial<Counters> = {}, extra: Parameters<typeof setup>[0] = {}) {
+    const store = { data: { ...EMPTY_GROWTH, ...seed, compteurs: { ...EMPTY_COUNTERS, ...c } } as GrowthData };
+    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
+      findApp: () => null, lookupSite: async () => null };
+    return { ...setup({ growth, ...extra }), store };
+  }
+  const run = async (t: ReturnType<typeof setup>, mode: Mode, tools: BrainEvent[] = []) => {
+    t.task.emit({ type: "mode", mode });
+    for (const e of tools) t.task.emit(e);
+    t.task.emit({ type: "done", mode, summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+  };
+  const TOOLS: BrainEvent[] = [
+    { type: "tool", tool: "Read", detail: "Read a.ts", file: "/p/a.ts", target: "a.ts" }, { type: "tool", tool: "Grep", detail: 'Grep "x"', target: "x" },
+    { type: "tool", tool: "Edit", detail: "Edit a.ts", target: "a.ts" }, { type: "tool", tool: "Bash", detail: "Bash npm test" },
+    { type: "tool", tool: "WebFetch", detail: "WebFetch mdn", target: "developer.mozilla.org" }, { type: "tool", tool: "WebSearch", detail: "WebSearch vitest", target: "vitest" },
+  ];
+
+  it("counts each tool of the task once, the task once, and the request as spoken", async () => {
+    const t = withSkills();
+    t.hear({ wake: true, command: "corrige les tests" });
+    await run(t, "execution", TOOLS);
+    expect(t.store.data.compteurs).toMatchObject({ taches: 1, executions: 1, lectures: 1, recherchesCode: 1, fichiersModifies: 1, commandes: 1,
+      pagesWeb: 1, recherchesWeb: 1, demandesVoix: 1, demandesClavier: 0 });
+  });
+
+  it("a request after the keyboard shortcut counts as a keyboard request", async () => {
+    const t = withSkills();
+    t.orch.dispatch({ type: "hotkey" });
+    t.hear({ text: "analyse ce projet" });
+    expect(t.store.data.compteurs).toMatchObject({ demandesClavier: 1, demandesVoix: 0 });
+  });
+
+  it("an improvement of the Sage's own code counts nothing", async () => {
+    const t = withSkills();
+    t.orch.dispatch({ type: "run", command: "Amélioration : x", workdir: "/tmp/copie" });
+    await run(t, "execution", TOOLS);
+    expect(t.store.data.compteurs).toEqual(EMPTY_COUNTERS);
+  });
+
+  it("a success after a retry is one task, one success after a retry, and the tools of every attempt", async () => {
+    const t = withSkills();
+    t.hear({ wake: true, command: "répare le build" });
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit(TOOLS[0]);
+    t.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, status: "failure", fr: "2 tests échouent." }, estimatedCostUsd: 0 });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    t.task.emit(TOOLS[0]);
+    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.store.data.compteurs).toMatchObject({ taches: 1, reprisesReussies: 1, testsRougesVerts: 1, echecs: 0, lectures: 2 });
+  });
+
+  it("counts a Notice card for a successful report only, never for a failure report", async () => {
+    const t = withSkills();
+    t.hear({ wake: true, command: "corrige les tests" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, jp: "告。修正しました。" }, estimatedCostUsd: 0 });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "analyse le projet" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status: "failure", jp: "告。失敗しました。" }, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.store.data.compteurs.notices).toBe(1);
+  });
+
+  it("« améliore-toi » is not an accepted suggestion", async () => {
+    const sugg = { data: { ...EMPTY_SUGGESTIONS } as SuggestionsData };
+    const self: SelfPort = { readListen: () => ({ silenceMs: 700, variants: [] }), confirmation: () => "toujours", addWakeVariant: () => {},
+      setSilenceMs: () => {}, setConfirmation: () => {}, readBacklog: () => "- [ ] Rendre le menu plus lisible", readLog: () => null };
+    const improve: ImprovePort = { prepare: async (id) => `/copies/${id}`, verify: async () => ({ ok: true, reason: "" }), diff: async () => "",
+      accept: async () => ({ ok: true, reason: "" }), discard: async () => {}, publish: async () => ({ ok: true, reason: "" }) };
+    const t = withSkills({}, {}, { suggestions: { load: () => sugg.data, save: (d) => { sugg.data = d; }, warning: null }, self, improve });
+    t.hear({ wake: true, command: "améliore-toi" });
+    await tick();
+    expect(sugg.data.items).toHaveLength(1); // the improvement did start
+    expect(t.store.data.compteurs.suggestions).toBe(0);
+  });
+
+  it("a failed task counts one failure; a network failure counts as overcome at the next success", async () => {
+    const t = withSkills();
+    t.hear({ wake: true, command: "analyse le projet" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+    await tick();
+    expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 0 });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "analyse le projet" });
+    await run(t, "analyse");
+    expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 1, taches: 1 });
+  });
+
+  it("counts refusals, « tout accepter » once per task, and « continuer ? »", async () => {
+    const t = withSkills();
+    t.hear({ wake: true, command: "corrige les tests" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    const ask = (id: string, kind: "action" | "continue" = "action") => {
+      void t.task.confirmer!({ id, kind, tool: "Edit", detail: `Edit ${id}.ts`, reason: "modification de fichier" }, new AbortController().signal);
+      t.task.emit({ type: "confirm", id, kind, tool: "Edit", detail: `Edit ${id}.ts`, reason: "modification de fichier", auto: true });
+    };
+    ask("c1");
+    t.orch.dispatch({ type: "click", id: "c1", ok: false });
+    ask("c2");
+    t.orch.dispatch({ type: "click", id: "c2", ok: true, all: true });
+    ask("c3", "continue");
+    t.orch.dispatch({ type: "click", id: "c3", ok: true });
+    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    expect(t.store.data.compteurs).toMatchObject({ refus: 1, toutAccepter: 1, delais: 1, confirmations: 3 });
+  });
+
+  it("counts the time asked, the menu opened, « Pouvez-vous répéter ? » and accounts", async () => {
+    const t = withSkills({}, {}, { listenTimeoutMs: 10 });
+    t.hear({ wake: true, command: "quelle heure est-il" });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "menu" });
+    t.orch.dispatch({ type: "menuClose" });
+    t.orch.dispatch({ type: "hotkey" });
+    await tick(30);
+    expect(t.store.data.compteurs).toMatchObject({ heure: 1, menu: 1, repetitions: 1 });
+  });
+
+  it("announces by rank, one after the other, each once", async () => {
+    const t = withSkills({}, { lectures: 499, recherchesCode: 199 });
+    t.hear({ wake: true, command: "analyse le projet" });
+    await run(t, "analyse", TOOLS.slice(0, 2));
+    t.orch.speechDone(t.plays.at(-1)!.id); // the report ends: rest
+    await tick();
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "読解 · Lecture", rang: "courante", motif: "acquisition" });
+    expect(t.spoken).toContain("獲得。読解。");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", nom: "探知 · Recherche" });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)?.phase).toBe("veille");
+    expect(t.store.data.competences.map((c) => c.id)).toEqual(["lecture", "recherche"]);
+  });
+
+  it("an evolution is announced with 進化 and its effect to come", async () => {
+    const t = withSkills({ competences: [{ id: "analyste", date: "2026-09-01T00:00:00.000Z" }] }, { analyses: 99 });
+    t.hear({ wake: true, command: "analyse le projet" });
+    await run(t, "analyse");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "高速解析 · Analyse rapide", rang: "extraordinaire", motif: "evolution", aVenir: true });
+    expect(t.spoken).toContain("進化。高速解析。");
+  });
+
+  it("checks the catalogue at start-up", async () => {
+    const t = withSkills({}, { heure: 10, menu: 10 });
+    t.orch.flushAnnouncements();
+    await tick();
+    expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", nom: "時計 · Horloge" });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", nom: "整理 · Ordre" });
+  });
+
+  it("ten encrypted backups give Résistance à la perte", () => {
+    const t = withSkills();
+    for (let i = 0; i < 10; i++) t.orch.countBackup();
+    expect(t.store.data.competences.map((c) => c.id)).toEqual(["resistance-perte"]);
+  });
+
+  it("counts one long session per launch, once the app has run 2 hours", async () => {
+    let clock = Date.parse("2026-09-28T08:00:00.000Z");
+    const t = withSkills({}, {}, { now: () => clock });
+    clock += 2 * 60 * 60_000;
+    for (let i = 0; i < 2; i++) {
+      t.hear({ wake: true, command: "analyse le projet" });
+      await run(t, "analyse");
+      t.orch.speechDone(t.plays.at(-1)!.id);
+    }
+    expect(t.store.data.compteurs.sessionsLongues).toBe(1);
+  });
+});
+
+describe("compétences — the herald plays to its end", () => {
+  const announce = (t: ReturnType<typeof setup>, rang: Rank) => t.orch.dispatch({ type: "announce",
+    line: { jp: "獲得。解析者。", fr: "Compétence acquise : Analyste." }, celebration: { kind: "skill", nom: "解析者 · Analyste", rang, motif: "acquisition" } });
+
+  it("an announcement lasts at least its herald (4.2 s; 6.4 s for an Ultime), even when its line is shorter", async () => {
+    const t = setup({ heraldScale: 0.02 }); // 84 ms and 128 ms
+    announce(t, "courante");
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id); // the spoken line (1.5 s) ends before the herald
+    expect(t.orch.phase).toBe("annonce");
+    await tick(100);
+    expect(t.orch.phase).toBe("veille");
+    announce(t, "ultime");
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick(90);
+    expect(t.orch.phase).toBe("annonce"); // 90 ms < 128 ms: the long herald still plays
+    await tick(60);
+    expect(t.orch.phase).toBe("veille");
+  });
+
+  it("« stop » still ends it at once, and the late end of the first never cuts the next announcement", async () => {
+    const t = setup({ heraldScale: 0.02 });
+    announce(t, "courante");
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, stop: true });
+    expect(t.orch.phase).toBe("veille");
+    announce(t, "courante");
+    await tick(100); // the first herald's timer fires meanwhile
+    expect(t.orch.phase).toBe("annonce");
+  });
+
+  it("an announcement without a herald ends with its speech", async () => {
+    const t = setup({ heraldScale: 1 });
+    t.orch.dispatch({ type: "announce", line: { jp: "告。テスト。", fr: "Test." }, celebration: null });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    expect(t.orch.phase).toBe("veille");
   });
 });

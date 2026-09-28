@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MEMORISED, knowledgeLine, progressLine, skillLine } from "../growthLines.js";
+import { MEMORISED, acquisitionLine, knowledgeLine, progressLine } from "../growthLines.js";
 import { labelled, timeLine } from "../lines.js";
 import { matchGrowthCommand } from "../memory.js";
 
@@ -70,11 +70,21 @@ describe("time line", () => {
 describe("growth lines", () => {
   it("speak Japanese with French subtitles", () => {
     expect(MEMORISED("je travaille en TypeScript")).toEqual({ jp: "了。記憶しました。", fr: "Compris. Je retiens : « je travaille en TypeScript »." });
-    expect(skillLine("解析者 · Analyste")).toEqual({ jp: "告。スキル「解析者」を獲得しました。", fr: "Compétence acquise : Analyste." });
     expect(knowledgeLine([])).toEqual({ jp: "告。記憶はまだありません。", fr: "Je ne sais encore rien de toi." });
     expect(knowledgeLine(["a", "b"]).jp).toBe("告。記憶は2件です。");
     expect(progressLine({ points: 12480, objectif: 100000, ratio: 0.1248 } as never))
       .toEqual({ jp: "告。成長率は12パーセントです。", fr: "Croissance : 12 480 / 100 000 (12 %)." });
+  });
+
+  it("announces a skill by the way it was obtained, with its rank's word (spec compétences §2)", () => {
+    const a = { id: "analyste", nom: "解析者 · Analyste", rang: "courante" as const, motif: "acquisition" as const, aVenir: false };
+    expect(acquisitionLine(a)).toEqual({ jp: "獲得。解析者。", fr: "Compétence acquise : Analyste." });
+    expect(acquisitionLine({ ...a, nom: "高速解析 · Analyse rapide", rang: "extraordinaire", motif: "evolution", aVenir: true }))
+      .toEqual({ jp: "進化。高速解析。", fr: "Évolution : Analyse rapide. Effet à venir." });
+    expect(acquisitionLine({ ...a, nom: "記憶之王 · Roi de la mémoire", rang: "ultime", motif: "fusion" }).jp).toBe("究極。記憶之王。");
+    expect(acquisitionLine({ ...a, nom: "通信耐性 · Résistance réseau", rang: "resistance", motif: "resistance" }))
+      .toEqual({ jp: "耐性獲得。通信耐性。", fr: "Résistance acquise : Résistance réseau." });
+    expect(acquisitionLine({ ...a, nom: "開拓 · Éclaireur", emergente: true }).fr).toBe("Compétence acquise : Éclaireur. Compétence émergente.");
   });
 });
 

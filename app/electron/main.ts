@@ -384,6 +384,7 @@ async function main(): Promise<void> {
     backingUp = false;
     log(`[sauvegarde] ${r.ok ? `ok : ${r.files.join(", ")}` : `échec : ${r.reason}`}\n`);
     if (r.ok) saveBackupConfig(backupDir, { ...c, derniere: new Date().toISOString() });
+    if (r.ok) orch.countBackup();
     if (r.ok && asked) orch.announce({ jp: "了。記憶を保存しました。", fr: "Mémoire sauvegardée, chiffrée, sur GitHub." });
     if (!r.ok) orch.announce({ jp: "告。記憶の保存に失敗しました。", fr: `Sauvegarde impossible : ${r.reason}` });
   };

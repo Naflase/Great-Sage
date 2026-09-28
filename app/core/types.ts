@@ -8,6 +8,7 @@ import type { Line } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import type { Scene } from "./scene.js";
 import type { Mood } from "./persona.js";
+import type { Motif, Rank } from "./ranks.js";
 
 /** A phrase heard by the voice service (voice/README.md). */
 export interface Heard {
@@ -34,8 +35,11 @@ export interface PendingConfirm {
   auto?: boolean;
 }
 
-/** What an announcement shows besides the subtitle. */
-export type Celebration = { kind: "skill"; nom: string } | { kind: "evolution"; step: EvoStepName } | { kind: "croissance" };
+/** What an announcement shows besides the subtitle; a skill says its rank and how it was obtained (spec compétences §2). */
+export type Celebration =
+  | { kind: "skill"; nom: string; rang?: Rank; motif?: Motif; emergente?: boolean; aVenir?: boolean }
+  | { kind: "evolution"; step: EvoStepName }
+  | { kind: "croissance" };
 
 /** Between two attempts of the same task (spec réessai §3). */
 export interface RetryState { attempt: number; max: number; stage: "failed" | "retrying"; sayId: string | null;
