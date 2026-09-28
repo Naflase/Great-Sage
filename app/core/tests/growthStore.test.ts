@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
+import { EMPTY_GROWTH, type GrowthData, record } from "../growth.js";
 import { loadGrowth, saveGrowth } from "../growthStore.js";
 import { EMPTY_COUNTERS, type EmergentSkill } from "../skillTypes.js";
 
@@ -79,6 +79,16 @@ describe("growth store — compétences (projet 5)", () => {
     expect(r.data.compteurs).toEqual({ ...EMPTY_COUNTERS, analyses: 12, executions: 3, confirmations: 10, taches: 15 });
     expect(r.data).toMatchObject({ projets: [], serie: { dernier: null, jours: 0, max: 0 }, historique: [], emergentes: [], signatures: {},
       derniereEmergente: null, dernierConseil: null });
+  });
+
+  it("keeps a hand-edited skill without a valid date, so it is not announced again", () => {
+    const p = join(dir(), "croissance.json");
+    writeFileSync(p, JSON.stringify({ version: 1, points: 0, compteurs: { analyses: 12, taches: 12 },
+      competences: [{ id: "analyste", date: 1 }, { id: "executant" }, { id: "" }, { id: 3, date: "d" }] }));
+    const d = loadGrowth(p).data;
+    expect(d.competences).toEqual([{ id: "analyste", date: "" }, { id: "executant", date: "" }]);
+    const g = record(d, { type: "task", mode: "analyse", success: true, files: [] }, 100_000, "2026-09-29T10:00:00.000Z");
+    expect(g.unlocked).toEqual([]);
   });
 
   it("ignores counters that are not numbers", () => {

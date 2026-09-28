@@ -35,8 +35,9 @@ function serie(v: unknown): GrowthData["serie"] {
 function competences(v: unknown): GrowthData["competences"] {
   return list<unknown>(v).flatMap((x) => {
     const r = obj(x);
-    if (!r || typeof r.id !== "string" || typeof r.date !== "string") return [];
-    return [{ id: r.id, date: r.date, ...(typeof r.remplacee === "string" ? { remplacee: r.remplacee } : {}) }];
+    // a skill with a broken date is still owned: dropping it would announce it again
+    if (!r || typeof r.id !== "string" || r.id === "") return [];
+    return [{ id: r.id, date: typeof r.date === "string" ? r.date : "", ...(typeof r.remplacee === "string" ? { remplacee: r.remplacee } : {}) }];
   });
 }
 
