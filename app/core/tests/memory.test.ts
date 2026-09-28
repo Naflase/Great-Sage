@@ -85,3 +85,10 @@ describe("asking for the evolution", () => {
     }
   });
 });
+
+describe("improving itself and the menu", () => {
+  it("« améliore-toi » and « menu »", () => {
+    for (const c of ["améliore-toi", "Améliore toi.", "améliore-toi s'il te plaît", "améliore la prochaine ligne"]) expect(matchGrowthCommand(c), c).toEqual({ kind: "ameliore" });
+    for (const c of ["menu", "Menu.", "ouvre le menu", "montre le menu"]) expect(matchGrowthCommand(c), c).toEqual({ kind: "menu" });
+  });
+});

@@ -1039,6 +1039,22 @@ describe("suggestions", () => {
       { ...item("c4", { type: "cause", commande: "x" }, "projet"), etat: "acceptee" as const }] } });
     expect(t.orch.suggestionsSnapshot().map((s) => s.etat)).toEqual(["echouee", "echouee"]);
   });
+  it("« améliore-toi » improves the next unchecked line of ameliorations.md", async () => {
+    const t = withSuggestions({ self: { readBacklog: () => "# A\n- [x] faite\n- [ ] corriger la ligne fine\n- [ ] autre\n" } });
+    t.hear({ wake: true, command: "améliore-toi" });
+    await tick(); await tick();
+    expect(t.task.workdir).toMatch(/^\/copies\//);
+    expect(t.task.command).toContain("corriger la ligne fine");
+  });
+
+  it("« améliore-toi » with nothing left says so", async () => {
+    const t = withSuggestions({ self: { readBacklog: () => "# A\n- [x] faite\n" } });
+    t.hear({ wake: true, command: "améliore-toi" });
+    await tick();
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Rien à améliorer");
+    expect(t.task.workdir).toBeUndefined();
+  });
+
 });
 
 describe("retry", () => {

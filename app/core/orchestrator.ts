@@ -27,7 +27,7 @@ import type { MemoryData } from "./memoryStore.js";
 import { type JournalData, addEntry, commandText, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
 import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
 import { noteRemark, pickRemark } from "./remarks.js";
-import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat, syncBacklog } from "./suggestions.js";
+import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat, syncBacklog, requestSuggestion } from "./suggestions.js";
 import { detectCode, detectFailures, detectSelf, variantFrom } from "./detectors.js";
 import type { Summary } from "../brain/events.js";
 
@@ -403,6 +403,17 @@ export class Orchestrator {
     }
   }
 
+  /** « améliore-toi »: the next unchecked line of docs/ameliorations.md, through the usual safe improvement. */
+  improveNext(): void {
+    const self = this.opts.self, d = this.suggestionsData;
+    const line = self ? [...(self.readBacklog() ?? "").matchAll(/^- \[ \] (.+)$/gm)][0]?.[1].trim() : undefined;
+    if (!d || !line) return this.announce({ jp: "解。改善する項目はありません。", fr: "Rien à améliorer : toutes les lignes sont cochées." });
+    const r = requestSuggestion(d, { cle: `code:backlog:${norm(line)}`, famille: "code", titre: `Améliorer mon code : ${line}`,
+      detail: "Demandé à la voix.", action: { type: "code", source: "backlog", ligne: line } }, new Date(this.now()));
+    this.saveSuggestions(r.data);
+    this.acceptSuggestion(r.id);
+  }
+
   refuseSuggestion(id: string): void {
     const d = this.suggestionsData;
     if (d?.items.find((x) => x.id === id)?.etat === "nouvelle") this.saveSuggestions(setEtat(d, id, "refusee", new Date(this.now())));
@@ -646,6 +657,7 @@ export class Orchestrator {
   private growthCommand(cmd: GrowthCommand): void {
     const g = this.opts.growth;
     if (cmd.kind === "heure") return this.announce(timeLine(new Date(this.now())));
+    if (cmd.kind === "ameliore") return this.improveNext();
     if (cmd.kind === "recharge") {
       this.reloadPending = true;
       return this.announce(RELOAD);

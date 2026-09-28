@@ -108,3 +108,12 @@ export function syncBacklog(d: SuggestionsData, backlog: string | null, now: Dat
   }
   return next;
 }
+
+/** Asked explicitly (« améliore-toi »): an open suggestion is reused, otherwise one is created even after a refusal or a failure. */
+export function requestSuggestion(d: SuggestionsData, s: Omit<Suggestion, "id" | "etat" | "date" | "maj">, now: Date): { data: SuggestionsData; id: string } {
+  const open = d.items.find((x) => x.cle === s.cle && x.etat === "nouvelle");
+  if (open) return { data: d, id: open.id };
+  const iso = now.toISOString();
+  const item: Suggestion = { ...s, id: `${now.getTime().toString(36)}-${d.items.length}`, etat: "nouvelle", date: iso, maj: iso };
+  return { data: { ...d, items: [...d.items, item].slice(-MAX_SUGGESTIONS) }, id: item.id };
+}
