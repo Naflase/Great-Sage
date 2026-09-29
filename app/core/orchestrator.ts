@@ -677,7 +677,7 @@ export class Orchestrator {
     this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}), ...(attempts > 1 ? { tentatives: attempts } : {}) });
     const remark = pickRemark(this.journalData!, { now: new Date(this.now()), projet, command, success: issue === "reussie",
       tachesReussies: this.growthData?.compteurs.taches ?? 0 }, this.stage);
-    if (!remark) return;
+    if (!remark) { this.saveJournal(); return; }
     this.journalData = noteRemark(this.journalData!, remark.type, new Date(this.now()));
     this.note({ type: "remarque", texte: remark.type });
     this.announcements.push({ line: remark.line, celebration: null, remark: true });

@@ -51,3 +51,19 @@ describe("memoire.json", () => {
     expect(Object.keys(loadMemory(f).data.habitudes)).toEqual(["tache:lance les tests"]);
   });
 });
+
+
+it("caps hand-edited lessons after dropping malformed entries", () => {
+  const p = file();
+  const lecons = Array.from({ length: 60 }, (_, i) => ({ texte: `leçon ${i}`, date: "d", projet: null }));
+  writeFileSync(p, JSON.stringify({ ...EMPTY_MEMORY, lecons: [...lecons, null, { texte: 3 }] }));
+  expect(loadMemory(p).data.lecons).toEqual(lecons.slice(10));
+});
+
+
+it("honours an increased lesson limit at load", () => {
+  const p = file();
+  const lecons = Array.from({ length: 210 }, (_, i) => ({ texte: `leçon ${i}`, date: "d", projet: null }));
+  writeFileSync(p, JSON.stringify({ ...EMPTY_MEMORY, lecons }));
+  expect(loadMemory(p, new Date(), { lecons: 200 }).data.lecons).toEqual(lecons.slice(10));
+});

@@ -1,10 +1,11 @@
-import { type JournalData, dayKey } from "./journal.js";
+import { type JournalData, dayKey, commandText } from "./journal.js";
 import type { Line } from "./lines.js";
 import type { Stage } from "./persona.js";
 import { norm } from "./quick.js";
 
 /** Rare remarks after an announcement (spec conscience §3): prepared lines, never instructions. */
-export type RemarkType = "serie" | "echecs" | "nuit" | "retour" | "cap" | "session";
+export const REMARK_TYPES = ["serie", "echecs", "nuit", "retour", "cap", "session"] as const;
+export type RemarkType = typeof REMARK_TYPES[number];
 
 export interface RemarkContext {
   now: Date;
@@ -27,9 +28,9 @@ const LINES: Record<RemarkType, Variants> = {
     raphael: () => ({ jp: "解。三日間、この仕事を共に続けてきました。", fr: "Trois jours que nous avançons ensemble sur ce projet." }),
   },
   echecs: {
-    froid: () => ({ jp: "告。この依頼は本日三回失敗しています。", fr: "Cette demande a échoué 3 fois aujourd'hui." }),
-    attentif: () => ({ jp: "告。同じ依頼が今日三回失敗しました。別の方法を試しますか。", fr: "La même demande a échoué 3 fois aujourd'hui. Une autre approche, peut-être ?" }),
-    raphael: () => ({ jp: "解。三度の失敗は、道を変える合図かもしれません。", fr: "Trois échecs : c'est peut-être le signe qu'il faut changer d'approche." }),
+    froid: (n) => ({ jp: `告。この依頼は${n}回失敗しています。`, fr: `Cette demande a échoué ${n} fois.` }),
+    attentif: (n) => ({ jp: `告。同じ依頼が${n}回失敗しました。別の方法を試しますか。`, fr: `La même demande a échoué ${n} fois. Une autre approche, peut-être ?` }),
+    raphael: (n) => ({ jp: `解。${n}度の失敗は、道を変える合図かもしれません。`, fr: `${n} échecs : c'est peut-être le signe qu'il faut changer d'approche.` }),
   },
   nuit: {
     froid: (h) => ({ jp: `告。午前${h}時です。`, fr: `Il est ${h} h du matin.` }),
@@ -66,10 +67,11 @@ function allowed(j: JournalData, type: RemarkType, now: Date): boolean {
 
 export function noteRemark(j: JournalData, type: RemarkType, now: Date): JournalData {
   const today = j.remarques.jour === dayKey(now) ? j.remarques.types : [];
-  return { ...j, remarques: { derniere: now.toISOString(), jour: dayKey(now), types: [...today, type] } };
+  return { ...j, remarques: { derniere: now.toISOString(), jour: dayKey(now), types: [...today, type],
+    ...(j.remarques.pending ? { pending: j.remarques.pending.filter((p) => p.type !== type) } : {}) } };
 }
 
-/** The first rule that applies (in the spec's order) and is still allowed today. */
+/** Selects a remark; records blocked candidates in the journal for the caller to persist. */
 export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { type: RemarkType; line: Line } | null {
   const { now } = ctx;
   const tasks = j.entries.filter((e) => e.type === "tache").map((e) => ({ ...e, t: new Date(e.date) }));
@@ -82,8 +84,8 @@ export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { 
     }],
     ["echecs", () => {
       if (ctx.success) return null;
-      const key = norm(ctx.command);
-      const n = tasks.filter((e) => e.issue === "echouee" && dayKey(e.t) === dayKey(now) && norm(e.texte) === key).length;
+      const key = norm(commandText(ctx.command));
+      const n = tasks.filter((e) => e.issue === "echouee" && dayKey(e.t) === dayKey(now) && norm(commandText(e.texte)) === key).length;
       return n >= 3 ? n : null;
     }],
     ["nuit", () => (now.getHours() < 5 ? now.getHours() : null)],
@@ -103,9 +105,14 @@ export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { 
       return now.getTime() - start >= 2 * HOUR ? 2 : null;
     }],
   ];
+  const pending = new Map((j.remarques.pending ?? []).map((p) => [p.type, p.n]));
+  let selected: { type: RemarkType; line: Line } | null = null;
   for (const [type, test] of candidates) {
-    const n = test();
-    if (n !== null && allowed(j, type, now)) return { type, line: remarkLine(type, stage, n) };
+    const n = test() ?? pending.get(type) ?? null;
+    if (n === null) continue;
+    if (!selected && allowed(j, type, now)) selected = { type, line: remarkLine(type, stage, n) };
+    else pending.set(type, n);
   }
-  return null;
+  if (pending.size) j.remarques = { ...j.remarques, pending: [...pending].map(([type, n]) => ({ type, n })) };
+  return selected;
 }

@@ -1,4 +1,4 @@
-import { dayKey, type JournalData } from "./journal.js";
+import { commandText, dayKey, type JournalData } from "./journal.js";
 import { norm } from "./quick.js";
 import type { Observations, Suggestion } from "./suggestions.js";
 
@@ -49,9 +49,10 @@ export function detectSelf(o: Observations, now: Date,
 export function detectFailures(j: JournalData, now: Date): Detected[] {
   const byCommand = new Map<string, { texte: string; days: Set<string>; n: number }>();
   for (const e of j.entries) {
-    if (e.type !== "tache" || e.issue !== "echouee" || !within(e.date, now, 14) || e.texte === "(commande masquée)") continue;
-    const k = norm(e.texte);
-    const v = byCommand.get(k) ?? { texte: e.texte, days: new Set<string>(), n: 0 };
+    if (e.type !== "tache" || e.issue !== "echouee" || !within(e.date, now, 14)) continue;
+    const texte = commandText(e.texte);
+    const k = norm(texte);
+    const v = byCommand.get(k) ?? { texte, days: new Set<string>(), n: 0 };
     v.n++;
     v.days.add(dayKey(new Date(e.date)));
     byCommand.set(k, v);

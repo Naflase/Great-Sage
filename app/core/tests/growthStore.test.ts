@@ -151,3 +151,23 @@ describe("growth store — compétences (projet 5)", () => {
     expect(Object.keys(s)).toEqual(["__proto__"]);
   });
 });
+
+
+it("caps hand-edited facts, keeping dictated preferences before newer automatic facts", () => {
+  const p = join(dir(), "croissance.json");
+  const dictated = { texte: "utilise pnpm", date: "d" };
+  const automatic = Array.from({ length: 110 }, (_, i) => ({ texte: `fait ${i}`, date: "d", origine: "auto" }));
+  writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences: [dictated, ...automatic, null, { texte: 42 }, { texte: "x", date: false }] }));
+  expect(loadGrowth(p).data.preferences).toEqual([dictated, ...automatic.slice(11)]);
+});
+
+
+it("preserves skill-raised fact caps and never evicts dictated preferences", () => {
+  const p = join(dir(), "croissance.json");
+  const preferences = Array.from({ length: 260 }, (_, i) => ({ texte: `fait ${i}`, date: "d", origine: "auto" }));
+  writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences, competences: [{ id: "palais-memoire", date: "d" }] }));
+  expect(loadGrowth(p).data.preferences).toEqual(preferences.slice(10));
+  const dictated = preferences.map(({ texte, date }) => ({ texte, date }));
+  writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences: dictated }));
+  expect(loadGrowth(p).data.preferences).toEqual(dictated);
+});

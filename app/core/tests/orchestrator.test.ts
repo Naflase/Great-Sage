@@ -746,6 +746,35 @@ describe("consciousness", () => {
     expect(t.journalStore.data.remarques.types).toEqual(["nuit"]);
   });
 
+  it("persists a blocked milestone and announces it once after a restart", async () => {
+    let clock = new Date(2026, 8, 27, 10).getTime();
+    let saved: JournalData = { ...structuredClone(EMPTY_JOURNAL), remarques: {
+      derniere: new Date(2026, 8, 27, 9, 30).toISOString(), jour: "2026-09-27", types: ["nuit"],
+    } };
+    const growthStore = { data: { ...structuredClone(EMPTY_GROWTH), compteurs: { ...EMPTY_COUNTERS, taches: 9 } } };
+    const growth: GrowthPort = { load: () => growthStore.data, save: (d) => { growthStore.data = d; }, objectif: 100_000,
+      warning: null, findApp: () => null, lookupSite: async () => null };
+    const journal: JournalPort = { load: () => structuredClone(saved), save: (j) => { saved = structuredClone(j); }, warning: null };
+    const first = setup({ growth, journal, now: () => clock });
+    first.hear({ wake: true, command: "analyse" });
+    await endTask(first);
+    expect(saved.remarques.pending).toContainEqual({ type: "cap", n: 10 });
+    clock += 60 * 60 * 1000;
+    const next = setup({ growth, journal, now: () => clock });
+    next.hear({ wake: true, command: "analyse autre chose" });
+    await endTask(next);
+    next.orch.speechDone(next.plays.at(-1)!.id);
+    await tick();
+    expect(next.spoken).toContain("告。10件目のタスクを完了しました。");
+    next.orch.speechDone(next.plays.at(-1)!.id);
+    next.hear({ wake: true, command: "analyse encore" });
+    await endTask(next);
+    next.orch.speechDone(next.plays.at(-1)!.id);
+    await tick();
+    expect(next.spoken.filter((line) => line === "告。10件目のタスクを完了しました。")).toHaveLength(1);
+    expect(saved.remarques.pending ?? []).not.toContainEqual({ type: "cap", n: 10 });
+  });
+
   it("tells what it lived, with Claude, then falls back to a local summary", async () => {
     const t = withJournal({ narrate: async (j, p, ton) => (j.length && p === "aujourd'hui" && ton.startsWith("Ton :")
       ? { jp: "解。今日は解析をしました。", fr: "Aujourd'hui, j'ai analysé ton projet." } : null) });

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { BASE_BONUSES } from "./bonuses.js";
 import type { Habits } from "./habits.js";
 import { habitOfCommand } from "./habits.js";
 
@@ -35,11 +36,11 @@ function coerce(raw: unknown): MemoryData | null {
   return { version: 1, projets, lecons, habitudes };
 }
 
-export function loadMemory(path: string, now: Date = new Date()): { data: MemoryData; warning: string | null } {
+export function loadMemory(path: string, now: Date = new Date(), limits = { lecons: BASE_BONUSES.lecons }): { data: MemoryData; warning: string | null } {
   if (!existsSync(path)) return { data: structuredClone(EMPTY_MEMORY), warning: null };
   try {
     const data = coerce(JSON.parse(readFileSync(path, "utf8")));
-    if (data) return { data, warning: null };
+    if (data) return { data: { ...data, lecons: data.lecons.slice(-limits.lecons) }, warning: null };
   } catch {
     // unreadable JSON: handled below
   }

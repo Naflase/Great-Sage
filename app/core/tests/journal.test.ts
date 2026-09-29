@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EMPTY_JOURNAL, MAX_ENTRIES, addEntry, forgetInJournal, commandText, dayKey, describeEntry, entriesFor, localSummary } from "../journal.js";
+import { pickRemark, noteRemark } from "../remarks.js";
 import { loadJournal, saveJournal } from "../journalStore.js";
 
 const at = (day: number, hour: number, min = 0) => new Date(2026, 8, day, hour, min); // September 2026, local
@@ -92,4 +93,38 @@ describe("attempts", () => {
     expect(d.entries[0].tentatives).toBe(2);
     expect(d.entries[1]).not.toHaveProperty("tentatives");
   });
+});
+
+
+it("loads the 2000 newest journal entries chronologically, regardless of file order", () => {
+  const p = join(mkdtempSync(join(tmpdir(), "j-sort-")), "journal.json");
+  const entries = Array.from({ length: 2005 }, (_, i) => ({ type: "appris", texte: `n${i}`, date: new Date(2026, 8, 27, 0, i).toISOString() })).reverse();
+  writeFileSync(p, JSON.stringify({ ...EMPTY_JOURNAL, entries: [null, ...entries, { date: 7, texte: false }] }));
+  const j = loadJournal(p).data;
+  expect(j.entries).toHaveLength(2000);
+  expect(j.entries[0].texte).toBe("n5");
+  expect(j.entries.at(-1)?.texte).toBe("n2004");
+});
+
+it("reloads safe pending remarks and ignores malformed pending data", () => {
+  const p = join(mkdtempSync(join(tmpdir(), "j-pending-")), "journal.json");
+  writeFileSync(p, JSON.stringify({ ...EMPTY_JOURNAL, remarques: { ...EMPTY_JOURNAL.remarques,
+    pending: [null, "x", { type: "echecs", n: "secret" }, { type: "inconnu", n: 5 }, { type: "cap", n: -1 },
+      { type: "echecs", n: 5, texte: "mot de passe hunter2" }],
+  } }));
+  const j = loadJournal(p).data;
+  const context = { now: at(28, 12), projet: null, command: "autre", success: true, tachesReussies: 6 };
+  expect(pickRemark(j, context, "froid")?.line.fr).toContain("5");
+  expect(JSON.stringify(j)).not.toContain("hunter2");
+  saveJournal(p, noteRemark(j, "echecs", context.now));
+  expect(pickRemark(loadJournal(p).data, context, "froid")).toBeNull();
+});
+
+
+it("masks secrets in hand-edited task entries before storing or showing them", () => {
+  const p = join(mkdtempSync(join(tmpdir(), "j-secret-")), "journal.json");
+  writeFileSync(p, JSON.stringify({ ...EMPTY_JOURNAL, entries: [{ type: "tache", date: at(27, 12).toISOString(),
+    texte: "analyse " + "x".repeat(100) + " mot de passe hunter2" }] }));
+  const j = loadJournal(p).data;
+  expect(j.entries[0].texte).toBe("(commande masquée)");
 });

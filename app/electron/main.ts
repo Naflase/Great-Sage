@@ -21,6 +21,7 @@ import { appendFileSync, copyFileSync, mkdirSync, openSync, existsSync, readFile
 import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
+import { bonuses } from "../core/bonuses.js";
 import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
@@ -322,7 +323,7 @@ async function main(): Promise<void> {
   // Fake mode never touches the user's real memory.
   const memoryFile = FAKE ? process.env.SAGE_MEMORY_FILE ?? join(tmpdir(), "sage-fake-memoire.json")
     : join(ROOT, "data", "memoire.json");
-  const loadedMemory = loadMemory(memoryFile);
+  const loadedMemory = loadMemory(memoryFile, new Date(), bonuses(loaded.data));
   const memory: MemoryPort = {
     load: () => loadedMemory.data,
     save: (m) => saveMemory(memoryFile, m),

@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { EMPTY_GROWTH, type GrowthData } from "./growth.js";
+import { bonuses } from "./bonuses.js";
+import { capFacts } from "./memoryLimits.js";
 import { looksSecret } from "./learning.js";
 import { COUNTER_KEYS, type Counters, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type SignatureType,
   type Tranche, isCheckTool } from "./skillTypes.js";
@@ -101,7 +103,11 @@ function coerce(raw: unknown): GrowthData | null {
     : {};
   return {
     ...EMPTY_GROWTH, points: r.points, journal: list(r.journal), compteurs: counters(r.compteurs),
-    fichiers: list(r.fichiers), competences: competences(r.competences), preferences: list(r.preferences), raccourcis,
+    fichiers: list(r.fichiers), competences: competences(r.competences), preferences: list<unknown>(r.preferences).flatMap((p) => {
+      const v = obj(p);
+      if (!v || typeof v.texte !== "string" || typeof v.date !== "string" || looksSecret(v.texte)) return [];
+      return [{ texte: v.texte, date: v.date, ...(v.origine === "auto" || v.origine === "voix" ? { origine: v.origine } : {}) }];
+    }), raccourcis,
     evolution: typeof r.evolution === "string" ? r.evolution : null,
     evolutionReportee: typeof r.evolutionReportee === "string" && !Number.isNaN(Date.parse(r.evolutionReportee)) ? r.evolutionReportee : null,
     projets: strings(r.projets), serie: serie(r.serie), historique: historique(r.historique),
@@ -117,7 +123,7 @@ export function loadGrowth(path: string, now: Date = new Date()): { data: Growth
   if (!existsSync(path)) return { data: structuredClone(EMPTY_GROWTH), warning: null };
   try {
     const data = coerce(JSON.parse(readFileSync(path, "utf8")));
-    if (data) return { data, warning: null };
+    if (data) return { data: capFacts(data, bonuses(data).faits), warning: null };
   } catch {
     // unreadable JSON: handled below
   }

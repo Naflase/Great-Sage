@@ -1,3 +1,4 @@
+import { capFacts } from "./memoryLimits.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { Learned } from "../brain/events.js";
 import { type Gain, type GrowthData, learnAuto, reward } from "./growth.js";
@@ -18,17 +19,6 @@ export interface LearnedRecord {
 
 function merge(a: Gain, b: Gain): Gain {
   return { data: b.data, unlocked: [...a.unlocked, ...b.unlocked] };
-}
-
-/** Oldest auto-learned facts leave first; dictated preferences are kept. */
-function capFacts(d: GrowthData, max: number): GrowthData {
-  const prefs = [...d.preferences];
-  while (prefs.length > max) {
-    const i = prefs.findIndex((p) => p.origine === "auto");
-    if (i < 0) break;
-    prefs.splice(i, 1);
-  }
-  return prefs.length === d.preferences.length ? d : { ...d, preferences: prefs };
 }
 
 /** `limits`: facts and lessons kept, raised by skills (Mémoire étendue, Palais de mémoire…). */

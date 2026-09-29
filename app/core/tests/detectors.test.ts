@@ -80,3 +80,12 @@ describe("variant review fix", () => {
     expect(variantFrom("de Vansage lance YouTube", "lance YouTube")).toBe("de vansage");
   });
 });
+
+
+it("groups masked failures without exposing hand-edited secrets", () => {
+  let j = structuredClone(EMPTY_JOURNAL);
+  for (const d of [25, 25, 26]) j = addEntry(j, { type: "tache", issue: "echouee", texte: "mot de passe hunter2" }, at(d));
+  const found = detectFailures(j, at(26));
+  expect(found[0]?.action).toEqual({ type: "cause", commande: "(commande masquée)" });
+  expect(JSON.stringify(found)).not.toContain("hunter2");
+});

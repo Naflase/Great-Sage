@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_JOURNAL, type JournalData, addEntry } from "../journal.js";
+import { EMPTY_JOURNAL, type JournalData, addEntry, commandText } from "../journal.js";
 import { noteRemark, pickRemark, remarkLine } from "../remarks.js";
 
 const at = (day: number, h: number, m = 0) => new Date(2026, 8, day, h, m);
@@ -81,4 +81,55 @@ describe("clock", () => {
     const j = { ...task(EMPTY_JOURNAL, at(27, 2)), remarques: { derniere: new Date(2099, 0, 1).toISOString(), jour: "2099-01-01", types: [] } };
     expect(pickRemark(j, ctx(at(27, 2)), "froid")?.type).toBe("nuit");
   });
+});
+
+
+describe("failure command keys", () => {
+  it.each(["analyse " + "ce long projet ".repeat(12), "connecte-toi avec le mot de passe hunter2"])("counts the stored safe form of %s", (command) => {
+    let j = structuredClone(EMPTY_JOURNAL);
+    for (const h of [9, 10, 11]) j = task(j, at(27, h), "echouee", commandText(command));
+    const r = pickRemark(j, ctx(at(27, 11), { command, success: false }), "froid");
+    expect(r?.type).toBe("echecs");
+    expect(JSON.stringify([j, r])).not.toContain("hunter2");
+  });
+});
+
+
+describe("deferred remarks", () => {
+  it.each(["froid", "attentif", "raphael"] as const)("says the actual failure count in %s", (stage) => {
+    let j = structuredClone(EMPTY_JOURNAL);
+    for (const h of [8, 9, 10, 11, 12]) j = task(j, at(27, h), "echouee");
+    const r = pickRemark(j, ctx(at(27, 12), { success: false }), stage);
+    expect(r?.line.fr).toContain("5");
+    expect(r?.line.jp).toContain("5");
+  });
+
+  it("keeps an hourly-blocked failure remark until another task, then consumes it once", () => {
+    let j = noteRemark(structuredClone(EMPTY_JOURNAL), "cap", at(27, 10, 30));
+    for (const h of [9, 10, 11]) j = task(j, at(27, h), "echouee");
+    expect(pickRemark(j, ctx(at(27, 11), { success: false }), "froid")).toBeNull();
+    j = JSON.parse(JSON.stringify(j)); // a restart must not lose the pending remark
+    const r = pickRemark(j, ctx(at(27, 12), { command: "autre demande" }), "froid");
+    expect(r?.type).toBe("echecs");
+    j = noteRemark(j, "echecs", at(27, 12));
+    expect(pickRemark(j, ctx(at(28, 12), { command: "autre demande" }), "froid")).toBeNull();
+  });
+
+  it("keeps a milestone blocked by the daily quota until tomorrow", () => {
+    let j: JournalData = { ...structuredClone(EMPTY_JOURNAL), remarques: {
+      derniere: at(27, 9).toISOString(), jour: "2026-09-27", types: ["serie", "echecs", "nuit", "retour"],
+    } };
+    expect(pickRemark(j, ctx(at(27, 12), { tachesReussies: 100 }), "froid")).toBeNull();
+    const r = pickRemark(j, ctx(at(28, 12), { tachesReussies: 101 }), "froid");
+    expect(r?.line.fr).toContain("100");
+    j = noteRemark(j, "cap", at(28, 12));
+    expect(pickRemark(j, ctx(at(29, 12)), "froid")).toBeNull();
+  });
+});
+
+
+it("defers a new milestone when that remark type was already used today", () => {
+  const j = noteRemark(structuredClone(EMPTY_JOURNAL), "cap", at(27, 9));
+  expect(pickRemark(j, ctx(at(27, 12), { tachesReussies: 100 }), "froid")).toBeNull();
+  expect(pickRemark(j, ctx(at(28, 12), { tachesReussies: 101 }), "froid")?.line.fr).toContain("100");
 });

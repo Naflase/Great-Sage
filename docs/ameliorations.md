@@ -20,20 +20,20 @@ chaque ligne cochée `- [x]` est faite.
 - [x] Une valeur inattendue venant de la fenêtre Mémoire peut faire planter le processus principal
 - [x] Les habitudes enregistrent les commandes telles quelles, sans filtre des secrets ; « oui » peut devenir une habitude
 - [x] « n'utilise plus pnpm » est pris pour un doublon de « utilise pnpm »
-- [ ] Un memoire.json modifié à la main n'est pas raccourci au chargement
+- [x] Un memoire.json modifié à la main n'est pas raccourci au chargement
 - [x] Une erreur de renommage au démarrage (data/ en lecture seule) n'est pas gérée
 - [x] La fenêtre Mémoire ne se met pas à jour après « retiens que »
 - [x] « Tout oublier » ne coupe pas la conversation en cours
 
 ## Conscience (projet 3b)
 - [x] « hier » et « cette semaine » sont décalés d'une heure le jour du changement d'heure
-- [ ] La remarque « 3 échecs » ignore les commandes de plus de 80 caractères ou masquées
-- [ ] La remarque « échecs » dit toujours « 3 fois » ; une remarque bloquée par les limites est perdue
+- [x] La remarque « 3 échecs » ignore les commandes de plus de 80 caractères ou masquées
+- [x] La remarque « échecs » dit toujours « 3 fois » ; une remarque bloquée par les limites est perdue
 - [ ] Un récit arrivé après une annonce de l'application pourrait réinitialiser l'écran d'une nouvelle tâche
 - [ ] Échap coupe le récit mais la demande à Claude continue jusqu'à 20 s
 - [ ] Un projet sorti du journal après 90 jours redevient « nouveau »
 - [ ] Plusieurs écritures du journal à chaque fin de tâche
-- [ ] Un journal modifié à la main et non trié garde les mauvaises 2 000 entrées
+- [x] Un journal modifié à la main et non trié garde les mauvaises 2 000 entrées
 - [ ] La règle « session » mesure les pauses entre fins de tâches
 - [ ] suggestions : les variantes du nom avec accents (« dé vansage ») ne sont pas normalisées pareil côté app et côté Python
 - [ ] suggestions : le service vocal ne vérifie pas que wake_variants est bien une liste de textes
