@@ -1,7 +1,7 @@
 import { RANK_ORDER, RANK_TITLES, type Rank } from "./ranks.js";
 import { bonuses } from "./bonuses.js";
 import type { Mode } from "../brain/policy.js";
-import { CATALOGUE, effectToCome } from "./catalogue.js";
+import { CATALOGUE, displayName, effectToCome } from "./catalogue.js";
 import { dayKey } from "./journal.js";
 import { opposite } from "./learning.js";
 import { type Acquisition, absorbed, acquisitionOf, newlyMet, owned } from "./obtention.js";
@@ -91,8 +91,15 @@ function add(d: GrowthData, source: string, points: number, now: string): Growth
 /** Points for an emergent skill (core/emergent.ts), with the same bonus and journal. */
 export const addPoints = add;
 
+/** A skill's readable name for « Derniers gains » (never its internal id); undefined for an id nobody knows. */
+function skillLabel(d: GrowthData, id: string): string | undefined {
+  if (id.startsWith("portail:")) return portalName(id.slice("portail:".length));
+  const s = CATALOGUE.find((x) => x.id === id) ?? d.emergentes.find((e) => e.id === id);
+  return s && displayName(s);
+}
+
 function grant(d: GrowthData, id: string, now: string): GrowthData {
-  return add({ ...d, competences: [...d.competences, { id, date: now }] }, `compétence ${id}`, POINTS.competence, now);
+  return add({ ...d, competences: [...d.competences, { id, date: now }] }, `compétence ${skillLabel(d, id) ?? id}`, POINTS.competence, now);
 }
 
 /**
@@ -273,6 +280,13 @@ function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
   return out;
 }
 
+/** Gains stored before the readable names (« compétence em:1 ») are shown with the skill's name. */
+const readable = (d: GrowthData) => (j: JournalEntry): JournalEntry => {
+  const id = /^compétence (.+)$/.exec(j.source)?.[1];
+  const label = id === undefined ? undefined : skillLabel(d, id);
+  return label ? { ...j, source: `compétence ${label}` } : j;
+};
+
 export function growthView(d: GrowthData, objectif: number): GrowthView {
   const ratio = Math.min(1, d.points / objectif);
   const evolved = d.evolution !== null;
@@ -283,6 +297,6 @@ export function growthView(d: GrowthData, objectif: number): GrowthView {
     .filter((g) => g.skills.length);
   return {
     points: d.points, objectif, ratio, stage, evolved, available: !evolved && d.points >= objectif, rangs,
-    preferences: d.preferences.map((p) => p.texte), journal: d.journal.slice(-10).reverse(),
+    preferences: d.preferences.map((p) => p.texte), journal: d.journal.slice(-10).reverse().map(readable(d)),
   };
 }

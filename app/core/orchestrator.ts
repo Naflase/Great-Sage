@@ -587,6 +587,7 @@ export class Orchestrator {
   /** An encrypted backup succeeded (app/electron/main.ts): Résistance à la perte. */
   countBackup(): void {
     this.bump("sauvegardes");
+    if (this.state.phase === "veille") this.flushAnnouncements(); // hourly, often at rest: no need to wait for the next task
   }
 
   /** A phrase already said to open a shortcut (settings.json or voice) is never an emergent phrase. */
@@ -1104,7 +1105,7 @@ export class Orchestrator {
           this.growthData = observeTask(before, observation);
           this.save(this.growthData);
         });
-        this.nameNext();
+        this.safely(() => this.nameNext()); // hand-edited data must never keep the brain event from going through
       }
       if (event.type === "done") this.safely(() => this.learn(event.summary));
     }

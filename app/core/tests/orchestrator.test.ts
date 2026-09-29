@@ -1720,6 +1720,13 @@ describe("compétences — compteurs et annonces", () => {
     expect(t.store.data.competences.map((c) => c.id)).toEqual(["resistance-perte"]);
   });
 
+  it("a skill unlocked by the hourly backup at rest is announced at once, not after the next task", async () => {
+    const t = withSkills();
+    for (let i = 0; i < 10; i++) t.orch.countBackup();
+    await tick();
+    expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", motif: "resistance" });
+  });
+
   it("counts one long session per launch, once the app has run 2 hours", async () => {
     let clock = Date.parse("2026-09-28T08:00:00.000Z");
     const t = withSkills({}, {}, { now: () => clock });
@@ -1821,6 +1828,13 @@ describe("compétences émergentes", () => {
     t.task.emit({ type: "mode", mode: "execution" }); // an ordinary task: its actions are still confirmed
     t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash rm -rf build", reason: "suppression" });
     expect(t.views.at(-1)?.confirm).toMatchObject({ id: "c1" });
+  });
+
+  it("hand-edited emergent data that breaks the naming never leaves the Sage stuck at work", async () => {
+    const broken = skill({ rang: "extraordinaire", usages: null as never }); // nextNaming throws on it
+    const t = withEmergent({ signatures: SIG(4), emergentes: [broken] }, async () => NAME);
+    await analyse(t);
+    expect(t.orch.phase).not.toBe("travail");
   });
 
   it("Claude failing gives the local name; the skill is still created", async () => {

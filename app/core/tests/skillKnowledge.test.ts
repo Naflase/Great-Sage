@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { skillById } from "../catalogue.js";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
-import { CANNOT_JP, HINT_JP, HOW_JP, OWNED_JP, REACH_JP, closest, findSkill, howToObtain, insightOf, reachableLine } from "../skillKnowledge.js";
+import { HINT_JP, HOW_JP, OWNED_JP, REACH_JP, closest, findSkill, howToObtain, insightOf, reachableLine } from "../skillKnowledge.js";
 import { type Counters, EMPTY_COUNTERS } from "../skillTypes.js";
 
 const NOW = "2026-09-28T12:00:00.000Z";

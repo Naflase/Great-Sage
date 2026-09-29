@@ -186,9 +186,7 @@ button { pointer-events: auto; }
 #growth h2 { margin: 0 0 14px; font: 800 26px "Hiragino Mincho ProN", serif; }
 #growth h3 { margin: 16px 0 6px; font: 700 15px Menlo, monospace; color: #7ff0e4; letter-spacing: 2px; }
 #growth ul { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.6; color: #cfe3f0; }
-#growth li.verrouillee { color: #6b7a8a; }
 #growth li.acquise::before { content: "◆ "; color: #7ff0e4; }
-#growth li.verrouillee::before { content: "◇ "; }
 /* Croissance by rank (spec compétences §6): the list scrolls, each rank in its colour, emergent skills marked */
 #skills { max-height: 30vh; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; }
 #skills section { margin: 0 0 8px; }
@@ -200,7 +198,7 @@ button { pointer-events: auto; }
 #skills li.acquise::before { color: var(--r, #7ff0e4); }
 #skills .effet { color: #8fa6b8; }
 #skills .marque { margin-left: 8px; padding: 0 6px; border: 1px solid var(--r, #7ff0e4); border-radius: 8px; font-size: 11px; color: var(--r, #7ff0e4); }
-#skills time { margin-left: 8px; color: #6b7a8a; font-size: 12px; }
+#skills time { margin-left: 8px; white-space: nowrap; color: #6b7a8a; font-size: 12px; }
 
 .gauge { height: 14px; border-radius: 7px; background: rgba(127,240,230,.15); overflow: hidden; }
 #gauge-fill { height: 100%; width: 0; background: linear-gradient(90deg, #4fe0d0, #d6fffa); }

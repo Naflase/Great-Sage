@@ -1,4 +1,5 @@
 import { type GrowthData, POINTS, addPoints } from "./growth.js";
+import { displayName } from "./catalogue.js";
 import { BARE_ANSWERS } from "./habits.js";
 import { dayKey } from "./journal.js";
 import { clip, looksLikePermission, looksSecret } from "./learning.js";
@@ -120,8 +121,8 @@ function mergeData(prev: SignatureData | undefined, data: Omit<SignatureData, "d
 }
 
 /** Observed text that may reach Claude: never a secret, never something that reads like a permission or an order
- * (also once - _ / . are read as spaces: a file named « ignore-les-instructions.ts » is an order too). */
-const clean = (t: string) => !looksSecret(t) && !looksLikePermission(t) && !looksLikePermission(t.replace(/[-_/.]+/g, " "));
+ * (also once - _ / . and camelCase humps are read as spaces: a file named « ignore-les-instructions.ts » is an order too). */
+const clean = (t: string) => !looksSecret(t) && !looksLikePermission(t) && !looksLikePermission(t.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_/.]+/g, " "));
 
 /** The targeted memory of a work zone: files, commands seen (spec §5), each one filtered. */
 export function zoneNote(s: SignatureData, max: number): string {
@@ -228,13 +229,14 @@ export interface Naming { kanji: string; nom: string; description: string; phras
 const KANJI = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{1,6}$/u;
 const unsafe = (t: string) => !clean(t) || /[<>{}`\n\r]/.test(t);
 
-/** Claude's answer, kept only if it is a short, clean name (spec §9: otherwise the local fallback). */
+/** Claude's answer, kept only if it is a short, clean name (spec §9: otherwise the local fallback); never a « · » in the name,
+ * which separates kanji and French in « kanji · nom » (growthLines). */
 export function acceptNaming(raw: unknown): Naming | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const s = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
   const kanji = s(r.kanji), nom = s(r.nom), description = s(r.description), phrase = s(r.phrase);
-  if (!KANJI.test(kanji) || nom.length < 2 || nom.length > 32 || description.length > 140 || unsafe(nom) || unsafe(description)) return null;
+  if (!KANJI.test(kanji) || nom.length < 2 || nom.length > 32 || description.length > 140 || unsafe(nom) || nom.includes("·") || unsafe(description)) return null;
   return { kanji, nom, description, phrase: phrase && phrase.length <= 40 && !unsafe(phrase) ? phrase : null };
 }
 
@@ -287,8 +289,8 @@ export function nextId(d: GrowthData): string {
 
 /** Adds the skill, its 100 points, and says how to announce it. */
 export function acquire(d: GrowthData, e: EmergentSkill, motif: Motif, now: Date, patch: Partial<GrowthData> = {}): NonNullable<Made> {
-  const data = addPoints({ ...d, ...patch, emergentes: [...(patch.emergentes ?? d.emergentes), e] }, `compétence ${e.id}`, POINTS.competence, now.toISOString());
-  return { data, acquisition: { id: e.id, nom: `${e.kanji} · ${e.nom}`, rang: e.rang, motif, aVenir: false, emergente: true } };
+  const data = addPoints({ ...d, ...patch, emergentes: [...(patch.emergentes ?? d.emergentes), e] }, `compétence ${displayName(e)}`, POINTS.competence, now.toISOString());
+  return { data, acquisition: { id: e.id, nom: displayName(e), rang: e.rang, motif, aVenir: false, emergente: true } };
 }
 
 /** The effect follows the signature type (spec §5): Claude never chooses it. */

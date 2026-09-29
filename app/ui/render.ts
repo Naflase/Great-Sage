@@ -1,4 +1,4 @@
-import { heraldOf } from "../core/ranks.js";
+import { RAPHAEL_RANKS, heraldOf } from "../core/ranks.js";
 import type { View } from "../core/types.js";
 import { miniMarkup } from "./mini.js";
 import { showRetry } from "./panels.js";
@@ -120,7 +120,7 @@ export function render(doc: Document, v: View): void {
       const rang = c.rang ?? "courante";
       const x = heraldOf(rang, c.motif ?? "acquisition");
       h = { kind: "skill", l: x.l, r: x.r, mid: c.emergente ? `${x.mid} · émergente` : x.mid,
-        t: c.aVenir ? `${c.nom} — effet à venir` : c.nom, rank: rang, long: rang === "ultime" || rang === "origine" };
+        t: c.aVenir ? `${c.nom} — effet à venir` : c.nom, rank: rang, long: RAPHAEL_RANKS.has(rang) };
     } else if (v.phase === "annonce" && c?.kind === "croissance") {
       h = { kind: "croissance", l: "成", r: "長", mid: "Croissance", t: "", rank: "", long: false };
     } else if (v.phase === "confirmation" && v.confirm?.kind === "suggestion") {

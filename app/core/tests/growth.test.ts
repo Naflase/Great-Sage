@@ -121,6 +121,7 @@ describe("addShortcut", () => {
     expect(g.data.raccourcis).toEqual({ Spotify: "app:Spotify" });
     expect(g.unlocked).toEqual([{ id: "portail:Spotify", nom: "開門 · Spotify", rang: "courante", motif: "acquisition", aVenir: false }]);
     expect(g.data.points).toBe(100);
+    expect(g.data.journal.at(-1)?.source).toBe("compétence 開門 · Spotify"); // the readable name, never « portail:Spotify »
     const again = addShortcut(g.data, "Spotify", "app:Spotify", OBJ, NOW);
     expect(again.added).toBe(false);
     expect(again.unlocked).toEqual([]);
@@ -142,7 +143,17 @@ describe("growthView", () => {
     expect(Object.keys(v)).not.toContain("prochaines");
     expect(JSON.stringify(v)).not.toMatch(/executant|analyse-rapide|guide|verrouill/); // nothing locked, nothing within reach
     expect(v.journal).toHaveLength(10);
-    expect(v.journal[0].source).toBe("compétence portail:Spotify"); // newest first
+    expect(v.journal[0].source).toBe("compétence 開門 · Spotify"); // newest first
+    expect(v.journal.find((j) => j.source.startsWith("compétence 解析者"))?.source).toBe("compétence 解析者 · Analyste");
+  });
+
+  it("shows the readable name of gains stored with an internal id; an unknown id stays as it is", () => {
+    const at = (source: string) => ({ date: NOW, source, points: 100 });
+    const d: GrowthData = { ...EMPTY_GROWTH, emergentes: [{ id: "em:1", rang: "courante", kanji: "開拓", nom: "Éclaireur", description: "", type: "action",
+      effets: [], signatures: [], projet: "/p", date: NOW, fois: 0, usages: [] }],
+      journal: ["compétence analyse-rapide", "compétence portail:YouTube", "compétence em:1", "compétence em:9", "compétence inconnue", "tâche analyse"].map(at) };
+    expect(growthView(d, OBJ).journal.map((j) => j.source).reverse()).toEqual(["compétence 高速解析 · Analyse rapide", "compétence 開門 · YouTube",
+      "compétence 開拓 · Éclaireur", "compétence em:9", "compétence inconnue", "tâche analyse"]);
   });
 
   it("hides absorbed skills, marks emergent ones, says « effet à venir », and shows Raphael instead of the Grand Sage", () => {

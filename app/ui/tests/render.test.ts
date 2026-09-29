@@ -206,7 +206,6 @@ describe("growth screen", () => {
     expect(groups[1].querySelector("li")!.className).toBe("acquise");
     expect(groups[1].querySelector(".marque")).toBeNull();
     expect(document.getElementById("next-skills")).toBeNull(); // no « Prochaines »: the screen never shows what is coming
-    expect($("growth").querySelector(".verrouillee")).toBeNull();
     expect($("prefs").textContent).toBe("je travaille en <b>TypeScript</b>");
     expect($("prefs").querySelector("b")).toBeNull();
     expect($("journal").textContent).toContain("+10 analyse");
