@@ -11,13 +11,15 @@ export const MAX_PATH = 300;
 
 // Same protected paths as brain/policy.ts SENSITIVE (beats never contain « \ »), plus keys, credentials and secrets.
 export const SENSITIVE_PATH = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)|(^|\/)\.mcp\.json$|(^|\/)\.env[^/]*(\/|$)|(^|\/)\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|gpg|asc|keychain(-db)?|tfstate|tfvars)$|(^|\/)id_(rsa|dsa|ecdsa|ed25519)[^/]*$|secret|credential/i;
+// Protected folders: the only rule a project path is judged by (its name may say « secret » or « credentials »).
+export const SENSITIVE_DIR = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)/;
 export const LANGUAGE_ID = /^[a-z0-9][a-z0-9+#._-]{0,31}$/;
 export const BRANCH = /^[\w][\w./-]{0,99}$/;
 export const EDITOR = /^[a-z][a-z0-9-]{0,19}$/;
 export const DEP_NAME = /^[@a-z0-9][a-z0-9@._/-]{0,127}$/;
 
-// Control characters (C0, DEL, C1), zero-width marks, line / paragraph separators, bidi overrides and isolates.
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+// Control characters (C0, DEL, C1), soft hyphen, zero-width and bidi marks, line / paragraph separators, word joiner, BOM.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/;
 
 export const isSensitivePath = (rel: string): boolean => SENSITIVE_PATH.test(rel);
 
@@ -37,9 +39,9 @@ export function safeRelPath(rel: string): boolean {
   return !isSensitivePath(rel) && !secretPath(rel) && !orderPath(rel);
 }
 
-/** An absolute project folder, not the root, with no empty, « . » or « .. » segment and no secret. */
+/** An absolute project folder, not the root, with no empty, « . » or « .. » segment, no protected folder, no secret, no order. */
 export function safeProject(abs: string): boolean {
   if (!abs.startsWith("/") || abs === "/" || abs.length > MAX_PATH || abs.includes("\\") || CONTROL.test(abs)) return false;
   if (abs.split("/").slice(1).some((s) => s === "" || s === "." || s === "..")) return false;
-  return !secretPath(abs);
+  return !SENSITIVE_DIR.test(abs) && !secretPath(abs) && !orderPath(abs);
 }

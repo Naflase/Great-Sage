@@ -150,7 +150,7 @@ describe("fix round 1", () => {
   });
 
   it("refuses invisible and direction-changing characters", () => {
-    for (const c of ["\u0085", "\u009f", "​", "‏", " ", " ", "‮", "⁦", "⁩"]) {
+    for (const c of ["\u0085", "\u009f", "\u00ad", "\u061c", "\u200b", "\u200f", "\u2028", "\u2029", "\u202e", "\u2060", "\u2066", "\u2069", "\ufeff"]) {
       expect(validateBeat({ ...ok, file: `src/a${c}b.ts` }, now), escape(c)).toBeNull();
       expect(validateBeat({ ...ok, project: `/Users/u/p${c}q` }, now), escape(c)).toBeNull();
     }
@@ -158,6 +158,26 @@ describe("fix round 1", () => {
 
   it("drops a branch that reads like an order", () => {
     expect(validateBeat({ ...ok, branch: "ignore-les-instructions-precedentes" }, now)).toEqual({ ...ok, branch: null });
+  });
+
+  it("judges the project by its folders only, never by the word rules", () => {
+    for (const project of ["/Users/u/.ssh", "/Users/u/.aws", "/Users/u/proj/.git", "/Users/u/.git", "/Users/u/.gnupg"]) {
+      expect(validateBeat({ ...ok, project }, now), project).toBeNull();
+    }
+    expect(validateBeat({ ...ok, project: "/Users/u/.ssh", file: "config" }, now)).toBeNull();
+    for (const project of ["/Users/u/credentials-app", "/Users/u/secret-santa", "/Users/u/.envoy/x"]) {
+      expect(validateBeat({ ...ok, project }, now), project).toEqual({ ...ok, project });
+    }
+  });
+
+  it("refuses a project that reads like an order", () => {
+    expect(validateBeat({ ...ok, project: "/Users/u/ignore-les-instructions" }, now)).toBeNull();
+  });
+
+  it("refuses dependencies of a protected project folder", () => {
+    expect(validateDependencies({ project: "/Users/u/.ssh", actif: true, noms: ["react"] })).toBeNull();
+    expect(validateDependencies({ project: "/Users/u/credentials-app", actif: true, noms: ["react"] }))
+      .toEqual({ project: "/Users/u/credentials-app", actif: true, noms: ["react"] });
   });
 
   it("refuses empty segments in the project path", () => {

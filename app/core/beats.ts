@@ -1,4 +1,4 @@
-import { BRANCH, DEP_NAME, EDITOR, FUTURE_MS, LANGUAGE_ID, MAX_BATCH, RETENTION_DAYS, isSensitivePath, orderPath, safeProject, safeRelPath, secretPath } from "./beatRules.js";
+import { BRANCH, DEP_NAME, EDITOR, FUTURE_MS, LANGUAGE_ID, MAX_BATCH, RETENTION_DAYS, orderPath, safeProject, safeRelPath, secretPath } from "./beatRules.js";
 import { looksSecret } from "./learning.js";
 
 /** One heartbeat from the editor: where the user works, never what they type. */
@@ -27,8 +27,6 @@ export function validateBeat(raw: unknown, now: number): Beat | null {
   if (typeof time !== "number" || !Number.isInteger(time) || time <= now - RETENTION_DAYS * DAY_MS || time > now + FUTURE_MS) return null;
   if (typeof project !== "string" || !safeProject(project)) return null;
   if (typeof file !== "string" || !safeRelPath(file)) return null;
-  // The project itself may be a protected folder (~/.ssh, ~/.aws, …/.git): check the full path too.
-  if (isSensitivePath(`${project}/${file}`)) return null;
   if (typeof language !== "string" || !LANGUAGE_ID.test(language.toLowerCase())) return null;
   if (typeof isWrite !== "boolean") return null;
   if (typeof editor !== "string" || !EDITOR.test(editor)) return null;
