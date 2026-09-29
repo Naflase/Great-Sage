@@ -1,0 +1,45 @@
+{
+  "name": "grand-sage-battements",
+  "displayName": "Grand Sage — battements",
+  "publisher": "grand-sage",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "grandSage.togglePause",
+        "title": "Grand Sage : pause / reprise de l'observation"
+      },
+      {
+        "command": "grandSage.consent",
+        "title": "Grand Sage : autoriser ou refuser l'observation de ce projet"
+      },
+      {
+        "command": "grandSage.dependencies",
+        "title": "Grand Sage : lecture des dépendances de ce projet (activer / désactiver)"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0",
+    "@types/node": "^26.6.3",
+    "typescript": "^7.0.2",
+    "esbuild": "^0.28.2",
+    "vitest": "^4.1.11",
+    "@vscode/vsce": "^3.0.0"
+  }
+}
