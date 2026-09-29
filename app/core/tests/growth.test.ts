@@ -128,19 +128,60 @@ describe("addShortcut", () => {
 });
 
 describe("growthView", () => {
-  it("reports ratio, stage, skills, preferences and the last 10 gains", () => {
+  it("reports ratio, stage, the owned skills by rank — nothing of what is coming —, preferences and the last 10 gains", () => {
     let d = times(12, EMPTY_GROWTH, (x) => record(x, task("analyse"), 1000, NOW).data); // 12×10 + 100 = 220
     d = addShortcut(d, "Spotify", "app:Spotify", 1000, NOW).data; // 320
     const v = growthView(d, 1000);
-    expect(v.points).toBe(320);
+    expect([v.points, v.stage, v.evolved]).toEqual([320, 1, false]);
     expect(v.ratio).toBeCloseTo(0.32);
-    expect(v.stage).toBe(1);
-    expect(v.evolved).toBe(false);
-    expect(v.skills.find((s) => s.id === "analyste")).toMatchObject({ acquise: true, condition: "10 analyses réussies" });
-    expect(v.skills.find((s) => s.id === "executant")?.acquise).toBe(false);
-    expect(v.skills.at(-1)).toEqual({ id: "portail:Spotify", nom: "開門 · Spotify", condition: "raccourci ajouté", acquise: true });
+    expect(v.rangs.map((g) => [g.rang, g.titre, g.skills.length])).toEqual([["unique", "Uniques", 1], ["courante", "Courantes", 2], ["intrinseque", "Intrinsèques", 5]]);
+    expect(v.rangs[1].skills).toEqual([
+      { id: "analyste", kanji: "解析者", nom: "Analyste", effet: "Titre", date: NOW, emergente: false, aVenir: false },
+      { id: "portail:Spotify", kanji: "開門", nom: "Spotify", effet: "raccourci « Spotify »", date: NOW, emergente: false, aVenir: false }]);
+    expect(v.rangs[0].skills[0]).toMatchObject({ kanji: "大賢者", nom: "Grand Sage", date: null });
+    expect(Object.keys(v)).not.toContain("prochaines");
+    expect(JSON.stringify(v)).not.toMatch(/executant|analyse-rapide|guide|verrouill/); // nothing locked, nothing within reach
     expect(v.journal).toHaveLength(10);
     expect(v.journal[0].source).toBe("compétence portail:Spotify"); // newest first
+  });
+
+  it("hides absorbed skills, marks emergent ones, says « effet à venir », and shows Raphael instead of the Grand Sage", () => {
+    const d: GrowthData = { ...EMPTY_GROWTH, evolution: NOW, competences: [{ id: "analyste", date: NOW, remplacee: "analyse-rapide" },
+      { id: "analyse-rapide", date: NOW }],
+      emergentes: [{ id: "em:1", rang: "courante", kanji: "開拓", nom: "Éclaireur", description: "", type: "action", effets: ["raccourci"],
+        signatures: ["k"], projet: "/p", date: NOW, fois: 0, usages: [], phrase: "nouvelle route", commande: "analyse ce projet" }] };
+    const v = growthView(d, 1000);
+    expect(v.rangs.map((g) => g.rang)).toEqual(["ultime", "extraordinaire", "courante", "intrinseque"]);
+    expect(v.rangs[0].skills).toEqual([{ id: "raphael", kanji: "智慧之王", nom: "Raphael", effet: "thème or, personnalité posée", date: NOW, emergente: false, aVenir: false }]);
+    expect(v.rangs[1].skills[0]).toMatchObject({ nom: "Analyse rapide", effet: "rapports d'analyse plus directs — effet à venir", aVenir: true });
+    expect(v.rangs[2].skills).toEqual([{ id: "em:1", kanji: "開拓", nom: "Éclaireur", effet: "raccourci vocal « nouvelle route »", date: NOW, emergente: true, aVenir: false }]);
+  });
+
+  it("shows a Résistance reminder and hides absorbed portals and emergent skills", () => {
+    const d: GrowthData = { ...EMPTY_GROWTH,
+      competences: [{ id: "portail:ancien", date: NOW, remplacee: "em:1" }],
+      emergentes: [
+        { id: "em:1", rang: "resistance", kanji: "耐", nom: "Vigilance", description: "", type: "resistance",
+          effets: ["rappel"], signatures: ["k"], projet: "/p", date: NOW, fois: 0, usages: [], outil: "tsc" },
+        { id: "em:old", rang: "courante", kanji: "開", nom: "Ancienne", description: "", type: "action",
+          effets: [], signatures: ["old"], projet: "/p", date: NOW, fois: 0, usages: [], remplacee: "em:1" },
+      ] };
+    const cards = growthView(d, 1000).rangs.flatMap((g) => g.skills);
+    expect(cards.find((s) => s.id === "em:1")?.effet).toContain("rappel à Claude");
+    expect(JSON.stringify(cards)).not.toContain("undefined");
+    expect(cards.map((s) => s.id)).not.toContain("portail:ancien");
+    expect(cards.map((s) => s.id)).not.toContain("em:old");
+  });
+
+  it("normalizes empty stored dates and orders each rank oldest first", () => {
+    const d: GrowthData = { ...EMPTY_GROWTH, competences: [
+      { id: "portail:récent", date: NOW }, { id: "analyste", date: "" },
+      { id: "portail:ancien", date: "2020-01-01T00:00:00.000Z" },
+    ] };
+    const cards = growthView(d, 1000).rangs.find((g) => g.rang === "courante")!.skills;
+    expect(cards.map((s) => [s.id, s.date])).toEqual([
+      ["analyste", null], ["portail:ancien", "2020-01-01T00:00:00.000Z"], ["portail:récent", NOW],
+    ]);
   });
 
   it("stages follow the ratio, and evolution is stage 4", () => {

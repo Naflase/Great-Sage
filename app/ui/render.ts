@@ -159,7 +159,40 @@ export function render(doc: Document, v: View): void {
       if (cls) li.className = cls;
       return li;
     }));
-    items("skills", g.skills.map((s) => [s.acquise ? s.nom : `${s.nom} — ${s.condition}`, s.acquise ? "acquise" : "verrouillee"]));
+    const shortDate = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+    doc.getElementById("skills")?.replaceChildren(...g.rangs.map((grp) => { // spec compétences §6: by rank, as text only
+      const section = doc.createElement("section");
+      section.dataset.rank = grp.rang;
+      const h = doc.createElement("h4");
+      h.textContent = `${grp.titre} (${grp.skills.length})`;
+      const ul = doc.createElement("ul");
+      ul.replaceChildren(...grp.skills.map((s) => {
+        const li = doc.createElement("li");
+        li.className = s.emergente ? "acquise emergente" : "acquise";
+        const name = doc.createElement("span");
+        name.className = "nom";
+        name.textContent = `${s.kanji} · ${s.nom}`;
+        const effet = doc.createElement("span");
+        effet.className = "effet";
+        effet.textContent = ` — ${s.effet}`;
+        li.append(name, effet);
+        if (s.emergente) {
+          const mark = doc.createElement("span");
+          mark.className = "marque";
+          mark.textContent = "émergente";
+          li.append(mark);
+        }
+        if (s.date && !Number.isNaN(Date.parse(s.date))) {
+          const time = doc.createElement("time");
+          time.dateTime = s.date;
+          time.textContent = shortDate(s.date);
+          li.append(time);
+        }
+        return li;
+      }));
+      section.append(h, ul);
+      return section;
+    }));
     items("prefs", g.preferences.map((p) => [p, ""]));
     items("journal", g.journal.map((j) => [`+${j.points} ${j.source}`, ""]));
   }

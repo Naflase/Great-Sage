@@ -1,10 +1,11 @@
+import { RANK_ORDER, RANK_TITLES, type Rank } from "./ranks.js";
 import { bonuses } from "./bonuses.js";
 import type { Mode } from "../brain/policy.js";
-import { CATALOGUE, conditionText, displayName } from "./catalogue.js";
+import { CATALOGUE, effectToCome } from "./catalogue.js";
 import { dayKey } from "./journal.js";
 import { opposite } from "./learning.js";
 import { type Acquisition, absorbed, acquisitionOf, newlyMet, owned } from "./obtention.js";
-import { type CounterKey, type Counters, EMPTY_COUNTERS, type EmergentSkill, type SignatureData, type ToolUse } from "./skillTypes.js";
+import { type CounterKey, type Counters, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type ToolUse } from "./skillTypes.js";
 
 export interface JournalEntry {
   date: string;
@@ -227,12 +228,9 @@ export function addShortcut(d: GrowthData, name: string, target: string, objecti
   return { ...settle(data, objectif, now, extra), added: true };
 }
 
-export interface SkillStatus {
-  id: string;
-  nom: string;
-  condition: string;
-  acquise: boolean;
-}
+/** One owned skill as Croissance shows it (spec §6): kanji, name, effect, date; never renamed nor removed. */
+export interface SkillCard { id: string; kanji: string; nom: string; effet: string; date: string | null; emergente: boolean; aVenir: boolean }
+export interface RankGroup { rang: Rank; titre: string; skills: SkillCard[] }
 
 export interface GrowthView {
   points: number;
@@ -243,23 +241,48 @@ export interface GrowthView {
   evolved: boolean;
   /** the objective is reached and the Sage has not evolved yet: he can offer it */
   available: boolean;
-  skills: SkillStatus[];
+  /** Owned skills by rank, from the Origine down; absorbed ones are hidden (they stay in the history). Nothing of what is coming. */
+  rangs: RankGroup[];
   preferences: string[];
   /** Last 10 gains, newest first. */
   journal: JournalEntry[];
+}
+
+const EMERGENT_EFFECTS: Record<EmergentEffect, string> = { raccourci: "raccourci vocal", memoire: "mémoire ciblée", conseil: "conseil", rappel: "rappel à Claude" };
+
+function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
+  const has = owned(d);
+  const stored = new Map(d.competences.map((c) => [c.id, c]));
+  const out: Array<SkillCard & { rang: Rank }> = [];
+  for (const s of CATALOGUE) {
+    if (!has.has(s.id) || stored.get(s.id)?.remplacee) continue;
+    if (s.id === "grand-sage" && d.evolution) continue; // the Grand Sage became Raphael
+    const aVenir = effectToCome(s.effet);
+    const texte = s.effet.texte || "Titre";
+    out.push({ id: s.id, kanji: s.kanji, nom: s.nom, rang: s.rang, date: stored.get(s.id)?.date || (s.id === "raphael" ? d.evolution : null),
+      emergente: false, aVenir, effet: aVenir ? `${texte} — effet à venir` : texte });
+  }
+  for (const c of d.competences.filter((x) => x.id.startsWith("portail:") && !x.remplacee)) {
+    const name = c.id.slice("portail:".length);
+    out.push({ id: c.id, kanji: "開門", nom: name, rang: "courante", date: c.date || null, emergente: false, aVenir: false, effet: `raccourci « ${name} »` });
+  }
+  for (const e of d.emergentes.filter((x) => !x.remplacee)) {
+    const effet = e.effets.map((k) => (k === "raccourci" && e.phrase ? `raccourci vocal « ${e.phrase} »` : EMERGENT_EFFECTS[k])).join(", ") || "Titre";
+    out.push({ id: e.id, kanji: e.kanji, nom: e.nom, rang: e.rang, date: e.date || null, emergente: true, aVenir: false, effet });
+  }
+  return out;
 }
 
 export function growthView(d: GrowthData, objectif: number): GrowthView {
   const ratio = Math.min(1, d.points / objectif);
   const evolved = d.evolution !== null;
   const stage = evolved ? 4 : ratio >= 0.75 ? 3 : ratio >= 0.5 ? 2 : ratio >= 0.25 ? 1 : 0;
-  const has = new Set(d.competences.map((c) => c.id));
-  const usage = CATALOGUE.filter((s) => s.rang === "courante")
-    .map((s) => ({ id: s.id, nom: displayName(s), condition: conditionText(s), acquise: has.has(s.id) }));
-  const portals = d.competences.filter((c) => c.id.startsWith("portail:"))
-    .map((c) => ({ id: c.id, nom: portalName(c.id.slice("portail:".length)), condition: "raccourci ajouté", acquise: true }));
+  const all = cards(d);
+  const rangs = RANK_ORDER.map((rang) => ({ rang, titre: RANK_TITLES[rang],
+    skills: all.filter((c) => c.rang === rang).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "")).map(({ rang: _r, ...card }) => card) }))
+    .filter((g) => g.skills.length);
   return {
-    points: d.points, objectif, ratio, stage, evolved, available: !evolved && d.points >= objectif, skills: [...usage, ...portals],
+    points: d.points, objectif, ratio, stage, evolved, available: !evolved && d.points >= objectif, rangs,
     preferences: d.preferences.map((p) => p.texte), journal: d.journal.slice(-10).reverse(),
   };
 }

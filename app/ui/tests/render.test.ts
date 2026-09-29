@@ -30,9 +30,9 @@ describe("render", () => {
     const first = mini.firstElementChild;
     render(document, { ...base, phase: "ecoute" });
     expect(mini.firstElementChild).toBe(first); // not rebuilt on every view
-    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, skills: [], preferences: [], journal: [] } as View["growth"] });
+    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, rangs: [], preferences: [], journal: [] } as View["growth"] });
     expect(mini.dataset.theme).toBe("raphael");
-    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, skills: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
+    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, rangs: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
     expect(mini.dataset.still).toBe("on");
   });
 
@@ -165,10 +165,15 @@ describe("render", () => {
 describe("growth screen", () => {
   const g = {
     points: 12480, objectif: 100000, ratio: 0.1248, stage: 0 as const, evolved: false, available: false,
-    skills: [{ id: "analyste", nom: "解析者 · Analyste", condition: "10 analyses réussies", acquise: true },
-      { id: "executant", nom: "実行者 · Exécutant", condition: "10 exécutions réussies", acquise: false }],
+    rangs: [
+      { rang: "unique" as const, titre: "Uniques", skills: [{ id: "em:3", kanji: "統合", nom: "<b>Routine</b>", effet: "raccourci vocal « grande routine »",
+        date: "2026-09-27T12:00:00.000Z", emergente: true, aVenir: false }] },
+      { rang: "courante" as const, titre: "Courantes", skills: [{ id: "analyste", kanji: "解析者", nom: "Analyste", effet: "Titre",
+        date: "2026-09-26T12:00:00.000Z", emergente: false, aVenir: false }] },
+    ],
     preferences: ["je travaille en <b>TypeScript</b>"], journal: [{ date: "2026-09-26T12:00:00.000Z", source: "analyse", points: 10 }],
   };
+
 
   it("shows the theme, stage and name of the Sage", () => {
     render(document, { ...base, growth: { ...g, stage: 2 } });
@@ -190,12 +195,39 @@ describe("growth screen", () => {
     render(document, { ...base, phase: "annonce", celebration: { kind: "croissance" }, growth: g });
     expect($("gauge-text").textContent).toBe("12 480 / 100 000 · 12 %");
     expect(($("gauge-fill") as HTMLElement).style.width).toBe("12.48%");
-    const skills = [...$("skills").querySelectorAll("li")];
-    expect(skills.map((li) => [li.textContent, li.className])).toEqual([
-      ["解析者 · Analyste", "acquise"], ["実行者 · Exécutant — 10 exécutions réussies", "verrouillee"]]);
+    const groups = [...$("skills").querySelectorAll("section")];
+    expect(groups.map((s) => [s.dataset.rank, s.querySelector("h4")!.textContent])).toEqual([["unique", "Uniques (1)"], ["courante", "Courantes (1)"]]);
+    const first = groups[0].querySelector("li")!;
+    expect(first.className).toBe("acquise emergente");
+    expect(first.querySelector(".nom")!.textContent).toBe("統合 · <b>Routine</b>"); // names are shown as text
+    expect(first.querySelector("b")).toBeNull();
+    expect(first.querySelector(".marque")!.textContent).toBe("émergente");
+    expect(first.querySelector("time")).not.toBeNull();
+    expect(groups[1].querySelector("li")!.className).toBe("acquise");
+    expect(groups[1].querySelector(".marque")).toBeNull();
+    expect(document.getElementById("next-skills")).toBeNull(); // no « Prochaines »: the screen never shows what is coming
+    expect($("growth").querySelector(".verrouillee")).toBeNull();
     expect($("prefs").textContent).toBe("je travaille en <b>TypeScript</b>");
     expect($("prefs").querySelector("b")).toBeNull();
     expect($("journal").textContent).toContain("+10 analyse");
+  });
+
+  it("the skills list scrolls when it is long", () => {
+    const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
+    expect(css).toMatch(/#skills \{[^}]*max-height:[^}]*overflow-y: auto/);
+  });
+
+  it("renders effect phrases as text and omits empty or invalid dates", () => {
+    for (const date of ["", "invalid"]) {
+      const growth = { ...g, rangs: [{ ...g.rangs[0], skills: [
+        { ...g.rangs[0].skills[0], date, effet: "raccourci vocal « <b>route</b> »" },
+      ] }] };
+      render(document, { ...base, growth });
+      expect($("skills").querySelector(".effet")!.textContent).toContain("<b>route</b>");
+      expect($("skills").querySelector("b")).toBeNull();
+      expect($("skills").querySelector("time")).toBeNull();
+      expect($("skills").textContent).not.toContain("Invalid Date");
+    }
   });
 
   it("works without growth data", () => {
@@ -214,7 +246,7 @@ describe("inner state vs listening", () => {
   });
 
   it("the growth panel says when the evolution is available", () => {
-    const g = { points: 12, objectif: 10, ratio: 1, stage: 3 as const, evolved: false, available: true, skills: [], preferences: [], journal: [] };
+    const g = { points: 12, objectif: 10, ratio: 1, stage: 3 as const, evolved: false, available: true, rangs: [], preferences: [], journal: [] };
     render(document, { ...base, phase: "annonce", celebration: { kind: "croissance" }, growth: g });
     expect($("gauge-text").textContent).toContain("Évolution disponible — dis « évolue »");
   });
