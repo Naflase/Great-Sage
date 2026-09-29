@@ -1,5 +1,4 @@
 import { clip, looksSecret } from "./learning.js";
-import type { RemarkType } from "./remarks.js";
 import type { Line } from "./lines.js";
 
 /** What the Sage lived (spec conscience §2): local, never versioned, data only. */
@@ -17,7 +16,7 @@ export interface JournalEntry {
 }
 
 /** When the last remark was made, and which types were already used today. */
-export interface RemarkLog { derniere: string | null; jour: string; types: string[]; pending?: Array<{ type: RemarkType; n: number }> }
+export interface RemarkLog { derniere: string | null; jour: string; types: string[]; pending?: Array<{ type: "echecs" | "cap"; n: number; date: string }> }
 
 export interface JournalData { version: 1; entries: JournalEntry[]; remarques: RemarkLog }
 

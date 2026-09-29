@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { basename, dirname } from "node:path";
 import { EMPTY_JOURNAL, ENTRY_TYPES, MAX_ENTRIES, commandText, type JournalData, type JournalEntry } from "./journal.js";
 
-import { REMARK_TYPES, type RemarkType } from "./remarks.js";
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const validDate = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(new Date(v).getTime());
@@ -20,9 +19,10 @@ function coerce(raw: unknown): JournalData | null {
     .slice(-MAX_ENTRIES);
   const r = isObject(raw.remarques) ? raw.remarques : {};
   const pending = (Array.isArray(r.pending) ? r.pending : [])
-    .filter((p): p is { type: RemarkType; n: number } => isObject(p) && REMARK_TYPES.includes(p.type as RemarkType)
+    .filter((p): p is { type: "echecs" | "cap"; n: number; date: string } => isObject(p) && (p.type === "echecs" || p.type === "cap")
+      && validDate(p.date)
       && typeof p.n === "number" && Number.isSafeInteger(p.n) && p.n >= 0)
-    .map(({ type, n }) => ({ type, n }));
+    .map(({ type, n, date }) => ({ type, n, date }));
   const remarques = {
     ...(pending.length ? { pending: [...new Map(pending.map((p) => [p.type, p])).values()] } : {}),
     derniere: validDate(r.derniere) ? r.derniere : null,

@@ -758,7 +758,7 @@ describe("consciousness", () => {
     const first = setup({ growth, journal, now: () => clock });
     first.hear({ wake: true, command: "analyse" });
     await endTask(first);
-    expect(saved.remarques.pending).toContainEqual({ type: "cap", n: 10 });
+    expect(saved.remarques.pending).toContainEqual({ type: "cap", n: 10, date: new Date(2026, 8, 27, 10).toISOString() });
     clock += 60 * 60 * 1000;
     const next = setup({ growth, journal, now: () => clock });
     next.hear({ wake: true, command: "analyse autre chose" });
@@ -772,7 +772,7 @@ describe("consciousness", () => {
     next.orch.speechDone(next.plays.at(-1)!.id);
     await tick();
     expect(next.spoken.filter((line) => line === "告。10件目のタスクを完了しました。")).toHaveLength(1);
-    expect(saved.remarques.pending ?? []).not.toContainEqual({ type: "cap", n: 10 });
+    expect(saved.remarques.pending ?? []).not.toContainEqual({ type: "cap", n: 10, date: new Date(2026, 8, 27, 10).toISOString() });
   });
 
   it("tells what it lived, with Claude, then falls back to a local summary", async () => {

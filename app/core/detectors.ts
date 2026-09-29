@@ -51,6 +51,7 @@ export function detectFailures(j: JournalData, now: Date): Detected[] {
   for (const e of j.entries) {
     if (e.type !== "tache" || e.issue !== "echouee" || !within(e.date, now, 14)) continue;
     const texte = commandText(e.texte);
+    if (texte === "(commande masquée)") continue;
     const k = norm(texte);
     const v = byCommand.get(k) ?? { texte, days: new Set<string>(), n: 0 };
     v.n++;

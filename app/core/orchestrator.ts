@@ -675,8 +675,9 @@ export class Orchestrator {
     const projet = this.opts.memory?.projectDir ?? null;
     if (projet && !j.entries.some((e) => e.type === "projet" && e.texte === projet)) this.note({ type: "projet", texte: projet });
     this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}), ...(attempts > 1 ? { tentatives: attempts } : {}) });
-    const remark = pickRemark(this.journalData!, { now: new Date(this.now()), projet, command, success: issue === "reussie",
+    const { remark, journal } = pickRemark(this.journalData!, { now: new Date(this.now()), projet, command, success: issue === "reussie",
       tachesReussies: this.growthData?.compteurs.taches ?? 0 }, this.stage);
+    this.journalData = journal;
     if (!remark) { this.saveJournal(); return; }
     this.journalData = noteRemark(this.journalData!, remark.type, new Date(this.now()));
     this.note({ type: "remarque", texte: remark.type });

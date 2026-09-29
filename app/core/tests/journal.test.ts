@@ -109,15 +109,16 @@ it("loads the 2000 newest journal entries chronologically, regardless of file or
 it("reloads safe pending remarks and ignores malformed pending data", () => {
   const p = join(mkdtempSync(join(tmpdir(), "j-pending-")), "journal.json");
   writeFileSync(p, JSON.stringify({ ...EMPTY_JOURNAL, remarques: { ...EMPTY_JOURNAL.remarques,
-    pending: [null, "x", { type: "echecs", n: "secret" }, { type: "inconnu", n: 5 }, { type: "cap", n: -1 },
-      { type: "echecs", n: 5, texte: "mot de passe hunter2" }],
+    pending: [{ type: "cap", n: 100 }, { type: "nuit", n: 3, date: at(28, 11).toISOString() }, { type: "cap", n: 10, date: "invalid" }, null, "x", { type: "echecs", n: "secret" }, { type: "inconnu", n: 5 }, { type: "cap", n: -1 },
+      { type: "echecs", n: 5, date: at(28, 11).toISOString(), texte: "mot de passe hunter2" }],
   } }));
   const j = loadJournal(p).data;
+  expect(j.remarques.pending).toEqual([{ type: "echecs", n: 5, date: at(28, 11).toISOString() }]);
   const context = { now: at(28, 12), projet: null, command: "autre", success: true, tachesReussies: 6 };
-  expect(pickRemark(j, context, "froid")?.line.fr).toContain("5");
+  expect(pickRemark(j, context, "froid").remark?.line.fr).toContain("5");
   expect(JSON.stringify(j)).not.toContain("hunter2");
   saveJournal(p, noteRemark(j, "echecs", context.now));
-  expect(pickRemark(loadJournal(p).data, context, "froid")).toBeNull();
+  expect(pickRemark(loadJournal(p).data, context, "froid").remark).toBeNull();
 });
 
 

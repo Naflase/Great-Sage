@@ -71,8 +71,8 @@ export function noteRemark(j: JournalData, type: RemarkType, now: Date): Journal
     ...(j.remarques.pending ? { pending: j.remarques.pending.filter((p) => p.type !== type) } : {}) } };
 }
 
-/** Selects a remark; records blocked candidates in the journal for the caller to persist. */
-export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { type: RemarkType; line: Line } | null {
+/** Selects a remark and returns a journal with eligible deferred candidates; never mutates the input. */
+export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { remark: { type: RemarkType; line: Line } | null; journal: JournalData } {
   const { now } = ctx;
   const tasks = j.entries.filter((e) => e.type === "tache").map((e) => ({ ...e, t: new Date(e.date) }));
   const candidates: Array<[RemarkType, () => number | null]> = [
@@ -84,7 +84,9 @@ export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { 
     }],
     ["echecs", () => {
       if (ctx.success) return null;
-      const key = norm(commandText(ctx.command));
+      const texte = commandText(ctx.command);
+      if (texte === "(commande masquée)") return null;
+      const key = norm(texte);
       const n = tasks.filter((e) => e.issue === "echouee" && dayKey(e.t) === dayKey(now) && norm(commandText(e.texte)) === key).length;
       return n >= 3 ? n : null;
     }],
@@ -105,14 +107,18 @@ export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { 
       return now.getTime() - start >= 2 * HOUR ? 2 : null;
     }],
   ];
-  const pending = new Map((j.remarques.pending ?? []).map((p) => [p.type, p.n]));
+  const pending = new Map((j.remarques.pending ?? [])
+    .filter((p) => (p.type === "echecs" || p.type === "cap")
+      && now.getTime() - Date.parse(p.date) <= DAY)
+    .map((p) => [p.type, p]));
   let selected: { type: RemarkType; line: Line } | null = null;
   for (const [type, test] of candidates) {
-    const n = test() ?? pending.get(type) ?? null;
+    const durable = type === "echecs" || type === "cap";
+    const previous = durable ? pending.get(type) : undefined;
+    const n = test() ?? previous?.n ?? null;
     if (n === null) continue;
     if (!selected && allowed(j, type, now)) selected = { type, line: remarkLine(type, stage, n) };
-    else pending.set(type, n);
+    else if (durable) pending.set(type, { type, n, date: previous?.date ?? now.toISOString() });
   }
-  if (pending.size) j.remarques = { ...j.remarques, pending: [...pending].map(([type, n]) => ({ type, n })) };
-  return selected;
+  return { remark: selected, journal: { ...j, remarques: { ...j.remarques, pending: [...pending.values()] } } };
 }

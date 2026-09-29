@@ -82,10 +82,10 @@ describe("variant review fix", () => {
 });
 
 
-it("groups masked failures without exposing hand-edited secrets", () => {
+it("skips masked failures including hand-edited secrets", () => {
   let j = structuredClone(EMPTY_JOURNAL);
-  for (const d of [25, 25, 26]) j = addEntry(j, { type: "tache", issue: "echouee", texte: "mot de passe hunter2" }, at(d));
+  for (const [d, texte] of [[25, "mot de passe alpha2"], [25, "(commande masquée)"], [26, "mot de passe hunter2"]] as const) j = addEntry(j, { type: "tache", issue: "echouee", texte }, at(d));
   const found = detectFailures(j, at(26));
-  expect(found[0]?.action).toEqual({ type: "cause", commande: "(commande masquée)" });
+  expect(found).toEqual([]);
   expect(JSON.stringify(found)).not.toContain("hunter2");
 });
