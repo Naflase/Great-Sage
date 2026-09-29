@@ -358,9 +358,10 @@ export function fuseEmergents(d: GrowthData, ids: [string, string], naming: Nami
   });
 }
 
-/** Voice shortcuts of the active emergent skills: normalized phrase → the usual request. */
+/** Voice shortcuts of the active emergent skills: normalized phrase → the usual request. The request reaches Claude as the task:
+ * read again (a fused « A, puis B » or a hand-edited file), never a secret nor an order. */
 export function phrasesOf(d: GrowthData): Record<string, string> {
-  return Object.fromEntries(activeEmergents(d).filter((e) => e.effets.includes("raccourci") && e.phrase && e.commande)
+  return Object.fromEntries(activeEmergents(d).filter((e) => e.effets.includes("raccourci") && e.phrase && e.commande && clean(e.commande))
     .map((e) => [norm(e.phrase!), e.commande!]));
 }
 
