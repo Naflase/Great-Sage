@@ -23,6 +23,8 @@ type Result = { state: SageState; effects: Effect[] };
 /** What the pure reducer needs from the settings. */
 export interface ReduceContext {
   shortcuts?: Record<string, string>;
+  /** Voice shortcuts of emergent skills (spec compétences §5): normalized phrase → the usual request. */
+  phrases?: Record<string, string>;
 }
 
 const ACTIVE = new Set(["reflexion", "travail", "confirmation"]);
@@ -44,6 +46,11 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
   if (quick) { // opened at once, no Claude task; the acknowledgement is a short announcement
     const [state, eff] = say({ ...rest(s), phase: "annonce" }, quickLine(quick.name));
     return { state: { ...state, announceId: eff.id }, effects: [...before, { type: "open", target: quick.target }, eff] };
+  }
+  const key = norm(command);
+  const routine = ctx.phrases && Object.hasOwn(ctx.phrases, key) ? ctx.phrases[key] : undefined;
+  if (routine) { // the usual request, as an ordinary task: same confirmations, same policy, same retry
+    return { state: { ...rest(s), phase: "reflexion", command: routine }, effects: [...before, { type: "startTask", command: routine }] };
   }
   return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "startTask", command }] };
 }

@@ -14,7 +14,7 @@ import { VoiceClient } from "../core/voiceClient.js";
 import { PREPARED_PHRASES } from "../core/phrases.js";
 import { WORLD_PHRASES } from "../core/evolutionSteps.js";
 import { UPDATE_FAILED } from "../core/lines.js";
-import { FakeVoice, fakeBrain, fakeLookupSite, fakeNarrate } from "./fake.js";
+import { FakeVoice, fakeBrain, fakeLookupSite, fakeNameSkill, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
 import { appendFileSync, copyFileSync, mkdirSync, openSync, existsSync, readFileSync } from "node:fs";
@@ -28,6 +28,7 @@ import { makeImprover } from "./improve.js";
 import type { MenuKey } from "../core/menu.js";
 import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, restore, saveBackupConfig } from "./backup.js";
 import { narrate } from "../brain/narrate.js";
+import { nameSkill } from "../brain/nameSkill.js";
 import type { MemoryKind } from "../core/knowledge.js";
 import { findApp } from "./apps.js";
 import { withToolPaths } from "./macos.js";
@@ -359,6 +360,7 @@ async function main(): Promise<void> {
     growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, onMemoryChanged: () => sendMemory(),
     journal, narrate: FAKE ? fakeNarrate : (j, p, t) => narrate(j, p, t),
+    nameSkill: FAKE ? fakeNameSkill : (req) => nameSkill(req.lignes, req.consigne),
     suggestions, self, improve: FAKE ? undefined : improve, onSuggestionsChanged: () => sendSuggestions(),
     onImprovementReady: (v) => openImprovement(v, "pret"),
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code

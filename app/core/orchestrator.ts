@@ -12,8 +12,10 @@ import {
   acquisitionLine,
   FORGOT_LAST, IMPROVE_DONE, IMPROVE_FAILED, IMPROVE_READY, IMPROVE_STARTED, MEMORY_SAVE_FAILED, SUGGESTION_APPLIED,
   SUGGESTION_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
-  projectLine,
+  projectLine, conseilLine,
 } from "./growthLines.js";
+import { type NamingRequest, acceptNaming, createEmergent, evolveEmergent, fuseEmergents, markConseil, nextConseil, nextNaming, observeTask,
+  phrasesOf, reminders, targetedMemory } from "./emergent.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
@@ -189,6 +191,8 @@ export interface OrchestratorOptions {
   openImprovements?: () => void;
   /** The ring menu closes by itself after this delay without an answer (20 s by default). */
   menuTimeoutMs?: number;
+  /** Names an emergent skill (isolated Claude call without tools); null, a failure or a refused name → local name. */
+  nameSkill?: (req: NamingRequest) => Promise<unknown>;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -255,6 +259,8 @@ export class Orchestrator {
   private longSession = false;
   /** The phrase of a skill announcement and when its herald ends (app/ui/sage.css: 4.2 s, 6.4 s for an Ultime or the Origine). */
   private hold: { id: string; until: number } | null = null;
+  /** A naming call to Claude is in progress (one at a time). */
+  private naming = false;
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -340,9 +346,10 @@ export class Orchestrator {
         void this.offerEvolution();
         return;
       }
-      // at most one suggestion by voice, when an announcement ends, never right after a remark
-      if (this.announceEnded && !this.lastWasRemark && this.suggestionsData) {
-        this.announceEnded = false;
+      // at most one proposal when an announcement ends, never right after a remark: a suggestion, else a skill's advice
+      const due = this.announceEnded && !this.lastWasRemark;
+      this.announceEnded = false;
+      if (due && this.suggestionsData) {
         const s = nextToPropose(this.suggestionsData, new Date(this.now()));
         if (s) {
           this.saveSuggestions(markProposed(this.suggestionsData, s.id, new Date(this.now())));
@@ -352,7 +359,17 @@ export class Orchestrator {
           return;
         }
       }
-      this.announceEnded = false;
+      const projet = this.opts.memory?.projectDir;
+      if (due && this.growthData && projet !== undefined) {
+        const now = new Date(this.now());
+        const c = nextConseil(this.growthData, projet, now);
+        if (c) { // spoken advice only (spec compétences §5), at most one a day: never an action
+          this.growthData = markConseil(this.growthData, now);
+          this.save(this.growthData);
+          this.dispatch({ type: "announce", line: conseilLine(c.texte), celebration: null });
+          return;
+        }
+      }
       this.lastWasRemark = false;
       return;
     }
@@ -569,6 +586,38 @@ export class Orchestrator {
   /** An encrypted backup succeeded (app/electron/main.ts): Résistance à la perte. */
   countBackup(): void {
     this.bump("sauvegardes");
+  }
+
+  /** A phrase already said to open a shortcut (settings.json or voice) is never an emergent phrase. */
+  private readonly phraseTaken = (k: string): boolean => Object.keys(this.shortcuts).some((n) => norm(n) === k);
+
+  /** One naming at a time (spec compétences §5): a new emergent skill (one a day), an evolution or a fusion. */
+  private nameNext(): void {
+    const d = this.growthData;
+    if (this.naming || !this.opts.growth || !d) return;
+    const req = nextNaming(d, new Date(this.now()));
+    if (!req) return;
+    this.naming = true;
+    const asked = this.opts.nameSkill ? this.opts.nameSkill(req).catch(() => null) : Promise.resolve(null);
+    void asked.then((raw) => {
+      this.naming = false;
+      const cur = this.growthData;
+      if (!cur) return;
+      let made = false;
+      this.safely(() => {
+        const naming = acceptNaming(raw), at = new Date(this.now());
+        const r = req.kind === "nouvelle" ? createEmergent(cur, req.key, naming, this.phraseTaken, at)
+          : req.kind === "evolution" ? evolveEmergent(cur, req.id, naming, at)
+          : fuseEmergents(cur, req.ids, naming, this.phraseTaken, at);
+        if (r) {
+          this.apply({ data: r.data, unlocked: [r.acquisition] });
+          made = true;
+        }
+      });
+      if (!made) return;
+      if (this.state.phase === "veille") this.flushAnnouncements(); // otherwise it waits for rest like any announcement
+      this.nameNext(); // an evolution or a fusion may follow
+    });
   }
 
   /** A failed save (full disk, locked folder) is announced once and never blocks the Sage. */
@@ -890,7 +939,7 @@ export class Orchestrator {
     this.inputType = input.type;
     if (input.type === "hotkey") this.keyboard = true;
     else if (input.type === "heard" && input.heard.wake) this.keyboard = false;
-    const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts });
+    const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined });
     this.state = state;
     if (state.phase === "menu" && before !== "menu") this.bump("menu");
     if (input.type === "listenTimeout" && before === "ecoute") this.bump("repetitions");
@@ -1041,6 +1090,15 @@ export class Orchestrator {
         this.longSession = true;
         this.bump("sessionsLongues");
       }
+      if (success && projet !== undefined) { // emergent skills learn from successful user tasks of a project only (« même projet »)
+        const before = this.growthData;
+        const observation = { projet, commande: e.command, tools: this.taskTools, at: new Date(this.now()), echecAvant: a.firstFailure };
+        this.safely(() => {
+          this.growthData = observeTask(before, observation);
+          this.save(this.growthData);
+        });
+        this.nameNext();
+      }
       if (event.type === "done") this.safely(() => this.learn(event.summary));
     }
     if (mine) this.safely(() => this.live(e.command, issue, a.n));
@@ -1069,6 +1127,11 @@ export class Orchestrator {
       if (!this.ui.canConfirm && !this.voice.online) return Promise.resolve(false);
       return new Promise<Answer>((resolve) => this.pending.set(req.id, resolve));
     };
+    const projet = this.opts.memory?.projectDir;
+    const mine = e.workdir === undefined && projet !== undefined && this.growthData ? this.growthData : null; // never for an improvement
+    const notes = mine && projet !== undefined ? targetedMemory(mine, projet, e.command) : [];
+    const checks = mine && projet !== undefined ? reminders(mine, projet) : [];
+    const skills = { ...(notes.length ? { competences: notes } : {}), ...(checks.length ? { verifications: checks } : {}) };
     this.task = this.brain.run(prompt, confirmer, (event) => {
       if (this.attempt !== a) return; // a stopped task's late events
       if (event.type === "session" && event.sessionId) a.sessionId = event.sessionId;
@@ -1105,8 +1168,8 @@ export class Orchestrator {
       this.dispatch({ type: "brain", event });
     }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
     this.memoryData && this.opts.memory
-      ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage) }
-      : { ton: toneLine(this.stage) }, e.workdir, extra);
+      ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
+      : { ton: toneLine(this.stage), ...skills }, e.workdir, extra);
   }
 
   private run(e: Effect): void {

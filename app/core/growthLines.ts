@@ -30,6 +30,9 @@ export const SAVE_FAILED: Line = { jp: "告。成長データを保存できま�
 export const alreadyShortcutLine = (name: string): Line => ({ jp: "告。既に登録されています。", fr: `${name} est déjà dans tes raccourcis.` });
 
 export const LEARNED_JP = "告。新しい知識を記憶しました。";
+export const CONSEIL_JP = "告。助言があります。";
+/** A skill's advice (spec compétences §5): spoken at rest, never an action. */
+export const conseilLine = (texte: string): Line => ({ jp: CONSEIL_JP, fr: `Conseil : ${texte}` });
 export function learnedLine(r: LearnedRecord): Line {
   const parts: string[] = [];
   if (r.faits.length) parts.push(`J'ai retenu : ${r.faits.map((f) => `« ${f} »`).join(" ; ")}.`);

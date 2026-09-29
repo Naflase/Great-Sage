@@ -3,7 +3,8 @@ import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
 import { networkRetryPrompt } from "../retry.js";
-import { type Counters, EMPTY_COUNTERS } from "../skillTypes.js";
+import { type Counters, EMPTY_COUNTERS, type EmergentSkill } from "../skillTypes.js";
+import { type NamingRequest, PHRASE_ASK } from "../emergent.js";
 import type { Rank } from "../ranks.js";
 import { type BrainPort, type ConversationContext, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort,
   type MemoryPort, Orchestrator, type RunExtra, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
@@ -24,7 +25,8 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
   onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number; retryFallbackMs?: number;
-  openMemoire?: () => void; openImprovements?: () => void; menuTimeoutMs?: number; heraldScale?: number } = {}) {
+  openMemoire?: () => void; openImprovements?: () => void; menuTimeoutMs?: number; heraldScale?: number;
+  nameSkill?: (r: NamingRequest) => Promise<unknown> } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -55,7 +57,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
     onUpdateRequested: opts.onUpdateRequested, suggestTimeoutMs: opts.suggestTimeoutMs,
     stepScale: opts.stepScale, animations: opts.animations, evolutionQuestionMs: opts.evolutionQuestionMs, retryFallbackMs: opts.retryFallbackMs,
     openMemoire: opts.openMemoire, openImprovements: opts.openImprovements, menuTimeoutMs: opts.menuTimeoutMs,
-    onHeardLog: opts.onHeardLog, onReload: opts.onReload, heraldScale: opts.heraldScale ?? 0 });
+    onHeardLog: opts.onHeardLog, onReload: opts.onReload, heraldScale: opts.heraldScale ?? 0, nameSkill: opts.nameSkill });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
@@ -1770,5 +1772,151 @@ describe("compétences — the herald plays to its end", () => {
     await tick();
     t.orch.speechDone(t.plays.at(-1)!.id);
     expect(t.orch.phase).toBe("veille");
+  });
+});
+
+describe("compétences émergentes", () => {
+  const P = "/p";
+  const KEY = `action:${P}:analyse projet`;
+  const day = (d: number, h = 10) => new Date(2026, 8, d, h).getTime(); // 2026-09-28 is a Monday
+  const NAME = { kanji: "開拓", nom: "Éclaireur", description: "Relance ton analyse.", phrase: "nouvelle route" };
+  const SIG = (n: number) => ({ [KEY]: { type: "action" as const, projet: P, dates: Array.from({ length: n }, (_, i) => new Date(day(21 + i)).toISOString()),
+    libelle: "« analyse ce projet »", commande: "analyse ce projet", motsCles: ["analyse", "projet"] } });
+  function withEmergent(seed: Partial<GrowthData>, nameSkill?: (r: NamingRequest) => Promise<unknown>) {
+    const store = { data: { ...EMPTY_GROWTH, ...seed } as GrowthData };
+    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
+      findApp: () => null, lookupSite: async () => null };
+    const memory: MemoryPort = { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: P };
+    const clock = { t: day(28) };
+    return { ...setup({ growth, memory, now: () => clock.t, nameSkill }), store, clock };
+  }
+  const analyse = async (t: ReturnType<typeof setup>) => {
+    t.hear({ wake: true, command: "analyse ce projet" });
+    t.task.emit({ type: "mode", mode: "analyse" });
+    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+  };
+  const skill = (over: Partial<EmergentSkill>): EmergentSkill => ({ id: "em:1", rang: "courante", kanji: "熟練", nom: "Spécialiste de migrations",
+    description: "", type: "zone", effets: ["memoire"], signatures: [`zone:${P}:migrations:.sql`], projet: P, date: "2026-09-20T10:00:00.000Z",
+    fois: 0, usages: [], memoire: "Zone migrations/ (*.sql) — fichiers souvent touchés : migrations/001.sql.", motsCles: ["migrations", "sql"], ...over });
+
+  it("the fifth time a request comes back in 14 days, the Sage names a skill, announces it, and its phrase relaunches the request", async () => {
+    const nameSkill = vi.fn(async (_r: NamingRequest) => NAME);
+    const t = withEmergent({ signatures: SIG(4) }, nameSkill);
+    await analyse(t);
+    expect(nameSkill).toHaveBeenCalledTimes(1);
+    expect(nameSkill.mock.calls[0][0]).toMatchObject({ kind: "nouvelle", key: KEY, consigne: PHRASE_ASK });
+    expect(t.store.data.emergentes[0]).toMatchObject({ phrase: "nouvelle route", commande: "analyse ce projet", effets: ["raccourci"] });
+    t.orch.speechDone(t.plays.at(-1)!.id); // the report ends
+    await tick();
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "開拓 · Éclaireur", rang: "courante", motif: "acquisition", emergente: true });
+    expect(t.spoken).toContain("獲得。開拓。");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    const runs = t.task.runs;
+    t.hear({ wake: true, command: "Nouvelle route" });
+    expect(t.task.runs).toBe(runs + 1);
+    expect(t.task.command).toBe("analyse ce projet");
+    expect([t.task.workdir, t.task.extra]).toEqual([undefined, undefined]); // exactly the user's task: no copy of the Sage, no bonus, no mode forced
+    t.task.emit({ type: "mode", mode: "execution" }); // an ordinary task: its actions are still confirmed
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash rm -rf build", reason: "suppression" });
+    expect(t.views.at(-1)?.confirm).toMatchObject({ id: "c1" });
+  });
+
+  it("Claude failing gives the local name; the skill is still created", async () => {
+    const t = withEmergent({ signatures: SIG(4) }, async () => { throw new Error("offline"); });
+    await analyse(t);
+    expect(t.store.data.emergentes[0]).toMatchObject({ kanji: "熟練", nom: "Habitué : analyse", phrase: "routine analyse" });
+  });
+
+  it("creates at most one new emergent skill a day", async () => {
+    const nameSkill = vi.fn(async () => NAME);
+    const t = withEmergent({ signatures: SIG(4), derniereEmergente: "2026-09-28" }, nameSkill);
+    await analyse(t);
+    expect(nameSkill).not.toHaveBeenCalled();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.clock.t = day(29);
+    await analyse(t);
+    expect(nameSkill).toHaveBeenCalledTimes(1);
+  });
+
+  it("never names at start-up: only at the end of a successful task", async () => {
+    const nameSkill = vi.fn(async () => NAME);
+    const t = withEmergent({ signatures: SIG(5) }, nameSkill);
+    await tick();
+    expect(nameSkill).not.toHaveBeenCalled();
+    await analyse(t);
+    expect(nameSkill).toHaveBeenCalledTimes(1);
+  });
+
+  it("a name that arrives during a task waits for rest; the task is not interrupted", async () => {
+    let answer!: (v: unknown) => void;
+    const t = withEmergent({ signatures: SIG(4) }, () => new Promise((r) => { answer = r; }));
+    await analyse(t);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ wake: true, command: "corrige les tests" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    answer(NAME);
+    await tick();
+    expect(t.store.data.emergentes).toHaveLength(1);
+    expect(t.orch.phase).toBe("travail");
+    expect(t.views.at(-1)?.celebration).toBeNull();
+    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", emergente: true });
+  });
+
+  it("without a project folder, nothing is observed and nothing is named (« même projet »)", async () => {
+    const nameSkill = vi.fn(async () => NAME);
+    const none = "action::analyse projet"; // what a project-less observation would have counted
+    const store = { data: { ...EMPTY_GROWTH, signatures: { [none]: { ...SIG(4)[KEY], projet: "" } } } as GrowthData };
+    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
+      findApp: () => null, lookupSite: async () => null };
+    const t = setup({ growth, now: () => day(28), nameSkill });
+    await analyse(t);
+    expect(nameSkill).not.toHaveBeenCalled();
+    expect(store.data.signatures[none].dates).toHaveLength(4);
+    expect(store.data.emergentes).toEqual([]);
+  });
+
+  it("a zone's targeted memory reaches Claude only for a task about that zone", () => {
+    const t = withEmergent({ emergentes: [skill({})] });
+    t.hear({ wake: true, command: "ajoute une colonne dans les migrations" });
+    expect(t.task.memory?.competences).toEqual([skill({}).memoire]);
+    const u = withEmergent({ emergentes: [skill({})] });
+    u.hear({ wake: true, command: "résume le README" });
+    expect(u.task.memory?.competences).toBeUndefined();
+  });
+
+  it("a Résistance's check is passed as a reminder, apart from the notes", () => {
+    const res = skill({ type: "resistance", rang: "resistance", effets: ["conseil", "rappel"], outil: "tsc", conseil: "c", memoire: undefined,
+      signatures: [`resistance:${P}:tsc`] });
+    const t = withEmergent({ emergentes: [res] });
+    t.hear({ wake: true, command: "résume le README" });
+    expect(t.task.memory?.verifications).toEqual(["tsc"]);
+    expect(t.task.memory?.competences).toBeUndefined();
+  });
+
+  it("offers one piece of advice a day at rest, and starts nothing", async () => {
+    const adv = skill({ type: "resistance", rang: "resistance", effets: ["conseil", "rappel"], outil: "tsc", memoire: undefined,
+      conseil: "Les erreurs tsc reviennent ici : je vérifie avec tsc avant de dire terminé.", signatures: [`resistance:${P}:tsc`] });
+    const t = withEmergent({ emergentes: [adv] });
+    const time = async () => {
+      t.hear({ wake: true, command: "quelle heure est-il" });
+      await tick();
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      await tick();
+    };
+    await time();
+    expect(t.spoken).toContain("告。助言があります。");
+    expect(t.views.at(-1)?.subtitle?.fr).toBe("Notice : Conseil : Les erreurs tsc reviennent ici : je vérifie avec tsc avant de dire terminé.");
+    expect(t.store.data.dernierConseil).toBe("2026-09-28");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    await time();
+    expect(t.spoken.filter((s) => s === "告。助言があります。")).toHaveLength(1);
+    expect(t.task.runs).toBe(0);
   });
 });

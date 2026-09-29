@@ -449,3 +449,21 @@ describe("ring menu", () => {
     expect(r.state.menu).toBeNull();
   });
 });
+
+describe("emergent voice shortcuts (spec compétences §5)", () => {
+  const heard = (command: string) => ({ type: "heard" as const, heard: { text: `Grand Sage, ${command}`, wake: true, command, stop: false, confirm: null } });
+  const phrases = { "nouvelle route": "analyse ce projet" };
+
+  it("an emergent skill's phrase starts its usual request as an ordinary task", () => {
+    const r = reduce(INITIAL, heard("Nouvelle route !"), { phrases });
+    expect(r.state).toMatchObject({ phase: "reflexion", command: "analyse ce projet" });
+    expect(r.effects).toStrictEqual([{ type: "startTask", command: "analyse ce projet" }]); // no workdir, no prompt: the user's own task
+  });
+
+  it("commands come first; the phrase is ignored while a task runs; an object key is never a phrase", () => {
+    expect(reduce(INITIAL, heard("quelle heure est-il"), { phrases: { "quelle heure est il": "x" } }).effects[0]).toMatchObject({ type: "growth" });
+    const working = { ...INITIAL, phase: "travail" as const, command: "autre", mode: "execution" as const };
+    expect(reduce(working, heard("nouvelle route"), { phrases })).toEqual({ state: working, effects: [] });
+    expect(reduce(INITIAL, heard("constructor"), { phrases }).effects).toEqual([{ type: "startTask", command: "constructor" }]);
+  });
+});
