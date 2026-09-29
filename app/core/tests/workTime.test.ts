@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import type { Beat } from "../beats.js";
+import { GAP_MS, creditTotals, dayRange, keep, sumTotals, timeSummary } from "../workTime.js";
+
+const T0 = new Date(2026, 8, 29, 10, 0).getTime();
+const DAY = "2026-09-29";
+const b = (minute: number, over: Partial<Beat> = {}): Beat => ({
+  time: T0 + minute * 60_000, project: "/p", file: "src/a.ts", language: "typescript",
+  branch: null, isWrite: false, editor: "vscode", ...over,
+});
+const totals = (total: number) => ({ total, langages: { typescript: total }, projets: { "/p": total } });
+
+describe("creditTotals", () => {
+  it("credits consecutive gaps across all dimensions", () => {
+    expect(GAP_MS).toBe(15 * 60_000);
+    expect(creditTotals([b(0), b(5), b(10)])[DAY]).toEqual({ ...totals(600),
+      dossiers: { "/p": { src: 600 } }, tranches: { nuit: 0, matin: 600, apresmidi: 0, soir: 0 } });
+  });
+  it("does not count a 20 minute gap", () => {
+    expect(creditTotals([b(0), b(5), b(25)])[DAY].total).toBe(300);
+  });
+  it("treats exactly 15 minutes as a pause and rounds shorter gaps", () => {
+    expect(creditTotals([b(0), b(15)])["2026-09-29"]).toBeUndefined();
+    expect(creditTotals([b(0), b(14.99)])[DAY].total).toBe(899);
+  });
+  it("creates no empty days", () => {
+    for (const beats of [[], [b(0)], [b(0), b(0)], [b(0), b(0, { time: T0 + 100 })]]) expect(creditTotals(beats)).toEqual({});
+  });
+  it("credits the earlier language and root folder", () => {
+    const day = creditTotals([b(0, { language: "python", file: "x.py" }), b(10)])[DAY];
+    expect(day.langages).toEqual({ python: 600 });
+    expect(day.dossiers).toEqual({ "/p": { ".": 600 } });
+  });
+  it("credits interleaved projects", () => {
+    expect(creditTotals([b(0), b(3, { project: "/q" }), b(6)])[DAY].projets).toEqual({ "/p": 180, "/q": 180 });
+  });
+  it("sorts without mutating input", () => {
+    const beats = [b(10), b(0), b(5)];
+    const before = structuredClone(beats);
+    expect(creditTotals(beats)).toEqual(creditTotals([b(0), b(5), b(10)]));
+    expect(beats).toEqual(before);
+  });
+  it("credits midnight crossings to the earlier local day", () => {
+    const time = new Date(2026, 8, 29, 23, 55).getTime();
+    const days = creditTotals([b(0, { time }), b(0, { time: time + 600_000 })]);
+    expect(days[DAY].total).toBe(600);
+    expect(days["2026-09-30"]).toBeUndefined();
+  });
+  it.each([[4, 59, "nuit"], [5, 0, "matin"], [12, 0, "apresmidi"], [18, 0, "soir"]] as const)(
+    "assigns %i:%i to %s", (hour, minute, slot) => {
+      const time = new Date(2026, 8, 29, hour, minute).getTime();
+      expect(creditTotals([b(0, { time }), b(0, { time: time + 600_000 })])[DAY].tranches[slot]).toBe(600);
+    });
+  it("handles inherited names and a __proto__ folder as own entries", () => {
+    const day = creditTotals([b(0, { language: "constructor", file: "__proto__/a.ts" }), b(10)])[DAY];
+    expect(day.langages.constructor).toBe(600);
+    expect(Object.hasOwn(day.dossiers["/p"], "__proto__")).toBe(true);
+    expect(day.dossiers["/p"]["__proto__"]).toBe(600);
+    expect(Object.getPrototypeOf(day.dossiers["/p"])).toBe(Object.prototype);
+  });
+});
+
+describe("retained totals", () => {
+  it("keeps only totals with independent maps", () => {
+    const day = creditTotals([b(0), b(10)])[DAY];
+    const kept = keep(day);
+    expect(kept).toEqual(totals(600));
+    kept.langages.typescript = 1;
+    kept.projets["/p"] = 1;
+    expect(day.langages.typescript).toBe(600);
+    expect(day.projets["/p"]).toBe(600);
+  });
+  it("sums totals without changing inputs", () => {
+    const days = [totals(600), { total: 300, langages: { python: 300 }, projets: { "/q": 300 } }, totals(60)];
+    const before = structuredClone(days);
+    expect(sumTotals(days)).toEqual({ total: 960, langages: { typescript: 660, python: 300 }, projets: { "/p": 660, "/q": 300 } });
+    expect(days).toEqual(before);
+    expect(sumTotals([])).toEqual({ total: 0, langages: {}, projets: {} });
+  });
+  it("includes both dayRange endpoints", () => {
+    const days = { "2026-09-27": totals(1), "2026-09-28": totals(2), [DAY]: totals(4), "2026-09-30": totals(8) };
+    expect(dayRange("2026-09-28", DAY, days)).toEqual(totals(6));
+    expect(dayRange(DAY, DAY, days)).toEqual(totals(4));
+    expect(dayRange("2026-10-01", "2026-10-02", days)).toEqual({ total: 0, langages: {}, projets: {} });
+  });
+});
+
+describe("timeSummary", () => {
+  it("combines old and raw time", () => {
+    expect(timeSummary({ "2026-09-01": totals(3600) }, [b(0), b(10)], new Date(T0 + 3_600_000))).toEqual({
+      total: 4200, semaine: 600, langages: { typescript: { total: 4200, semaine: 600 } } });
+  });
+  it("counts a pair eight days ago only in total", () => {
+    expect(timeSummary({}, [b(-8 * 1440), b(-8 * 1440 + 10)], new Date(T0))).toEqual({
+      total: 600, semaine: 0, langages: { typescript: { total: 600, semaine: 0 } } });
+  });
+  it("uses seven local calendar days across DST and excludes future days from semaine", () => {
+    const now = new Date(2026, 2, 31, 0, 30);
+    const old = { "2026-03-24": totals(1), "2026-03-25": totals(2), "2026-03-31": totals(4), "2026-04-01": totals(8) };
+    expect(timeSummary(old, [], now)).toEqual({ total: 15, semaine: 6, langages: { typescript: { total: 15, semaine: 6 } } });
+    expect(now).toEqual(new Date(2026, 2, 31, 0, 30));
+  });
+  it("adds retained and raw credits on the same day and preserves inputs", () => {
+    const old = { [DAY]: totals(60) };
+    const beats = [b(0, { language: "python" }), b(10)];
+    const before = structuredClone({ old, beats });
+    expect(timeSummary(old, beats, new Date(T0))).toEqual({ total: 660, semaine: 660,
+      langages: { typescript: { total: 60, semaine: 60 }, python: { total: 600, semaine: 600 } } });
+    expect({ old, beats }).toEqual(before);
+    expect(timeSummary({}, [], new Date(T0))).toEqual({ total: 0, semaine: 0, langages: {} });
+  });
+});
