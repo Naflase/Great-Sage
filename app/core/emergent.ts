@@ -87,7 +87,7 @@ export function signaturesOf(o: TaskObservation): Signed[] {
       data: { type: "moment", projet: o.projet, libelle: `« ${commande} » ${TRANCHE_LABELS[t]}`, commande, motsCles: kw, tranche: t, weekend } });
   }
   const files = projectFiles(o.tools);
-  const dir = mostFrequent(files.map(dirOf).filter((x) => x !== "."));
+  const dir = mostFrequent(files.map(dirOf).filter((x) => x !== "." && clean(x)));
   const inDir = dir ? files.filter((f) => dirOf(f) === dir) : [];
   const ext = mostFrequent(inDir.map(extOf)) ?? "";
   const libelle = `${dir}/${ext ? ` (*${ext})` : ""}`;

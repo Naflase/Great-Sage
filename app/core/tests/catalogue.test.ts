@@ -132,3 +132,18 @@ describe("ranks", () => {
       .toEqual([4200, 4200, 4200, 6400, 6400, 4200]);
   });
 });
+
+
+it.each([
+  ["analyses", "analyse réussie"], ["lectures", "lecture de fichiers"],
+  ["ameliorations", "amélioration de son code acceptée"], ["serie", "jour d'affilée avec une tâche"],
+] as const)("uses singular for one %s in every threshold condition", (mesure, label) => {
+  expect(obtentionText({ type: "usage", mesure, seuil: 1 })).toBe(`1 ${label}`);
+  expect(obtentionText({ type: "resistance", mesure, seuil: 1 })).toBe(`1 ${label}`);
+  expect(obtentionText({ type: "evolution", de: "analyste", mesure, seuil: 1 })).toBe(`Analyste + 1 ${label}`);
+});
+it("keeps plural labels at ten", () => {
+  expect(obtentionText({ type: "usage", mesure: "analyses", seuil: 10 })).toBe("10 analyses réussies");
+  expect(obtentionText({ type: "evolution", de: "analyste", mesure: "ameliorations", seuil: 10 }))
+    .toBe("Analyste + 10 améliorations de son code acceptées");
+});

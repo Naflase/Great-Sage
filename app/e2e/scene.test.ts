@@ -1,26 +1,25 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { it, type Resources } from "./resources.js";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { _electron as electron } from "playwright";
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 const APP = join(import.meta.dirname, "..");
 const OUT = join(import.meta.dirname, "out");
 
 // Fake mode (no voice, no Claude). `npm run build` first.
 describe.skipIf(!process.env.RUN_E2E)("work scene (fake mode)", () => {
-  async function launch(evolved: boolean, demo = "analyse ce projet") {
+  async function launch(resources: Resources, evolved: boolean, demo = "analyse ce projet") {
     mkdirSync(OUT, { recursive: true });
-    const growth = join(mkdtempSync(join(tmpdir(), "sage-scene-")), "croissance.json");
+    const growth = join(resources.tempDir("sage-scene-"), "croissance.json");
     writeFileSync(growth, JSON.stringify({ version: 1, points: evolved ? 100_000 : 0, evolution: evolved ? "2026-09-27T00:00:00.000Z" : null }));
-    const app = await electron.launch({ args: [APP, `--user-data-dir=${mkdtempSync(join(tmpdir(), "sage-e2e-"))}`],
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${resources.tempDir("sage-e2e-")}`],
       env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: demo, SAGE_GROWTH_FILE: growth } });
     return { app, page: await app.firstWindow() };
   }
 
   for (const [name, evolved] of [["grand-sage", false], ["raphael", true]] as const) {
-    it(`draws the ${name} scene while working, then stops at rest`, async () => {
-      const { app, page } = await launch(evolved);
+    it(`draws the ${name} scene while working, then stops at rest`, async ({ resources }) => {
+      const { app, page } = await launch(resources, evolved);
       await page.waitForSelector('#sage[data-phase="travail"][data-anim="on"]', { timeout: 10_000 });
       await page.waitForTimeout(2500); // a few files lit up
       await page.screenshot({ path: join(OUT, `scene-${name}.png`) });
@@ -36,15 +35,15 @@ describe.skipIf(!process.env.RUN_E2E)("work scene (fake mode)", () => {
       await page.screenshot({ path: join(OUT, `annonce-${name}.png`) });
       await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 20_000 });
       expect(await page.getAttribute("#sage", "data-anim")).toBe("off");
-      await app.close();
+      await resources.close(app);
     }, 60_000);
   }
 
-  it("a failed task is announced over a red scene", async () => {
-    const { app, page } = await launch(false, "vérifie que le projet échoue");
+  it("a failed task is announced over a red scene", async ({ resources }) => {
+    const { app, page } = await launch(resources, false, "vérifie que le projet échoue");
     await page.waitForSelector('#sage[data-phase="annonce"][data-result="failure"]', { timeout: 40_000 }); // after 3 attempts
     await page.waitForTimeout(900);
     await page.screenshot({ path: join(OUT, "annonce-echec.png") });
-    await app.close();
+    await resources.close(app);
   }, 90_000);
 });

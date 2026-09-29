@@ -1,8 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { it, type Resources } from "./resources.js";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { _electron as electron } from "playwright";
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 const APP = join(import.meta.dirname, "..");
 const OUT = join(import.meta.dirname, "out");
@@ -10,19 +9,19 @@ const PROJET = "/tmp/sage-e2e-projet";
 
 // Fake mode (no voice, no Claude). `npm run build` first; the real app must be closed (single instance).
 describe.skipIf(!process.env.RUN_E2E)("compétences (fake mode)", () => {
-  async function launch(dir: string, demo: string, growth?: object) {
+  async function launch(resources: Resources, dir: string, demo: string, growth?: object) {
     mkdirSync(OUT, { recursive: true });
     const file = join(dir, "croissance.json");
     if (growth) writeFileSync(file, JSON.stringify({ version: 1, points: 0, ...growth }));
-    const app = await electron.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: demo,
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: demo,
       SAGE_GROWTH_FILE: file, SAGE_MEMORY_FILE: join(dir, "m.json"), SAGE_JOURNAL_FILE: join(dir, "j.json"), SAGE_SUGGESTIONS_FILE: join(dir, "s.json"),
       SAGE_SETTINGS_FILE: join(dir, "settings.json"), SAGE_PROJECT_DIR: PROJET, SAGE_OBJECTIF: "100000000" } });
     return { app, page: await app.firstWindow(), file };
   }
 
-  it("a catalogue skill evolves: Analyste → Analyse rapide, announced in blue with 進化", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "sage-comp-"));
-    const { app, page, file } = await launch(dir, "analyse ce projet",
+  it("a catalogue skill evolves: Analyste → Analyse rapide, announced in blue with 進化", async ({ resources }) => {
+    const dir = resources.tempDir("sage-comp-");
+    const { app, page, file } = await launch(resources, dir, "analyse ce projet",
       { competences: [{ id: "analyste", date: "2026-09-01T10:00:00.000Z" }], compteurs: { analyses: 99 } });
     await page.waitForSelector('#herald[data-kind="skill"][data-rank="extraordinaire"]', { state: "attached", timeout: 30_000 });
     expect(await page.textContent("#herald .kl")).toBe("進");
@@ -30,17 +29,17 @@ describe.skipIf(!process.env.RUN_E2E)("compétences (fake mode)", () => {
     await page.waitForTimeout(3300); // ≈ 79 % of the 4.2 s herald: diamond, rays and name all shown (the phase is held that long, Task 5)
     await page.screenshot({ path: join(OUT, "competence-1-evolution.png") });
     expect(await page.getAttribute("#herald", "data-kind")).toBe("skill"); // the capture really holds the herald
-    await app.close();
+    await resources.close(app);
     const saved = JSON.parse(readFileSync(file, "utf8"));
     expect(saved.competences).toEqual([{ id: "analyste", date: "2026-09-01T10:00:00.000Z", remplacee: "analyse-rapide" },
       expect.objectContaining({ id: "analyse-rapide" })]);
   }, 90_000);
 
-  it("an emergent skill is born from a repeated request, its phrase relaunches it, and Croissance shows it", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "sage-comp-"));
+  it("an emergent skill is born from a repeated request, its phrase relaunches it, and Croissance shows it", async ({ resources }) => {
+    const dir = resources.tempDir("sage-comp-");
     const day = (k: number) => new Date(Date.now() - k * 86_400_000).toISOString();
     const key = `action:${PROJET}:analyse projet`;
-    const first = await launch(dir, "analyse ce projet", { signatures: { [key]: { type: "action", projet: PROJET, dates: [day(4), day(3), day(2), day(1)],
+    const first = await launch(resources, dir, "analyse ce projet", { signatures: { [key]: { type: "action", projet: PROJET, dates: [day(4), day(3), day(2), day(1)],
       libelle: "« analyse ce projet »", commande: "analyse ce projet", motsCles: ["analyse", "projet"] } } });
     await first.page.waitForSelector('#herald[data-kind="skill"][data-rank="courante"]', { state: "attached", timeout: 30_000 });
     expect(await first.page.textContent("#herald .mid")).toBe("Compétence acquise · émergente");
@@ -48,21 +47,21 @@ describe.skipIf(!process.env.RUN_E2E)("compétences (fake mode)", () => {
     await first.page.waitForTimeout(3300);
     await first.page.screenshot({ path: join(OUT, "competence-2-emergente.png") });
     expect(await first.page.getAttribute("#herald", "data-kind")).toBe("skill");
-    await first.app.close();
+    await resources.close(first.app);
     const saved = JSON.parse(readFileSync(first.file, "utf8"));
     expect(saved.emergentes[0]).toMatchObject({ phrase: "nouvelle route", commande: "analyse ce projet", effets: ["raccourci"] });
 
-    const second = await launch(dir, "nouvelle route");
+    const second = await launch(resources, dir, "nouvelle route");
     await second.page.waitForFunction(() => document.getElementById("command")?.textContent === "« analyse ce projet »", undefined, { timeout: 15_000 });
     await second.page.waitForTimeout(1200);
     await second.page.screenshot({ path: join(OUT, "competence-3-raccourci.png") });
-    await second.app.close();
+    await resources.close(second.app);
 
-    const third = await launch(dir, "montre ta croissance");
+    const third = await launch(resources, dir, "montre ta croissance");
     await third.page.waitForSelector('#sage[data-celebration="croissance"] #skills section[data-rank="courante"] li.emergente', { state: "attached", timeout: 15_000 });
     await third.page.waitForTimeout(700); // the panel is up while the Sage speaks; in fake mode there is no voice, so it goes away with the (short) announcement
     await third.page.screenshot({ path: join(OUT, "competence-4-croissance.png") });
     expect(await third.page.textContent("#skills li.emergente .marque")).toBe("émergente");
-    await third.app.close();
+    await resources.close(third.app);
   }, 180_000);
 });

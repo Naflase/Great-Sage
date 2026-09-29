@@ -249,8 +249,7 @@ describe("counters (spec compétences §3)", () => {
       pagesWeb: 1, recherchesWeb: 1, tachesAube: 1 });
   });
 
-  // bug: taskCounters adds an empty string to the set of modified files.
-  it.skip("does not count an unidentified write as a modified file", () => {
+  it("does not count an unidentified write as a modified file", () => {
     const c = record(EMPTY_GROWTH, { ...task("execution"), tools: [{ tool: "Write" }, { tool: "Edit" }] }, OBJ, NOW).data.compteurs;
     expect(c.fichiersModifies).toBe(0);
     expect(c.executions).toBe(1);
@@ -288,5 +287,23 @@ describe("counters (spec compétences §3)", () => {
     const one = addShortcut(EMPTY_GROWTH, "Spotify", "app:Spotify", OBJ, NOW).data;
     expect(one.compteurs.raccourcisAjoutes).toBe(1);
     expect(addShortcut(one, "Spotify", "app:Spotify", OBJ, NOW).data.compteurs.raccourcisAjoutes).toBe(1);
+  });
+});
+
+
+describe("counter guards", () => {
+  it.each([NaN, 0, -1])("ignores an invalid increment %s", (n) => {
+    const gain = count(EMPTY_GROWTH, "lectures", n, OBJ, NOW);
+    expect(gain.data).toBe(EMPTY_GROWTH);
+    expect(gain.unlocked).toEqual([]);
+  });
+  it("ignores inherited tool names", () => {
+    const tools = ["__proto__", "constructor", "toString"].map((tool) => ({ tool }));
+    expect(record(EMPTY_GROWTH, { ...task("execution"), tools }, OBJ, NOW).data.compteurs)
+      .toEqual({ ...EMPTY_COUNTERS, taches: 1, executions: 1 });
+  });
+  it("owns its default counters independently", () => {
+    expect(EMPTY_GROWTH.compteurs).toEqual(EMPTY_COUNTERS);
+    expect(EMPTY_GROWTH.compteurs).not.toBe(EMPTY_COUNTERS);
   });
 });

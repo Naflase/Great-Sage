@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { skillById } from "../catalogue.js";
+import { CATALOGUE, skillById } from "../catalogue.js";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
 import { HINT_JP, HOW_JP, NONE_JP, OWNED_JP, REACH_JP, UNKNOWN_SKILL, closest, findSkill, howToObtain, insightOf, reachableLine } from "../skillKnowledge.js";
 import { type Counters, EMPTY_COUNTERS } from "../skillTypes.js";
@@ -95,4 +95,9 @@ describe("what is within reach (said only when asked)", () => {
       + "Analyste — 10 analyses réussies (0 / 10) ; Exécutant — 10 exécutions réussies (0 / 10)."); // a Unique: its sources, no number
     expect(closest(seed({ ...RAPHAEL, competences: has("palais-memoire") }), 100).map((x) => x.s.id)).toContain("roi-memoire");
   });
+});
+
+
+it("resolves every catalogue name to its own entry without normalized collisions", () => {
+  for (const skill of CATALOGUE) expect(findSkill(skill.nom), skill.nom).toBe(skill);
 });

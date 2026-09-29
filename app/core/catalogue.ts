@@ -203,6 +203,22 @@ export const MEASURE_LABELS: Record<Measure, string> = {
   fichiers: "fichiers différents lus", faits: "faits appris", projets: "projets différents", serie: "jours d'affilée avec une tâche",
 };
 
+const SINGULAR_MEASURE_LABELS: Record<Measure, string> = {
+  analyses: "analyse réussie", executions: "exécution réussie", confirmations: "confirmation répondue", taches: "tâche réussie",
+  lectures: "lecture de fichiers", recherchesCode: "recherche dans le code", fichiersModifies: "fichier modifié", commandes: "commande lancée",
+  pagesWeb: "page web lue", recherchesWeb: "recherche web", tachesAube: "tâche entre 5 h et 8 h", tachesNuit: "tâche entre 0 h et 5 h",
+  raccourcisAjoutes: "raccourci ajouté", raccourcisOuverts: "raccourci ouvert", dialogues: "demande qui continue la conversation",
+  oublis: "oubli demandé", recits: "récit « qu'as-tu vécu »", ameliorations: "amélioration de son code acceptée",
+  suggestions: "suggestion acceptée", reprisesReussies: "tâche réussie après une nouvelle tentative", toutAccepter: "« tout accepter »",
+  demandesClavier: "demande par raccourci clavier", demandesVoix: "demande à la voix", notices: "carte Notice", heure: "fois l'heure demandée",
+  menu: "fois le menu ouvert", echecsReseau: "erreur réseau surmontée", delais: "tâche arrivée à « continuer ? »", echecs: "tâche échouée",
+  refus: "action refusée", testsRougesVerts: "tâche dont les tests échouaient puis ont réussi", repetitions: "« Pouvez-vous répéter ? »",
+  sessionsLongues: "session de plus de 2 h", sauvegardes: "sauvegarde chiffrée réussie",
+  fichiers: "fichier différent lu", faits: "fait appris", projets: "projet différent", serie: "jour d'affilée avec une tâche",
+};
+
+const measureLabel = (mesure: Measure, seuil: number) => (seuil === 1 ? SINGULAR_MEASURE_LABELS : MEASURE_LABELS)[mesure];
+
 export const fmt = (n: number) => n.toLocaleString("fr-FR").replace(/[  ]/g, " ");
 
 export function obtentionText(o: Obtention): string {
@@ -210,8 +226,8 @@ export function obtentionText(o: Obtention): string {
     case "depart": return "dès le départ";
     case "raphael": return "évolution du Grand Sage";
     case "usage":
-    case "resistance": return `${fmt(o.seuil)} ${o.mesure === "ameliorations" && o.seuil === 1 ? "amélioration de son code acceptée" : MEASURE_LABELS[o.mesure]}`;
-    case "evolution": return `${skillById.get(o.de)?.nom ?? o.de} + ${fmt(o.seuil)} ${MEASURE_LABELS[o.mesure]}`;
+    case "resistance": return `${fmt(o.seuil)} ${measureLabel(o.mesure, o.seuil)}`;
+    case "evolution": return `${skillById.get(o.de)?.nom ?? o.de} + ${fmt(o.seuil)} ${measureLabel(o.mesure, o.seuil)}`;
     case "fusion": return o.sources.map((id) => skillById.get(id)?.nom ?? id).join(" + ");
   }
 }

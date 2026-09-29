@@ -1,18 +1,17 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { it } from "./resources.js";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { _electron as electron } from "playwright";
-import { describe, expect, it } from "vitest";
+import { describe, expect } from "vitest";
 
 const APP = join(import.meta.dirname, "..");
 const OUT = join(import.meta.dirname, "out");
 
 // Fake mode: « réessaie … » fails once, then succeeds on the second attempt. `npm run build` first.
 describe.skipIf(!process.env.RUN_E2E)("automatic retry (fake mode)", () => {
-  it("shows Failed, then Repeating attempt 2/3, then reports the success of the second attempt", async () => {
+  it("shows Failed, then Repeating attempt 2/3, then reports the success of the second attempt", async ({ resources }) => {
     mkdirSync(OUT, { recursive: true });
-    const dir = mkdtempSync(join(tmpdir(), "sage-retry-e2e-"));
-    const app = await electron.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1",
+    const dir = resources.tempDir("sage-retry-e2e-");
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1",
       SAGE_DEMO: "réessaie d'analyser le build", SAGE_GROWTH_FILE: join(dir, "c.json"), SAGE_MEMORY_FILE: join(dir, "m.json"),
       SAGE_JOURNAL_FILE: join(dir, "j.json"), SAGE_SUGGESTIONS_FILE: join(dir, "s.json") } });
     const page = await app.firstWindow();
@@ -26,6 +25,6 @@ describe.skipIf(!process.env.RUN_E2E)("automatic retry (fake mode)", () => {
     await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
     expect(await page.textContent("#sub-fr")).toContain("Réussi à la 2ᵉ tentative.");
     await page.screenshot({ path: join(OUT, "retry-3-reussi.png") });
-    await app.close();
+    await resources.close(app);
   }, 90_000);
 });

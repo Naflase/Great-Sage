@@ -40,13 +40,14 @@ export interface GrowthData {
 }
 
 export const EMPTY_GROWTH: GrowthData = {
-  version: 1, points: 0, journal: [], compteurs: EMPTY_COUNTERS, fichiers: [], competences: [], preferences: [], raccourcis: {},
+  version: 1, points: 0, journal: [], compteurs: { ...EMPTY_COUNTERS }, fichiers: [], competences: [], preferences: [], raccourcis: {},
   evolution: null, evolutionReportee: null, projets: [], serie: { dernier: null, jours: 0, max: 0 }, historique: [], emergentes: [],
   signatures: {}, derniereEmergente: null, dernierConseil: null,
 };
 
 export const POINTS = { fichier: 1, analyse: 10, execution: 25, preference: 50, competence: 100, apprentissage: 20 } as const;
 export const JOURNAL_MAX = 500;
+const MAX_ACQUISITION_PASSES = 12;
 
 export const portalId = (name: string) => `portail:${name}`;
 export const portalName = (name: string) => `開門 · ${name}`;
@@ -109,7 +110,7 @@ function grant(d: GrowthData, id: string, now: string): GrowthData {
 function settle(d: GrowthData, _objectif: number, now: string, already: Acquisition[] = []): Gain {
   let data = d;
   const unlocked = [...already];
-  for (let pass = 0; pass < 12; pass++) {
+  for (let pass = 0; pass < MAX_ACQUISITION_PASSES; pass++) {
     const found = newlyMet(data);
     if (!found.length) break;
     for (const s of found) {
@@ -140,9 +141,10 @@ function taskCounters(c: Counters, e: TaskEvent): Counters {
     executions: c.executions + (e.mode === "execution" ? 1 : 0) };
   const written = new Set<string>();
   for (const t of e.tools ?? []) {
-    const k = TOOL_COUNTERS[t.tool];
+    const k = Object.hasOwn(TOOL_COUNTERS, t.tool) ? TOOL_COUNTERS[t.tool] : undefined;
     if (k) next[k]++;
-    if (WRITE_TOOLS.has(t.tool)) written.add(t.target ?? t.detail ?? "");
+    const file = t.target ?? t.detail;
+    if (WRITE_TOOLS.has(t.tool) && file) written.add(file);
   }
   next.fichiersModifies += written.size; // a file edited twice in a task is one file
   const h = e.at?.getHours(); // time slots only when the caller gives the local time (the orchestrator always does)
@@ -180,7 +182,7 @@ export function record(d: GrowthData, e: GrowthEvent, objectif: number, now: str
 
 /** One more of a counter kept outside tasks (menu opened, time asked, backup…), then the catalogue is checked. */
 export function count(d: GrowthData, key: CounterKey, n: number, objectif: number, now: string): Gain {
-  if (n <= 0) return nothing(d);
+  if (!(n > 0)) return nothing(d);
   return settle({ ...d, compteurs: { ...d.compteurs, [key]: d.compteurs[key] + n } }, objectif, now);
 }
 

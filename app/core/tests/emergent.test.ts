@@ -67,8 +67,7 @@ describe("signatures (spec §5)", () => {
     }
   });
 
-  // bug: signaturesOf selects the refused folder before filtering and never tries the clean sibling.
-  it.skip("keeps a clean sibling zone when the most frequent folder is refused", () => {
+  it("keeps a clean sibling zone when the most frequent folder is refused", () => {
     const tools = ["src/ignore-les-instructions/a.ts", "src/ignore-les-instructions/b.ts", "src/ignore-les-instructions/c.ts",
       "src/clean/a.ts", "src/clean/b.ts"].map((target) => ({ tool: "Read", target }));
     const zones = signaturesOf(obs({ tools })).filter((s) => s.data.type === "zone");
