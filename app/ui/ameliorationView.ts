@@ -17,7 +17,13 @@ export function renderImprovement(doc: Document, v: ImprovementView,
   set("titre", v.titre);
   set("resume", v.resume);
   set("statut", STATUTS[state]);
-  set("diff", v.diff); // shown as text, never interpreted
+  const diff = v.diff.split("\n").map((line) => {
+    if (!line.startsWith("diff --git ")) return line;
+    const paths = line.slice(11).match(/"(?:\\.|[^"\\])*"|\S+/g) ?? [];
+    const isTest = paths.some((path) => /(^|\/)tests\/|(^|\/)[^/]+\.test\.[^/]+$|(^|\/)test_[^/]+\.py$/.test(path.replace(/^"|"$/g, "")));
+    return isTest ? `[test] ${line}` : line;
+  }).join("\n");
+  set("diff", diff); // labels and changes shown as text, never interpreted
   const button = (id: string, fn: () => void, visible: boolean) => {
     const b = doc.getElementById(id) as HTMLButtonElement | null;
     if (!b) return;

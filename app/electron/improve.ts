@@ -93,7 +93,8 @@ export function makeImprover(o: {
     async diff(dir) {
       const stat = (await git(dir, "diff", "--stat", "main...HEAD")).out;
       const full = (await git(dir, "diff", "main...HEAD")).out;
-      return `${stat}\n${full}`.slice(0, 60_000);
+      const diff = `${stat}\n${full}`;
+      return diff.length > 60_000 ? `${diff.slice(0, 60_000)}\n\nDifférence coupée à 60 000 caractères.` : diff;
     },
 
     async accept(dir, ligne) {

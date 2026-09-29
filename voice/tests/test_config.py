@@ -1,4 +1,5 @@
 import json
+import pytest
 
 from voice.config import ROOT, load_settings
 
@@ -49,3 +50,11 @@ def test_world_speaker(tmp_path):
     assert load_settings(p).world_speaker == 8
     p.write_text('{"voice_service": {}}')
     assert load_settings(p).world_speaker == 14
+
+
+@pytest.mark.parametrize("value", [None, "de vansage", 7, {}, ["de vansage", 3], [""], [" \t"]])
+def test_invalid_wake_variants_fall_back_with_warning(tmp_path, caplog, value):
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps({"voice_service": {"listen": {"wake_variants": value}}}))
+    assert load_settings(p).listen.wake_variants == []
+    assert any(r.levelname == "WARNING" and "wake_variants" in r.message for r in caplog.records)

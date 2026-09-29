@@ -89,3 +89,11 @@ it("skips masked failures including hand-edited secrets", () => {
   expect(found).toEqual([]);
   expect(JSON.stringify(found)).not.toContain("hunter2");
 });
+
+it.each([
+  ["dé vansage", "de vansage"], ["Dé-Vansage", "de vansage"],
+  ["DEVANSAGE", "devansage"], ["  Dé -- Vansage  ", "de vansage"],
+  ["De\u0301 Vansage", "de vansage"],
+])("normalizes the shared voice sample %s", (variant, expected) => {
+  expect(variantFrom(`${variant}, crée ÉTÉ — déjà !`, "crée ÉTÉ — déjà !")).toBe(expected);
+});

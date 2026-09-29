@@ -23,12 +23,18 @@ class Heard:
     confirm: str | None
 
 
+def _normalized_chars(text: str):
+    # Same rule as app/core/quick.ts: lowercase + NFKD, remove U+0300–036F,
+    # retain letters/numbers, replace punctuation with spaces. Keep source offsets.
+    for end, original in enumerate(text, 1):
+        for c in unicodedata.normalize("NFKD", original.lower()):
+            if not "\u0300" <= c <= "\u036f":
+                yield (c if c.isalnum() else " "), end
+
+
 def normalize(text: str) -> str:
-    """Lowercase, strip accents, turn punctuation (incl. hyphens/apostrophes) into single spaces."""
-    t = unicodedata.normalize("NFKD", text.lower())
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    t = re.sub(r"[^\w\s]|_", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    """Shared app/voice wake-variant rule; collapse and trim spaces."""
+    return " ".join("".join(c for c, _ in _normalized_chars(text)).split())
 
 
 def parse_confirmation(text: str) -> str | None:
@@ -46,17 +52,26 @@ def _variant_pattern(variant: str) -> re.Pattern | None:
     words = normalize(variant).split()
     if not words or sum(len(w) for w in words) < 3:
         return None
-    return re.compile(r"^[\s,.:;!?\-]*" + r"[\s,\-]*".join(map(re.escape, words)) + r"\b[\s,.:;!?\-]*", re.IGNORECASE)
+    return re.compile(r"^\s*" + r"\s*".join(map(re.escape, words)) + r"\b", re.IGNORECASE)
 
 
 def classify(text: str, variants: Sequence[str] = ()) -> Heard:
     match = _WAKE.search(text)
+    command_end = match.end() if match else 0
     if match is None:
+        chars = list(_normalized_chars(text))
+        normalized = "".join(c for c, _ in chars)
         for p in filter(None, map(_variant_pattern, variants)):
-            match = p.search(text)
+            match = p.search(normalized)
             if match:
+                command_end = chars[match.end() - 1][1]
+                # Consume only the original wake separators, not normalized command punctuation.
+                while command_end < len(text) and "\u0300" <= text[command_end] <= "\u036f":
+                    command_end += 1
+                separators = re.match(r"[\s,.:;!?\-]*", text[command_end:])
+                command_end += separators.end()
                 break
     wake = match is not None
-    command = text[match.end():].strip() if match else ""
+    command = text[command_end:].strip() if match else ""
     stop = wake and bool(_STOP.match(normalize(command)))
     return Heard(text=text, wake=wake, command=command, stop=stop, confirm=parse_confirmation(text))

@@ -53,6 +53,20 @@ describe("Improvement window", () => {
     expect((document.getElementById("publier") as HTMLButtonElement).hidden).toBe(false);
   });
 
+  it("labels changed test files as text without marking ordinary source files", () => {
+    const paths = ["tests/helper.ts", "app/core/tests/helper.ts", "app/x.test.ts", "voice/test_x.py", "app/x.ts", "app/contest/file.ts", "tests/<img>.ts"];
+    const diff = paths.map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n+code`).join("\n");
+    renderImprovement(document, { id: "x", titre: "t", resume: "r", diff },
+      { accept: vi.fn(), refuse: vi.fn(), publish: vi.fn(), finish: vi.fn() }, "pret");
+    const text = document.getElementById("diff")!.textContent!;
+    for (const p of paths.filter((p) => p !== "app/x.ts" && p !== "app/contest/file.ts")) {
+      expect(text).toContain(`[test] diff --git a/${p} b/${p}`);
+    }
+    expect(text).not.toContain("[test] diff --git a/app/x.ts");
+    expect(text).not.toContain("[test] diff --git a/app/contest/file.ts");
+    expect(document.querySelector("#diff img")).toBeNull();
+  });
+
   it("after the merge: « Terminer et mettre à jour »; a failed push can be retried and says the change stays local", () => {
     document.body.innerHTML = body("amelioration.html");
     const act = { accept: vi.fn(), refuse: vi.fn(), publish: vi.fn(), finish: vi.fn() };

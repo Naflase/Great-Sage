@@ -79,3 +79,28 @@ def test_learned_variants_only_wake_at_the_start():
 ])
 def test_accept_everything(text, answer):
     assert parse_confirmation(text) == answer
+
+
+@pytest.mark.parametrize("variant,expected", [
+    ("dé vansage", "de vansage"), ("Dé-Vansage", "de vansage"),
+    ("DEVANSAGE", "devansage"), ("  Dé -- Vansage  ", "de vansage"),
+    ("De\u0301 Vansage", "de vansage"),
+])
+def test_shared_app_variant_samples(variant, expected):
+    from voice.keywords import normalize
+    assert normalize(variant) == expected
+    heard = classify(f"{variant}, crée ÉTÉ — déjà !", variants=[expected])
+    assert heard.wake is True
+    assert heard.command == "crée ÉTÉ — déjà !"
+    assert classify(f"{expected}, crée ÉTÉ — déjà !", variants=[variant]).wake is True
+
+
+@pytest.mark.parametrize("command", ["/tmp/fichier", "« Bonjour »", "crée ÉTÉ — déjà !"])
+def test_accented_variant_preserves_leading_command_punctuation(command):
+    assert classify(f"dé vansage, {command}", variants=["de vansage"]).command == command
+
+
+def test_variant_ending_in_decomposed_accent_has_no_command():
+    heard = classify("de vansage\u0301", variants=["de vansage"])
+    assert heard.wake is True
+    assert heard.command == ""

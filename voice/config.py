@@ -1,4 +1,5 @@
 import json
+import logging
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
@@ -54,5 +55,11 @@ def load_settings(path: Path | None = None) -> Settings:
     settings = _merge(settings, flat)
     for key in nested:
         if key in section:
-            settings = replace(settings, **{key: _merge(getattr(settings, key), section[key])})
+            values = dict(section[key])
+            if key == "listen" and "wake_variants" in values:
+                variants = values["wake_variants"]
+                if not isinstance(variants, list) or not all(isinstance(v, str) and v.strip() for v in variants):
+                    logging.getLogger(__name__).warning("wake_variants ignoré : une liste de textes non vides est attendue")
+                    del values["wake_variants"]
+            settings = replace(settings, **{key: _merge(getattr(settings, key), values)})
     return settings
