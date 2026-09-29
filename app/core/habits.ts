@@ -22,14 +22,14 @@ export function habitOfTarget(target: string): { key: string; libelle: string } 
   return { key: `site:${host}`, libelle: host };
 }
 
-/** Bare answers are not requests: « oui », « d'accord »… never become a habit. */
-const ANSWERS = new Set(["oui", "non", "ok", "okay", "stop", "merci", "go", "valide", "confirme", "annule", "d accord", "vas y", "fais le",
+/** Bare answers are not requests: « oui », « d'accord »… never become a habit nor an emergent phrase. */
+export const BARE_ANSWERS = new Set(["oui", "non", "ok", "okay", "stop", "merci", "go", "valide", "confirme", "annule", "d accord", "vas y", "fais le",
   "oui merci", "non merci", "ok merci", "c est bon"]);
 
 /** null when the command must not be kept: it contains a secret, or it is only an answer. */
 export function habitOfCommand(command: string): { key: string; libelle: string } | null {
   const key = norm(command);
-  if (!key || looksSecret(command) || ANSWERS.has(key)) return null;
+  if (!key || looksSecret(command) || BARE_ANSWERS.has(key)) return null;
   return { key: `tache:${key}`, libelle: `« ${command.trim()} »` };
 }
 
