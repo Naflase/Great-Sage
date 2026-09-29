@@ -42,8 +42,6 @@ describe("WorkHolder", () => {
     work.beats([beat()]);
     vi.advanceTimersByTime(30_000);
     onChanged.mockClear();
-    const written = readFileSync(file, "utf8");
-    writeFileSync(file, written); // same content; a new save would still rewrite it
     expect(work.beats([beat()])).toBe(0);
     expect(onChanged).not.toHaveBeenCalled();
     vi.advanceTimersByTime(60_000);
@@ -75,6 +73,19 @@ describe("WorkHolder", () => {
     mkdirSync(join(dir, "data"), { recursive: true });
     writeFileSync(file, '{"restauré":true}');
     work.discard();
+    work.flush();
+    vi.advanceTimersByTime(60_000);
+    expect(readFileSync(file, "utf8")).toBe('{"restauré":true}');
+  });
+
+  it("after discard the holder is inert: a late beat or dependency cannot write over the restored file (F4)", () => {
+    const { work, onChanged } = holder();
+    mkdirSync(join(dir, "data"), { recursive: true });
+    writeFileSync(file, '{"restauré":true}');
+    work.discard();
+    expect(work.beats([beat()])).toBe(0);
+    work.dependencies({ project: "/Users/u/projet", actif: true, noms: ["react"] });
+    expect(onChanged).not.toHaveBeenCalled();
     work.flush();
     vi.advanceTimersByTime(60_000);
     expect(readFileSync(file, "utf8")).toBe('{"restauré":true}');

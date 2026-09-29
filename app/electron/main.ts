@@ -423,9 +423,12 @@ async function main(): Promise<void> {
         work.flush(); // the current working time is put aside with the rest
         const r = await restore(backupOpts(c.remote));
         log(`[sauvegarde] restauration ${r.ok ? `ok : ${r.files.join(", ")}` : `échec : ${r.reason}`}\n`);
-        if (r.ok) work.discard(); // the quit must not write the old working time over the restored file (F4)
-        if (r.ok) reload();
-        else orch.announce({ jp: "告。復元に失敗しました。", fr: `Restauration impossible : ${r.reason}` });
+        if (r.ok) {
+          // neither a late beat nor the quit may write the old working time over the restored file (F4)
+          work.discard();
+          void beatServer?.close();
+          reload();
+        } else orch.announce({ jp: "告。復元に失敗しました。", fr: `Restauration impossible : ${r.reason}` });
       },
     };
     tray?.refreshMenu();
@@ -468,8 +471,8 @@ async function main(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
-    work.flush(); // synchronous, before app.exit
-    void beatServer?.close(); // rewrites the token file with port 0 synchronously, then closes
+    void beatServer?.close(); // first: stops accepting beats (token file rewritten with port 0 synchronously)
+    work.flush(); // then saves, synchronously, before app.exit
     globalShortcut.unregisterAll();
     realVoice?.stop();
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));

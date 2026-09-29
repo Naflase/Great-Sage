@@ -26,6 +26,8 @@ export class WorkHolder implements WorkPort {
   readonly warning: string | null;
   private current: WorkData;
   private dirty = false;
+  /** Set by discard(): nothing is kept or written any more (the app is reloading after a restore). */
+  private closed = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly delay: number;
   private readonly now: () => number;
@@ -44,6 +46,7 @@ export class WorkHolder implements WorkPort {
 
   /** Returns how many beats were kept (duplicates and throttled beats are not). */
   beats(b: Beat[]): number {
+    if (this.closed) return 0;
     const r = addBeats(this.current, b, new Date(this.now()));
     if (r.kept === 0) return 0;
     this.current = r.data;
@@ -52,6 +55,7 @@ export class WorkHolder implements WorkPort {
   }
 
   dependencies(d: Dependencies): void {
+    if (this.closed) return;
     this.current = setDependencies(this.current, d, new Date(this.now()));
     this.changed();
   }
@@ -59,7 +63,7 @@ export class WorkHolder implements WorkPort {
   /** Saves now if something is unsaved. Never throws: it runs on quit. */
   flush(): void {
     this.cancel();
-    if (!this.dirty) return;
+    if (this.closed || !this.dirty) return;
     try {
       saveWork(this.file, this.current);
       this.dirty = false;
@@ -68,10 +72,14 @@ export class WorkHolder implements WorkPort {
     }
   }
 
-  /** Forgets the unsaved changes: after a restore, the quit must not write over the restored file. */
+  /**
+   * Forgets the unsaved changes and stops for good: after a restore, neither a late beat nor the quit
+   * may write the old working time over the restored file.
+   */
   discard(): void {
     this.cancel();
     this.dirty = false;
+    this.closed = true;
   }
 
   private changed(): void {
