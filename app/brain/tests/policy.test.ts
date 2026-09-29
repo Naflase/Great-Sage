@@ -102,7 +102,8 @@ describe("review fixes: risque is an allowlist, not a denylist", () => {
   });
 
   it.each([".git/hooks/pre-commit", ".claude/settings.json", ".mcp.json", ".env", ".env.local", ".husky/pre-commit",
-    "sub/.git/config"])("sensitive project file %s always asks", (rel) => {
+    "sub/.git/config", "keys/id_rsa_work", "id_rsa.old", "login.keychain-db", "infra/terraform.tfstate", "prod.tfvars", ".htpasswd",
+    "cert.p8"])("sensitive project file %s always asks", (rel) => {
     expect(decide("Write", { file_path: `${P}/${rel}` }, "execution", "risque", P))
       .toEqual({ action: "ask", reason: "fichier de configuration sensible" });
   });

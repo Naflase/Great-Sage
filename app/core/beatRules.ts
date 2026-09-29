@@ -10,22 +10,24 @@ export const MAX_BATCH = 50;
 export const MAX_PATH = 300;
 
 // Same protected paths as brain/policy.ts SENSITIVE (beats never contain « \ »), plus keys, credentials and secrets.
-export const SENSITIVE_PATH = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)|(^|\/)\.mcp\.json$|(^|\/)\.env[^/]*(\/|$)|(^|\/)\.(netrc|npmrc|pypirc|pgpass)$|\.(pem|key|p12|pfx|jks|keystore|kdbx|gpg|asc)$|(^|\/)id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$|secret|credential/i;
+export const SENSITIVE_PATH = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)|(^|\/)\.mcp\.json$|(^|\/)\.env[^/]*(\/|$)|(^|\/)\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|gpg|asc|keychain(-db)?|tfstate|tfvars)$|(^|\/)id_(rsa|dsa|ecdsa|ed25519)[^/]*$|secret|credential/i;
 export const LANGUAGE_ID = /^[a-z0-9][a-z0-9+#._-]{0,31}$/;
 export const BRANCH = /^[\w][\w./-]{0,99}$/;
 export const EDITOR = /^[a-z][a-z0-9-]{0,19}$/;
 export const DEP_NAME = /^[@a-z0-9][a-z0-9@._/-]{0,127}$/;
 
-const CONTROL = /[\u0000-\u001f\u007f]/;
+// Control characters (C0, DEL, C1), zero-width marks, line / paragraph separators, bidi overrides and isolates.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 
 export const isSensitivePath = (rel: string): boolean => SENSITIVE_PATH.test(rel);
 
-/** looksSecret's base64 rule counts « / » as a character, so a whole path of camelCase folders with digits would trip it:
- * with « / » read as a space, the base64 rule sees one segment at a time and the key formats still see the whole path. */
-export const secretPath = (p: string): boolean => looksSecret(p.replace(/\//g, " "));
+/** looksSecret one « / » segment at a time: on a whole path its base64 rule (which counts « / » as a character) trips on
+ * camelCase folders with digits, and its « pin / password … digit » rules match across folders (« pin/PinInput2.tsx »).
+ * Accepted cost: a base64 token containing « / » is split across segments and not caught; key formats and hex runs still are. */
+export const secretPath = (p: string): boolean => p.split("/").some(looksSecret);
 
 /** A file name that reads like an order once - _ / . and camelCase humps are spaces (like emergent.ts clean). */
-const orderPath = (p: string): boolean =>
+export const orderPath = (p: string): boolean =>
   looksLikePermission(p) || looksLikePermission(p.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_/.]+/g, " "));
 
 /** A path relative to the project, inside it, never a protected file, a secret or an order. */
@@ -35,9 +37,9 @@ export function safeRelPath(rel: string): boolean {
   return !isSensitivePath(rel) && !secretPath(rel) && !orderPath(rel);
 }
 
-/** An absolute project folder, not the root, with no « . » or « .. » segment and no secret. */
+/** An absolute project folder, not the root, with no empty, « . » or « .. » segment and no secret. */
 export function safeProject(abs: string): boolean {
   if (!abs.startsWith("/") || abs === "/" || abs.length > MAX_PATH || abs.includes("\\") || CONTROL.test(abs)) return false;
-  if (abs.split("/").some((s) => s === "." || s === "..")) return false;
+  if (abs.split("/").slice(1).some((s) => s === "" || s === "." || s === "..")) return false;
   return !secretPath(abs);
 }
