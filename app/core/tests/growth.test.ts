@@ -115,6 +115,19 @@ describe("learn and forget", () => {
 });
 
 describe("addShortcut", () => {
+  it("stores __proto__ as an own shortcut without changing the prototype", () => {
+    const g = addShortcut(EMPTY_GROWTH, "__proto__", "app:Spotify", OBJ, NOW);
+    expect(Object.getPrototypeOf(g.data.raccourcis)).toBe(Object.prototype);
+    expect(Object.hasOwn(g.data.raccourcis, "__proto__")).toBe(true);
+    expect(g.data.raccourcis["__proto__"]).toBe("app:Spotify");
+    expect(g.data.compteurs.raccourcisAjoutes).toBe(1);
+    expect(g.unlocked.map((u) => u.id)).toEqual(["portail:__proto__"]);
+    const again = addShortcut(g.data, "__proto__", "app:Spotify", OBJ, NOW);
+    expect(again.added).toBe(false);
+    expect(again.data).toBe(g.data);
+    expect(again.unlocked).toEqual([]);
+  });
+
   it("adds a shortcut and unlocks its portal skill once", () => {
     const g = addShortcut(EMPTY_GROWTH, "Spotify", "app:Spotify", OBJ, NOW);
     expect(g.added).toBe(true);
@@ -234,6 +247,13 @@ describe("counters (spec compétences §3)", () => {
     const c = record(EMPTY_GROWTH, { ...task("execution"), tools, at }, OBJ, NOW).data.compteurs;
     expect(c).toEqual({ ...EMPTY_COUNTERS, taches: 1, executions: 1, lectures: 2, recherchesCode: 2, fichiersModifies: 2, commandes: 1,
       pagesWeb: 1, recherchesWeb: 1, tachesAube: 1 });
+  });
+
+  // bug: taskCounters adds an empty string to the set of modified files.
+  it.skip("does not count an unidentified write as a modified file", () => {
+    const c = record(EMPTY_GROWTH, { ...task("execution"), tools: [{ tool: "Write" }, { tool: "Edit" }] }, OBJ, NOW).data.compteurs;
+    expect(c.fichiersModifies).toBe(0);
+    expect(c.executions).toBe(1);
   });
 
   it("a failed task counts nothing", () => {

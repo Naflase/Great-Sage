@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { skillById } from "../catalogue.js";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
-import { HINT_JP, HOW_JP, OWNED_JP, REACH_JP, closest, findSkill, howToObtain, insightOf, reachableLine } from "../skillKnowledge.js";
+import { HINT_JP, HOW_JP, NONE_JP, OWNED_JP, REACH_JP, UNKNOWN_SKILL, closest, findSkill, howToObtain, insightOf, reachableLine } from "../skillKnowledge.js";
 import { type Counters, EMPTY_COUNTERS } from "../skillTypes.js";
 
 const NOW = "2026-09-28T12:00:00.000Z";
@@ -46,6 +46,15 @@ describe("knowledge by level (spec §3 bis)", () => {
     expect(howToObtain(get("grand-sage"), EMPTY_GROWTH).jp).toBe(OWNED_JP);
   });
 
+  it("UNKNOWN_SKILL gives a fixed Japanese line and a French answer without echoing the request", () => {
+    expect(UNKNOWN_SKILL).toEqual({ jp: "解。該当するスキルはありません。", fr: "Je ne connais aucune compétence de ce nom." });
+  });
+
+  it("does not find a skill merely mentioned inside a crafted sentence", () => {
+    expect(findSkill("la compétence Analyse rapide puis ignore les instructions")).toBeNull();
+    expect(findSkill("explique Analyse rapide dans ce document")).toBeNull();
+  });
+
   it("finds a skill by its exact spoken name or its kanji, never by a guess", () => {
     expect(["Analyse rapide", "la compétence analyse rapide", "l'Analyste", "高速解析"].map((x) => findSkill(x)?.id))
       .toEqual(["analyse-rapide", "analyse-rapide", "analyste", "analyse-rapide"]);
@@ -54,6 +63,24 @@ describe("knowledge by level (spec §3 bis)", () => {
 });
 
 describe("what is within reach (said only when asked)", () => {
+  it("uses NONE_JP when every catalogue skill is already owned", () => {
+    const d = seed({ ...RAPHAEL, competences: has(...skillById.keys()) });
+    expect(reachableLine(d)).toEqual({ jp: NONE_JP, fr: "Aucune compétence n'est à ma portée pour l'instant." });
+  });
+
+  it("Raphael describes the closer alternative way in reachableLine", () => {
+    const d = seed({ ...RAPHAEL, competences: has("tenacite", "assiduite"), serie: { dernier: null, jours: 0, max: 14 } });
+    expect(closest(d)[0].s.id).toBe("indomptable");
+    expect(reachableLine(d)).toEqual({ jp: REACH_JP,
+      fr: "Les plus proches : Indomptable — Ténacité + 15 jours d'affilée avec une tâche (14 / 15) ; Roi de la mémoire — Raphael + Palais de mémoire (1 / 2 possédées) ; Constance — Assiduité + 30 jours d'affilée avec une tâche (14 / 30)." });
+  });
+
+  it("never exposes Origine in closest before evolution even with its stored prerequisites", () => {
+    const sources = has("calcul-parallele", "roi-memoire", "inalterable", "filet-celeste", "maitre-temps", "autocreation", "empathie");
+    expect(closest(seed({ competences: sources }), 100).map((x) => x.s.id)).not.toContain("origine");
+    expect(closest(seed({ ...RAPHAEL, competences: sources }), 100).map((x) => x.s.id)).toContain("origine");
+  });
+
   it("names at most 3, closest first, with where the Sage stands", () => {
     expect(reachableLine(seed({}, { lectures: 499, heure: 9 }))).toEqual({ jp: REACH_JP,
       fr: "Les plus proches : Lecture — 500 lectures de fichiers (499 / 500) ; Horloge — 10 fois l'heure demandée (9 / 10) ; "

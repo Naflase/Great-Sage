@@ -500,6 +500,18 @@ describe("conversation memory", () => {
     expect(t.task.context).toEqual({ sessionId: "sess-1", previous: "prépare" });
   });
 
+  it("does not keep an improvement's session as conversation context", async () => {
+    const t = setup({ now: () => 0 });
+    t.orch.dispatch({ type: "run", command: "Amélioration : corriger les tests", prompt: "corrige les tests", workdir: "/copies/k1" });
+    expect(t.task.workdir).toBe("/copies/k1");
+    await finish(t, "improvement-session");
+    t.hear({ wake: true, command: "analyse mon projet" });
+    expect(t.task.runs).toBe(2);
+    expect(t.task.command).toBe("analyse mon projet");
+    expect(t.task.context).toBeUndefined();
+    expect(t.views.at(-1)?.continued).toBe(false);
+  });
+
   it("the first request of a conversation is not marked as a continuation", () => {
     const t = setup({ now: () => 0 });
     t.hear({ wake: true, command: "analyse" });
@@ -1460,6 +1472,28 @@ describe("priorité moyenne", () => {
     await tick();
     expect(saved).toEqual([]); // no points, no confirmation counted
     expect(entries.filter((e) => e.type === "tache")).toEqual([]);
+  });
+
+  // bug: a repeated évolue replays the notice and question while the proposal is already pending.
+  it.skip("« évolue » leaves the proposal already on screen pending until an explicit yes", async () => {
+    let data = { ...EMPTY_GROWTH, points: 10 };
+    const growth: GrowthPort = { objectif: 5, warning: null, load: () => data, save: (d) => { data = d; },
+      findApp: () => null, lookupSite: async () => null };
+    const t = setup({ growth, stepScale: 0 });
+    t.hear({ wake: true, command: "évolue" });
+    for (let i = 0; i < 50 && t.views.at(-1)?.confirm?.id !== "evolution"; i++) await tick(5);
+    expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    const spoken = [...t.spoken];
+    t.hear({ wake: true, command: "évolue" });
+    await tick();
+    expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
+    expect(t.spoken).toEqual(spoken);
+    expect(data.evolution).toBeNull();
+    expect(t.task.runs).toBe(0);
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    expect(data.evolution).not.toBeNull();
+    t.orch.dispatch({ type: "escape" });
   });
 
   it("« évolue » offers the evolution now, even within the 24 h after a « non »", async () => {

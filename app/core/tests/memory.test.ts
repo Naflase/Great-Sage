@@ -112,6 +112,22 @@ describe("skill questions (spec compétences §3 bis)", () => {
     expect(matchGrowthCommand("Quelles compétences puis-je obtenir ?")).toEqual({ kind: "obtenables" });
   });
 
+  it.each(["avoir", "acquérir", "débloquer"])("hears comment %s for a known skill", (verb) => {
+    expect(matchGrowthCommand(`comment ${verb} Analyse rapide ?`)).toEqual({ kind: "obtenir", texte: "analyse rapide" });
+  });
+
+  it("hears a skill question using its kanji name", () => {
+    expect(matchGrowthCommand("comment obtenir 高速解析 ?")).toEqual({ kind: "obtenir", texte: "高速解析" });
+  });
+
+  it("hears qu'est-ce que je peux obtenir", () => {
+    expect(matchGrowthCommand("qu'est-ce que je peux obtenir ?")).toEqual({ kind: "obtenables" });
+  });
+
+  it("leaves conditions d'utilisation to Claude", () => {
+    expect(matchGrowthCommand("conditions d'utilisation")).toBeNull();
+  });
+
   it("leaves ordinary requests to Claude", () => {
     for (const c of ["comment obtenir un token GitHub", "conditions pour déployer sur Vercel", "comment obtenir la liste des fichiers"]) {
       expect(matchGrowthCommand(c), c).toBeNull();

@@ -20,6 +20,15 @@ describe("learnFrom", () => {
     expect([more.gain.data.preferences.length, more.memory.lecons.length]).toEqual([150, 51]);
   });
 
+  it("keeps dictated preferences even when the lowered facts limit is smaller than their count", () => {
+    const dictated = [{ texte: "je préfère les réponses courtes", date: "0" }, { texte: "mes tests utilisent vitest", date: "1" }];
+    const growth: GrowthData = { ...EMPTY_GROWTH, preferences: [dictated[0], { texte: "tu utilises Rust", date: "0", origine: "auto" }, dictated[1]] };
+    const r = learnFrom(EMPTY_MEMORY, growth, learned({ faits: ["tu aimes Python"] }), P, 1e9, NOW, { faits: 1, lecons: 50 });
+    expect(r.record?.faits).toEqual(["tu aimes Python"]);
+    expect(r.gain.data.preferences).toEqual(dictated);
+    expect(growth.preferences).toHaveLength(3);
+  });
+
   it("keeps facts, lesson and project summary, earning points for facts and lessons", () => {
     const r = learnFrom(EMPTY_MEMORY, EMPTY_GROWTH, learned({ faits: ["tu travailles en TypeScript"], projet: "Projet Node.", lecon: "utiliser pnpm test" }), P, 100_000, NOW);
     expect(r.gain.data.preferences).toEqual([{ texte: "tu travailles en TypeScript", date: NOW, origine: "auto" }]);

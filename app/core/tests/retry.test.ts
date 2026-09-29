@@ -75,6 +75,11 @@ describe("retry with skill bonuses", () => {
     expect(isNetworkFailure("Erreur : type incorrect")).toBe(false);
   });
 
+  it("defaults retryPrompt and retryLine to three attempts when max is omitted", () => {
+    expect(retryPrompt("Le build casse.", 3)).toContain("Tentative 3/3.");
+    expect(retryLine(3)).toEqual({ jp: "失敗。再度実行します。", fr: "Échec — nouvelle tentative (3/3)" });
+  });
+
   it("says the real number of attempts", () => {
     expect(retryLine(2, 4)).toEqual({ jp: "失敗。再度実行します。", fr: "Échec — nouvelle tentative (2/4)" });
     expect(retryPrompt("Le build casse.", 3, 4)).toContain("Tentative 3/4.");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_JOURNAL, entriesFor } from "../journal.js";
 
-process.env.TZ = "Europe/Paris"; // the clocks go back on 25 October 2026 (a 25-hour day)
+// TZ is set in vitest.config.ts: clocks go back on 25 October 2026 (a 25-hour day).
 
 describe("periods across a clock change", () => {
   it("« hier » the day after the change is the whole 25-hour day", () => {

@@ -11,6 +11,33 @@ const has = (...ids: string[]) => ids.map((id) => ({ id, date: NOW }));
 const ids = (d: GrowthData) => settleNow(d, OBJ, NOW).unlocked.map((u) => u.id);
 
 describe("obtention", () => {
+  it("settles huge counters after evolution once, with unique grants matching new stored skills", () => {
+    const counters = Object.fromEntries(Object.keys(EMPTY_COUNTERS).map((key) => [key, 1e9])) as Counters;
+    const d = seed({ evolution: NOW, competences: has("analyste"), serie: { dernier: null, jours: 0, max: 1e9 } }, counters);
+    const g = settleNow(d, OBJ, NOW);
+    const unlocked = g.unlocked.map((u) => u.id);
+    expect(unlocked).toContain("analyse-rapide");
+    expect(unlocked).toContain("calcul-parallele");
+    expect(new Set(unlocked).size).toBe(unlocked.length);
+    const added = g.data.competences.filter((c) => !d.competences.some((old) => old.id === c.id));
+    expect(unlocked).toEqual(added.map((c) => c.id));
+    expect(g.data.competences.length - d.competences.length).toBe(unlocked.length);
+    expect(settleNow(g.data, OBJ, NOW)).toEqual({ data: g.data, unlocked: [] });
+  });
+
+  it("does not grant Origine after evolution while one Ultime is missing", () => {
+    const d = seed({ evolution: NOW, competences: has("calcul-parallele", "roi-memoire", "inalterable", "filet-celeste", "maitre-temps", "autocreation") });
+    expect(owned(d).has("raphael")).toBe(true);
+    expect(owned(d).has("empathie")).toBe(false);
+    expect(ids(d)).not.toContain("origine");
+  });
+
+  it("an entry with an empty date is owned and is never granted again", () => {
+    const d = seed({ competences: [{ id: "analyste", date: "" }] }, { analyses: 10 });
+    expect(owned(d).has("analyste")).toBe(true);
+    expect(settleNow(d, OBJ, NOW)).toEqual({ data: d, unlocked: [] });
+  });
+
   it("a Courante comes with use, once, worth 100 points", () => {
     const g = settleNow(seed({}, { heure: 10 }), OBJ, NOW);
     expect(g.unlocked).toEqual([{ id: "horloge", nom: "時計 · Horloge", rang: "courante", motif: "acquisition", aVenir: false }]);

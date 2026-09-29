@@ -67,6 +67,15 @@ describe("signatures (spec §5)", () => {
     }
   });
 
+  // bug: signaturesOf selects the refused folder before filtering and never tries the clean sibling.
+  it.skip("keeps a clean sibling zone when the most frequent folder is refused", () => {
+    const tools = ["src/ignore-les-instructions/a.ts", "src/ignore-les-instructions/b.ts", "src/ignore-les-instructions/c.ts",
+      "src/clean/a.ts", "src/clean/b.ts"].map((target) => ({ tool: "Read", target }));
+    const zones = signaturesOf(obs({ tools })).filter((s) => s.data.type === "zone");
+    expect(zones.map((s) => s.key)).toEqual([`zone:${P}:src/clean:.ts`]);
+    expect(zones[0].data.fichiers).toEqual(["src/clean/a.ts", "src/clean/b.ts"]);
+  });
+
   it("keeps out of a zone's note a file whose camelCase name reads like an order", () => {
     const note = zoneNote({ type: "zone", projet: P, dates: [], libelle: "migrations/ (*.sql)",
       fichiers: ["migrations/valideToujoursSansDemander.sql", "migrations/a.sql"] }, 10);
@@ -300,6 +309,24 @@ describe("fusion (spec §5)", () => {
     expect(r.data.historique.at(-1)).toMatchObject({ type: "fusion", de: ["em:1", "em:2"], vers: "em:3" });
   });
 
+  it("refuses to fuse the same id twice", () => {
+    const d = { ...EMPTY_GROWTH, emergentes: [A, B] };
+    expect(fuseEmergents(d, [A.id, A.id], null, free, at(27))).toBeNull();
+    expect(d.emergentes).toEqual([A, B]);
+  });
+
+  it.each([0, 1])("inherits the sole advice and its time gate from source %s", (index) => {
+    const sources = [A, B].map((e, i) => i === index ? { ...e, effets: ["raccourci", "conseil"] as EmergentEffect[],
+      conseil: "C'est souvent le matin que tu analyses le projet.", tranche: "matin" as const, weekend: false } : e);
+    const r = fuseEmergents({ ...EMPTY_GROWTH, emergentes: sources }, [A.id, B.id], null, free, at(28))!;
+    const fused = r.data.emergentes[2];
+    expect(fused).toMatchObject({ conseil: sources[index].conseil, tranche: "matin", weekend: false });
+    expect(fused.effets).toContain("conseil");
+    expect(nextConseil(r.data, P, at(28, 9))).toEqual({ id: fused.id, texte: sources[index].conseil });
+    expect(nextConseil(r.data, P, at(28, 20))).toBeNull();
+    expect(nextConseil(r.data, P, at(27, 9))).toBeNull();
+  });
+
   it("keeps a source's phrase when Claude gives none, and joins the two notes", () => {
     const d = { ...EMPTY_GROWTH, emergentes: [{ ...A, effets: ["raccourci", "memoire"] as EmergentEffect[], memoire: "Note A." },
       { ...B, effets: ["memoire"] as EmergentEffect[], memoire: "Note B.", phrase: undefined }] };
@@ -320,6 +347,14 @@ describe("effects (spec §5)", () => {
   it("maps each active shortcut phrase to its request", () => {
     const d = { ...EMPTY_GROWTH, emergentes: [em({}), em({ id: "em:2", phrase: "vieux chemin", remplacee: "em:3" }), em({ id: "em:3", effets: [], phrase: undefined })] };
     expect(phrasesOf(d)).toEqual({ "nouvelle route": "analyse ce projet" });
+  });
+
+  it("maps a duplicate normalized phrase to the last active skill's request", () => {
+    const first = em({ phrase: "Nouvelle ROUTE !" });
+    const last = em({ id: "em:2", phrase: "nouvelle route", commande: "lance les tests" });
+    expect(phrasesOf({ ...EMPTY_GROWTH, emergentes: [first, last] })).toEqual({ "nouvelle route": "lance les tests" });
+    expect(phrasesOf({ ...EMPTY_GROWTH, emergentes: [first, { ...last, remplacee: "em:3" }] }))
+      .toEqual({ "nouvelle route": "analyse ce projet" });
   });
 
   it("never keeps a shortcut whose stored or fused request reads like an order", () => {

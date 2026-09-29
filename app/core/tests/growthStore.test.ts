@@ -91,6 +91,18 @@ describe("growth store — compétences (projet 5)", () => {
     expect(g.unlocked).toEqual([]);
   });
 
+  it("floors decimal counters and preserves huge finite counters", () => {
+    const p = join(dir(), "croissance.json");
+    writeFileSync(p, JSON.stringify({ version: 1, points: 0, compteurs: { analyses: 12.9, heure: 0.9, menu: 1e100 } }));
+    expect(loadGrowth(p)).toEqual({ data: { ...EMPTY_GROWTH, compteurs: { ...EMPTY_COUNTERS, analyses: 12, menu: 1e100 } }, warning: null });
+  });
+
+  it("defaults every counter when compteurs is an array", () => {
+    const p = join(dir(), "croissance.json");
+    writeFileSync(p, JSON.stringify({ version: 1, points: 0, compteurs: [12, 99] }));
+    expect(loadGrowth(p)).toEqual({ data: EMPTY_GROWTH, warning: null });
+  });
+
   it("ignores counters that are not numbers", () => {
     const p = join(dir(), "croissance.json");
     writeFileSync(p, JSON.stringify({ version: 1, points: 0, compteurs: { analyses: "beaucoup", heure: -2, menu: 3, inconnu: 9 } }));
