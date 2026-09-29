@@ -1,3 +1,4 @@
+import { KNOWLEDGE_PHRASES } from "./skillKnowledge.js";
 import {
   ALREADY_KNOWN, CONSEIL_JP, EVOLUTION_LINE, FORGOT_LAST, LEARNED_JP, MEMORY_SAVE_FAILED, NOTHING_RECENT, NOTHING_TO_FORGET, SAVE_FAILED,
   IMPROVE_DONE, IMPROVE_FAILED, IMPROVE_READY, IMPROVE_STARTED, NARRATION_CANCELLED, SITE_NOT_ADDED, SUGGESTION_APPLIED,
@@ -13,6 +14,7 @@ import { CONFIRMATION_QUESTION, MENU_QUESTION } from "./menu.js";
  * Claude's summaries and phrases with a name or a number are synthesized when needed.
  */
 export const PREPARED_PHRASES: string[] = [...new Set([
+  ...KNOWLEDGE_PHRASES,
   ackLine("analyse").jp, ackLine("execution").jp,
   confirmLine({ id: "", kind: "action", detail: "", reason: "" }).jp,
   confirmLine({ id: "", kind: "continue", detail: "", reason: "" }).jp,
