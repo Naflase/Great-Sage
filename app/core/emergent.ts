@@ -198,10 +198,30 @@ function nextNew(d: GrowthData, now: Date): NamingRequest | null {
   return { kind: "nouvelle", key: best.key, type: best.s.type, lignes: describe(best.s, best.n), consigne: best.s.type === "action" ? PHRASE_ASK : NO_PHRASE };
 }
 
-/** What to name next, or null. */
+/** What to name next: an evolution, then a fusion (never limited per day), then a new skill (one a day). */
 export function nextNaming(d: GrowthData, now: Date): NamingRequest | null {
+  const active = activeEmergents(d);
+  for (const e of active) {
+    if (firstLevel(e) && e.fois >= EVOLVE_AFTER) {
+      return { kind: "evolution", id: e.id, type: e.type, consigne: NO_PHRASE,
+        lignes: dataLines([`type : ${TYPE_LABELS[e.type]}`, `évolution de : ${e.kanji} ${e.nom}`, `utilisée : ${e.fois} fois`, `description : ${e.description}`]) };
+    }
+  }
+  const thisWeek = (e: EmergentSkill) => recent(e.usages, now, 7).length;
+  const ready = active.filter((e) => e.rang === "extraordinaire" && thisWeek(e) >= 3);
+  for (let i = 0; i < ready.length; i++) {
+    for (let j = i + 1; j < ready.length; j++) {
+      const [a, b] = [ready[i], ready[j]];
+      if (a.projet !== b.projet) continue;
+      return { kind: "fusion", ids: [a.id, b.id], type: a.type, consigne: a.commande && b.commande ? PHRASE_ASK : NO_PHRASE,
+        lignes: dataLines([`fusion de : ${a.kanji} ${a.nom} et ${b.kanji} ${b.nom}`, `${a.nom} : ${a.description}`, `${b.nom} : ${b.description}`]) };
+    }
+  }
   return nextNew(d, now);
 }
+
+/** A Courante, or a Résistance that has not evolved yet: the only emergent skills that evolve (never to Ultime nor Origine). */
+const firstLevel = (e: EmergentSkill) => e.rang === "courante" || (e.rang === "resistance" && !e.sources);
 
 export interface Naming { kanji: string; nom: string; description: string; phrase: string | null }
 
@@ -297,3 +317,83 @@ export function createEmergent(d: GrowthData, key: string, naming: Naming | null
   const e = withEffects(base, s, phraseOk(n.phrase, isTaken(d, taken)));
   return acquire(d, e, s.type === "resistance" ? "resistance" : "acquisition", now, { derniereEmergente: dayKey(now) });
 }
+
+/** 30 more tasks: Extraordinaire (a Résistance becomes its Annulation), renamed; its phrase stays, a zone's note grows (spec §5). */
+export function evolveEmergent(d: GrowthData, id: string, naming: Naming | null, now: Date): Made {
+  const old = activeEmergents(d).find((e) => e.id === id);
+  if (!old || !firstLevel(old)) return null;
+  const n = naming ?? { kanji: "達人", nom: clip(`Maître ${old.nom}`, 32), description: old.description, phrase: null };
+  const sig = old.signatures.map((k) => own(d.signatures, k)).find((s) => s !== undefined);
+  const e: EmergentSkill = { ...old, id: nextId(d), rang: old.rang === "resistance" ? "resistance" : "extraordinaire", kanji: n.kanji, nom: n.nom,
+    description: n.description || old.description, date: now.toISOString(), fois: 0, sources: [old.id],
+    ...(old.type === "zone" && sig ? { memoire: zoneNote(sig, 10) } : {}) }; // zoneNote filters each file and command
+  return acquire(d, e, old.rang === "resistance" ? "annulation" : "evolution", now, {
+    emergentes: d.emergentes.map((x) => (x.id === id ? { ...x, remplacee: e.id } : x)),
+    historique: [...d.historique, { date: now.toISOString(), type: "evolution", de: [old.id], vers: e.id }],
+  });
+}
+
+/** Two Extraordinaires of one project → a Unique: one shortcut chains both requests, the two notes are joined (spec §5). */
+export function fuseEmergents(d: GrowthData, ids: [string, string], naming: Naming | null, taken: (key: string) => boolean, now: Date): Made {
+  const [a, b] = ids.map((id) => activeEmergents(d).find((e) => e.id === id));
+  if (!a || !b || a.id === b.id || a.rang !== "extraordinaire" || b.rang !== "extraordinaire" || a.projet !== b.projet) return null;
+  const n = naming ?? { kanji: "統合", nom: clip(`${a.nom} et ${b.nom}`, 32), description: clip(`Fusion de ${a.nom} et ${b.nom}.`, 140), phrase: null };
+  const commande = a.commande && b.commande ? clip(`${a.commande}, puis ${b.commande}`, 200) : a.commande ?? b.commande;
+  const theirs = [a.phrase, b.phrase].filter((p): p is string => p !== undefined).map(norm);
+  const phrase = phraseOk(n.phrase, isTaken(d, taken, theirs)) ?? a.phrase ?? b.phrase ?? null; // their phrases are free again
+  const memoire = [a.memoire, b.memoire].filter(Boolean).join(" ");
+  const adviser = a.conseil ? a : b.conseil ? b : null;
+  const effets = [...new Set([...a.effets, ...b.effets, ...(a.commande && b.commande ? ["raccourci" as const] : [])])]
+    .filter((x) => (x === "raccourci" ? Boolean(phrase && commande) : x === "memoire" ? Boolean(memoire) : x === "conseil" && Boolean(adviser)));
+  const e: EmergentSkill = {
+    id: nextId(d), rang: "unique", kanji: n.kanji, nom: n.nom, description: n.description, type: a.type, effets,
+    signatures: [...a.signatures, ...b.signatures], projet: a.projet, date: now.toISOString(), fois: 0, usages: [], sources: [a.id, b.id],
+    motsCles: [...new Set([...(a.motsCles ?? []), ...(b.motsCles ?? [])])],
+    ...(commande ? { commande } : {}), ...(phrase && commande ? { phrase } : {}), ...(memoire ? { memoire: clip(memoire, 600) } : {}),
+    ...(adviser?.conseil ? { conseil: adviser.conseil } : {}), ...(adviser?.tranche ? { tranche: adviser.tranche, weekend: adviser.weekend === true } : {}),
+  };
+  return acquire(d, e, "fusion", now, {
+    emergentes: d.emergentes.map((x) => (x.id === a.id || x.id === b.id ? { ...x, remplacee: e.id } : x)),
+    historique: [...d.historique, { date: now.toISOString(), type: "fusion", de: [a.id, b.id], vers: e.id }],
+  });
+}
+
+/** Voice shortcuts of the active emergent skills: normalized phrase → the usual request. */
+export function phrasesOf(d: GrowthData): Record<string, string> {
+  return Object.fromEntries(activeEmergents(d).filter((e) => e.effets.includes("raccourci") && e.phrase && e.commande)
+    .map((e) => [norm(e.phrase!), e.commande!]));
+}
+
+/** A stored note is read again before it reaches Claude (the file may be hand-edited or older): each file name and command
+ * one by one, then the whole note. */
+const cleanNote = (note: string) => note.split(/\s[—:;]\s|,\s/).every(clean) && clean(note);
+
+/** Zone notes given to Claude only when the task is about the same zone, at most 3; each one filtered again (the file may be edited). */
+export function targetedMemory(d: GrowthData, projet: string, command: string): string[] {
+  const words = new Set(keywords(command));
+  const said = ` ${norm(command)} `;
+  return activeEmergents(d)
+    .filter((e) => e.effets.includes("memoire") && e.memoire && e.projet === projet
+      && (e.motsCles ?? []).some((m) => words.has(m) || said.includes(` ${m} `)))
+    .map((e) => e.memoire!).filter(cleanNote).slice(0, 3);
+}
+
+/** Checks the project's Résistances remind Claude of (brain/prompt.ts writes the sentence): names of CHECK_TOOLS only, at most 3. */
+export function reminders(d: GrowthData, projet: string): CheckTool[] {
+  const out = activeEmergents(d).filter((e) => e.effets.includes("rappel") && e.projet === projet).map((e) => e.outil).filter(isCheckTool);
+  return [...new Set(out)].slice(0, 3);
+}
+
+/** One piece of advice a day, in this project; an advice with a moment (its own, or inherited by a fusion) only at that moment.
+ * Spoken, so filtered like any stored text. Never an action. */
+export function nextConseil(d: GrowthData, projet: string, now: Date): { id: string; texte: string } | null {
+  if (d.dernierConseil === dayKey(now)) return null;
+  for (const e of activeEmergents(d)) {
+    if (!e.effets.includes("conseil") || !e.conseil || e.projet !== projet || !clean(e.conseil)) continue;
+    if (e.tranche && (e.tranche !== trancheOf(now) || (e.weekend === true) !== isWeekend(now))) continue;
+    return { id: e.id, texte: e.conseil };
+  }
+  return null;
+}
+
+export const markConseil = (d: GrowthData, now: Date): GrowthData => ({ ...d, dernierConseil: dayKey(now) });
