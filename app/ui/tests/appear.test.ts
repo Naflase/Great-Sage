@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { heraldMs } from "../../core/ranks.js";
 import { render } from "../render.js";
 import { labelled } from "../../core/lines.js";
 import type { View } from "../../core/types.js";
@@ -86,5 +87,74 @@ describe("appearances", () => {
     const rule = /#herald \.t \{([^}]*)\}/.exec(section())?.[1] ?? "";
     expect(rule).not.toMatch(/nowrap/);
     expect(rule).toMatch(/max-width:\s*\d+vw/);
+  });
+  it("announces by rank: kanji of what happened, colour of the rank, longer for an Ultime or the Origine", () => {
+    const skill = (over: object) => render(document, { ...base, phase: "annonce", celebration: { kind: "skill", nom: "高速解析 · Analyse rapide", ...over } });
+    const seen = () => [$("herald").querySelector(".kl")!.textContent, $("herald").querySelector(".kr")!.textContent, $("herald").dataset.rank, $("herald").dataset.long];
+    skill({ rang: "extraordinaire", motif: "evolution" });
+    expect(seen()).toEqual(["進", "化", "extraordinaire", "off"]);
+    skill({ rang: "unique", motif: "fusion" });
+    expect(seen()).toEqual(["統", "合", "unique", "off"]);
+    skill({ rang: "ultime", motif: "fusion" });
+    expect(seen()).toEqual(["究", "極", "ultime", "on"]);
+    skill({ rang: "origine", motif: "fusion" });
+    expect(seen()).toEqual(["起", "源", "origine", "on"]);
+    skill({ rang: "resistance", motif: "resistance" });
+    expect(seen()).toEqual(["耐", "性", "resistance", "off"]);
+    skill({ rang: "resistance", motif: "annulation" });
+    expect(seen()).toEqual(["無", "効", "resistance", "off"]);
+    skill({});
+    expect(seen()).toEqual(["獲", "得", "courante", "off"]); // an older announcement without a rank
+    render(document, base);
+    expect($("herald").dataset.rank).toBe("");
+  });
+
+  it("says when a skill is emergent and when its effect comes later, as text", () => {
+    render(document, { ...base, phase: "annonce", celebration: { kind: "skill", nom: "開拓 · <b>Éclaireur</b>", rang: "courante", motif: "acquisition", emergente: true } });
+    expect($("herald").querySelector(".mid")!.textContent).toBe("Compétence acquise · émergente");
+    expect($("herald").querySelector(".t")!.textContent).toBe("開拓 · <b>Éclaireur</b>");
+    expect($("herald").querySelector("b")).toBeNull();
+    render(document, { ...base, phase: "annonce", celebration: { kind: "skill", nom: "並列思考 · Pensée parallèle", rang: "unique", motif: "fusion", aVenir: true } });
+    expect($("herald").querySelector(".t")!.textContent).toBe("並列思考 · Pensée parallèle — effet à venir");
+  });
+
+  it("each rank has its colour; the herald lasts exactly as long as the Sage holds the announcement (Task 5)", () => {
+    const colours = [["intrinseque", "#5ff5e6"], ["courante", "#6dffa0"], ["extraordinaire", "#6aa8ff"], ["unique", "#b98cff"],
+      ["ultime", "#ffd36b"], ["origine", "#e9e1f2"], ["resistance", "#c8d2dc"]];
+    for (const [rank, colour] of colours) expect(section()).toContain(`#herald[data-rank="${rank}"] { --e: ${colour}; }`);
+    const d = (sel: string) => Number(new RegExp(`${sel} \\{[^}]*--d: ([\\d.]+)s`).exec(section())![1]) * 1000;
+    expect([d("#herald"), d('#herald\\[data-long="on"\\]')]).toEqual([heraldMs("courante"), heraldMs("ultime")]);
+    expect(section()).toMatch(/#herald:not\(\[data-kind=""\]\) \.kl \{ animation: h-in var\(--d\) linear both, h-l var\(--d\)/);
+  });
+
+  it("no fast bright burst: pale ranks and the long announcement rise over at least 1 s, to at most 0.7", () => {
+    const css = section();
+    /** [percent, opacity] stops of a @keyframes rule, in order */
+    const stops = (name: string): Array<[number, number]> => {
+      const body = new RegExp(`@keyframes ${name} \\{((?:[^{}]*\\{[^}]*\\})*)\\s*\\}`).exec(css)![1];
+      return [...body.matchAll(/([\d%,\s]+)\{([^}]*)\}/g)].flatMap(([, at, decl]) => {
+        const o = /opacity:\s*([\d.]+)/.exec(decl);
+        return o ? at.split(",").map((p): [number, number] => [Number.parseFloat(p), Number(o[1])]) : [];
+      }).sort((a, b) => a[0] - b[0]);
+    };
+    /** time from the last transparent stop to the first stop at full strength, for a herald of `ms`, and that strength */
+    const rise = (name: string, ms: number) => {
+      const s = stops(name);
+      const peak = Math.max(...s.map(([, o]) => o));
+      const top = s.find(([, o]) => o === peak)![0];
+      const from = Math.max(...s.filter(([p, o]) => o === 0 && p < top).map(([p]) => p));
+      return { ms: ((top - from) / 100) * ms, peak };
+    };
+    const raysOf = (sel: string) => new RegExp(`${sel}:not\\(\\[data-kind=""\\]\\) \\.raysB \\{ animation: ([\\w-]+) `).exec(css)?.[1];
+    expect(rise("h-burst", heraldMs("courante")).ms).toBeLessThan(1000); // the coloured ranks keep the validated combo 2 burst
+    for (const [sel, ms] of [['#herald\\[data-rank="resistance"\\]', heraldMs("resistance")], ['#herald\\[data-rank="origine"\\]', heraldMs("origine")],
+      ['#herald\\[data-long="on"\\]', heraldMs("ultime")]] as const) {
+      const name = raysOf(sel);
+      expect(name, sel).toBeDefined();
+      const r = rise(name!, ms);
+      expect(r.ms, sel).toBeGreaterThanOrEqual(1000);
+      expect(r.peak, sel).toBeLessThanOrEqual(0.7);
+    }
+    expect(css).not.toMatch(/background:\s*(#fff\b|#ffffff|white)/i);
   });
 });

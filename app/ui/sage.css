@@ -492,8 +492,16 @@ button { pointer-events: auto; }
 #sage[data-phase="annonce"]:not([data-report=""]) #report .bottom { animation: notice-text .8s ease-out both; }
 #sage[data-phase="annonce"]:not([data-report=""]) #report .glow { animation: notice-glow .8s ease-out both; }
 /* announcements combo 2: kanji panel, then the kanji close in and burst into the diamond with the name */
-#herald { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 32; font-family: "Hiragino Mincho ProN", Georgia, serif; }
+#herald { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 32; font-family: "Hiragino Mincho ProN", Georgia, serif; --d: 4.2s; }
 #herald[data-kind="skill"] { --e: #6dffa0; } #herald[data-kind="croissance"] { --e: #5ff5e6; } #herald[data-kind="suggestion"] { --e: #6aa8ff; }
+/* rank colours (spec compétences §2): a skill's rank wins over its kind */
+#herald[data-rank="intrinseque"] { --e: #5ff5e6; } #herald[data-rank="courante"] { --e: #6dffa0; }
+#herald[data-rank="extraordinaire"] { --e: #6aa8ff; } #herald[data-rank="unique"] { --e: #b98cff; }
+#herald[data-rank="ultime"] { --e: #ffd36b; } #herald[data-rank="origine"] { --e: #e9e1f2; }
+#herald[data-rank="resistance"] { --e: #c8d2dc; }
+/* an Ultime or the Origine: a longer announcement (HERALD_LONG_MS) whose glow rises slowly (≥ 1 s), never a flash */
+#herald[data-long="on"] { --d: 6.4s; }
+@keyframes h-gold { 0%, 30% { opacity: 0; scale: .7; } 60%, 100% { opacity: .7; scale: 1; } }
 #herald:not([data-kind=""]) { display: block; }
 #herald > div { position: absolute; }
 #herald .raysA, #herald .raysB { left: 50%; top: 50%; width: 120vmax; height: 120vmax; translate: -50% -50%; border-radius: 50%;
@@ -514,13 +522,17 @@ button { pointer-events: auto; }
 @keyframes h-burst { 0%, 46% { scale: 0; opacity: 0; } 54% { scale: 1.5; opacity: 1; } 62%, 100% { scale: 1; opacity: .8; } }
 @keyframes h-t { 0%, 58% { opacity: 0; letter-spacing: 12px; } 68%, 100% { opacity: 1; letter-spacing: 2px; } }
 @keyframes h-out { to { opacity: 0; visibility: hidden; } }
-#herald:not([data-kind=""]) .raysA { animation: h-in 4.2s linear both; }
-#herald:not([data-kind=""]) .kl { animation: h-in 4.2s linear both, h-l 4.2s cubic-bezier(.2,.9,.3,1) both; }
-#herald:not([data-kind=""]) .kr { animation: h-in 4.2s linear both, h-r 4.2s cubic-bezier(.2,.9,.3,1) both; }
-#herald:not([data-kind=""]) .mid { animation: h-in 4.2s linear both; }
-#herald:not([data-kind=""]) .raysB { animation: h-burst 4.2s ease-out both; }
-#herald:not([data-kind=""]) .dm { animation: h-dm 4.2s ease-out both; }
-#herald:not([data-kind=""]) .t { animation: h-t 4.2s ease-out both; }
+#herald:not([data-kind=""]) .raysA { animation: h-in var(--d) linear both; }
+#herald:not([data-kind=""]) .kl { animation: h-in var(--d) linear both, h-l var(--d) cubic-bezier(.2,.9,.3,1) both; }
+#herald:not([data-kind=""]) .kr { animation: h-in var(--d) linear both, h-r var(--d) cubic-bezier(.2,.9,.3,1) both; }
+#herald:not([data-kind=""]) .mid { animation: h-in var(--d) linear both; }
+#herald:not([data-kind=""]) .raysB { animation: h-burst var(--d) ease-out both; }
+#herald:not([data-kind=""]) .dm { animation: h-dm var(--d) ease-out both; }
+#herald:not([data-kind=""]) .t { animation: h-t var(--d) ease-out both; }
+/* pale ranks (silver, pearl) and the long announcement: the rays rise slowly (≥ 1 s) and stay soft (0.7) — never a fast bright burst */
+#herald[data-rank="resistance"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
+#herald[data-rank="origine"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
+#herald[data-long="on"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
 /* growth and suggestions reveal their own content after the herald */
 #herald[data-kind="croissance"], #herald[data-kind="suggestion"] { animation: h-out .5s ease-in 3.2s forwards; }
 #sage[data-celebration="skill"] #emblem { display: none; }

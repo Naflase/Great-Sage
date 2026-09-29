@@ -1,3 +1,4 @@
+import { heraldOf } from "../core/ranks.js";
 import type { View } from "../core/types.js";
 import { miniMarkup } from "./mini.js";
 import { showRetry } from "./panels.js";
@@ -114,16 +115,25 @@ export function render(doc: Document, v: View): void {
   const herald = doc.getElementById("herald");
   if (herald) {
     const c = v.celebration;
-    const h = v.phase === "annonce" && c?.kind === "skill" ? { kind: "skill", l: "獲", r: "得", mid: "Compétence acquise", t: c.nom }
-      : v.phase === "annonce" && c?.kind === "croissance" ? { kind: "croissance", l: "成", r: "長", mid: "Croissance", t: "" }
-      : v.phase === "confirmation" && v.confirm?.kind === "suggestion" ? { kind: "suggestion", l: "提", r: "案", mid: "Suggestion", t: v.confirm.detail }
-      : null;
+    let h: { kind: string; l: string; r: string; mid: string; t: string; rank: string; long: boolean } | null = null;
+    if (v.phase === "annonce" && c?.kind === "skill") { // spec compétences §2: kanji of what happened, colour of the rank
+      const rang = c.rang ?? "courante";
+      const x = heraldOf(rang, c.motif ?? "acquisition");
+      h = { kind: "skill", l: x.l, r: x.r, mid: c.emergente ? `${x.mid} · émergente` : x.mid,
+        t: c.aVenir ? `${c.nom} — effet à venir` : c.nom, rank: rang, long: rang === "ultime" || rang === "origine" };
+    } else if (v.phase === "annonce" && c?.kind === "croissance") {
+      h = { kind: "croissance", l: "成", r: "長", mid: "Croissance", t: "", rank: "", long: false };
+    } else if (v.phase === "confirmation" && v.confirm?.kind === "suggestion") {
+      h = { kind: "suggestion", l: "提", r: "案", mid: "Suggestion", t: v.confirm.detail, rank: "", long: false };
+    }
     const kind = h?.kind ?? "";
     if (herald.dataset.kind !== kind) {
       herald.dataset.kind = "";
       void (herald as HTMLElement).offsetWidth; // replay for a new announcement
       herald.dataset.kind = kind;
     }
+    herald.dataset.rank = h?.rank ?? "";
+    herald.dataset.long = h?.long ? "on" : "off";
     for (const [sel, text] of [[".kl", h?.l], [".kr", h?.r], [".mid", h?.mid], [".t", h?.t]] as const) {
       const e = herald.querySelector(sel);
       if (e) e.textContent = text ?? ""; // always as text, never HTML
