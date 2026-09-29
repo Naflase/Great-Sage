@@ -327,7 +327,8 @@ async function main(): Promise<void> {
     load: () => loadedMemory.data,
     save: (m) => saveMemory(memoryFile, m),
     warning: loadedMemory.warning,
-    get projectDir() { return loadBrainSettings().projectDir; },
+    // fake mode only: the end-to-end tests pick the project folder their emergent signatures belong to
+    get projectDir() { return FAKE && process.env.SAGE_PROJECT_DIR ? process.env.SAGE_PROJECT_DIR : loadBrainSettings().projectDir; },
   };
   const journalFile = FAKE ? process.env.SAGE_JOURNAL_FILE ?? join(tmpdir(), "sage-fake-journal.json")
     : join(ROOT, "data", "journal.json");
