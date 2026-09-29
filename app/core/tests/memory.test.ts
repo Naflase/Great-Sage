@@ -102,3 +102,19 @@ describe("improving itself and the menu", () => {
     for (const c of ["menu", "Menu.", "ouvre le menu", "montre le menu"]) expect(matchGrowthCommand(c), c).toEqual({ kind: "menu" });
   });
 });
+
+describe("skill questions (spec compétences §3 bis)", () => {
+  it("hears « comment obtenir … », « conditions pour … » and « quelles compétences puis-je obtenir ? »", () => {
+    expect(matchGrowthCommand("Comment obtenir Analyse rapide ?")).toEqual({ kind: "obtenir", texte: "analyse rapide" });
+    expect(matchGrowthCommand("conditions pour la compétence Indomptable")).toEqual({ kind: "obtenir", texte: "la competence indomptable" });
+    expect(matchGrowthCommand("Quelles sont les conditions pour Lecture")).toEqual({ kind: "obtenir", texte: "lecture" });
+    expect(matchGrowthCommand("comment obtenir la compétence Pizza")).toEqual({ kind: "obtenir", texte: "la competence pizza" });
+    expect(matchGrowthCommand("Quelles compétences puis-je obtenir ?")).toEqual({ kind: "obtenables" });
+  });
+
+  it("leaves ordinary requests to Claude", () => {
+    for (const c of ["comment obtenir un token GitHub", "conditions pour déployer sur Vercel", "comment obtenir la liste des fichiers"]) {
+      expect(matchGrowthCommand(c), c).toBeNull();
+    }
+  });
+});

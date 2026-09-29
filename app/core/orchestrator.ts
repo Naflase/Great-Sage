@@ -1,3 +1,4 @@
+import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
 import type { Answer, Confirmer } from "../brain/confirm.js";
 import type { Confirmation } from "../brain/settings.js";
 import type { Mode } from "../brain/policy.js";
@@ -851,6 +852,12 @@ export class Orchestrator {
       }
       case "sais":
         return this.announce(knowledgeLine(d.preferences.map((p) => p.texte)), { kind: "croissance" });
+      case "obtenir": { // spec §3 bis: what the Sage can see at his level; the words heard are never repeated
+        const s = findSkill(cmd.texte);
+        return this.announce(s ? howToObtain(s, d) : UNKNOWN_SKILL);
+      }
+      case "obtenables":
+        return this.announce(reachableLine(d));
       case "croissance":
         return this.announce(progressLine(growthView(d, g.objectif)), { kind: "croissance" });
       case "evolution": { // asked by voice: offered now, even within the 24 h after a « non »

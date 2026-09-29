@@ -1,5 +1,6 @@
 import type { Period } from "./journal.js";
 import { norm } from "./quick.js";
+import { findSkill } from "./skillKnowledge.js";
 
 export type GrowthCommand =
   | { kind: "ameliore" }
@@ -11,6 +12,8 @@ export type GrowthCommand =
   | { kind: "ajouteApp"; name: string }
   | { kind: "ajouteSite"; name: string }
   | { kind: "croissance" }
+  | { kind: "obtenir"; texte: string }
+  | { kind: "obtenables" }
   | { kind: "nouvelle" }
   | { kind: "recharge" }
   | { kind: "heure" }
@@ -55,5 +58,12 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
   if (/^(?:quelle heure est il|quelle heure il est|il est quelle heure|tu as l heure|t as l heure)$/.test(n)) return { kind: "heure" };
   if (/^(?:recharge|redemarre)(?: toi)?$/.test(n)) return { kind: "recharge" };
   if (/^(?:nouvelle conversation|nouveau sujet|(?:on )?change(?:ons)? de sujet)$/.test(n)) return { kind: "nouvelle" };
+  if (/^(?:quelles? competences? (?:puis je|je peux|peux tu|pourrais je|pourrais tu) (?:obtenir|avoir|acquerir|debloquer)|qu est ce que (?:je peux|tu peux) (?:obtenir|debloquer))$/.test(n)) {
+    return { kind: "obtenables" };
+  }
+  // « comment obtenir X » is a skill question only when X is a catalogue skill or « la compétence … »:
+  // « comment obtenir un token GitHub » stays an ordinary request for Claude
+  const how = /^(?:comment (?:obtenir|avoir|acquerir|debloquer|on obtient)|(?:quelles? sont les )?conditions? (?:pour|de|d)) (.+)$/.exec(n);
+  if (how && (/^(?:(?:la|le|l) )?competence\b/.test(how[1]) || findSkill(how[1]))) return { kind: "obtenir", texte: how[1] };
   return null;
 }

@@ -1920,3 +1920,42 @@ describe("compétences émergentes", () => {
     expect(t.task.runs).toBe(0);
   });
 });
+
+describe("compétences — ce que le Sage sait selon son niveau", () => {
+  function withLevel(seed: Partial<GrowthData>) {
+    const store = { data: { ...EMPTY_GROWTH, ...seed } as GrowthData };
+    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
+      findApp: () => null, lookupSite: async () => null };
+    return setup({ growth });
+  }
+  const ask = async (t: ReturnType<typeof setup>, command: string) => {
+    t.hear({ wake: true, command });
+    await tick();
+    const line = { jp: t.spoken.at(-1), fr: t.views.at(-1)?.subtitle?.fr };
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    return line;
+  };
+
+  it("answers at the Grand Sage's level, by voice, without running a task, never repeating the words heard", async () => {
+    const t = withLevel({});
+    expect(await ask(t, "comment obtenir Roi de la mémoire ?")).toEqual({ jp: "解析不能。", fr: "Analyse impossible — mon niveau est insuffisant." });
+    expect((await ask(t, "comment obtenir Indomptable")).fr)
+      .toBe("Réponse : Indomptable : je perçois seulement qu'elle naît de Ténacité et Constance. Le reste m'échappe.");
+    expect((await ask(t, "comment obtenir la compétence <b>Pizza</b>")).fr).toBe("Réponse : Je ne connais aucune compétence de ce nom.");
+    expect(t.task.runs).toBe(0);
+  });
+
+  it("Raphael reveals everything", async () => {
+    const t = withLevel({ evolution: "2026-09-01T00:00:00.000Z" });
+    expect((await ask(t, "comment obtenir Roi de la mémoire")).fr).toBe("Réponse : Roi de la mémoire : Raphael + Palais de mémoire (1 / 2 possédées).");
+  });
+
+  it("« quelles compétences puis-je obtenir ? » names at most three, only when asked", async () => {
+    const t = withLevel({});
+    const l = await ask(t, "Quelles compétences puis-je obtenir ?");
+    expect(l.jp).toBe("解。獲得に近いスキルを示します。");
+    expect(l.fr?.split(" ; ")).toHaveLength(3);
+    expect(t.task.runs).toBe(0);
+  });
+});
