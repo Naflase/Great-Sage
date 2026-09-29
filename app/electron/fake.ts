@@ -97,3 +97,9 @@ export async function fakeLookupSite(name: string): Promise<string | null> {
 export async function fakeNarrate(journal: string[], periode: string): Promise<{ jp: string; fr: string } | null> {
   return { jp: "解。今日は穏やかな一日でした。", fr: `${periode.charAt(0).toUpperCase()}${periode.slice(1)}, j'ai vécu ${journal.length} moment(s) avec toi.` };
 }
+
+/** Fake naming for demos and the end-to-end tests: the same name every time; a phrase only when one is asked. */
+export async function fakeNameSkill(req: { consigne: string }): Promise<{ kanji: string; nom: string; description: string; phrase: string | null }> {
+  return { kanji: "開拓", nom: "Éclaireur du projet", description: "Relance ton analyse habituelle.",
+    phrase: req.consigne.startsWith("phrase : 2") ? "nouvelle route" : null };
+}
