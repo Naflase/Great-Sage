@@ -4,7 +4,7 @@ import type { Confirmation } from "../brain/settings.js";
 import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
-import { type Gain, type GrowthData, addShortcut, count, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record,
+import { type GrowthData, addShortcut, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record,
   settleNow } from "./growth.js";
 import { EVOLUTION_POSTPONED, EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS } from "./evolutionSteps.js";
 import {
@@ -15,18 +15,17 @@ import {
   SUGGESTION_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
   projectLine, conseilLine,
 } from "./growthLines.js";
-import { type NamingRequest, acceptNaming, createEmergent, evolveEmergent, fuseEmergents, markConseil, nextConseil, nextNaming, observeTask,
-  phrasesOf, reminders, targetedMemory } from "./emergent.js";
+import { type NamingRequest, markConseil, nextConseil, phrasesOf, reminders, targetedMemory } from "./emergent.js";
+import { GrowthTracker, safely } from "./growthTracker.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
 import { INITIAL, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
-import { MAX_ATTEMPTS, isNetworkFailure, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
+import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS } from "./menu.js";
 import { heraldMs } from "./ranks.js";
-import type { CounterKey, ToolUse } from "./skillTypes.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
@@ -135,8 +134,7 @@ export const FORGET_WINDOW_MS = 120_000;
 /** A request made within this delay after the last task continues its conversation. */
 export const CONVERSATION_MS = 15 * 60_000;
 
-/** A task that ends after the app has run this long counts one long session (Résistance à la fatigue), once per launch. */
-export const LONG_SESSION_MS = 2 * 60 * 60_000;
+export { LONG_SESSION_MS } from "./growthTracker.js";
 
 export interface GrowthPort {
   load(): GrowthData;
@@ -249,19 +247,11 @@ export class Orchestrator {
   private suggestTimer: ReturnType<typeof setTimeout> | undefined;
   /** A voice suggestion answered by Escape, « stop » or silence is put off, not refused. */
   private dismissed = new Set<string>();
-  /** Tool calls of the task in progress, every attempt (counters by tool, emergent signatures). */
-  private taskTools: ToolUse[] = [];
-  /** The request came after the keyboard shortcut rather than the wake word. */
-  private keyboard = false;
   private inputType: Input["type"] | null = null;
-  /** Network failures of user tasks, counted as overcome at the next success. */
-  private networkFailures = 0;
-  private startedAt = 0;
-  private longSession = false;
   /** The phrase of a skill announcement and when its herald ends (app/ui/sage.css: 4.2 s, 6.4 s for an Ultime or the Origine). */
   private hold: { id: string; until: number } | null = null;
-  /** A naming call to Claude is in progress (one at a time). */
-  private naming = false;
+  /** Counters, skills and namings earned by use: the orchestrator keeps the data, announces and notes what they bring. */
+  private readonly growth: GrowthTracker;
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -281,7 +271,28 @@ export class Orchestrator {
 
   constructor(private readonly voice: VoicePort, private readonly ui: UiPort, private readonly brain: BrainPort,
     private readonly opts: OrchestratorOptions) {
-    this.startedAt = this.now();
+    this.growth = new GrowthTracker({
+      growth: opts.growth,
+      nameSkill: opts.nameSkill,
+      now: () => this.now(),
+      data: () => this.growthData,
+      keep: (d) => {
+        this.growthData = d;
+        this.save(d);
+      },
+      earned: (unlocked, facts) => {
+        if (facts) this.opts.onMemoryChanged?.(); // the Mémoire window lists the facts
+        for (const u of unlocked) {
+          this.announcements.push({ line: acquisitionLine(u), celebration: { kind: "skill", nom: u.nom, rang: u.rang, motif: u.motif,
+            ...(u.emergente ? { emergente: true } : {}), ...(u.aVenir ? { aVenir: true } : {}) } });
+          this.note({ type: "competence", texte: u.nom });
+        }
+      },
+      phraseTaken: this.phraseTaken,
+      named: () => {
+        if (this.state.phase === "veille") this.flushAnnouncements();
+      },
+    });
     if (opts.growth) {
       this.growthData = opts.growth.load();
       this.evolutionShown = this.growthData.evolution !== null;
@@ -300,7 +311,7 @@ export class Orchestrator {
         let d = this.suggestionsData;
         for (const x of stale) d = setEtat(d, x.id, "echouee", new Date(this.now()));
         this.suggestionsData = d;
-        this.safely(() => opts.suggestions?.save(d));
+        safely(() => opts.suggestions?.save(d));
       }
     }
     if (opts.journal) {
@@ -309,7 +320,7 @@ export class Orchestrator {
     }
     if (opts.growth && this.growthData) { // the catalogue is checked at start-up too (spec compétences §3)
       const g = opts.growth, d = this.growthData;
-      this.safely(() => this.apply(settleNow(d, g.objectif, new Date(this.now()).toISOString())));
+      safely(() => this.growth.apply(settleNow(d, g.objectif, new Date(this.now()).toISOString())));
     }
   }
 
@@ -380,7 +391,7 @@ export class Orchestrator {
 
   private saveSuggestions(d: SuggestionsData): void {
     this.suggestionsData = d;
-    this.safely(() => this.opts.suggestions?.save(d));
+    safely(() => this.opts.suggestions?.save(d));
     this.opts.onSuggestionsChanged?.();
   }
 
@@ -428,7 +439,7 @@ export class Orchestrator {
     const d = this.suggestionsData, self = this.opts.self;
     const s = d?.items.find((x) => x.id === id);
     if (!d || !s || s.etat !== "nouvelle") return;
-    if (proposed) this.bump("suggestions");
+    if (proposed) this.growth.bump("suggestions");
     const now = new Date(this.now());
     const done = (etat: "faite" | "echouee" | "acceptee") => this.saveSuggestions(setEtat(this.suggestionsData!, id, etat, now));
     const a = s.action;
@@ -524,7 +535,7 @@ export class Orchestrator {
       this.maybeReload();
       return r;
     }
-    this.bump("ameliorations");
+    this.growth.bump("ameliorations");
     this.publishable = true;
     this.merged = true;
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
@@ -564,63 +575,14 @@ export class Orchestrator {
     if (this.state.phase === "veille" || this.state.phase === "annonce") this.growthCommand({ kind: "croissance" });
   }
 
-  private apply(gain: Gain): void {
-    if (gain.data === this.growthData) return; // nothing earned: no rewrite of the file
-    const facts = gain.data.preferences !== this.growthData?.preferences;
-    this.growthData = gain.data;
-    this.save(gain.data);
-    if (facts) this.opts.onMemoryChanged?.(); // the Mémoire window lists the facts
-    for (const u of gain.unlocked) {
-      this.announcements.push({ line: acquisitionLine(u), celebration: { kind: "skill", nom: u.nom, rang: u.rang, motif: u.motif,
-        ...(u.emergente ? { emergente: true } : {}), ...(u.aVenir ? { aVenir: true } : {}) } });
-      this.note({ type: "competence", texte: u.nom });
-    }
-  }
-
-  /** One more of a counter (spec compétences §3): the catalogue is checked at once, the announcement waits for rest. */
-  private bump(key: CounterKey, n = 1): void {
-    const g = this.opts.growth, d = this.growthData;
-    if (!g || !d || n <= 0) return;
-    this.safely(() => this.apply(count(d, key, n, g.objectif, new Date(this.now()).toISOString())));
-  }
-
   /** An encrypted backup succeeded (app/electron/main.ts): Résistance à la perte. */
   countBackup(): void {
-    this.bump("sauvegardes");
+    this.growth.bump("sauvegardes");
     if (this.state.phase === "veille") this.flushAnnouncements(); // hourly, often at rest: no need to wait for the next task
   }
 
   /** A phrase already said to open a shortcut (settings.json or voice) is never an emergent phrase. */
   private readonly phraseTaken = (k: string): boolean => Object.keys(this.shortcuts).some((n) => norm(n) === k);
-
-  /** One naming at a time (spec compétences §5): a new emergent skill (one a day), an evolution or a fusion. */
-  private nameNext(): void {
-    const d = this.growthData;
-    if (this.naming || !this.opts.growth || !d) return;
-    const req = nextNaming(d, new Date(this.now()));
-    if (!req) return;
-    this.naming = true;
-    const asked = this.opts.nameSkill ? this.opts.nameSkill(req).catch(() => null) : Promise.resolve(null);
-    void asked.then((raw) => {
-      this.naming = false;
-      const cur = this.growthData;
-      if (!cur) return;
-      let made = false;
-      this.safely(() => {
-        const naming = acceptNaming(raw), at = new Date(this.now());
-        const r = req.kind === "nouvelle" ? createEmergent(cur, req.key, naming, this.phraseTaken, at)
-          : req.kind === "evolution" ? evolveEmergent(cur, req.id, naming, at)
-          : fuseEmergents(cur, req.ids, naming, this.phraseTaken, at);
-        if (r) {
-          this.apply({ data: r.data, unlocked: [r.acquisition] });
-          made = true;
-        }
-      });
-      if (!made) return;
-      if (this.state.phase === "veille") this.flushAnnouncements(); // otherwise it waits for rest like any announcement
-      this.nameNext(); // an evolution or a fusion may follow
-    });
-  }
 
   /** A failed save (full disk, locked folder) is announced once and never blocks the Sage. */
   private save(d: GrowthData): void {
@@ -700,7 +662,7 @@ export class Orchestrator {
 
   private observe(habit: { key: string; libelle: string }): void {
     const m = this.memoryData;
-    if (m) this.safely(() => this.saveMemory({ ...m, habitudes: recordHabit(m.habitudes, habit.key, habit.libelle, new Date(this.now())) }));
+    if (m) safely(() => this.saveMemory({ ...m, habitudes: recordHabit(m.habitudes, habit.key, habit.libelle, new Date(this.now())) }));
   }
 
   /** What Claude noted at the end of the task (only its lesson when the task failed). */
@@ -711,7 +673,7 @@ export class Orchestrator {
     const r = learnFrom(m, this.growthData, raw, port.projectDir, g.objectif, new Date(this.now()).toISOString(),
       { faits: this.bonus.faits, lecons: this.bonus.lecons });
     if (!r.record) return;
-    this.apply(r.gain);
+    this.growth.apply(r.gain);
     this.saveMemory(r.memory);
     this.lastLearned = { record: r.record, at: this.now() };
     this.announcements.push({ line: learnedLine(r.record), celebration: null });
@@ -752,15 +714,6 @@ export class Orchestrator {
     this.saveMemory(r.memory);
   }
 
-  /** Growth bookkeeping must never stop a brain event or an answer from going through. */
-  private safely(work: () => void): void {
-    try {
-      work();
-    } catch {
-      // malformed progression data: the Sage keeps working, nothing is earned
-    }
-  }
-
   /** Also used by the app for its own messages (a failed update). */
   announce(line: Line, celebration: Celebration | null = null): void {
     if (this.evolving) { // the sequence plays to the end: the announcement waits for rest
@@ -779,7 +732,7 @@ export class Orchestrator {
   private growthCommand(cmd: GrowthCommand): void {
     const g = this.opts.growth;
     if (cmd.kind === "heure") {
-      this.bump("heure");
+      this.growth.bump("heure");
       return this.announce(timeLine(new Date(this.now())));
     }
     if (cmd.kind === "ameliore") return this.improveNext();
@@ -801,11 +754,11 @@ export class Orchestrator {
       this.save(back.growth);
       this.saveMemory(back.memory);
       this.forgetInJournal([...last.record.faits, ...(last.record.lecon ? [last.record.lecon] : [])], "ce que je venais d'apprendre");
-      this.bump("oublis");
+      this.growth.bump("oublis");
       return this.announce(FORGOT_LAST);
     }
     if (cmd.kind === "vecu") {
-      this.bump("recits");
+      this.growth.bump("recits");
       const j = this.journalData;
       const entries = j ? entriesFor(j, cmd.periode, new Date(this.now())) : [];
       const periode = cmd.periode === "aujourdhui" ? "aujourd'hui" : cmd.periode === "hier" ? "hier" : "cette semaine";
@@ -828,7 +781,7 @@ export class Orchestrator {
     switch (cmd.kind) {
       case "retiens": {
         const r = learn(d, cmd.texte, g.objectif, now);
-        this.apply(r);
+        this.growth.apply(r);
         return this.announce(r.added ? MEMORISED(cmd.texte) : ALREADY_KNOWN);
       }
       case "oublie": {
@@ -837,7 +790,7 @@ export class Orchestrator {
           if (r.removed) {
             this.growthData = r.data;
             this.save(r.data);
-            this.bump("oublis");
+            this.growth.bump("oublis");
           }
           return this.announce(r.removed ? forgotLine(r.removed) : NOTHING_TO_FORGET);
         }
@@ -849,7 +802,7 @@ export class Orchestrator {
         }
         this.saveMemory(r.memory);
         this.forgetInJournal([r.removed], r.growth !== d ? "un fait" : "une leçon");
-        this.bump("oublis");
+        this.growth.bump("oublis");
         return this.announce(forgotLine(r.removed));
       }
       case "sais":
@@ -876,7 +829,7 @@ export class Orchestrator {
         if (this.isFixedShortcut(cmd.name)) return this.announce(alreadyShortcutLine(cmd.name));
         const app = g.findApp(cmd.name);
         if (!app) return this.announce(appNotFoundLine(cmd.name));
-        this.apply(addShortcut(d, app, `app:${app}`, g.objectif, now));
+        this.growth.apply(addShortcut(d, app, `app:${app}`, g.objectif, now));
         return this.announce(appAddedLine(app));
       }
       case "ajouteSite": {
@@ -946,12 +899,11 @@ export class Orchestrator {
       this.lastHeard = h.wake ? null : { text: h.text, at: now };
     }
     this.inputType = input.type;
-    if (input.type === "hotkey") this.keyboard = true;
-    else if (input.type === "heard" && input.heard.wake) this.keyboard = false;
+    this.growth.input(input);
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined });
     this.state = state;
-    if (state.phase === "menu" && before !== "menu") this.bump("menu");
-    if (input.type === "listenTimeout" && before === "ecoute") this.bump("repetitions");
+    if (state.phase === "menu" && before !== "menu") this.growth.bump("menu");
+    if (input.type === "listenTimeout" && before === "ecoute") this.growth.bump("repetitions");
     if (before === "annonce" && state.phase === "veille") this.announceEnded = true;
     if (input.type === "heard" && this.opts.onHeardLog) {
       const h = input.heard;
@@ -1028,7 +980,7 @@ export class Orchestrator {
     this.growthData = evolved; // saved at « oui »: a crash keeps the evolution
     this.save(evolved);
     const g = this.opts.growth;
-    if (g) this.safely(() => this.apply(settleNow(evolved, g.objectif, now))); // Ultimes and the Origine waited for Raphael (spec §3)
+    if (g) safely(() => this.growth.apply(settleNow(evolved, g.objectif, now))); // Ultimes and the Origine waited for Raphael (spec §3)
     this.note({ type: "evolution", texte: "智慧之王 · Raphael" });
     void this.playEvolution(this.evolutionRun);
   }
@@ -1077,40 +1029,12 @@ export class Orchestrator {
     const success = event.type === "done" && event.summary.status === "success";
     const issue = success ? "reussie" : event.type === "stopped" ? "arretee" : "echouee";
     if (mine && this.growthData && g) {
-      const mode = event.type === "done" ? event.mode : a.mode ?? this.state.mode;
-      const projet = this.opts.memory?.projectDir;
-      const data = this.growthData;
-      if (mode) {
-        this.safely(() => this.apply(record(data, { type: "task", mode, success, files: this.taskFiles, tools: this.taskTools,
-          at: new Date(this.now()), ...(projet ? { projet } : {}), attempts: a.n, testsRepares: a.testsFailed },
-          g.objectif, new Date(this.now()).toISOString())));
-      }
-      if (success && event.type === "done" && event.summary.jp.startsWith("告。")) this.bump("notices"); // a report card; never a failure
-      if (issue === "echouee") {
-        this.bump("echecs");
-        if (event.type === "failed" && isNetworkFailure(event.reason)) this.networkFailures++;
-      }
-      if (success && this.networkFailures + a.netRetries) { // earlier tasks that failed on the network + cuts retried inside this one
-        this.bump("echecsReseau", this.networkFailures + a.netRetries);
-        this.networkFailures = 0;
-      }
-      if (a.longue) this.bump("delais");
-      if (!this.longSession && this.now() - this.startedAt >= LONG_SESSION_MS) {
-        this.longSession = true;
-        this.bump("sessionsLongues");
-      }
-      if (success && projet !== undefined) { // emergent skills learn from successful user tasks of a project only (« même projet »)
-        const before = this.growthData;
-        const observation = { projet, commande: e.command, tools: this.taskTools, at: new Date(this.now()), echecAvant: a.firstFailure };
-        this.safely(() => {
-          this.growthData = observeTask(before, observation);
-          this.save(this.growthData);
-        });
-        this.safely(() => this.nameNext()); // hand-edited data must never keep the brain event from going through
-      }
-      if (event.type === "done") this.safely(() => this.learn(event.summary));
+      this.growth.finishTask({ event, success, mode: (event.type === "done" ? event.mode : a.mode ?? this.state.mode) ?? null,
+        command: e.command, files: this.taskFiles, projet: this.opts.memory?.projectDir, attempts: a.n, netRetries: a.netRetries,
+        longue: a.longue, testsFailed: a.testsFailed, firstFailure: a.firstFailure });
+      if (event.type === "done") safely(() => this.learn(event.summary));
     }
-    if (mine) this.safely(() => this.live(e.command, issue, a.n));
+    if (mine) safely(() => this.live(e.command, issue, a.n));
     const cause = this.causeRuns.get(e.command);
     if (cause && this.suggestionsData) {
       this.causeRuns.delete(e.command);
@@ -1120,7 +1044,7 @@ export class Orchestrator {
       const ok = event.type === "done" && event.summary.status === "success";
       void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "");
     } else {
-      this.safely(() => this.detectAll());
+      safely(() => this.detectAll());
     }
     this.task = null;
     this.attempt = null;
@@ -1148,7 +1072,7 @@ export class Orchestrator {
       if (event.type === "confirm") this.confirmReasons.set(event.id, event.reason);
       if (event.type === "confirmed" && !event.ok) a.refused = true;
       if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
-      if (event.type === "tool") this.taskTools.push({ tool: event.tool, detail: event.detail, ...(event.target ? { target: event.target } : {}) });
+      if (event.type === "tool") this.growth.tool({ tool: event.tool, detail: event.detail, ...(event.target ? { target: event.target } : {}) });
       if (event.type === "confirm" && event.kind === "continue") a.longue = true;
       if (event.type === "done" || event.type === "failed") {
         const network = { allowed: e.workdir !== undefined ? 0 : this.bonus.reprisesReseau, used: a.netRetries };
@@ -1190,9 +1114,7 @@ export class Orchestrator {
         const habit = e.workdir ? null : habitOfCommand(e.command);
         if (habit) this.observe(habit);
         this.taskFiles = [];
-        this.taskTools = [];
-        if (!e.workdir && this.inputType === "heard") this.bump(this.keyboard ? "demandesClavier" : "demandesVoix");
-        if (!e.workdir && context) this.bump("dialogues");
+        this.growth.startTask(!e.workdir, this.inputType === "heard", context !== undefined);
         this.taskStartedAt = this.now();
         this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
           max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
@@ -1261,7 +1183,7 @@ export class Orchestrator {
         if (site) {
           this.pendingSites.delete(e.id);
           if (e.ok && this.growthData && this.opts.growth) {
-            this.apply(addShortcut(this.growthData, site.name, site.url, this.opts.growth.objectif, new Date().toISOString()));
+            this.growth.apply(addShortcut(this.growthData, site.name, site.url, this.opts.growth.objectif, new Date().toISOString()));
             this.announce(siteAddedLine(site.name));
           } else {
             this.announce(SITE_NOT_ADDED);
@@ -1270,8 +1192,8 @@ export class Orchestrator {
         }
         const resolve = this.pending.get(e.id);
         const mine = this.attempt?.e.workdir === undefined; // an improvement's confirmations are not the user's habits
-        if (resolve && mine && e.all && this.attempt && !this.attempt.acceptAll) this.bump("toutAccepter"); // once per task
-        if (resolve && mine && !e.ok && !e.all) this.bump("refus");
+        if (resolve && mine && e.all && this.attempt && !this.attempt.acceptAll) this.growth.bump("toutAccepter"); // once per task
+        if (resolve && mine && !e.ok && !e.all) this.growth.bump("refus");
         if (resolve && e.all && this.attempt) this.attempt.acceptAll = true;
         this.pending.delete(e.id);
         const reason = this.confirmReasons.get(e.id);
@@ -1282,7 +1204,7 @@ export class Orchestrator {
         const g = this.opts.growth;
         const data = this.growthData;
         if (resolve && mine && data && g) {
-          this.safely(() => this.apply(record(data, { type: "confirmation" }, g.objectif, new Date().toISOString())));
+          safely(() => this.growth.apply(record(data, { type: "confirmation" }, g.objectif, new Date().toISOString())));
         }
         resolve?.(e.all ? "all" : e.ok);
         return;
@@ -1297,7 +1219,7 @@ export class Orchestrator {
       case "open":
         this.opts.open?.(e.target);
         this.observe(habitOfTarget(e.target));
-        this.bump("raccourcisOuverts");
+        this.growth.bump("raccourcisOuverts");
         return;
       case "growth":
         this.growthCommand(e.command);
@@ -1310,7 +1232,7 @@ export class Orchestrator {
           else this.announce(RELOAD);
         } else if (e.action === "confirmation" && e.value && this.opts.self) {
           const value = e.value;
-          this.safely(() => this.opts.self!.setConfirmation(value));
+          safely(() => this.opts.self!.setConfirmation(value));
           this.opts.onSettingsChanged?.();
           this.announce({ jp: "了。確認方法を変更しました。", fr: `Confirmation : ${CONFIRMATION_LABELS[value]}.` });
         }
