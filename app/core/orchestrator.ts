@@ -1089,8 +1089,8 @@ export class Orchestrator {
         this.bump("echecs");
         if (event.type === "failed" && isNetworkFailure(event.reason)) this.networkFailures++;
       }
-      if (success && this.networkFailures) {
-        this.bump("echecsReseau", this.networkFailures);
+      if (success && this.networkFailures + a.netRetries) { // earlier tasks that failed on the network + cuts retried inside this one
+        this.bump("echecsReseau", this.networkFailures + a.netRetries);
         this.networkFailures = 0;
       }
       if (a.longue) this.bump("delais");

@@ -197,3 +197,5 @@ Chaque phase a son plan ; les compétences d'une phase non encore faite sont obt
 - **Fusion émergente + catalogue** : reportée à la phase 1 bis (il faut les zones des battements).
 - **Signatures de moment** : tranche horaire (nuit < 5 h ≤ matin < 12 h ≤ après-midi < 18 h ≤ soir) + semaine / week-end ; « sites ouverts » reportés.
 - **Couleurs des rangs** : intrinsèque `#5ff5e6`, courante `#6dffa0`, extraordinaire `#6aa8ff`, unique `#b98cff`, ultime `#ffd36b`, origine `#e9e1f2`, résistance `#c8d2dc`.
+- **Erreurs réseau surmontées** (2026-09-29) : le compteur `echecsReseau` compte aussi les coupures réseau reprises dans une tâche (Résistance réseau) quand cette tâche réussit, une par coupure ; une tâche qui échoue finalement ne les compte pas, et les améliorations du Sage ne comptent rien.
+- **Évolution d'une compétence émergente** (2026-09-29) : elle garde son historique d'usages (`usages` n'est pas remis à zéro), même si elle peut alors fusionner tout de suite.

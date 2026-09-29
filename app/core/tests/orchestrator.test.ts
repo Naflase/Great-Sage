@@ -1646,6 +1646,64 @@ describe("compétences — compteurs et annonces", () => {
     expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 1, taches: 1 });
   });
 
+  describe("network cuts overcome inside a task", () => {
+    const own = (id: string) => ({ competences: [{ id, date: "2026-09-01T00:00:00.000Z" }] });
+    const cut = async (t: ReturnType<typeof withSkills>) => {
+      t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
+      t.task.emit({ type: "mode", mode: "analyse" });
+      t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+      await tick();
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      await tick();
+    };
+    it("one cut retried then success counts 1", async () => {
+      const t = withSkills(own("resistance-reseau"));
+      t.hear({ wake: true, command: "analyse le projet" });
+      await cut(t);
+      await run(t, "analyse");
+      expect(t.store.data.compteurs).toMatchObject({ echecs: 0, echecsReseau: 1, taches: 1 });
+    });
+    it("two cuts retried then success counts 2", async () => {
+      const t = withSkills(own("annulation-reseau"));
+      t.hear({ wake: true, command: "analyse le projet" });
+      await cut(t);
+      await cut(t);
+      await run(t, "analyse");
+      expect(t.store.data.compteurs).toMatchObject({ echecsReseau: 2, taches: 1 });
+    });
+    it("a retried cut then a final failure counts nothing", async () => {
+      const t = withSkills(own("resistance-reseau"));
+      t.hear({ wake: true, command: "analyse le projet" });
+      await cut(t);
+      for (let i = 0; i < 2; i++) { // attempts 2 and 3 fail for good
+        t.task.emit({ type: "done", mode: "analyse", summary: { status: "failure", jp: "告。失敗しました。", fr: "Non.", chips: [] }, estimatedCostUsd: 0 });
+        await tick();
+        t.orch.speechDone(t.plays.at(-1)!.id);
+        await tick();
+      }
+      expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 0 });
+    });
+    it("a final network failure then a later success is not counted twice", async () => {
+      const t = withSkills(own("resistance-reseau"));
+      t.hear({ wake: true, command: "analyse le projet" });
+      await cut(t);
+      t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false }); // the retry cuts too: final failure
+      await tick();
+      expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 0 });
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      t.hear({ wake: true, command: "analyse le projet" });
+      await cut(t);
+      await run(t, "analyse");
+      expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 2, taches: 1 }); // 1 final failure + 1 overcome cut
+    });
+    it("an improvement of the Sage counts nothing", async () => {
+      const t = withSkills(own("resistance-reseau"));
+      t.orch.dispatch({ type: "run", command: "Amélioration : x", workdir: "/tmp/copie" });
+      await run(t, "execution");
+      expect(t.store.data.compteurs.echecsReseau).toBe(0);
+    });
+  });
+
   it("counts refusals, « tout accepter » once per task, and « continuer ? »", async () => {
     const t = withSkills();
     t.hear({ wake: true, command: "corrige les tests" });
