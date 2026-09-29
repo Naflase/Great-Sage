@@ -1,5 +1,6 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "./classify.js";
+import { withTimeout } from "./timeout.js";
 
 const SCHEMA = {
   type: "object",
@@ -11,15 +12,7 @@ const SCHEMA = {
 /** Asks Claude (no tools, isolated) for a site's official https address; anything else is null. */
 export async function lookupSite(name: string, run: QueryFn = sdkQuery, model?: string,
   timeoutMs = 20_000): Promise<string | null> {
-  const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), timeoutMs);
-  const timedOut = new Promise<null>((resolve) => abortController.signal.addEventListener("abort", () => resolve(null)));
-  try {
-    return await Promise.race([ask(name, run, model, abortController), timedOut]);
-  } finally {
-    clearTimeout(timer);
-    abortController.abort();
-  }
+  return withTimeout((abortController) => ask(name, run, model, abortController), timeoutMs);
 }
 
 async function ask(name: string, run: QueryFn, model: string | undefined, abortController: AbortController): Promise<string | null> {

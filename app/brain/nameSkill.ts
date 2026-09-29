@@ -1,5 +1,6 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "./classify.js";
+import { withTimeout } from "./timeout.js";
 
 const SCHEMA = {
   type: "object",
@@ -14,15 +15,7 @@ const SCHEMA = {
  */
 export async function nameSkill(lignes: string[], consigne: string, run: QueryFn = sdkQuery, model?: string,
   timeoutMs = 20_000): Promise<unknown | null> {
-  const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), timeoutMs);
-  const timedOut = new Promise<null>((resolve) => abortController.signal.addEventListener("abort", () => resolve(null)));
-  try {
-    return await Promise.race([ask(lignes, consigne, run, model, abortController), timedOut]);
-  } finally {
-    clearTimeout(timer);
-    abortController.abort();
-  }
+  return withTimeout((abortController) => ask(lignes, consigne, run, model, abortController), timeoutMs);
 }
 
 async function ask(lignes: string[], consigne: string, run: QueryFn, model: string | undefined,

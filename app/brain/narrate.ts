@@ -1,5 +1,6 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "./classify.js";
+import { withTimeout } from "./timeout.js";
 
 const SCHEMA = {
   type: "object",
@@ -11,15 +12,7 @@ const SCHEMA = {
 /** « Qu'as-tu vécu … » (spec conscience §2): Claude, without tools and isolated, tells a short account of the journal. */
 export async function narrate(journal: string[], periode: string, ton: string, run: QueryFn = sdkQuery, model?: string,
   timeoutMs = 20_000): Promise<{ jp: string; fr: string } | null> {
-  const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), timeoutMs);
-  const timedOut = new Promise<null>((resolve) => abortController.signal.addEventListener("abort", () => resolve(null)));
-  try {
-    return await Promise.race([ask(journal, periode, ton, run, model, abortController), timedOut]);
-  } finally {
-    clearTimeout(timer);
-    abortController.abort();
-  }
+  return withTimeout((abortController) => ask(journal, periode, ton, run, model, abortController), timeoutMs);
 }
 
 async function ask(journal: string[], periode: string, ton: string, run: QueryFn, model: string | undefined,
