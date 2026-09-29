@@ -77,7 +77,7 @@ export interface Signed { key: string; data: Omit<SignatureData, "dates"> }
 export function signaturesOf(o: TaskObservation): Signed[] {
   const out: Signed[] = [];
   const cmd = o.commande.trim();
-  const kw = looksSecret(cmd) ? [] : keywords(cmd);
+  const kw = clean(cmd) ? keywords(cmd) : []; // the request becomes the label of an action or a moment: never a secret nor an order
   if (kw.length) {
     const commande = clip(cmd, 160);
     out.push({ key: `action:${o.projet}:${kw.join(" ")}`, data: { type: "action", projet: o.projet, libelle: `« ${commande} »`, commande, motsCles: kw } });
@@ -87,11 +87,13 @@ export function signaturesOf(o: TaskObservation): Signed[] {
   }
   const files = projectFiles(o.tools);
   const dir = mostFrequent(files.map(dirOf).filter((x) => x !== "."));
-  if (files.length >= 2 && dir) {
-    const inDir = files.filter((f) => dirOf(f) === dir);
-    const ext = mostFrequent(inDir.map(extOf)) ?? "";
+  const inDir = dir ? files.filter((f) => dirOf(f) === dir) : [];
+  const ext = mostFrequent(inDir.map(extOf)) ?? "";
+  const libelle = `${dir}/${ext ? ` (*${ext})` : ""}`;
+  // the folder becomes the zone's label, note and local name: never kept when it reads like an order
+  if (files.length >= 2 && dir && clean(libelle)) {
     const base = norm(dir.slice(dir.lastIndexOf("/") + 1));
-    out.push({ key: `zone:${o.projet}:${dir}:${ext}`, data: { type: "zone", projet: o.projet, libelle: `${dir}/${ext ? ` (*${ext})` : ""}`,
+    out.push({ key: `zone:${o.projet}:${dir}:${ext}`, data: { type: "zone", projet: o.projet, libelle,
       fichiers: [...new Set(inDir)].slice(0, 20), commandes: [...new Set(shellCommands(o.tools))].slice(0, 10),
       motsCles: [...new Set([...kw, base, ...(ext ? [ext.slice(1).toLowerCase()] : [])])].filter(Boolean) } });
   }
@@ -204,7 +206,7 @@ export function nextNaming(d: GrowthData, now: Date): NamingRequest | null {
 export interface Naming { kanji: string; nom: string; description: string; phrase: string | null }
 
 const KANJI = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{1,6}$/u;
-const unsafe = (t: string) => looksSecret(t) || looksLikePermission(t) || /[<>{}`\n\r]/.test(t);
+const unsafe = (t: string) => !clean(t) || /[<>{}`\n\r]/.test(t);
 
 /** Claude's answer, kept only if it is a short, clean name (spec §9: otherwise the local fallback). */
 export function acceptNaming(raw: unknown): Naming | null {
@@ -244,7 +246,7 @@ export function phraseOk(phrase: string | null, taken: (key: string) => boolean)
   if (!phrase) return null;
   const k = norm(phrase);
   const words = k.split(" ").filter(Boolean);
-  if (words.length < 2 || words.length > 4 || looksSecret(phrase) || looksLikePermission(phrase)) return null;
+  if (words.length < 2 || words.length > 4 || !clean(phrase)) return null;
   if (matchGrowthCommand(phrase) || OPEN_VERB.test(k) || BARE_ANSWERS.has(k) || words.includes("stop") || /\bsage\b/.test(k) || taken(k)) return null;
   return phrase.replace(/\s+/g, " ").trim();
 }
