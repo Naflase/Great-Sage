@@ -35,6 +35,8 @@ import { findApp } from "./apps.js";
 import { withToolPaths } from "./macos.js";
 import { sendTo } from "./send.js";
 import { goldCrystalPng } from "./trayIcon.js";
+import { TOKEN_PATH, startBeatServer } from "./beatServer.js";
+import { WorkHolder, startBeatsSafely } from "./workPort.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
@@ -340,6 +342,18 @@ async function main(): Promise<void> {
   const loadedSuggestions = loadSuggestions(suggestionsFile);
   const suggestions: SuggestionsPort = { load: () => loadedSuggestions.data, save: (d) => saveSuggestions(suggestionsFile, d),
     warning: loadedSuggestions.warning };
+  // Editor heartbeats (plan 12): kept in data/travail.json, saved at most 30 s after a change and on quit.
+  const workFile = FAKE ? process.env.SAGE_WORK_FILE ?? join(tmpdir(), "sage-fake-travail.json") : join(ROOT, "data", "travail.json");
+  const work = new WorkHolder(workFile, {
+    onError: (e) => log(`[battements] enregistrement impossible : ${e instanceof Error ? e.message : String(e)}\n`),
+  });
+  if (work.warning) log(`[battements] ${work.warning}\n`); // announced from plan 13 on (F10)
+  // The token file lives outside data/: it never goes into the backup. Fake mode starts the server only when asked.
+  const beatTokenFile = FAKE ? process.env.SAGE_BEAT_TOKEN_FILE ?? join(tmpdir(), "sage-fake-battements.json") : TOKEN_PATH;
+  const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
+    ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
+      onBeats: (b) => void work.beats(b), onDependencies: (d) => work.dependencies(d) }), log)
+    : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
   // Fake mode never writes the real settings.json: it works on a temporary copy.
   const settingsFile = FAKE ? process.env.SAGE_SETTINGS_FILE ?? join(tmpdir(), "sage-fake-settings.json") : undefined;
@@ -384,6 +398,7 @@ async function main(): Promise<void> {
     const c = loadBackupConfig(backupDir);
     if (!c || backingUp) return;
     backingUp = true;
+    work.flush(); // the working time waiting for its 30 s save goes into this backup
     const r = await backup(backupOpts(c.remote));
     backingUp = false;
     log(`[sauvegarde] ${r.ok ? `ok : ${r.files.join(", ")}` : `échec : ${r.reason}`}\n`);
@@ -405,8 +420,10 @@ async function main(): Promise<void> {
           message: "Restaurer la mémoire depuis la sauvegarde ?",
           detail: "La mémoire actuelle est d'abord mise de côté dans data/avant-restauration-…, puis le Sage se recharge." });
         if (response !== 0) return;
+        work.flush(); // the current working time is put aside with the rest
         const r = await restore(backupOpts(c.remote));
         log(`[sauvegarde] restauration ${r.ok ? `ok : ${r.files.join(", ")}` : `échec : ${r.reason}`}\n`);
+        if (r.ok) work.discard(); // the quit must not write the old working time over the restored file (F4)
         if (r.ok) reload();
         else orch.announce({ jp: "告。復元に失敗しました。", fr: `Restauration impossible : ${r.reason}` });
       },
@@ -451,6 +468,8 @@ async function main(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    work.flush(); // synchronous, before app.exit
+    void beatServer?.close(); // rewrites the token file with port 0 synchronously, then closes
     globalShortcut.unregisterAll();
     realVoice?.stop();
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));

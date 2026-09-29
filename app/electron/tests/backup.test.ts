@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { backup, backupDue, loadBackupConfig, pack, restore, saveBackupConfig, unpack } from "../backup.js";
 
 const KEY = randomBytes(32);
+const WORK = JSON.stringify({ version: 1, battements: [{ time: Date.UTC(2026, 8, 29, 8), project: "/Users/u/projet", file: "src/a.ts",
+  language: "typescript", branch: "main", isWrite: true, editor: "vscode" }], anciens: {}, dependances: {} }, null, 2) + "\n";
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 function world() {
@@ -53,17 +55,27 @@ describe("backup to GitHub (a local bare repo here)", () => {
   });
 
   it("restores on another Mac, and keeps the current data aside first", async () => {
-    const { opts } = world();
-    await backup(opts);
+    const { data, opts } = world();
+    writeFileSync(join(data, "travail.json"), WORK);
+    expect(await backup(opts)).toMatchObject({ ok: true, files: ["journal.json", "memoire.json", "travail.json"] });
     const other = mkdtempSync(join(tmpdir(), "sage-other-"));
     const data2 = join(other, "data");
     mkdirSync(data2);
     writeFileSync(join(data2, "memoire.json"), '{"faits":["ancien"]}');
     const r = await restore({ ...opts, dataDir: data2, workDir: join(other, "work") });
-    expect(r).toMatchObject({ ok: true, files: ["journal.json", "memoire.json"] });
+    expect(r).toMatchObject({ ok: true, files: ["journal.json", "memoire.json", "travail.json"] });
+    expect(readFileSync(join(data2, "travail.json"), "utf8")).toBe(WORK); // working time restored byte for byte
     expect(JSON.parse(readFileSync(join(data2, "memoire.json"), "utf8")).faits).toContain("tu aimes Rust");
     const aside = readdirSync(data2).find((n) => n.startsWith("avant-restauration-"))!;
     expect(readFileSync(join(data2, aside, "memoire.json"), "utf8")).toContain("ancien");
+  });
+
+  it("the heartbeat token never travels: it lives outside data/", async () => {
+    const { root, opts } = world();
+    writeFileSync(join(root, "battements.json"), JSON.stringify({ version: 1, port: 0, jeton: "a".repeat(64) }));
+    const r = await backup(opts);
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && r.files).not.toContain("battements.json");
   });
 
   it("nothing to restore, or a wrong key: the data is left untouched", async () => {
