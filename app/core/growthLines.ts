@@ -1,10 +1,10 @@
 import type { GrowthView } from "./growth.js";
 import type { LearnedRecord } from "./knowledge.js";
 import type { Line } from "./lines.js";
+import { fmt } from "./numbers.js";
 import type { Acquisition } from "./obtention.js";
 import { heraldOf } from "./ranks.js";
 
-const fmt = (n: number) => n.toLocaleString("fr-FR").replace(/ | /g, " ");
 const [jpOf, frOf] = [(nom: string) => nom.split(" · ")[0], (nom: string) => nom.split(" · ")[1] ?? nom];
 
 export const MEMORISED = (texte: string): Line => ({ jp: "了。記憶しました。", fr: `Compris. Je retiens : « ${texte} ».` });

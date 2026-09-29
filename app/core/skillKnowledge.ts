@@ -1,6 +1,7 @@
-import { CATALOGUE, type Obtention, type SkillDef, conditionText, fmt, obtentionText, skillById } from "./catalogue.js";
+import { CATALOGUE, type Obtention, type SkillDef, conditionText, obtentionText, skillById } from "./catalogue.js";
 import type { GrowthData } from "./growth.js";
 import type { Line } from "./lines.js";
+import { fmt } from "./numbers.js";
 import { measure, owned } from "./obtention.js";
 import { norm } from "./quick.js";
 import { RAPHAEL_RANKS } from "./ranks.js";

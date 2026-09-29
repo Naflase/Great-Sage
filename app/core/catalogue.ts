@@ -1,3 +1,4 @@
+import { fmt } from "./numbers.js";
 import type { Rank } from "./ranks.js";
 import type { Measure } from "./skillTypes.js";
 
@@ -219,7 +220,6 @@ const SINGULAR_MEASURE_LABELS: Record<Measure, string> = {
 
 const measureLabel = (mesure: Measure, seuil: number) => (seuil === 1 ? SINGULAR_MEASURE_LABELS : MEASURE_LABELS)[mesure];
 
-export const fmt = (n: number) => n.toLocaleString("fr-FR").replace(/[  ]/g, " ");
 
 export function obtentionText(o: Obtention): string {
   switch (o.type) {
