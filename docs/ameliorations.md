@@ -7,10 +7,10 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] La scène ne suit pas un changement de résolution en cours de route (densité de pixels écoutée une seule fois)
 - [ ] L'écriture calligraphique est un peu floue sur écran Retina (sprites rendus à la taille CSS)
 - [ ] Environ 30 Mo restent en mémoire au repos (canvas et sprites non libérés en veille)
-- [ ] Le nom d'une recherche web est coupé deux fois (« …ore words… »)
+- [x] Le nom d'une recherche web est coupé deux fois (« …ore words… »)
 - [ ] Un fichier relu ne réaffiche pas son nom
 - [ ] Petit saut de l'animation après une confirmation ; un effet arrivé pendant une confirmation n'est jamais dessiné
-- [ ] Les chemins Windows (antislash) vont tous dans le même secteur
+- [x] Les chemins Windows (antislash) vont tous dans le même secteur
 - [ ] Bref à-coup à la première image de Raphael (trois bandes calligraphiques construites d'un coup)
 - [ ] Un nom en bas de l'écran peut passer sous les sous-titres
 
@@ -55,9 +55,9 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] évolution : la scène canvas joue encore son ancien effet d'évolution sous #evo
 - [ ] évolution : le jeton evolutionRun repart de 0 (utiliser un compteur + un drapeau)
 - [x] apparitions : titre de suggestion long qui déborde de l'annonce ; la question du Sage affiche « Notice : » au lieu de « Question : »
-- [ ] apparitions : règle #wake en double ; fine ligne du volet sur Failed
+- [x] apparitions : règle #wake en double ; fine ligne du volet sur Failed
 - [ ] apparences : l'écran ne reçoit que le réglage de l'app (le réglage macOS « Réduire les animations » n'est lu qu'au démarrage et pas envoyé à l'écran ; le CSS le couvre en grande partie)
-- [ ] annonces : un titre long passe à la ligne vers la moitié de l'écran au lieu de 70 % (ajouter width: max-content)
+- [x] annonces : un titre long passe à la ligne vers la moitié de l'écran au lieu de 70 % (ajouter width: max-content)
 - [x] évolution : « J'ai déjà évolué » n'est pas une phrase préparée (petit délai)
 - [x] évolution : reconnaître aussi « tu peux évoluer », « demande l'évolution », « évolue maintenant »
 - [x] tests : vérifier que la conversation n'est pas gardée après une amélioration ; « évolue » avec la proposition déjà à l'écran ; TZ du test de changement d'heure dans la config

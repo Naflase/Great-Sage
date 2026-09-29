@@ -17,6 +17,18 @@ const section = () => css.slice(css.indexOf("/* ---- appearances ---- */"), css.
 describe("appearances", () => {
   beforeEach(() => { document.body.innerHTML = body; });
 
+  it("keeps one effective base wake rule", () => {
+    const rules = [...css.matchAll(/^#wake\s*\{([^}]*)\}/gm)];
+    expect(rules).toHaveLength(1);
+    expect(rules[0][1]).toMatch(/right:\s*28px/);
+    expect(rules[0][1]).toMatch(/display:\s*none/);
+  });
+
+  it("hides the bordered side panel and its beam throughout Failed", () => {
+    const rule = /#sage:has\(#retry\[data-stage="failed"\]\) :is\(#panel, #beam\)\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/display:\s*none/);
+  });
+
   it("wake A: the eye opens around the orb when listening starts", () => {
     expect($("wake").querySelector(".core")).not.toBeNull();
     expect(section()).toMatch(/#sage\[data-phase="ecoute"\] #wake\s*\{[^}]*animation/);
@@ -86,7 +98,8 @@ describe("appearances", () => {
   it("a long suggestion title wraps inside the screen", () => {
     const rule = /#herald \.t \{([^}]*)\}/.exec(section())?.[1] ?? "";
     expect(rule).not.toMatch(/nowrap/);
-    expect(rule).toMatch(/max-width:\s*\d+vw/);
+    expect(rule).toMatch(/width:\s*max-content/);
+    expect(rule).toMatch(/max-width:\s*70vw/);
   });
   it("announces by rank: kanji of what happened, colour of the rank, longer for an Ultime or the Origine", () => {
     const skill = (over: object) => render(document, { ...base, phase: "annonce", celebration: { kind: "skill", nom: "高速解析 · Analyse rapide", ...over } });

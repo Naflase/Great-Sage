@@ -51,6 +51,7 @@ export function hash(s: string): number {
 const outside = (path: string) => path.startsWith("/") || path.startsWith("~") || /^[A-Za-z]:[\\/]/.test(path);
 
 export function ringOf(path: string): 1 | 2 | 3 {
+  path = path.replaceAll("\\", "/");
   if (outside(path)) return 3;
   const depth = path.split("/").filter(Boolean).length - 1;
   return depth <= 0 ? 1 : depth === 1 ? 2 : 3;
@@ -58,6 +59,7 @@ export function ringOf(path: string): 1 | 2 | 3 {
 
 /** Sector from the folder (a folder forms a constellation), fine offset from the name. */
 export function angleOf(path: string): number {
+  path = path.replaceAll("\\", "/");
   const cut = path.lastIndexOf("/");
   const dir = cut < 0 ? "" : path.slice(0, cut);
   const name = path.slice(cut + 1);
@@ -85,7 +87,7 @@ export function sceneAdd(s: Scene, e: { tool: string; detail: string; target?: s
   const id = existing?.id ?? s.seq + 1;
   const item: SceneItem = existing
     ? { ...existing, status, detail: e.detail, details: [...existing.details, e.detail].slice(-4) }
-    : { id, kind: web ? "web" : "file", key, label: labelOf(target), ring: web ? 4 : ringOf(target),
+    : { id, kind: web ? "web" : "file", key, label: e.tool === "WebSearch" && target.length > 32 ? `${target.slice(0, 31)}…` : labelOf(target), ring: web ? 4 : ringOf(target),
       angle: angleOf(target), status, detail: e.detail, details: [e.detail] };
   const items = [...s.items.filter((i) => i.key !== key), item].slice(-MAX_SCENE_ITEMS);
   return { ...s, items, seq: existing ? s.seq : id };

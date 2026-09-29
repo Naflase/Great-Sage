@@ -477,6 +477,7 @@ button { pointer-events: auto; }
 #sage[data-phase="travail"] #beam, #sage[data-phase="confirmation"] #beam { display: block; animation: beam-out .6s ease-out forwards; }
 #sage[data-phase="travail"] #panel { animation: panel-unfold .7s cubic-bezier(.2,.8,.3,1) both; }
 #sage[data-phase="confirmation"] #panel { animation: panel-unfold .7s cubic-bezier(.2,.8,.3,1) both; }
+#sage:has(#retry[data-stage="failed"]) :is(#panel, #beam) { display: none; }
 #panel-flash { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 800 72px "Hiragino Mincho ProN", serif; color: #f4fffd;
   text-shadow: 0 0 18px #5ff5e6; opacity: 0; pointer-events: none; }
 #sage[data-phase="travail"] #panel-flash, #sage[data-phase="confirmation"] #panel-flash { animation: panel-flash 1.3s ease-out both; }
@@ -527,7 +528,7 @@ button { pointer-events: auto; }
   background: color-mix(in srgb, var(--e) 18%, transparent); box-shadow: 0 0 18px var(--e); opacity: 0; }
 #herald .dm i { position: absolute; inset: 18%; border: 1px solid var(--e); }
 #herald .t { left: 50%; bottom: 22%; translate: -50% 0; font: clamp(16px, 1.8vw, 28px) Georgia, serif; letter-spacing: 2px; color: #fff; opacity: 0;
-  max-width: 70vw; text-align: center; overflow-wrap: anywhere; }
+  width: max-content; max-width: 70vw; text-align: center; overflow-wrap: anywhere; }
 @keyframes h-in { 0%, 4% { opacity: 0; } 12%, 40% { opacity: 1; } 48%, 100% { opacity: 0; } }
 @keyframes h-l { 0%, 4% { translate: -140px -50%; } 14%, 40% { translate: 0 -50%; } 48%, 100% { translate: 30vw -50%; scale: .4; } }
 @keyframes h-r { 0%, 4% { translate: 140px -50%; } 14%, 40% { translate: 0 -50%; } 48%, 100% { translate: -30vw -50%; scale: .4; } }

@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_SCENE, MAX_SCENE_EFFECTS, MAX_SCENE_ITEMS, type Scene, angleOf, labelOf, ringOf, sceneAdd, sceneDeny } from "../scene.js";
 
+import { toolTarget } from "../../brain/describe.js";
+
 const add = (s: Scene, tool: string, target?: string, detail = `${tool} ${target ?? ""}`.trim()) => sceneAdd(s, { tool, detail, target });
 
 describe("placement", () => {
+  it.each(["src/utils/date.ts", "src/app.ts", "C:/Users/alice/file.ts", "C:/Projects/app/file.ts"])("places Windows separators like slashes: %s", (path) => {
+    const windows = path.replaceAll("/", "\\");
+    expect(angleOf(windows)).toBe(angleOf(path));
+    expect(ringOf(windows)).toBe(ringOf(path));
+  });
+
   it.each([
     ["package.json", 1], ["src/app.ts", 2], ["src/utils/date.ts", 3], ["a/b/c/d.ts", 3],
     ["/etc/hosts", 3], ["~/notes.md", 3], ["C:\\Users\\x.txt", 3],
@@ -33,6 +41,14 @@ describe("placement", () => {
 });
 
 describe("sceneAdd", () => {
+  it("truncates a web search once, keeping the start of the query", () => {
+    const target = toolTarget("WebSearch", { query: "  rechercher des documents avec beaucoup de mots supplémentaires  " }, "/projet");
+    const item = add(EMPTY_SCENE, "WebSearch", target).items[0];
+    expect(item.label).toBe("rechercher des documents avec b…");
+    expect(item.key).toBe("w:rechercher des documents avec beaucoup de mots supplémentaires");
+    expect(add(EMPTY_SCENE, "WebSearch", "vitest").items[0].label).toBe("vitest");
+  });
+
   it("a read file becomes a node on its orbit", () => {
     const s = add(EMPTY_SCENE, "Read", "src/app.ts");
     expect(s.items).toEqual([{ id: 1, kind: "file", key: "f:src/app.ts", label: "src/app.ts", ring: 2,

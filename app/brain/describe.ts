@@ -35,7 +35,7 @@ export function describeTool(tool: string, input: Record<string, unknown>, proje
   }
 }
 
-/** What the work scene places: a project-relative path, a web host or a short search query. */
+/** What the work scene places: a project-relative path, a web host or a search query. */
 export function toolTarget(tool: string, input: Record<string, unknown>, projectDir: string): string | undefined {
   switch (tool) {
     case "Read":
@@ -53,7 +53,7 @@ export function toolTarget(tool: string, input: Record<string, unknown>, project
       }
     case "WebSearch": {
       const q = String(input.query ?? "").replace(/\s+/g, " ").trim();
-      return q ? (q.length > 40 ? q.slice(0, 39) + "…" : q) : undefined;
+      return q || undefined;
     }
     default:
       return undefined;

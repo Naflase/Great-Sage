@@ -70,7 +70,7 @@ describe("toolTarget", () => {
     ["MultiEdit", { file_path: `${P}/a/b/c.ts` }, "a/b/c.ts"],
     ["NotebookEdit", { notebook_path: `${P}/n.ipynb` }, "n.ipynb"],
     ["WebFetch", { url: "https://developer.mozilla.org/fr/docs/Web" }, "developer.mozilla.org"],
-    ["WebSearch", { query: "  formatDate en TypeScript avec un fuseau horaire et des millisecondes  " }, "formatDate en TypeScript avec un fuseau…"],
+    ["WebSearch", { query: "  formatDate en TypeScript avec un fuseau horaire et des millisecondes  " }, "formatDate en TypeScript avec un fuseau horaire et des millisecondes"],
   ])("%s → %s", (tool, input, expected) => {
     expect(toolTarget(tool, input as Record<string, unknown>, P)).toBe(expected);
   });
