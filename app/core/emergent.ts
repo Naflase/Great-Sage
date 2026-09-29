@@ -92,7 +92,7 @@ export function signaturesOf(o: TaskObservation): Signed[] {
   const ext = mostFrequent(inDir.map(extOf)) ?? "";
   const libelle = `${dir}/${ext ? ` (*${ext})` : ""}`;
   // the folder becomes the zone's label, note and local name: never kept when it reads like an order
-  if (files.length >= 2 && dir && clean(libelle)) {
+  if (inDir.length >= 2 && dir && clean(libelle)) {
     const base = norm(dir.slice(dir.lastIndexOf("/") + 1));
     out.push({ key: `zone:${o.projet}:${dir}:${ext}`, data: { type: "zone", projet: o.projet, libelle,
       fichiers: [...new Set(inDir)].slice(0, 20), commandes: [...new Set(shellCommands(o.tools))].slice(0, 10),

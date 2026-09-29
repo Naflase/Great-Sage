@@ -13,6 +13,7 @@ export interface Resources {
 export async function withResources(use: (resources: Resources) => Promise<void>): Promise<void> {
   const dirs: string[] = [];
   const apps = new Set<ElectronApplication>();
+  let failure: { error: unknown } | undefined;
   try {
     await use({
       tempDir(prefix) {
@@ -26,19 +27,26 @@ export async function withResources(use: (resources: Resources) => Promise<void>
         return app;
       },
       async close(app) {
-        await app.close();
-        apps.delete(app);
+        try {
+          await app.close();
+        } finally {
+          apps.delete(app);
+        }
       },
     });
-  } finally {
-    try {
-      const results = await Promise.allSettled([...apps].map((app) => app.close()));
-      const failed = results.find((r) => r.status === "rejected");
-      if (failed?.status === "rejected") throw failed.reason;
-    } finally {
-      for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-    }
+  } catch (error) {
+    failure = { error };
   }
+  let closeFailure: { error: unknown } | undefined;
+  try {
+    const results = await Promise.allSettled([...apps].map((app) => app.close()));
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed?.status === "rejected") closeFailure = { error: failed.reason };
+  } finally {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+  if (failure) throw failure.error;
+  if (closeFailure) throw closeFailure.error;
 }
 
 export const it = base.extend<{ resources: Resources }>({

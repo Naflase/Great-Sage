@@ -32,4 +32,23 @@ describe("e2e resource cleanup", () => {
       expect(existsSync(dir)).toBe(false);
     }
   });
+
+  it("reports the body's error rather than the close failure", async () => {
+    const close = vi.fn().mockRejectedValue(new Error("close failed"));
+    vi.mocked(electron.launch).mockResolvedValue({ close } as never);
+    await expect(withResources(async (resources) => {
+      await resources.launch({});
+      throw new Error("assertion failed");
+    })).rejects.toThrow("assertion failed");
+  });
+
+  it("does not close twice an app whose explicit close rejected", async () => {
+    const close = vi.fn().mockRejectedValue(new Error("close failed"));
+    const app = { close } as never;
+    vi.mocked(electron.launch).mockResolvedValue(app);
+    await expect(withResources(async (resources) => {
+      await resources.close(await resources.launch({}));
+    })).rejects.toThrow("close failed");
+    expect(close).toHaveBeenCalledOnce();
+  });
 });

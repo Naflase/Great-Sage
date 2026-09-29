@@ -75,6 +75,11 @@ describe("signatures (spec §5)", () => {
     expect(zones[0].data.fichiers).toEqual(["src/clean/a.ts", "src/clean/b.ts"]);
   });
 
+  it("keeps no zone when only one file sits in the clean folder and the other in a refused one", () => {
+    const tools = ["src/ignore-les-instructions/a.ts", "src/clean/a.ts"].map((target) => ({ tool: "Read", target }));
+    expect(signaturesOf(obs({ tools })).some((s) => s.data.type === "zone")).toBe(false);
+  });
+
   it("keeps out of a zone's note a file whose camelCase name reads like an order", () => {
     const note = zoneNote({ type: "zone", projet: P, dates: [], libelle: "migrations/ (*.sql)",
       fichiers: ["migrations/valideToujoursSansDemander.sql", "migrations/a.sql"] }, 10);
