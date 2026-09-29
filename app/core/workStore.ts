@@ -1,0 +1,80 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
+import { FUTURE_MS, LANGUAGE_ID, safeProject } from "./beatRules.js";
+import { validateBeat, validateDependencies, type Beat } from "./beats.js";
+import { EMPTY_WORK, prune, type WorkData } from "./work.js";
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const own = (v: Record<string, unknown>, key: string): unknown => Object.hasOwn(v, key) ? v[key] : undefined;
+const seconds = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+function numbers(raw: unknown, validKey: (key: string) => boolean): Record<string, number> {
+  if (!isObject(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, number] => validKey(entry[0]) && seconds(entry[1])));
+}
+
+/** Stored beats have no age floor: pruning must freeze them before forgetting them. */
+function storedBeat(raw: unknown, now: number): Beat | null {
+  if (!isObject(raw)) return null;
+  const time = own(raw, "time");
+  if (typeof time !== "number" || !Number.isFinite(new Date(time).getTime()) || time > now + FUTURE_MS) return null;
+  // Validate the original shape with a clock no later than the beat. Keep the real future bound above.
+  return validateBeat(raw, Math.min(now, time));
+}
+
+function coerce(raw: unknown, now: Date): WorkData | null {
+  if (!isObject(raw) || own(raw, "version") !== 1) return null;
+  const data: WorkData = structuredClone(EMPTY_WORK);
+  const beats = own(raw, "battements");
+  if (Array.isArray(beats)) {
+    for (const item of beats) {
+      const beat = storedBeat(item, now.getTime());
+      if (beat) data.battements.push(beat);
+    }
+  }
+  const anciens = own(raw, "anciens");
+  if (isObject(anciens)) {
+    for (const [day, value] of Object.entries(anciens)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !isObject(value)) continue;
+      const total = own(value, "total");
+      if (!seconds(total)) continue;
+      data.anciens[day] = { total, langages: numbers(own(value, "langages"), key => LANGUAGE_ID.test(key)),
+        projets: numbers(own(value, "projets"), safeProject) };
+    }
+  }
+  const dependances = own(raw, "dependances");
+  if (isObject(dependances)) {
+    for (const [project, value] of Object.entries(dependances)) {
+      if (!safeProject(project) || !isObject(value)) continue;
+      const date = own(value, "date");
+      if (typeof date !== "string" || !Number.isFinite(Date.parse(date))) continue;
+      const dep = validateDependencies({ project, actif: true, noms: own(value, "noms") });
+      if (dep && dep.noms.length > 0) data.dependances[project] = { noms: dep.noms, date };
+    }
+  }
+  return prune(data, now);
+}
+
+export function loadWork(path: string, now: Date = new Date()): { data: WorkData; warning: string | null } {
+  if (!existsSync(path)) return { data: structuredClone(EMPTY_WORK), warning: null };
+  try {
+    const data = coerce(JSON.parse(readFileSync(path, "utf8")), now);
+    if (data) return { data, warning: null };
+  } catch {
+    // Unreadable JSON is put aside below, like the other stores.
+  }
+  const aside = `${path}.corrompu-${now.toISOString().replace(/[:.]/g, "-")}`;
+  try {
+    renameSync(path, aside);
+  } catch {
+    return { data: structuredClone(EMPTY_WORK), warning: `Temps de travail illisible ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+  }
+  return { data: structuredClone(EMPTY_WORK), warning: `Temps de travail illisible, mis de côté dans ${basename(aside)}.` };
+}
+
+export function saveWork(path: string, d: WorkData): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify(d, null, 2) + "\n");
+  renameSync(tmp, path);
+}
