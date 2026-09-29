@@ -530,8 +530,11 @@ button { pointer-events: auto; }
 #herald:not([data-kind=""]) .dm { animation: h-dm var(--d) ease-out both; }
 #herald:not([data-kind=""]) .t { animation: h-t var(--d) ease-out both; }
 /* pale ranks (silver, pearl) and the long announcement: the rays rise slowly (≥ 1 s) and stay soft (0.7) — never a fast bright burst */
+#herald[data-rank="resistance"]:not([data-kind=""]) .raysA { animation: h-gold var(--d) ease-in-out both; }
 #herald[data-rank="resistance"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
+#herald[data-rank="origine"]:not([data-kind=""]) .raysA { animation: h-gold var(--d) ease-in-out both; }
 #herald[data-rank="origine"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
+#herald[data-long="on"]:not([data-kind=""]) .raysA { animation: h-gold var(--d) ease-in-out both; }
 #herald[data-long="on"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
 /* growth and suggestions reveal their own content after the herald */
 #herald[data-kind="croissance"], #herald[data-kind="suggestion"] { animation: h-out .5s ease-in 3.2s forwards; }

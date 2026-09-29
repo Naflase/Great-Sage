@@ -145,15 +145,19 @@ describe("appearances", () => {
       const from = Math.max(...s.filter(([p, o]) => o === 0 && p < top).map(([p]) => p));
       return { ms: ((top - from) / 100) * ms, peak };
     };
-    const raysOf = (sel: string) => new RegExp(`${sel}:not\\(\\[data-kind=""\\]\\) \\.raysB \\{ animation: ([\\w-]+) `).exec(css)?.[1];
+    const raysOf = (sel: string, layer: string) => new RegExp(`${sel}:not\\(\\[data-kind=""\\]\\) \\.${layer} \\{ animation: ([\\w-]+) `).exec(css)?.[1];
     expect(rise("h-burst", heraldMs("courante")).ms).toBeLessThan(1000); // the coloured ranks keep the validated combo 2 burst
-    for (const [sel, ms] of [['#herald\\[data-rank="resistance"\\]', heraldMs("resistance")], ['#herald\\[data-rank="origine"\\]', heraldMs("origine")],
-      ['#herald\\[data-long="on"\\]', heraldMs("ultime")]] as const) {
-      const name = raysOf(sel);
-      expect(name, sel).toBeDefined();
-      const r = rise(name!, ms);
-      expect(r.ms, sel).toBeGreaterThanOrEqual(1000);
-      expect(r.peak, sel).toBeLessThanOrEqual(0.7);
+    for (const sel of ['#herald\\[data-rank="resistance"\\]', '#herald\\[data-rank="origine"\\]', '#herald\\[data-long="on"\\]']) {
+      for (const layer of ["raysA", "raysB"]) {
+        const label = `${sel} .${layer}`;
+        const name = raysOf(sel, layer);
+        expect(name, label).toBeDefined();
+        for (const ms of [4200, 6400]) {
+          const r = rise(name!, ms);
+          expect(r.ms, `${label} at ${ms} ms`).toBeGreaterThanOrEqual(1000);
+          expect(r.peak, label).toBeLessThanOrEqual(0.7);
+        }
+      }
     }
     expect(css).not.toMatch(/background:\s*(#fff\b|#ffffff|white)/i);
   });
