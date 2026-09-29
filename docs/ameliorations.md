@@ -51,14 +51,14 @@ chaque ligne cochée `- [x]` est faite.
 - [x] évolution : une phrase qui arrive en retard peut empêcher la fin de l'annonce finale (vérifier lastSayId dans say())
 - [x] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
 - [x] croissance : afficher « Évolution disponible » (GrowthView.available) et pouvoir la demander avant 24 h
-- [ ] évolution : EVOLUTION_LINE n'est plus utilisée mais reste préparée au démarrage
+- [x] évolution : EVOLUTION_LINE n'est plus utilisée mais reste préparée au démarrage
 - [ ] évolution : la scène canvas joue encore son ancien effet d'évolution sous #evo
 - [ ] évolution : le jeton evolutionRun repart de 0 (utiliser un compteur + un drapeau)
 - [x] apparitions : titre de suggestion long qui déborde de l'annonce ; la question du Sage affiche « Notice : » au lieu de « Question : »
 - [ ] apparitions : règle #wake en double ; fine ligne du volet sur Failed
 - [ ] apparences : l'écran ne reçoit que le réglage de l'app (le réglage macOS « Réduire les animations » n'est lu qu'au démarrage et pas envoyé à l'écran ; le CSS le couvre en grande partie)
 - [ ] annonces : un titre long passe à la ligne vers la moitié de l'écran au lieu de 70 % (ajouter width: max-content)
-- [ ] évolution : « J'ai déjà évolué » n'est pas une phrase préparée (petit délai)
-- [ ] évolution : reconnaître aussi « tu peux évoluer », « demande l'évolution », « évolue maintenant »
-- [ ] tests : vérifier que la conversation n'est pas gardée après une amélioration ; « évolue » avec la proposition déjà à l'écran ; TZ du test de changement d'heure dans la config
+- [x] évolution : « J'ai déjà évolué » n'est pas une phrase préparée (petit délai)
+- [x] évolution : reconnaître aussi « tu peux évoluer », « demande l'évolution », « évolue maintenant »
+- [x] tests : vérifier que la conversation n'est pas gardée après une amélioration ; « évolue » avec la proposition déjà à l'écran ; TZ du test de changement d'heure dans la config
 - [ ] amélioration : une tâche d'amélioration compte encore dans la statistique « coupures » (délai de silence)

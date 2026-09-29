@@ -192,6 +192,9 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
     || input.type === "suggest" || input.type === "siteFound" || input.type === "evolutionAsk")) return same;
   // a command on the evolution offer wins; the offer comes back at the next rest, not postponed
   const offered = s.phase === "confirmation" && s.confirms[0]?.kind === "evolution";
+  const noticing = s.phase === "annonce" && s.celebration?.kind === "evolution" && s.celebration.step === "notice";
+  if ((offered || noticing) && input.type === "heard" && input.heard.wake && !input.heard.stop
+    && matchGrowthCommand(input.heard.command ?? "")?.kind === "evolution") return same;
   if (offered && (input.type === "hotkey" || (input.type === "heard" && input.heard.wake && !input.heard.stop))) {
     const r = reduce(rest(s), input, ctx);
     return { state: r.state, effects: [{ type: "withdrawEvolution" }, ...r.effects] };

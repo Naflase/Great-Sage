@@ -1474,8 +1474,7 @@ describe("priorité moyenne", () => {
     expect(entries.filter((e) => e.type === "tache")).toEqual([]);
   });
 
-  // bug: a repeated évolue replays the notice and question while the proposal is already pending.
-  it.skip("« évolue » leaves the proposal already on screen pending until an explicit yes", async () => {
+  it("« évolue » leaves the proposal already on screen pending until an explicit yes", async () => {
     let data = { ...EMPTY_GROWTH, points: 10 };
     const growth: GrowthPort = { objectif: 5, warning: null, load: () => data, save: (d) => { data = d; },
       findApp: () => null, lookupSite: async () => null };

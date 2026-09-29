@@ -8,7 +8,7 @@ import { type Gain, type GrowthData, addShortcut, count, evolutionOffered, evolv
   settleNow } from "./growth.js";
 import { EVOLUTION_POSTPONED, EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS } from "./evolutionSteps.js";
 import {
-  ALREADY_KNOWN, EVOLUTION_LINE, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
+  ALREADY_KNOWN, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   acquisitionLine,
   FORGOT_LAST, IMPROVE_DONE, IMPROVE_FAILED, IMPROVE_READY, IMPROVE_STARTED, MEMORY_SAVE_FAILED, SUGGESTION_APPLIED,

@@ -54,7 +54,7 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
   if (/^(?:ou en est|montre|montre moi|quelle est) ta croissance$/.test(n)) return { kind: "croissance" };
   if (/^(?:ameliore(?: toi)?(?: s il te plait)?|ameliore la prochaine(?: ligne)?)$/.test(n)) return { kind: "ameliore" };
   if (/^(?:menu|ouvre le menu|montre(?: moi)? le menu|affiche le menu)$/.test(n)) return { kind: "menu" };
-  if (/^(?:evolue(?: toi)?|je veux (?:que tu )?evolue[rs]?|fais moi evoluer|fais toi evoluer|lance l evolution)$/.test(n)) return { kind: "evolution" };
+  if (/^(?:evolue(?: toi| maintenant)?|tu peux evoluer|demande l evolution|je veux (?:que tu )?evolue[rs]?|fais moi evoluer|fais toi evoluer|lance l evolution)$/.test(n)) return { kind: "evolution" };
   if (/^(?:quelle heure est il|quelle heure il est|il est quelle heure|tu as l heure|t as l heure)$/.test(n)) return { kind: "heure" };
   if (/^(?:recharge|redemarre)(?: toi)?$/.test(n)) return { kind: "recharge" };
   if (/^(?:nouvelle conversation|nouveau sujet|(?:on )?change(?:ons)? de sujet)$/.test(n)) return { kind: "nouvelle" };

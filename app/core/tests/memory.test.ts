@@ -89,6 +89,14 @@ describe("growth lines", () => {
 });
 
 describe("asking for the evolution", () => {
+  it.each(["tu peux évoluer", "demande l'évolution", "évolue maintenant"])("recognises %s as an evolution request", (command) => {
+    expect(matchGrowthCommand(command)).toEqual({ kind: "evolution" });
+  });
+
+  it("leaves ordinary questions about evolution to Claude", () => {
+    expect(matchGrowthCommand("peux-tu expliquer l'évolution du code")).toBeNull();
+  });
+
   it("« évolue » and its variants ask for it", () => {
     for (const c of ["évolue", "Évolue-toi", "je veux évoluer", "fais-moi évoluer", "lance l'évolution"]) {
       expect(matchGrowthCommand(c), c).toEqual({ kind: "evolution" });

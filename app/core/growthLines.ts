@@ -24,7 +24,6 @@ export const siteNotFoundLine = (name: string): Line => ({ jp: "告。サイト�
 export const siteAddedLine = (name: string): Line => ({ jp: `了。${name}を追加しました。`, fr: `Compris. Le site ${name} est ajouté à tes raccourcis.` });
 export const SITE_NOT_ADDED: Line = { jp: "了。追加しませんでした。", fr: "Compris, je n'ajoute rien." };
 export const siteReason = (name: string) => `ajouter le site ${name} à tes raccourcis`;
-export const EVOLUTION_LINE: Line = { jp: "告。進化が完了しました。智慧之王、ラファエルです。", fr: "Évolution terminée : le Grand Sage devient Raphael." };
 export const corruptLine = (warning: string): Line => ({ jp: "告。成長データを初期化しました。", fr: warning });
 export const SAVE_FAILED: Line = { jp: "告。成長データを保存できませんでした。", fr: "Impossible d'enregistrer la progression (data/croissance.json)." };
 export const alreadyShortcutLine = (name: string): Line => ({ jp: "告。既に登録されています。", fr: `${name} est déjà dans tes raccourcis.` });
