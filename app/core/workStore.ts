@@ -13,11 +13,11 @@ function numbers(raw: unknown, validKey: (key: string) => boolean): Record<strin
   return Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, number] => validKey(entry[0]) && seconds(entry[1])));
 }
 
-/** Stored beats have no age floor: pruning must freeze them before forgetting them. */
+/** Stored beats since 2000 bypass the retention age floor so pruning can freeze them. */
 function storedBeat(raw: unknown, now: number): Beat | null {
   if (!isObject(raw)) return null;
   const time = own(raw, "time");
-  if (typeof time !== "number" || !Number.isFinite(new Date(time).getTime()) || time > now + FUTURE_MS) return null;
+  if (typeof time !== "number" || time < Date.UTC(2000, 0, 1) || !Number.isFinite(new Date(time).getTime()) || time > now + FUTURE_MS) return null;
   // Validate the original shape with a clock no later than the beat. Keep the real future bound above.
   return validateBeat(raw, Math.min(now, time));
 }

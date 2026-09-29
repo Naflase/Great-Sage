@@ -57,9 +57,44 @@ describe("work", () => {
     const result = prune(data(beats), now);
     expect(MAX_BEATS).toBe(30_000);
     expect(result.battements).toEqual(beats.slice(5));
-    expect(result.anciens).toEqual(Object.fromEntries(Object.entries(creditTotals(beats.slice(0, 5))).map(([k, v]) => [k, keep(v)])));
-    expect(sumTotals(Object.values(result.anciens)).total).toBe(80);
+    expect(result.anciens).toEqual(Object.fromEntries(Object.entries(creditTotals(beats.slice(0, 6))).map(([k, v]) => [k, keep(v)])));
+    expect(sumTotals(Object.values(result.anciens)).total).toBe(100);
     expect(prune(result, now)).toEqual(result);
+  });
+  it("100 single adds at the cap keep all their time in anciens", () => {
+    const beat = (i: number) => b(0, { time: T0 - (30_100 - i) * 10_000, file: `src/f${i}.ts` });
+    let current = data(Array.from({ length: 30_000 }, (_, i) => beat(i)));
+    for (let i = 30_000; i < 30_100; i++) {
+      const result = addBeats(current, [beat(i)], now);
+      expect(result.kept).toBe(1);
+      current = result.data;
+    }
+    expect(current.battements).toHaveLength(30_000);
+    expect(sumTotals(Object.values(current.anciens))).toEqual({
+      total: 1000, langages: { typescript: 1000 }, projets: { "/p": 1000 },
+    });
+    expect(sumTotals([...Object.values(current.anciens), ...Object.values(creditTotals(current.battements))]).total).toBe(300_990);
+  });
+  it("keeps a gap crossing the retention cutoff with its earlier beat", () => {
+    const cutoff = new Date(now.getTime() - 14 * 86_400_000);
+    cutoff.setHours(0, 0, 0, 0);
+    const old = b(0, { time: cutoff.getTime() - 60_000 });
+    const kept = b(0, { time: cutoff.getTime(), language: "python", project: "/q" });
+    const result = prune(data([old, kept, b(0, { time: cutoff.getTime() + 60_000 })]), now);
+    expect(result.battements).toHaveLength(2);
+    expect(result.anciens).toEqual({
+      [dayKey(new Date(old.time))]: { total: 60, langages: { typescript: 60 }, projets: { "/p": 60 } },
+    });
+    expect(prune(result, now)).toEqual(result);
+  });
+  it("an unpadded ancient year cannot block timestamp retention", () => {
+    const ancient = b(0, { time: Date.UTC(500, 0, 1) });
+    const old = [b(-28 * 1440), b(-28 * 1440 + 5)];
+    const result = prune(data([ancient, ...old, b(0)]), now);
+    expect(result.battements).toEqual([b(0)]);
+    expect(result.anciens).toEqual({
+      [dayKey(new Date(old[0].time))]: { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 } },
+    });
   });
   it("sets and removes dependencies without changing input", () => {
     const result = setDependencies(EMPTY_WORK, { project: "/p", actif: true, noms: ["react"] }, now);

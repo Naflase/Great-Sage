@@ -33,7 +33,7 @@ function addTo(rec: Record<string, number>, key: string, s: number): void {
 const emptyTotals = (): KeptTotals => ({ total: 0, langages: {}, projets: {} });
 
 /** Credit each short gap to its earlier beat, including its local day and slot.
- * Freezing separate batches loses the boundary gap: at most 15 min per freeze.
+ * When freezing a prefix, include the first kept beat to close the last discarded gap.
  */
 export function creditTotals(beats: Beat[]): Record<string, DayTotals> {
   const sorted = [...beats].sort((a, b) => a.time - b.time);

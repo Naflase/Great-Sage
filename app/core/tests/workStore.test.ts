@@ -63,6 +63,19 @@ describe("work store", () => {
     writeFileSync(p, JSON.stringify({ ...EMPTY_WORK, battements: [b({ time }), b({ time: time + 300_000 }), b()] }));
     expect(loadWork(p, now)).toEqual({ data: { ...EMPTY_WORK, battements: [b()], anciens: { [dayKey(new Date(time))]: totals } }, warning: null });
   });
+  it("drops a year-500 beat at load and freezes two beats from 28 days ago", () => {
+    const p = path();
+    const time = T0 - 28 * 86_400_000;
+    const ancient = Date.UTC(500, 0, 1);
+    writeFileSync(p, JSON.stringify({ ...EMPTY_WORK, battements: [
+      b({ time: ancient }), b({ time: ancient + 300_000 }),
+      b({ time }), b({ time: time + 300_000 }), b(),
+    ] }));
+    expect(loadWork(p, now)).toEqual({
+      data: { ...EMPTY_WORK, battements: [b()], anciens: { [dayKey(new Date(time))]: totals } },
+      warning: null,
+    });
+  });
   it.each([null, [], "bad", 123])("ignores malformed collections: %j", (value) => {
     const p = path(); writeFileSync(p, JSON.stringify({ version: 1, battements: value, anciens: value, dependances: value }));
     expect(loadWork(p, now)).toEqual({ data: EMPTY_WORK, warning: null });
@@ -78,6 +91,6 @@ describe("work store", () => {
     const result = loadWork(p, now);
     expect(result.warning).toBeNull();
     expect(result.data.battements).toEqual(beats.slice(-30_000));
-    expect(Object.values(result.data.anciens).reduce((s, d) => s + d.total, 0)).toBe(99_999);
+    expect(Object.values(result.data.anciens).reduce((s, d) => s + d.total, 0)).toBe(100_000);
   });
 });

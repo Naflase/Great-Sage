@@ -1,6 +1,5 @@
 import type { Beat, Dependencies } from "./beats.js";
 import { RETENTION_DAYS, THROTTLE_MS, WRITE_THROTTLE_MS } from "./beatRules.js";
-import { dayKey } from "./journal.js";
 import { creditTotals, keep, sumTotals, type KeptTotals } from "./workTime.js";
 
 export interface WorkData {
@@ -13,15 +12,16 @@ export interface WorkData {
 export const EMPTY_WORK: WorkData = { version: 1, battements: [], anciens: {}, dependances: {} };
 export const MAX_BEATS = 30_000;
 
-/** Freeze only the discarded batch; its boundary gap is deliberately not credited twice. */
+/** Freeze discarded beats, using the first kept beat to close the last discarded gap. */
 export function prune(d: WorkData, now: Date): WorkData {
-  const cutoff = dayKey(new Date(now.getTime() - RETENTION_DAYS * 86_400_000));
+  const cutoff = new Date(now.getTime() - RETENTION_DAYS * 86_400_000);
+  cutoff.setHours(0, 0, 0, 0);
   const sorted = [...d.battements].sort((a, b) => a.time - b.time);
   let count = 0;
-  while (count < sorted.length && dayKey(new Date(sorted[count].time)) < cutoff) count++;
+  while (count < sorted.length && sorted[count].time < cutoff.getTime()) count++;
   count = Math.max(count, sorted.length - MAX_BEATS);
   const anciens = { ...d.anciens };
-  for (const [day, totals] of Object.entries(creditTotals(sorted.slice(0, count)))) {
+  for (const [day, totals] of Object.entries(creditTotals(count > 0 ? sorted.slice(0, count + 1) : []))) {
     const frozen = keep(totals);
     anciens[day] = Object.hasOwn(anciens, day) ? sumTotals([anciens[day], frozen]) : frozen;
   }
