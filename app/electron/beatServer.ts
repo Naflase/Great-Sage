@@ -51,6 +51,8 @@ export interface BeatServerOptions {
   onBeats(beats: Beat[]): void;
   onDependencies(d: Dependencies): void;
   maxPerMinute?: number;
+  /** A connection with no traffic for this long is destroyed (default 10 000 ms). */
+  idleMs?: number;
 }
 
 export interface BeatServer { port: number; address(): string; close(): Promise<void> }
@@ -82,37 +84,32 @@ function sameSecret(given: string | undefined, expected: Buffer): boolean {
   return timingSafeEqual(a, expected);
 }
 
-/** Reads at most `limit` bytes; past it the request is answered 413 and destroyed. null when refused. */
-function readBody(req: IncomingMessage, res: ServerResponse, limit: number): Promise<Buffer | null> {
+/** Reads at most `limit` bytes; past it the request is answered 413 and destroyed. Always settles. */
+function readBody(req: IncomingMessage, res: ServerResponse, limit: number): Promise<Buffer | "too-big" | "broken"> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let done = false;
+    const settle = (v: Buffer | "too-big" | "broken") => {
+      if (done) return;
+      done = true;
+      resolve(v);
+    };
     req.on("data", (chunk: Buffer) => {
       if (done) return;
       size += chunk.length;
       if (size > limit) {
-        done = true;
         req.pause();
         res.writeHead(413, { "Content-Length": "0", Connection: "close" });
         res.end(() => req.destroy());
-        resolve(null);
+        settle("too-big");
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => {
-      if (!done) {
-        done = true;
-        resolve(Buffer.concat(chunks));
-      }
-    });
-    req.on("error", () => {
-      if (!done) {
-        done = true;
-        resolve(null);
-      }
-    });
+    req.on("end", () => settle(Buffer.concat(chunks)));
+    req.once("error", () => settle("broken"));
+    req.once("close", () => settle("broken"));
   });
 }
 
@@ -124,15 +121,20 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
   const jeton = readOrCreateToken(o.tokenFile);
   const expected = Buffer.from(`Bearer ${jeton}`, "utf8");
   const maxPerMinute = o.maxPerMinute ?? 1200;
+  const idleMs = o.idleMs ?? 10_000;
+  // Pruned on every call and only pushed below maxPerMinute, so it holds at most maxPerMinute entries.
   const accepted: { at: number; n: number }[] = [];
+  let used = 0;
   let port = 0;
 
-  const withinRate = (n: number): boolean => {
+  /** A request costs its beats, and at least 1: a batch of refused beats is not free. */
+  const withinRate = (beats: number): boolean => {
+    const n = Math.max(1, beats);
     const now = o.now();
-    while (accepted.length && accepted[0]!.at <= now - WINDOW_MS) accepted.shift();
-    const used = accepted.reduce((s, a) => s + a.n, 0);
+    while (accepted.length && accepted[0]!.at <= now - WINDOW_MS) used -= accepted.shift()!.n;
     if (used + n > maxPerMinute) return false;
     accepted.push({ at: now, n });
+    used += n;
     return true;
   };
 
@@ -153,7 +155,8 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
       return;
     }
     const body = await readBody(req, res, limit);
-    if (body === null) return refuse(res, 413);
+    if (body === "too-big") return refuse(res, 413);
+    if (body === "broken") return refuse(res, 400);
 
     let parsed: unknown;
     try {
@@ -187,12 +190,18 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
     return answer(res, 1, 0);
   }
 
-  const server = createServer((req, res) => {
+  // connectionsCheckingInterval: slow header drippers are cut about headersTimeout after they start.
+  const server = createServer({ connectionsCheckingInterval: 1_000 }, (req, res) => {
     handle(req, res).catch(() => refuse(res, 500));
   });
   server.headersTimeout = 5_000;
   server.requestTimeout = 5_000;
   server.maxHeadersCount = 30;
+  // A local process without the token must not be able to hold sockets open and exhaust descriptors.
+  server.maxConnections = 32;
+  server.on("connection", (socket) => {
+    socket.setTimeout(idleMs, () => socket.destroy());
+  });
   server.on("clientError", (_err, socket) => {
     if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     else socket.destroy();
@@ -216,8 +225,15 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
   return {
     port,
     address: () => (server.address() as AddressInfo).address,
+    // Port 0 tells the extension the Sage is off: while it is down another process could bind the old
+    // port and receive the token. Known limit: the client does not authenticate the server (deferred).
     close: () =>
       new Promise<void>((resolve) => {
+        try {
+          writeTokenFile(o.tokenFile, { version: 1, port: 0, jeton });
+        } catch {
+          // the server still closes
+        }
         server.close(() => resolve());
         server.closeAllConnections();
       }),

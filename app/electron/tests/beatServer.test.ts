@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { connect } from "node:net";
 import { chmodSync, lchmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -245,5 +246,34 @@ describe("requests", () => {
     const second = await raw(server.port, "POST", "/battement", good, beatsBody(valid));
     expect(second.status).toBe(200);
     expect(onBeats).toHaveBeenCalledTimes(2);
+  });
+
+  it("all-refused requests still count against the rate limit", async () => {
+    const { server, good } = await start({ maxPerMinute: 3 });
+    const bad = beatsBody({ ...valid, content: "x" });
+    for (let i = 0; i < 3; i++) expect((await raw(server.port, "POST", "/battement", good, bad)).status).toBe(200);
+    expect((await raw(server.port, "POST", "/battement", good, bad)).status).toBe(429);
+  });
+});
+
+describe("connections", () => {
+  it("an idle connection that sends nothing is closed", async () => {
+    const { server } = await start({ idleMs: 200 });
+    const began = Date.now();
+    const closedAfter = await new Promise<number>((resolve, reject) => {
+      const s = connect(server.port, "127.0.0.1");
+      s.on("error", () => undefined);
+      s.on("close", () => resolve(Date.now() - began));
+      setTimeout(() => reject(new Error("still open")), 3_000).unref();
+    });
+    expect(closedAfter).toBeLessThan(2_000);
+  });
+
+  it("close() leaves port 0 in the token file and keeps the token", async () => {
+    const { file, saved } = await start();
+    await open.pop()!.close();
+    const after = JSON.parse(readFileSync(file, "utf8")) as typeof saved;
+    expect(after).toEqual({ version: 1, port: 0, jeton: saved.jeton });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });
