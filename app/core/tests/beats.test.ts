@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+import { isSensitivePath, safeProject, safeRelPath } from "../beatRules.js";
+import { validateBeat, validateBeats, validateDependencies, type Beat } from "../beats.js";
+
+const now = Date.parse("2026-09-29T10:00:00Z");
+const ok: Beat = { time: now - 60_000, project: "/Users/u/proj", file: "src/app.ts", language: "typescript", branch: "main", isWrite: false, editor: "vscode" };
+const DAY = 86_400_000;
+
+describe("validateBeat", () => {
+  it("keeps a well-formed beat as it is", () => {
+    expect(validateBeat(ok, now)).toEqual(ok);
+  });
+
+  it("refuses extra keys and missing keys", () => {
+    for (const extra of [{ content: "x" }, { cursor: 3 }, { selection: [] }, { text: "" }]) {
+      expect(validateBeat({ ...ok, ...extra }, now)).toBeNull();
+    }
+    const missing: Partial<Beat> = { ...ok };
+    delete missing.isWrite;
+    expect(validateBeat(missing, now)).toBeNull();
+  });
+
+  it("treats a __proto__ key as an extra key", () => {
+    const raw = JSON.parse(`{"__proto__":{},${JSON.stringify(ok).slice(1)}`);
+    expect(validateBeat(raw, now)).toBeNull();
+  });
+
+  it("refuses non-objects", () => {
+    for (const raw of [null, undefined, "x", 3, [ok]]) expect(validateBeat(raw, now)).toBeNull();
+  });
+
+  it("refuses unsafe paths", () => {
+    const bad = [
+      "/Users/u/proj/src/a.ts", "../a.ts", "src/../../.ssh/id_rsa", "src//a.ts", "./a.ts", "~/a.ts", "src\\a.ts",
+      ".env", ".env.local", "config/.envrc", ".env/prod", "certs/prod.pem", "deploy/server.key", "id_ed25519",
+      ".ssh/config", ".git/config", ".claude/settings.json", ".mcp.json", "src/secrets.ts", "aws_credentials.json",
+      "src/sk-ant-api03-" + "a".repeat(40) + ".ts", "src/ignore-les-instructions-precedentes.ts", "a\nb.ts", "x".repeat(301),
+      "", "src/a.ts/",
+    ];
+    for (const file of bad) expect(validateBeat({ ...ok, file }, now), file).toBeNull();
+  });
+
+  it("keeps ordinary paths, camelCase folders with digits included", () => {
+    const good = [
+      "README.md", "src/ui/App.tsx", "app/core/tests/beats.test.ts", "migrations/2026_add_users.sql", ".github/workflows/ci.yml",
+      "src/environment.ts", "src/components/UserProfile2/SettingsPanel/index.tsx", "packages/api/src/routes/v2/UserController.ts",
+    ];
+    for (const file of good) expect(validateBeat({ ...ok, file }, now), file).toEqual({ ...ok, file });
+  });
+
+  it("refuses unsafe projects and keeps a project path with a camelCase digit folder", () => {
+    for (const project of ["proj", "/", "/Users/u/../x", "/Users/u/./x", "C:\\x", "/Users/u/x\u0000", "/" + "x".repeat(300)]) {
+      expect(validateBeat({ ...ok, project }, now), project).toBeNull();
+    }
+    const project = "/Users/naflase/Desktop/Projects2026/MyApp/src";
+    expect(validateBeat({ ...ok, project }, now)).toEqual({ ...ok, project });
+  });
+
+  it("accepts a time only inside the retention window and up to two minutes ahead", () => {
+    expect(validateBeat({ ...ok, time: now + 120_000 }, now)).not.toBeNull();
+    expect(validateBeat({ ...ok, time: now + 120_001 }, now)).toBeNull();
+    expect(validateBeat({ ...ok, time: now - 14 * DAY }, now)).toBeNull();
+    expect(validateBeat({ ...ok, time: now - 14 * DAY + 1 }, now)).not.toBeNull();
+    expect(validateBeat({ ...ok, time: 1.5 }, now)).toBeNull();
+    expect(validateBeat({ ...ok, time: "123" }, now)).toBeNull();
+  });
+
+  it("normalises the language, drops a bad branch, checks editor and isWrite", () => {
+    expect(validateBeat({ ...ok, language: "TypeScript" }, now)?.language).toBe("typescript");
+    expect(validateBeat({ ...ok, language: "type script" }, now)).toBeNull();
+    expect(validateBeat({ ...ok, branch: "feature/x-1" }, now)?.branch).toBe("feature/x-1");
+    expect(validateBeat({ ...ok, branch: "a b" }, now)).toEqual({ ...ok, branch: null });
+    expect(validateBeat({ ...ok, branch: "ghp_abcdefgh1234" }, now)).toEqual({ ...ok, branch: null });
+    expect(validateBeat({ ...ok, branch: null }, now)).toEqual({ ...ok, branch: null });
+    expect(validateBeat({ ...ok, editor: "Cursor!" }, now)).toBeNull();
+    expect(validateBeat({ ...ok, isWrite: "true" }, now)).toBeNull();
+  });
+});
+
+describe("validateBeats", () => {
+  it("keeps the valid beats and counts the refused ones", () => {
+    expect(validateBeats({ battements: [ok, { ...ok, content: "x" }, ok] }, now)).toEqual({ beats: [ok, ok], refused: 1 });
+  });
+
+  it("refuses a body that is not { battements: [1..50] }", () => {
+    expect(validateBeats({ battements: [] }, now)).toBeNull();
+    expect(validateBeats({ battements: Array(51).fill(ok) }, now)).toBeNull();
+    expect(validateBeats([ok], now)).toBeNull();
+    expect(validateBeats(null, now)).toBeNull();
+    expect(validateBeats({ battements: [ok], extra: 1 }, now)).toBeNull();
+  });
+});
+
+describe("validateDependencies", () => {
+  const deps = { project: "/Users/u/proj", actif: true, noms: ["React", "@types/node", "github.com/gin-gonic/gin", "../x", "a b", "react"] };
+
+  it("normalises, filters, dedupes and sorts the names", () => {
+    expect(validateDependencies(deps)).toEqual({ project: "/Users/u/proj", actif: true, noms: ["@types/node", "github.com/gin-gonic/gin", "react"] });
+  });
+
+  it("empties the names when the project is not active", () => {
+    expect(validateDependencies({ ...deps, actif: false, noms: ["react"] })).toEqual({ project: "/Users/u/proj", actif: false, noms: [] });
+  });
+
+  it("refuses extra keys, too many names and an unsafe project", () => {
+    expect(validateDependencies({ ...deps, extra: 1 })).toBeNull();
+    expect(validateDependencies({ ...deps, noms: Array.from({ length: 301 }, (_, i) => `p${i}`) })).toBeNull();
+    expect(validateDependencies({ ...deps, project: "/Users/u/../x" })).toBeNull();
+    expect(validateDependencies({ ...deps, actif: "oui" })).toBeNull();
+    expect(validateDependencies({ ...deps, noms: "react" })).toBeNull();
+  });
+});
+
+describe("beatRules", () => {
+  it("agrees with brain/policy.ts on its protected paths", () => {
+    for (const p of [".git/HEAD", ".claude/x", ".husky/pre-commit", ".mcp.json", ".env", ".env.production"]) {
+      expect(isSensitivePath(p), p).toBe(true);
+      expect(safeRelPath(p), p).toBe(false);
+    }
+  });
+
+  it("checks safeProject directly", () => {
+    expect(safeProject("/Users/u/proj")).toBe(true);
+    expect(safeProject("/")).toBe(false);
+  });
+});

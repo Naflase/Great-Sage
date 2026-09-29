@@ -92,6 +92,7 @@ export function isInside(projectDir: string, target: string): boolean {
 }
 
 // Files that change how git, Claude Code, MCP or the environment behave later.
+// core/beatRules.ts SENSITIVE_PATH repeats these paths for heartbeats (no « \ » there): change both together.
 const SENSITIVE = /(^|[\\/])(\.git|\.claude|\.husky)([\\/]|$)|(^|[\\/])\.mcp\.json$|(^|[\\/])\.env(\.[^\\/]*)?$/;
 
 function readTargets(tool: string, input: Record<string, unknown>): string[] {
