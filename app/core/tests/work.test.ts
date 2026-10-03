@@ -21,6 +21,16 @@ describe("work", () => {
     expect(addBeats(data([b(0)]), [b(2)], now).kept).toBe(1);
     expect(addBeats(data([b(0)]), [b(10 / 60, { isWrite: true })], now).kept).toBe(1);
   });
+  it("a write is throttled only against earlier writes", () => {
+    // An edit then Cmd+S 5 s later: the save is kept.
+    expect(addBeats(EMPTY_WORK, [b(0), b(5 / 60, { isWrite: true })], now).kept).toBe(2);
+    expect(addBeats(data([b(0)]), [b(5 / 60, { isWrite: true })], now).kept).toBe(1);
+    // Two saves 5 s apart: only the first (the edit in between waits 2 min after it).
+    expect(addBeats(EMPTY_WORK, [b(0, { isWrite: true }), b(2 / 60), b(5 / 60, { isWrite: true })], now))
+      .toMatchObject({ kept: 1, data: { battements: [b(0, { isWrite: true })] } });
+    // An edit still waits for 2 minutes after any beat, a write included.
+    expect(addBeats(data([b(0, { isWrite: true })]), [b(1)], now).kept).toBe(0);
+  });
   it("a resent batch changes nothing", () => {
     const batch = [b(0), b(1, { isWrite: true }), b(3)];
     const first = addBeats(EMPTY_WORK, batch, now);

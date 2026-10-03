@@ -12,7 +12,8 @@ export const MAX_PATH = 300;
 // Same protected paths as brain/policy.ts SENSITIVE (beats never contain « \ »), plus keys, credentials and secrets.
 export const SENSITIVE_PATH = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)|(^|\/)\.mcp\.json$|(^|\/)\.env[^/]*(\/|$)|(^|\/)\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|gpg|asc|keychain(-db)?|tfstate|tfvars)$|(^|\/)id_(rsa|dsa|ecdsa|ed25519)[^/]*$|secret|credential/i;
 // Protected folders: the only rule a project path is judged by (its name may say « secret » or « credentials »).
-export const SENSITIVE_DIR = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)/;
+// Case-insensitive like macOS: « ~/.SSH » is « ~/.ssh ».
+export const SENSITIVE_DIR = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)/i;
 export const LANGUAGE_ID = /^[a-z0-9][a-z0-9+#._-]{0,31}$/;
 export const BRANCH = /^[\w][\w./-]{0,99}$/;
 export const EDITOR = /^[a-z][a-z0-9-]{0,19}$/;

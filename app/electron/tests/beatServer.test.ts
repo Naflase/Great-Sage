@@ -93,11 +93,41 @@ describe("token file", () => {
 
   it("reuses a valid private token, refuses a malformed one", () => {
     const file = join(mkdtempSync(join(tmpdir(), "sage-beats-")), "battements.json");
-    writeTokenFile(file, { version: 1, port: 1, jeton: "c".repeat(64) });
+    writeTokenFile(file, { version: 1, port: 0, jeton: "c".repeat(64) });
     expect(readOrCreateToken(file)).toBe("c".repeat(64));
-    writeTokenFile(file, { version: 1, port: 1, jeton: "C".repeat(64) });
+    writeTokenFile(file, { version: 1, port: 0, jeton: "C".repeat(64) });
     expect(readOrCreateToken(file)).toMatch(HEX64);
     expect(readOrCreateToken(file)).not.toBe("C".repeat(64));
+  });
+
+  it("a token left with a port (no clean shutdown) is replaced; a port 0 keeps it", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "sage-beats-")), "battements.json");
+    writeTokenFile(file, { version: 1, port: 0, jeton: "d".repeat(64) });
+    expect(readOrCreateToken(file)).toBe("d".repeat(64));
+    writeTokenFile(file, { version: 1, port: 51234, jeton: "d".repeat(64) });
+    const fresh = readOrCreateToken(file);
+    expect(fresh).toMatch(HEX64);
+    expect(fresh).not.toBe("d".repeat(64));
+    writeFileSync(file, JSON.stringify({ version: 1, jeton: "e".repeat(64) }), { mode: 0o600 });
+    expect(readOrCreateToken(file)).not.toBe("e".repeat(64));
+  });
+
+  it("a crash leaves the port: the next start rotates the token", async () => {
+    const first = await start();
+    // No close(): the file still holds the live port, as after a crash.
+    const second = await start({ tokenFile: first.file });
+    expect(second.saved.jeton).not.toBe(first.saved.jeton);
+  });
+
+  it("a failed port 0 rewrite at close is logged, never the token", async () => {
+    const log = vi.fn<(line: string) => void>();
+    const { file, server, saved } = await start({ log });
+    open.pop();
+    mkdirSync(join(`${file}.tmp`, "x"), { recursive: true }); // a folder at the temporary path: the rewrite fails
+    await server.close();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0][0]).toMatch(/^\[battements\] /);
+    expect(log.mock.calls[0][0]).not.toContain(saved.jeton);
   });
 
   it("the server listens on 127.0.0.1 only", async () => {

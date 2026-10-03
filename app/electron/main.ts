@@ -352,7 +352,7 @@ async function main(): Promise<void> {
   const beatTokenFile = FAKE ? process.env.SAGE_BEAT_TOKEN_FILE ?? join(tmpdir(), "sage-fake-battements.json") : TOKEN_PATH;
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
     ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
-      onBeats: (b) => void work.beats(b), onDependencies: (d) => work.dependencies(d) }), log)
+      onBeats: (b) => void work.beats(b), onDependencies: (d) => work.dependencies(d), log }), log)
     : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
   // Fake mode never writes the real settings.json: it works on a temporary copy.

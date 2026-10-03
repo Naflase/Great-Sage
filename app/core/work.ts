@@ -28,12 +28,16 @@ export function prune(d: WorkData, now: Date): WorkData {
   return { ...d, battements: sorted.slice(count), anciens };
 }
 
-/** Per-project/file throttling; writes use the shorter interval. Existing beats always survive. */
+/**
+ * Per-project/file throttling. A write is throttled only against earlier writes (10 s), so a save right after an edit
+ * is kept; any other beat waits 2 min after any beat. Existing beats always survive.
+ */
 export function addBeats(d: WorkData, beats: Beat[], now: Date): { data: WorkData; kept: number } {
   const key = (b: Beat): string => JSON.stringify([b.project, b.file]);
   const identity = (b: Beat): string => JSON.stringify([b.project, b.file, b.time]);
   const seen = new Set(d.battements.map(identity));
   const latest = new Map<string, number>();
+  const latestWrite = new Map<string, number>();
   const events = d.battements.map(beat => ({ beat, existing: true }))
     .concat(beats.map(beat => ({ beat, existing: false })))
     .sort((a, b) => a.beat.time - b.beat.time || Number(b.existing) - Number(a.existing));
@@ -41,7 +45,7 @@ export function addBeats(d: WorkData, beats: Beat[], now: Date): { data: WorkDat
   let kept = 0;
   for (const { beat, existing } of events) {
     const k = key(beat);
-    const previous = latest.get(k);
+    const previous = beat.isWrite ? latestWrite.get(k) : latest.get(k);
     if (!existing) {
       if (seen.has(identity(beat))) continue;
       if (previous !== undefined && beat.time - previous < (beat.isWrite ? WRITE_THROTTLE_MS : THROTTLE_MS)) continue;
@@ -50,6 +54,7 @@ export function addBeats(d: WorkData, beats: Beat[], now: Date): { data: WorkDat
     }
     battements.push(beat);
     latest.set(k, beat.time);
+    if (beat.isWrite) latestWrite.set(k, beat.time);
   }
   return { data: prune({ ...d, battements }, now), kept };
 }

@@ -161,7 +161,8 @@ describe("fix round 1", () => {
   });
 
   it("judges the project by its folders only, never by the word rules", () => {
-    for (const project of ["/Users/u/.ssh", "/Users/u/.aws", "/Users/u/proj/.git", "/Users/u/.git", "/Users/u/.gnupg"]) {
+    // macOS folders are case-insensitive: « .SSH » is « .ssh ».
+    for (const project of ["/Users/u/.ssh", "/Users/u/.aws", "/Users/u/proj/.git", "/Users/u/.git", "/Users/u/.gnupg", "/Users/u/.SSH", "/Users/u/proj/.Git"]) {
       expect(validateBeat({ ...ok, project }, now), project).toBeNull();
     }
     expect(validateBeat({ ...ok, project: "/Users/u/.ssh", file: "config" }, now)).toBeNull();

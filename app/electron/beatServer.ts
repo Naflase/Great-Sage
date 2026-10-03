@@ -14,7 +14,9 @@ export interface TokenFile { version: 1; port: number; jeton: string }
 const TOKEN = /^[0-9a-f]{64}$/;
 
 /**
- * Reuses the token only from a regular file (lstat: never through a symlink) owned by this user with mode 0600.
+ * Reuses the token only from a regular file (lstat: never through a symlink) owned by this user with mode 0600,
+ * and only after a clean shutdown (port 0). A file still holding a port means the last run crashed: that port may
+ * since belong to another process the extension would hand the token to, so the token is rotated.
  * A folder that already exists keeps its mode (Electron's userData): the file mode is the guarantee.
  */
 export function readOrCreateToken(file: string): string {
@@ -28,7 +30,7 @@ export function readOrCreateToken(file: string): string {
     const uid = process.getuid?.();
     if (st.isFile() && (uid === undefined || st.uid === uid) && (st.mode & 0o777) === 0o600) {
       const saved = JSON.parse(readFileSync(file, "utf8")) as Partial<TokenFile> | null;
-      if (saved && typeof saved.jeton === "string" && TOKEN.test(saved.jeton)) return saved.jeton;
+      if (saved && saved.port === 0 && typeof saved.jeton === "string" && TOKEN.test(saved.jeton)) return saved.jeton;
     }
   } catch {
     // missing or unreadable: a fresh token
@@ -53,6 +55,8 @@ export interface BeatServerOptions {
   maxPerMinute?: number;
   /** A connection with no traffic for this long is destroyed (default 10 000 ms). */
   idleMs?: number;
+  /** Diagnostics, one line each; never given the token (default: stderr). */
+  log?(line: string): void;
 }
 
 export interface BeatServer { port: number; address(): string; close(): Promise<void> }
@@ -231,8 +235,10 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
       new Promise<void>((resolve) => {
         try {
           writeTokenFile(o.tokenFile, { version: 1, port: 0, jeton });
-        } catch {
-          // the server still closes
+        } catch (e) {
+          // The server still closes; the next start sees the stale port and rotates the token. Only the error code.
+          const code = (e as { code?: unknown } | null)?.code;
+          (o.log ?? ((l: string) => process.stderr.write(l)))(`[battements] port 0 non écrit à l'arrêt (${typeof code === "string" ? code : "erreur"})\n`);
         }
         server.close(() => resolve());
         server.closeAllConnections();
