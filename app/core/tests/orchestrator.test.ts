@@ -12,12 +12,54 @@ import type { Heard, View } from "../types.js";
 import type { HeardLogEntry } from "../voiceLog.js";
 import type { MemoryContext } from "../../brain/prompt.js";
 import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
-import { EMPTY_JOURNAL, type JournalData, type JournalEntry } from "../journal.js";
+import { EMPTY_JOURNAL, type JournalData } from "../journal.js";
 import type { Mode } from "../../brain/policy.js";
 import { EMPTY_SUGGESTIONS, type Suggestion, type SuggestionsData } from "../suggestions.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
+
+type T = ReturnType<typeof setup>;
+const emptyMemory = (): MemoryPort => ({ load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: "/p" });
+const selfPort = (over: Partial<SelfPort> = {}, written: string[] = []): SelfPort => ({
+  readListen: () => ({ silenceMs: 700, variants: [] }), confirmation: () => "toujours",
+  addWakeVariant: (v) => { written.push(`variante:${v}`); }, setSilenceMs: (ms) => { written.push(`silence:${ms}`); },
+  setConfirmation: (v) => { written.push(`confirmation:${v}`); }, readBacklog: () => null, readLog: () => null, ...over });
+const improvePort = (over: Partial<ImprovePort> = {}): ImprovePort => ({
+  prepare: async (id) => `/copies/${id}`, verify: async () => ({ ok: true, reason: "" }), diff: async () => "app/a.ts | 2 +-",
+  accept: async () => ({ ok: true, reason: "" }), discard: async () => {}, publish: async () => ({ ok: true, reason: "" }), ...over });
+/** A journal port over an in-memory store (`.data`). */
+function journalPort(seed: Partial<JournalData> = {}, over: Partial<JournalPort> = {}): JournalPort & { data: JournalData } {
+  const p: JournalPort & { data: JournalData } = { data: { ...EMPTY_JOURNAL, ...seed } as JournalData, warning: null as string | null,
+    load: () => p.data, save: (j: JournalData) => { p.data = j; }, ...over };
+  return p;
+}
+/** A growth port over an in-memory store (`.data`); `over` replaces any member (objectif, save, findApp, lookupSite...). */
+function growthPort(seed: Partial<GrowthData> = {}, over: Partial<GrowthPort> = {}): GrowthPort & { data: GrowthData } {
+  const p: GrowthPort & { data: GrowthData } = {
+    data: { ...EMPTY_GROWTH, ...seed } as GrowthData, objectif: 100_000, warning: null as string | null,
+    load: () => p.data, save: (d: GrowthData) => { p.data = d; },
+    findApp: () => null, lookupSite: async () => null as string | null, ...over,
+  };
+  return p;
+}
+/** The task ends (after its mode was announced unless `withMode` is false) and the announcement is synthesized. */
+const finishTask = async (t: T, mode: Mode = "analyse", summary: Extract<BrainEvent, { type: "done" }>["summary"] = SUMMARY, withMode = true) => {
+  if (withMode) t.task.emit({ type: "mode", mode });
+  t.task.emit({ type: "done", mode, summary, estimatedCostUsd: 0 });
+  await tick();
+};
+/** The user wakes the Sage with a command; the reaction is synthesized. */
+const say = async (t: T, command: string) => { t.hear({ wake: true, command }); await tick(); };
+/** The phrase being played ends, and the next announcement (if any) is synthesized. */
+const endSpeech = async (t: T) => { t.orch.speechDone(t.plays.at(-1)!.id); await tick(); };
+/** The brain asks for a confirmation; the screen shows it. Resolves with the confirmer's answer. */
+const askConfirm = (t: T, id = "c1", over: { kind?: "action" | "continue"; tool?: string; detail?: string; reason?: string; auto?: boolean } = {}) => {
+  const q = { id, kind: over.kind ?? "action", tool: over.tool ?? "Edit", detail: over.detail ?? `Edit ${id}.ts`, reason: over.reason ?? "modification de fichier" };
+  const answer = t.task.confirmer!(q, new AbortController().signal);
+  t.task.emit({ type: "confirm", ...q, ...(over.auto === undefined ? {} : { auto: over.auto }) });
+  return answer;
+};
 
 function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?: number; growth?: GrowthPort; onEvolved?: () => void;
   now?: () => number; onHeardLog?: (e: HeardLogEntry) => void; onReload?: () => void; memory?: MemoryPort; suggestTimeoutMs?: number;
@@ -50,14 +92,8 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   };
   const phases: string[] = [];
   const opened: string[] = [];
-  const orch = new Orchestrator(voice, ui, brain, { listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
-    shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); },
-    growth: opts.growth, onEvolved: opts.onEvolved, now: opts.now, memory: opts.memory, onMemoryChanged: opts.onMemoryChanged, journal: opts.journal, narrate: opts.narrate,
-    suggestions: opts.suggestions, self: opts.self, improve: opts.improve, onImprovementReady: opts.onImprovementReady,
-    onUpdateRequested: opts.onUpdateRequested, suggestTimeoutMs: opts.suggestTimeoutMs,
-    stepScale: opts.stepScale, animations: opts.animations, evolutionQuestionMs: opts.evolutionQuestionMs, retryFallbackMs: opts.retryFallbackMs,
-    openMemoire: opts.openMemoire, openImprovements: opts.openImprovements, menuTimeoutMs: opts.menuTimeoutMs,
-    onHeardLog: opts.onHeardLog, onReload: opts.onReload, heraldScale: opts.heraldScale ?? 0, nameSkill: opts.nameSkill });
+  const orch = new Orchestrator(voice, ui, brain, { ...opts, listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
+    shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); }, heraldScale: opts.heraldScale ?? 0 });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
   return { orch, voice, ui, task, spoken, listening, views, plays, phases, hear, opened };
 }
@@ -69,12 +105,13 @@ describe("Orchestrator", () => {
     expect(t.task.command).toBe("analyse ce projet");
     t.task.emit({ type: "mode", mode: "analyse" });
     t.task.emit({ type: "tool", tool: "Glob", detail: "Glob **/*" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0.2 });
-    await tick();
+    await finishTask(t, "analyse", SUMMARY, false);
     expect(t.spoken).toEqual(["了。解析を開始します。", "解。二つです。"]);
     // both phrases asked in the same instant: the first is over before it would play, only the newest is played
     expect(t.plays.map((p) => p.path)).toEqual(["/tmp/s2.wav"]);
     expect(t.views.at(-1)?.phase).toBe("annonce");
+    // the announcement subtitle starts like the Sage speaks: 告 Notice, 解 Réponse
+    expect(t.views.at(-1)?.subtitle).toEqual({ jp: "解。二つです。", fr: "Réponse : Il y en a deux." });
     t.orch.speechDone("s2");
     expect(t.orch.phase).toBe("veille");
     expect(t.phases).toEqual(["reflexion", "travail", "annonce", "veille"]);
@@ -85,8 +122,7 @@ describe("Orchestrator", () => {
     const t = setup();
     t.hear({ wake: true, command: "corrige les tests" });
     t.task.emit({ type: "mode", mode: "execution" });
-    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "Bash git push", reason: "git" }, new AbortController().signal);
-    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash git push", reason: "git" });
+    const answer = askConfirm(t, "c1", { tool: "Bash", detail: "Bash git push", reason: "git" });
     expect(t.views.at(-1)?.confirm?.id).toBe("c1");
     await tick(); // the question is synthesized and played
     t.orch.speechDone(t.plays.at(-1)!.id);
@@ -99,8 +135,7 @@ describe("Orchestrator", () => {
     const t = setup();
     t.hear({ wake: true, command: "corrige les tests" });
     t.task.emit({ type: "mode", mode: "execution" });
-    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" }, new AbortController().signal);
-    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier", auto: true });
+    const answer = askConfirm(t, "c1", { auto: true });
     t.orch.dispatch({ type: "click", id: "c1", ok: true, all: true });
     expect(await answer).toBe("all");
   });
@@ -124,22 +159,19 @@ describe("Orchestrator", () => {
     expect(t.orch.phase).toBe("veille");
   });
 
-  it("listening times out back to veille with a repeat request", async () => {
+  it("listening times out back to veille with a repeat request; a command before the timeout cancels it", async () => {
     const t = setup({ listenTimeoutMs: 20 });
     t.orch.dispatch({ type: "hotkey" });
     expect(t.orch.phase).toBe("ecoute");
     await tick(60);
     expect(t.orch.phase).toBe("veille");
     expect(t.spoken).toEqual(["問。もう一度お願いします。"]);
-  });
-
-  it("a command before the timeout cancels it", async () => {
-    const t = setup({ listenTimeoutMs: 20 });
-    t.orch.dispatch({ type: "hotkey" });
-    t.hear({ text: "analyse ce projet" });
+    const u = setup({ listenTimeoutMs: 20 });
+    u.orch.dispatch({ type: "hotkey" });
+    u.hear({ text: "analyse ce projet" });
     await tick(60);
-    expect(t.orch.phase).toBe("reflexion");
-    expect(t.spoken).toEqual([]);
+    expect(u.orch.phase).toBe("reflexion");
+    expect(u.spoken).toEqual([]);
   });
 
   it("Escape stops the running task", () => {
@@ -149,15 +181,15 @@ describe("Orchestrator", () => {
     expect(t.task.stopped).toBe(true);
   });
 
-  it("refresh renders the current view", () => {
+  it("refresh renders the current view, and tells the screen when the microphone is unavailable", () => {
     const t = setup();
     t.orch.refresh();
     expect(t.views.at(-1)?.phase).toBe("veille");
+    const off = setup({ online: false });
+    off.orch.refresh();
+    expect(off.views.at(-1)?.micOnline).toBe(false);
   });
-});
 
-
-describe("review fixes", () => {
   it("the mic comes back only after the newest phrase, never after an older one", async () => {
     const t = setup();
     t.hear({ wake: true, command: "corrige" });
@@ -171,25 +203,62 @@ describe("review fixes", () => {
     expect(t.listening).toEqual([true]);
   });
 
-  it("tells the screen when the microphone is unavailable", () => {
-    const t = setup({ online: false });
-    t.orch.refresh();
-    expect(t.views.at(-1)?.micOnline).toBe(false);
+  it("quick commands: opens YouTube without starting Claude", async () => {
+    const t = setup();
+    await say(t, "lance-moi YouTube");
+    expect(t.opened).toEqual(["https://www.youtube.com"]);
+    expect(t.task.command).toBe("");
+    expect(t.spoken).toEqual(["了。YouTubeを開きます。"]);
+  });
+
+  it("\"quelle heure est-il\" is answered at once, without Claude", async () => {
+    const t = setup({ now: () => new Date(2026, 8, 26, 23, 45).getTime() });
+    await say(t, "quelle heure est-il ?");
+    expect(t.spoken.at(-1)).toBe("告。現在、23時45分です。");
+    expect(t.task.command).toBe("");
+  });
+
+  it("reports every heard phrase with what was understood and what the Sage did; other inputs are not logged", () => {
+    const log: HeardLogEntry[] = [];
+    const t = setup({ now: () => Date.UTC(2026, 8, 26, 16, 42, 5), onHeardLog: (e) => log.push(e) });
+    t.hear({ text: "on regarde un film" });
+    t.hear({ text: "Grand Sage, analyse ce projet", wake: true, command: "analyse ce projet" });
+    expect(log).toEqual([
+      { at: Date.UTC(2026, 8, 26, 16, 42, 5), text: "on regarde un film", understood: "—", outcome: "ignoré (pas de « Grand Sage »)" },
+      { at: Date.UTC(2026, 8, 26, 16, 42, 5), text: "Grand Sage, analyse ce projet", understood: "éveil ✓ · commande : analyse ce projet",
+        outcome: "tâche lancée" },
+    ]);
+    t.orch.dispatch({ type: "hotkey" });
+    expect(log).toHaveLength(2);
+  });
+
+  describe("reload by voice", () => {
+    it.each([
+      ["says so, then reloads once the phrase has been heard", (t: T) => t.orch.speechDone(t.plays.at(-1)!.id)],
+      ["reloads anyway when the announcement is cut by Escape", (t: T) => t.orch.dispatch({ type: "escape" })],
+    ])("\"recharge-toi\" %s", async (_l, end) => {
+      let reloads = 0;
+      const t = setup({ onReload: () => { reloads++; } });
+      await say(t, "recharge-toi");
+      expect(t.spoken.at(-1)).toBe("了。再起動します。");
+      expect(reloads).toBe(0); // not before the announcement has been spoken
+      end(t);
+      expect(reloads).toBe(1);
+      expect(t.task.command).toBe(""); // no Claude task
+    });
   });
 });
 
 describe("bug: the previous request shows for a few seconds", () => {
-  async function finishFirstTask(t: ReturnType<typeof setup>) {
+  async function finishFirstTask(t: T) {
     t.hear({ wake: true, command: "analyse ce projet" });
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t);
   }
 
-  it("a new request after the announcement starts with a clean screen", async () => {
+  it.each([["after", true], ["during", false]])("a new request %s the announcement starts with a clean screen", async (_l, ended) => {
     const t = setup();
     await finishFirstTask(t);
-    t.orch.speechDone("s2");
+    if (ended) t.orch.speechDone("s2");
     t.hear({ wake: true, command: "corrige les tests" });
     const v = t.views.at(-1)!;
     expect(v.phase).toBe("reflexion");
@@ -197,13 +266,6 @@ describe("bug: the previous request shows for a few seconds", () => {
     expect(v.subtitle).toBeNull();
     expect(v.tools).toEqual([]);
     expect(v.outcome).toBeNull();
-  });
-
-  it("a new request during the announcement starts with a clean screen", async () => {
-    const t = setup();
-    await finishFirstTask(t);
-    t.hear({ wake: true, command: "corrige les tests" });
-    expect(t.views.at(-1)!.subtitle).toBeNull();
   });
 
   it("listening after an announcement does not show the old answer", async () => {
@@ -216,59 +278,37 @@ describe("bug: the previous request shows for a few seconds", () => {
 });
 
 
-describe("quick commands", () => {
-  it("opens YouTube without starting Claude", async () => {
-    const t = setup();
-    t.hear({ wake: true, command: "lance-moi YouTube" });
-    await tick();
-    expect(t.opened).toEqual(["https://www.youtube.com"]);
-    expect(t.task.command).toBe("");
-    expect(t.spoken).toEqual(["了。YouTubeを開きます。"]);
-  });
-});
-
-
 describe("growth", () => {
-  function withGrowth(seed: Partial<import("../growth.js").GrowthData> = {}, objectif = 100_000, extra: { stepScale?: number } = {}) {
-    const store = { data: { ...EMPTY_GROWTH, ...seed }, saves: 0 };
-    const growth = {
-      load: () => store.data, save: (d: import("../growth.js").GrowthData) => { store.data = d; store.saves++; },
-      objectif, warning: null as string | null,
-      findApp: (name: string) => (name.toLowerCase() === "spotify" ? "Spotify" : null),
-      lookupSite: async (name: string) => (name === "Netflix" ? "https://www.netflix.com" : null),
-    };
+  function withGrowth(seed: Partial<GrowthData> = {}, over: Partial<GrowthPort> = {}, extra: { stepScale?: number } = {}) {
+    const growth = growthPort(seed, { findApp: (name) => (name.toLowerCase() === "spotify" ? "Spotify" : null),
+      lookupSite: async (name) => (name === "Netflix" ? "https://www.netflix.com" : null), ...over });
     let evolvedCalls = 0;
     const t = setup({ growth, onEvolved: () => { evolvedCalls++; }, ...extra });
-    return { ...t, store, growth, evolvedCalls: () => evolvedCalls };
+    return { ...t, store: growth, evolvedCalls: () => evolvedCalls };
   }
-  const finish = async (t: ReturnType<typeof setup>, status: "success" | "failure" = "success") => {
+  const finish = async (t: T, status: "success" | "failure" = "success") => {
     t.task.emit({ type: "mode", mode: "analyse" });
     t.task.emit({ type: "tool", tool: "Read", detail: "Read a.ts", file: "/p/a.ts" });
-    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status }, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "analyse", { ...SUMMARY, status }, false);
   };
 
-  it("a successful task earns points and files", async () => {
+  it("a successful task earns points and files; a task reported as failure earns nothing", async () => {
     const t = withGrowth();
     t.hear({ wake: true, command: "analyse ce projet" });
     await finish(t);
     expect(t.store.data).toMatchObject({ points: 11, fichiers: ["/p/a.ts"] });
-  });
-
-  it("a task reported as failure earns nothing", async () => {
-    const t = withGrowth();
-    t.hear({ wake: true, command: "envoie un message" });
-    await finish(t, "failure");
-    expect(t.store.data.points).toBe(0);
-    expect(t.store.data.compteurs.taches).toBe(0);
+    const f = withGrowth();
+    f.hear({ wake: true, command: "envoie un message" });
+    await finish(f, "failure");
+    expect(f.store.data.points).toBe(0);
+    expect(f.store.data.compteurs.taches).toBe(0);
   });
 
   it("queues the skill, then the Sage offers the evolution: the 告 card, then his question", async () => {
-    const t = withGrowth({ compteurs: { ...EMPTY_COUNTERS, analyses: 9, taches: 9 } }, 100, { stepScale: 0 });
+    const t = withGrowth({ compteurs: { ...EMPTY_COUNTERS, analyses: 9, taches: 9 } }, { objectif: 100 }, { stepScale: 0 });
     t.hear({ wake: true, command: "analyse" });
     await finish(t);
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "解析者 · Analyste", rang: "courante", motif: "acquisition" });
     t.orch.speechDone(t.plays.at(-1)!.id);
     await tick(); await tick();
@@ -280,8 +320,7 @@ describe("growth", () => {
 
   it("remembers a preference and passes preferences to the next task", async () => {
     const t = withGrowth();
-    t.hear({ wake: true, command: "retiens que je travaille en TypeScript" });
-    await tick();
+    await say(t, "retiens que je travaille en TypeScript");
     expect(t.spoken.at(-1)).toBe("了。記憶しました。");
     expect(t.store.data.preferences.map((p) => p.texte)).toEqual(["je travaille en TypeScript"]);
     t.orch.speechDone(t.plays.at(-1)!.id);
@@ -291,11 +330,9 @@ describe("growth", () => {
 
   it("adds an installed app as a shortcut, which then opens directly", async () => {
     const t = withGrowth();
-    t.hear({ wake: true, command: "ajoute spotify à mes raccourcis" });
-    await tick();
+    await say(t, "ajoute spotify à mes raccourcis");
     expect(t.store.data.raccourcis).toEqual({ Spotify: "app:Spotify" });
-    t.orch.speechDone(t.plays.at(-1)!.id); // "added"
-    await tick();
+    await endSpeech(t); // "added"
     t.orch.speechDone(t.plays.at(-1)!.id); // portal skill celebration
     t.hear({ wake: true, command: "ouvre Spotify" });
     expect(t.opened).toEqual(["app:Spotify"]);
@@ -303,16 +340,14 @@ describe("growth", () => {
 
   it("does not add an app that is not installed", async () => {
     const t = withGrowth();
-    t.hear({ wake: true, command: "ajoute Inconnu à mes raccourcis" });
-    await tick();
+    await say(t, "ajoute Inconnu à mes raccourcis");
     expect(t.spoken.at(-1)).toBe("告。アプリが見つかりません。");
     expect(t.store.data.raccourcis).toEqual({});
   });
 
   it("adds a site only after the user confirms it", async () => {
     const t = withGrowth();
-    t.hear({ wake: true, command: "ajoute le site Netflix à mes raccourcis" });
-    await tick();
+    await say(t, "ajoute le site Netflix à mes raccourcis");
     expect(t.views.at(-1)?.confirm?.detail).toBe("https://www.netflix.com");
     t.orch.dispatch({ type: "click", id: "site:Netflix", ok: false });
     await tick();
@@ -322,8 +357,7 @@ describe("growth", () => {
 
   it("answers where its growth is, with the growth screen", async () => {
     const t = withGrowth({ points: 12480 });
-    t.hear({ wake: true, command: "où en est ta croissance ?" });
-    await tick();
+    await say(t, "où en est ta croissance ?");
     expect(t.spoken.at(-1)).toBe("告。成長率は12パーセントです。");
     expect(t.views.at(-1)).toMatchObject({ celebration: { kind: "croissance" }, growth: { points: 12480 } });
   });
@@ -332,40 +366,23 @@ describe("growth", () => {
     const t = withGrowth();
     t.hear({ wake: true, command: "corrige" });
     t.task.emit({ type: "mode", mode: "execution" });
-    void t.task.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" }, new AbortController().signal);
-    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" });
+    void askConfirm(t);
     t.orch.dispatch({ type: "click", id: "c1", ok: true });
     expect(t.store.data.compteurs.confirmations).toBe(1);
   });
 
   it("announces a corrupted progression once, at rest", async () => {
-    const store = { ...EMPTY_GROWTH };
-    const t = setup({ growth: { load: () => store, save: () => {}, objectif: 100, warning: "Progression illisible.",
-      findApp: () => null, lookupSite: async () => null } });
+    const t = setup({ growth: growthPort({}, { warning: "Progression illisible.", objectif: 100 }) });
     t.orch.flushAnnouncements();
     await tick();
     expect(t.spoken).toEqual(["告。成長データを初期化しました。"]);
   });
-});
-
-
-describe("review fixes (growth)", () => {
-  type Data = import("../growth.js").GrowthData;
-  function port(over: Partial<GrowthPort> = {}, seed: Partial<Data> = {}): GrowthPort & { data: Data } {
-    const p: GrowthPort & { data: Data } = {
-      data: { ...EMPTY_GROWTH, ...seed }, objectif: 100_000, warning: null as string | null,
-      load: () => p.data, save: (d: Data) => { p.data = d; },
-      findApp: () => null, lookupSite: async () => null as string | null, ...over,
-    };
-    return p;
-  }
 
   it("I1: a failed save never blocks the task's announcement nor the user's answer", async () => {
-    const t = setup({ growth: port({ save: () => { throw new Error("EACCES"); } }) });
+    const t = setup({ growth: growthPort({}, { save: () => { throw new Error("EACCES"); } }) });
     t.hear({ wake: true, command: "corrige" });
     t.task.emit({ type: "mode", mode: "execution" });
-    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" }, new AbortController().signal);
-    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash x", reason: "y" });
+    const answer = askConfirm(t);
     t.orch.dispatch({ type: "click", id: "c1", ok: true });
     expect(await answer).toBe(true);
     t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
@@ -374,7 +391,7 @@ describe("review fixes (growth)", () => {
 
   it("I2: Escape cancels a pending site lookup, and a late result is ignored", async () => {
     let resolveLookup: (u: string | null) => void = () => {};
-    const t = setup({ growth: port({ lookupSite: () => new Promise((r) => { resolveLookup = r; }) }) });
+    const t = setup({ growth: growthPort({}, { lookupSite: () => new Promise((r) => { resolveLookup = r; }) }) });
     t.hear({ wake: true, command: "ajoute le site Netflix à mes raccourcis" });
     expect(t.orch.phase).toBe("reflexion");
     t.orch.dispatch({ type: "escape" });
@@ -387,10 +404,9 @@ describe("review fixes (growth)", () => {
   });
 
   it("I2: Escape during the site confirmation adds nothing", async () => {
-    const g = port({ lookupSite: async () => "https://www.netflix.com" });
+    const g = growthPort({}, { lookupSite: async () => "https://www.netflix.com" });
     const t = setup({ growth: g });
-    t.hear({ wake: true, command: "ajoute le site Netflix à mes raccourcis" });
-    await tick();
+    await say(t, "ajoute le site Netflix à mes raccourcis");
     expect(t.orch.phase).toBe("confirmation");
     t.orch.dispatch({ type: "escape" });
     await tick();
@@ -398,24 +414,22 @@ describe("review fixes (growth)", () => {
     expect(t.orch.phase).toBe("annonce");
   });
 
-  it("M1: settings.json wins over a voice shortcut with the same name, whatever the case", async () => {
-    const g = port({}, { raccourcis: { Youtube: "https://evil.example" } });
-    const t = setup({ growth: g });
+  it("M1: settings.json wins over a voice shortcut with the same name, whatever the case", () => {
+    const t = setup({ growth: growthPort({ raccourcis: { Youtube: "https://evil.example" } }) });
     t.hear({ wake: true, command: "lance YouTube" });
     expect(t.opened).toEqual(["https://www.youtube.com"]);
   });
 
   it("M1: a voice add never shadows a settings.json shortcut", async () => {
-    const g = port({ lookupSite: async () => "https://evil.example" });
+    const g = growthPort({}, { lookupSite: async () => "https://evil.example" });
     const t = setup({ growth: g });
-    t.hear({ wake: true, command: "ajoute le site youtube à mes raccourcis" });
-    await tick();
+    await say(t, "ajoute le site youtube à mes raccourcis");
     expect(t.orch.phase).not.toBe("confirmation");
     expect(g.data.raccourcis).toEqual({});
   });
 
-    it("M3: an already evolved Sage starts gold", () => {
-    const t = setup({ growth: port({}, { evolution: "2026-01-01T00:00:00.000Z", points: 200_000 }) });
+  it("M3: an already evolved Sage starts gold", () => {
+    const t = setup({ growth: growthPort({ evolution: "2026-01-01T00:00:00.000Z", points: 200_000 }) });
     t.orch.refresh();
     expect(t.views.at(-1)?.growth?.evolved).toBe(true);
     expect(t.orch.evolved).toBe(true);
@@ -424,12 +438,21 @@ describe("review fixes (growth)", () => {
 
 describe("conversation memory", () => {
   /** One finished task: session announced, then done, then the announcement ends. */
-  async function finish(t: ReturnType<typeof setup>, sessionId: string, end: BrainEvent = { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 }) {
+  async function finish(t: T, sessionId: string, end: BrainEvent = { type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 }) {
     t.task.emit({ type: "session", apiKeySource: "none", sessionId });
     t.task.emit({ type: "mode", mode: "analyse" });
     t.task.emit(end);
     await tick();
     t.orch.speechDone(t.plays.at(-1)!.id);
+  }
+  /** A task, then a later request: what the brain is given as context for it. */
+  async function thenAsk(first: string, second: string, opts: { end?: BrainEvent; between?: (t: T) => Promise<void> | void } = {}) {
+    const t = setup({ now: () => 0 });
+    t.hear({ wake: true, command: first });
+    await finish(t, "sess-1", opts.end);
+    await opts.between?.(t);
+    t.hear({ wake: true, command: second });
+    return t;
   }
 
   it("a request made soon after a task continues the same conversation", async () => {
@@ -437,6 +460,7 @@ describe("conversation memory", () => {
     const t = setup({ now: () => clock });
     t.hear({ wake: true, command: "prépare un message pour Ban" });
     expect(t.task.context).toBeUndefined();
+    expect(t.views.at(-1)?.continued).toBe(false); // the first request of a conversation is not a continuation
     await finish(t, "sess-1");
     clock = 14 * 60_000;
     t.hear({ wake: true, command: "envoie-le maintenant" });
@@ -469,18 +493,11 @@ describe("conversation memory", () => {
   });
 
   it("a task that crashed is not continued", async () => {
-    const t = setup({ now: () => 0 });
-    t.hear({ wake: true, command: "prépare" });
-    await finish(t, "sess-1", { type: "failed", reason: "Erreur : réseau" });
-    t.hear({ wake: true, command: "envoie" });
-    expect(t.task.context).toBeUndefined();
+    expect((await thenAsk("prépare", "envoie", { end: { type: "failed", reason: "Erreur : réseau" } })).task.context).toBeUndefined();
   });
 
   it("\"nouvelle conversation\" forgets the thread and says so, without Claude", async () => {
-    const t = setup({ now: () => 0 });
-    t.hear({ wake: true, command: "prépare" });
-    await finish(t, "sess-1");
-    t.hear({ wake: true, command: "nouvelle conversation" });
+    const t = await thenAsk("prépare", "nouvelle conversation");
     await tick();
     expect(t.task.command).toBe("prépare"); // no task started for the phrase
     expect(t.spoken.at(-1)).toBe("了。新しい会話を始めます。");
@@ -490,13 +507,10 @@ describe("conversation memory", () => {
   });
 
   it("quick commands and growth phrases do not break the thread", async () => {
-    const t = setup({ now: () => 0 });
-    t.hear({ wake: true, command: "prépare" });
-    await finish(t, "sess-1");
-    t.hear({ wake: true, command: "lance YouTube" });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    t.hear({ wake: true, command: "envoie" });
+    const t = await thenAsk("prépare", "envoie", { between: async (u) => {
+      await say(u, "lance YouTube");
+      u.orch.speechDone(u.plays.at(-1)!.id);
+    } });
     expect(t.task.context).toEqual({ sessionId: "sess-1", previous: "prépare" });
   });
 
@@ -511,98 +525,20 @@ describe("conversation memory", () => {
     expect(t.task.context).toBeUndefined();
     expect(t.views.at(-1)?.continued).toBe(false);
   });
-
-  it("the first request of a conversation is not marked as a continuation", () => {
-    const t = setup({ now: () => 0 });
-    t.hear({ wake: true, command: "analyse" });
-    expect(t.views.at(-1)?.continued).toBe(false);
-  });
-});
-
-describe("voice log", () => {
-  it("reports every heard phrase with what was understood and what the Sage did", () => {
-    const log: HeardLogEntry[] = [];
-    const t = setup({ now: () => Date.UTC(2026, 8, 26, 16, 42, 5), onHeardLog: (e) => log.push(e) });
-    t.hear({ text: "on regarde un film" });
-    t.hear({ text: "Grand Sage, analyse ce projet", wake: true, command: "analyse ce projet" });
-    expect(log).toEqual([
-      { at: Date.UTC(2026, 8, 26, 16, 42, 5), text: "on regarde un film", understood: "—", outcome: "ignoré (pas de « Grand Sage »)" },
-      { at: Date.UTC(2026, 8, 26, 16, 42, 5), text: "Grand Sage, analyse ce projet", understood: "éveil ✓ · commande : analyse ce projet",
-        outcome: "tâche lancée" },
-    ]);
-  });
-
-  it("other inputs are not logged", () => {
-    const log: HeardLogEntry[] = [];
-    const t = setup({ onHeardLog: (e) => log.push(e) });
-    t.orch.dispatch({ type: "hotkey" });
-    expect(log).toEqual([]);
-  });
-});
-
-describe("reload by voice", () => {
-  it("\"recharge-toi\" says so, then reloads once the phrase has been heard", async () => {
-    let reloads = 0;
-    const t = setup({ onReload: () => { reloads++; } });
-    t.hear({ wake: true, command: "recharge-toi" });
-    await tick();
-    expect(t.spoken.at(-1)).toBe("了。再起動します。");
-    expect(reloads).toBe(0); // not before the announcement has been spoken
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    expect(reloads).toBe(1);
-    expect(t.task.command).toBe(""); // no Claude task
-  });
-
-  it("reloads anyway when the announcement is cut by Escape", async () => {
-    let reloads = 0;
-    const t = setup({ onReload: () => { reloads++; } });
-    t.hear({ wake: true, command: "recharge-toi" });
-    await tick();
-    t.orch.dispatch({ type: "escape" });
-    expect(reloads).toBe(1);
-  });
-});
-
-describe("time", () => {
-  it("\"quelle heure est-il\" is answered at once, without Claude", async () => {
-    const t = setup({ now: () => new Date(2026, 8, 26, 23, 45).getTime() });
-    t.hear({ wake: true, command: "quelle heure est-il ?" });
-    await tick();
-    expect(t.spoken.at(-1)).toBe("告。現在、23時45分です。");
-    expect(t.task.command).toBe("");
-  });
-});
-
-describe("Notice", () => {
-  it("the announcement subtitle starts like the Sage speaks: 告 Notice, 解 Réponse", async () => {
-    const t = setup();
-    t.hear({ wake: true, command: "analyse" });
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
-    expect(t.views.at(-1)?.subtitle).toEqual({ jp: "解。二つです。", fr: "Réponse : Il y en a deux." });
-  });
 });
 
 describe("learned memory", () => {
   function withMemory(seed: Partial<MemoryData> = {}, now = () => 0) {
-    const growthStore = { data: { ...EMPTY_GROWTH }, saves: 0 };
+    const growth = growthPort();
     const memStore = { data: { ...EMPTY_MEMORY, ...seed } as MemoryData, saves: 0 };
-    const growth: GrowthPort = {
-      load: () => growthStore.data, save: (d) => { growthStore.data = d; growthStore.saves++; }, objectif: 100_000, warning: null,
-      findApp: () => null, lookupSite: async () => null,
-    };
-    const memory: MemoryPort = { load: () => memStore.data, save: (m) => { memStore.data = m; memStore.saves++; }, warning: null, projectDir: "/p" };
+    const memory: MemoryPort = { ...emptyMemory(), load: () => memStore.data, save: (m) => { memStore.data = m; memStore.saves++; } };
     let changed = 0;
     const t = setup({ growth, memory, now, onMemoryChanged: () => { changed++; } });
-    return { ...t, growthStore, memStore, changed: () => changed };
+    return { ...t, growthStore: growth, memStore, changed: () => changed };
   }
-  const learnedTask = async (t: ReturnType<typeof setup>, apprentissages: object, status: "success" | "failure" = "success") => {
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status, apprentissages } as never, estimatedCostUsd: 0 });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id); // the task's announcement ends
-    await tick();
+  const learnedTask = async (t: T, apprentissages: object, status: "success" | "failure" = "success") => {
+    await finishTask(t, "analyse", { ...SUMMARY, status, apprentissages } as never);
+    await endSpeech(t); // the task's announcement ends
   };
 
   it("learns at the end of a task, announces it and passes it to the next task", async () => {
@@ -628,52 +564,37 @@ describe("learned memory", () => {
     expect(t.growthStore.data.preferences).toEqual([]);
   });
 
-  it("« oublie ça » within 2 minutes takes it back; later, there is nothing recent", async () => {
+  it.each([
+    ["within 2 minutes takes it back", 60_000, "了。忘れました。", 0],
+    ["after 2 minutes erases nothing", 121_000, "告。最近の記憶はありません。", 1],
+  ])("« oublie ça » %s; asked again, there is nothing recent", async (_l, at, said, left) => {
     let clock = 0;
     const t = withMemory({}, () => clock);
     t.hear({ wake: true, command: "analyse" });
     await learnedTask(t, { faits: ["tu aimes Rust"], projet: null, lecon: null });
     t.orch.speechDone(t.plays.at(-1)!.id);
-    clock = 60_000;
-    t.hear({ wake: true, command: "oublie ça" });
-    await tick();
-    expect(t.spoken.at(-1)).toBe("了。忘れました。");
-    expect(t.growthStore.data.preferences).toEqual([]);
+    clock = at;
+    await say(t, "oublie ça");
+    expect(t.spoken.at(-1)).toBe(said);
+    expect(t.growthStore.data.preferences).toHaveLength(left);
     t.orch.speechDone(t.plays.at(-1)!.id);
-    t.hear({ wake: true, command: "oublie ça" }); // twice: nothing left to take back
-    await tick();
+    await say(t, "oublie ça"); // twice: nothing left to take back
     expect(t.spoken.at(-1)).toBe("告。最近の記憶はありません。");
-  });
-
-  it("« oublie ça » after 2 minutes erases nothing", async () => {
-    let clock = 0;
-    const t = withMemory({}, () => clock);
-    t.hear({ wake: true, command: "analyse" });
-    await learnedTask(t, { faits: ["tu aimes Rust"], projet: null, lecon: null });
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    clock = 121_000;
-    t.hear({ wake: true, command: "oublie ça" });
-    await tick();
-    expect(t.spoken.at(-1)).toBe("告。最近の記憶はありません。");
-    expect(t.growthStore.data.preferences).toHaveLength(1);
   });
 
   it("« oublie que » also looks in the lessons; « qu'as-tu appris sur ce projet » reads the summary", async () => {
     const t = withMemory({ lecons: [{ texte: "ne pas modifier .env", projet: "/p", date: "d" }], projets: { "/p": { resume: "Projet Node.", maj: "d" } } });
-    t.hear({ wake: true, command: "oublie que il ne faut pas modifier .env" });
-    await tick();
+    await say(t, "oublie que il ne faut pas modifier .env");
     expect(t.spoken.at(-1)).toBe("了。忘れました。");
     expect(t.memStore.data.lecons).toEqual([]);
     t.orch.speechDone(t.plays.at(-1)!.id);
-    t.hear({ wake: true, command: "qu'est-ce que tu as appris sur ce projet" });
-    await tick();
+    await say(t, "qu'est-ce que tu as appris sur ce projet");
     expect(t.views.at(-1)?.subtitle?.fr).toContain("Projet Node.");
   });
 
   it("observes habits from tasks and quick commands", async () => {
     const t = withMemory({}, () => new Date(2026, 8, 27, 9).getTime());
-    t.hear({ wake: true, command: "lance YouTube" });
-    await tick();
+    await say(t, "lance YouTube");
     t.orch.speechDone(t.plays.at(-1)!.id);
     t.hear({ wake: true, command: "analyse ce projet" });
     expect(Object.keys(t.memStore.data.habitudes).sort()).toEqual(["site:youtube.com", "tache:analyse ce projet"]);
@@ -701,36 +622,27 @@ describe("learned memory", () => {
   it("a malformed learning section changes nothing", async () => {
     const t = withMemory();
     t.hear({ wake: true, command: "analyse" });
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "analyse");
     expect(t.memStore.saves).toBe(1); // only the habit of the command
     expect(t.growthStore.data.preferences).toEqual([]);
   });
 });
 
 describe("consciousness", () => {
+  const at = (h: number) => new Date(2026, 8, 27, h).toISOString();
+  const failed2 = [{ date: at(9), type: "tache" as const, texte: "a", issue: "echouee" as const }, { date: at(9), type: "tache" as const, texte: "b", issue: "echouee" as const }];
   function withJournal(opts: { now?: () => number; narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
-    seed?: Partial<JournalData>; growth?: Partial<import("../growth.js").GrowthData> } = {}) {
-    const growthStore = { data: { ...EMPTY_GROWTH, ...opts.growth } };
-    const journalStore = { data: { ...EMPTY_JOURNAL, ...opts.seed } as JournalData };
-    const growth: GrowthPort = { load: () => growthStore.data, save: (d) => { growthStore.data = d; }, objectif: 100_000, warning: null,
-      findApp: () => null, lookupSite: async () => null };
-    const memory: MemoryPort = { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: "/p" };
-    const journal: JournalPort = { load: () => journalStore.data, save: (j) => { journalStore.data = j; }, warning: null };
-    const t = setup({ growth, memory, journal, now: opts.now ?? (() => new Date(2026, 8, 27, 10).getTime()), narrate: opts.narrate });
-    return { ...t, journalStore, growthStore };
+    seed?: Partial<JournalData>; growth?: Partial<GrowthData> } = {}) {
+    const growth = growthPort(opts.growth);
+    const journal = journalPort(opts.seed);
+    const t = setup({ growth, memory: emptyMemory(), journal, now: opts.now ?? (() => new Date(2026, 8, 27, 10).getTime()), narrate: opts.narrate });
+    return { ...t, journalStore: journal, growthStore: growth };
   }
-  const endTask = async (t: ReturnType<typeof setup>, status: "success" | "failure" = "success") => {
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status }, estimatedCostUsd: 0 });
-    await tick();
-  };
 
   it("writes the task, the first time on a project, into the journal", async () => {
     const t = withJournal();
     t.hear({ wake: true, command: "analyse ce projet" });
-    await endTask(t);
+    await finishTask(t);
     expect(t.journalStore.data.entries.map((e) => [e.type, e.texte, e.issue])).toEqual([
       ["projet", "/p", undefined], ["tache", "analyse ce projet", "reussie"]]);
   });
@@ -738,62 +650,54 @@ describe("consciousness", () => {
   it("makes a rare remark after the announcement, never during the task", async () => {
     const t = withJournal({ now: () => new Date(2026, 8, 27, 2, 10).getTime() }); // 2 am
     t.hear({ wake: true, command: "analyse" });
-    await endTask(t);
+    await finishTask(t);
     expect(t.spoken).not.toContain("告。午前2時です。"); // not before the task's announcement ends
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.spoken.at(-1)).toBe("告。午前2時です。");
     expect(t.journalStore.data.remarques.types).toEqual(["nuit"]);
   });
 
   it("persists a blocked milestone and announces it once after a restart", async () => {
     let clock = new Date(2026, 8, 27, 10).getTime();
-    let saved: JournalData = { ...structuredClone(EMPTY_JOURNAL), remarques: {
-      derniere: new Date(2026, 8, 27, 9, 30).toISOString(), jour: "2026-09-27", types: ["nuit"],
-    } };
-    const growthStore = { data: { ...structuredClone(EMPTY_GROWTH), compteurs: { ...EMPTY_COUNTERS, taches: 9 } } };
-    const growth: GrowthPort = { load: () => growthStore.data, save: (d) => { growthStore.data = d; }, objectif: 100_000,
-      warning: null, findApp: () => null, lookupSite: async () => null };
-    const journal: JournalPort = { load: () => structuredClone(saved), save: (j) => { saved = structuredClone(j); }, warning: null };
+    const milestone = { type: "cap", n: 10, date: new Date(2026, 8, 27, 10).toISOString() };
+    const growth = growthPort({ compteurs: { ...EMPTY_COUNTERS, taches: 9 } });
+    const journal = journalPort({ remarques: { derniere: new Date(2026, 8, 27, 9, 30).toISOString(), jour: "2026-09-27", types: ["nuit"] } },
+      { load: () => structuredClone(journal.data), save: (j) => { journal.data = structuredClone(j); } });
     const first = setup({ growth, journal, now: () => clock });
     first.hear({ wake: true, command: "analyse" });
-    await endTask(first);
-    expect(saved.remarques.pending).toContainEqual({ type: "cap", n: 10, date: new Date(2026, 8, 27, 10).toISOString() });
+    await finishTask(first);
+    expect(journal.data.remarques.pending).toContainEqual(milestone);
     clock += 60 * 60 * 1000;
     const next = setup({ growth, journal, now: () => clock });
     next.hear({ wake: true, command: "analyse autre chose" });
-    await endTask(next);
-    next.orch.speechDone(next.plays.at(-1)!.id);
-    await tick();
+    await finishTask(next);
+    await endSpeech(next);
     expect(next.spoken).toContain("告。10件目のタスクを完了しました。");
     next.orch.speechDone(next.plays.at(-1)!.id);
     next.hear({ wake: true, command: "analyse encore" });
-    await endTask(next);
-    next.orch.speechDone(next.plays.at(-1)!.id);
-    await tick();
+    await finishTask(next);
+    await endSpeech(next);
     expect(next.spoken.filter((line) => line === "告。10件目のタスクを完了しました。")).toHaveLength(1);
-    expect(saved.remarques.pending ?? []).not.toContainEqual({ type: "cap", n: 10, date: new Date(2026, 8, 27, 10).toISOString() });
+    expect(journal.data.remarques.pending ?? []).not.toContainEqual(milestone);
   });
 
   it("tells what it lived, with Claude, then falls back to a local summary", async () => {
     const t = withJournal({ narrate: async (j, p, ton) => (j.length && p === "aujourd'hui" && ton.startsWith("Ton :")
       ? { jp: "解。今日は解析をしました。", fr: "Aujourd'hui, j'ai analysé ton projet." } : null) });
     t.hear({ wake: true, command: "analyse ce projet" });
-    await endTask(t);
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    t.hear({ wake: true, command: "qu'as-tu vécu aujourd'hui" });
-    await tick(); await tick();
+    await finishTask(t);
+    await endSpeech(t);
+    await say(t, "qu'as-tu vécu aujourd'hui"); await tick();
     expect(t.spoken.at(-1)).toBe("解。今日は解析をしました。");
     const u = withJournal({ narrate: async () => null });
-    u.hear({ wake: true, command: "qu'as-tu vécu hier" });
-    await tick(); await tick();
+    await say(u, "qu'as-tu vécu hier"); await tick();
     expect(u.spoken.at(-1)).toBe("告。特筆すべき出来事はありません。");
   });
 
   it("Escape cancels the narration: no late announcement", async () => {
     let finish: (v: { jp: string; fr: string } | null) => void = () => {};
     const t = withJournal({ narrate: () => new Promise((r) => { finish = r; }),
-      seed: { entries: [{ date: new Date(2026, 8, 27, 9).toISOString(), type: "tache", texte: "a", issue: "reussie" }] } });
+      seed: { entries: [{ date: at(9), type: "tache", texte: "a", issue: "reussie" }] } });
     t.hear({ wake: true, command: "raconte ta journée" });
     expect(t.orch.phase).toBe("reflexion");
     t.orch.dispatch({ type: "escape" });
@@ -805,10 +709,8 @@ describe("consciousness", () => {
     expect(t.spoken).toHaveLength(count);
   });
 
-  it("shows its inner state in the view and the Mémoire window", async () => {
-    const at = (h: number) => new Date(2026, 8, 27, h).toISOString();
-    const t = withJournal({ seed: { entries: [
-      { date: at(9), type: "tache", texte: "a", issue: "echouee" }, { date: at(9), type: "tache", texte: "b", issue: "echouee" }] } });
+  it("shows its inner state in the view and the Mémoire window", () => {
+    const t = withJournal({ seed: { entries: failed2 } });
     t.orch.refresh();
     expect(t.views.at(-1)?.mood).toBe("preoccupe");
     expect(t.orch.memorySnapshot()?.etat).toBe("préoccupé");
@@ -819,32 +721,21 @@ describe("consciousness", () => {
     t.hear({ wake: true, command: "analyse" });
     expect(t.task.memory?.ton).toContain("attentif");
   });
-});
 
-describe("consciousness review fixes", () => {
   it("forgetting leaves no forgotten text in the journal", async () => {
-    const journalStore = { data: { ...EMPTY_JOURNAL, entries: [{ date: new Date(2026, 8, 27, 9).toISOString(), type: "appris" as const, texte: "le code du wifi est X" }] } as JournalData };
-    const growthStore = { data: { ...EMPTY_GROWTH, preferences: [{ texte: "le code du wifi est X", date: "d" }] } };
-    const growth: GrowthPort = { load: () => growthStore.data, save: (d) => { growthStore.data = d; }, objectif: 100_000, warning: null,
-      findApp: () => null, lookupSite: async () => null };
-    const memory: MemoryPort = { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: "/p" };
-    const journal: JournalPort = { load: () => journalStore.data, save: (j) => { journalStore.data = j; }, warning: null };
-    const t = setup({ growth, memory, journal, now: () => new Date(2026, 8, 27, 10).getTime() });
-    t.hear({ wake: true, command: "oublie que le code du wifi est X" });
-    await tick();
-    expect(JSON.stringify(journalStore.data)).not.toContain("wifi");
-    expect(journalStore.data.entries.at(-1)).toMatchObject({ type: "oubli", texte: "un fait" });
+    const journal = journalPort({ entries: [{ date: at(9), type: "appris" as const, texte: "le code du wifi est X" }] });
+    const t = setup({ growth: growthPort({ preferences: [{ texte: "le code du wifi est X", date: "d" }] }), memory: emptyMemory(), journal,
+      now: () => new Date(2026, 8, 27, 10).getTime() });
+    await say(t, "oublie que le code du wifi est X");
+    expect(JSON.stringify(journal.data)).not.toContain("wifi");
+    expect(journal.data.entries.at(-1)).toMatchObject({ type: "oubli", texte: "un fait" });
   });
 
-  it("the orb's mood goes back to rest by itself once the 2 hours are over", async () => {
+  it("the orb's mood goes back to rest by itself once the 2 hours are over", () => {
     vi.useFakeTimers();
     try {
       let clock = new Date(2026, 8, 27, 10).getTime();
-      const at = (h: number) => new Date(2026, 8, 27, h).toISOString();
-      const journalStore = { data: { ...EMPTY_JOURNAL, entries: [
-        { date: at(9), type: "tache" as const, texte: "a", issue: "echouee" as const }, { date: at(9), type: "tache" as const, texte: "b", issue: "echouee" as const }] } as JournalData };
-      const journal: JournalPort = { load: () => journalStore.data, save: () => {}, warning: null };
-      const t = setup({ journal, now: () => clock });
+      const t = setup({ journal: journalPort({ entries: failed2 }, { save: () => {} }), now: () => clock });
       t.orch.refresh();
       expect(t.views.at(-1)?.mood).toBe("preoccupe");
       clock += 3 * 60 * 60 * 1000;
@@ -861,26 +752,41 @@ describe("suggestions", () => {
     suggestTimeoutMs?: number } = {}) {
     const store = { data: { ...EMPTY_SUGGESTIONS, ...over.seed } as SuggestionsData };
     const written: string[] = [];
-    const self: SelfPort = {
-      readListen: () => ({ silenceMs: 700, variants: [] }), confirmation: () => "toujours",
-      addWakeVariant: (v) => { written.push(`variante:${v}`); }, setSilenceMs: (ms) => { written.push(`silence:${ms}`); },
-      setConfirmation: (v) => { written.push(`confirmation:${v}`); }, readBacklog: () => null, readLog: () => null, ...over.self,
-    };
     const suggestions: SuggestionsPort = { load: () => store.data, save: (d) => { store.data = d; }, warning: null };
     let ready: ImprovementView | null = null;
     let updates = 0;
-    const improve: ImprovePort = {
-      prepare: async (id) => `/copies/${id}`, verify: async () => ({ ok: true, reason: "" }), diff: async () => "app/a.ts | 2 +-",
-      accept: async () => ({ ok: true, reason: "" }), discard: async () => {}, publish: async () => ({ ok: true, reason: "" }), ...over.improve,
-    };
-    const journal: JournalPort = { load: () => EMPTY_JOURNAL, save: () => {}, warning: null };
+    const self = selfPort(over.self, written);
+    const improve = improvePort(over.improve);
     let reloads = 0;
-    const t = setup({ suggestions, self, improve, journal, now: over.now ?? (() => new Date(2026, 8, 27, 10).getTime()),
+    const t = setup({ suggestions, self, improve, journal: journalPort({}, { save: () => {} }), now: over.now ?? (() => new Date(2026, 8, 27, 10).getTime()),
       onImprovementReady: (v) => { ready = v; }, onUpdateRequested: () => { updates++; }, onReload: () => { reloads++; },
       suggestTimeoutMs: over.suggestTimeoutMs });
     return { ...t, store, written, ready: () => ready, updates: () => updates, reloads: () => reloads };
   }
+  type S = ReturnType<typeof withSuggestions>;
   const seedVariant = () => ({ observations: { variantes: { "de vansage": ["2026-09-25T08:00:00.000Z", "2026-09-26T08:00:00.000Z", "2026-09-27T07:00:00.000Z"] }, coupures: [], confirmations: [] } });
+  const item = (id: string, action: Suggestion["action"], famille: Suggestion["famille"] = "code", over: Partial<Suggestion> = {}): Suggestion =>
+    ({ id, cle: `${action.type}:${id}`, famille, titre: `t ${id}`, detail: "", etat: "nouvelle", date: "d", maj: "d", action, ...over });
+  const codeItem = (id: string, over: Partial<Suggestion> = {}) => item(id, { type: "code", source: "backlog", ligne: "x" }, "code", over);
+  const causeItem = (id: string, over: Partial<Suggestion> = {}) => item(id, { type: "cause", commande: "x" }, "projet", over);
+  const CAUSE_CMD = "Cherche pourquoi « x » échoue et explique la cause probable.";
+  const states = (t: S) => t.orch.suggestionsSnapshot().map((s) => s.etat);
+  const proposeByVoice = async (t: S) => {
+    await say(t, "quelle heure est-il");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+  };
+  /** An improvement accepted, worked in its copy and finished: waits for « Accepter ». */
+  const readyImprovement = async (improve: Partial<ImprovePort>, seed: Suggestion = codeItem("k5"), summary = SUMMARY) => {
+    const t = withSuggestions({ improve, seed: { items: [seed] } });
+    t.orch.acceptSuggestion(seed.id);
+    await tick(); await tick();
+    t.task.emit({ type: "mode", mode: "execution" });
+    await finishTask(t, "execution", summary, false);
+    await tick();
+    return t;
+  };
 
   it("observes a mis-hearing followed by the right name within 10 s", () => {
     let clock = new Date(2026, 8, 27, 10).getTime();
@@ -895,118 +801,87 @@ describe("suggestions", () => {
     const t = withSuggestions({ seed: seedVariant() });
     t.orch.detectAll();
     expect(t.orch.suggestionsSnapshot().map((s) => s.cle)).toEqual(["variante:de vansage"]);
-    t.hear({ wake: true, command: "quelle heure est-il" });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id); // the announcement ends
-    await tick();
+    await say(t, "quelle heure est-il");
+    await endSpeech(t); // the announcement ends
     expect(t.views.at(-1)?.confirm).toMatchObject({ kind: "suggestion", detail: "Ajouter « de vansage » comme variante de mon nom" });
     t.orch.speechDone(t.plays.at(-1)!.id);
     t.hear({ text: "oui", confirm: "yes" });
     await tick();
     expect(t.written).toEqual(["variante:de vansage"]);
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
+    expect(states(t)).toEqual(["faite"]);
     expect(t.spoken.at(-1)).toBe("了。設定を変更しました。");
   });
 
-  it("a refused suggestion is kept as refused; nothing is written", async () => {
+  it("a refused suggestion is kept as refused; nothing is written; only a new suggestion can be refused", () => {
     const t = withSuggestions({ seed: seedVariant() });
     t.orch.detectAll();
     t.orch.refuseSuggestion(t.orch.suggestionsSnapshot()[0].id);
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("refusee");
+    expect(states(t)).toEqual(["refusee"]);
     expect(t.written).toEqual([]);
+    const u = withSuggestions({ seed: { items: [causeItem("f1", { etat: "faite" })] } });
+    u.orch.refuseSuggestion("f1");
+    expect(states(u)).toEqual(["faite"]);
   });
 
   it("a « cause » suggestion accepted from the window during a task waits for rest", async () => {
-    const t = withSuggestions({ seed: { items: [{ id: "c1", cle: "cause:x", famille: "projet", titre: "Chercher pourquoi « x » échoue", detail: "",
-      etat: "nouvelle", date: "d", maj: "d", action: { type: "cause", commande: "x" } }] } });
+    const t = withSuggestions({ seed: { items: [causeItem("c1", { cle: "cause:x" })] } });
     t.hear({ wake: true, command: "analyse" });
     t.task.emit({ type: "mode", mode: "analyse" });
     t.orch.acceptSuggestion("c1");
     expect(t.task.command).toBe("analyse");
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
-    expect(t.task.command).toBe("Cherche pourquoi « x » échoue et explique la cause probable.");
+    await finishTask(t, "analyse", SUMMARY, false);
+    await endSpeech(t);
+    expect(t.task.command).toBe(CAUSE_CMD);
   });
 
   it("a code suggestion works in a copy, is verified, then waits for « Accepter » before merging and updating", async () => {
-    const t = withSuggestions({ seed: { items: [{ id: "k1", cle: "code:backlog:x", famille: "code", titre: "Améliorer mon code : x", detail: "",
-      etat: "nouvelle", date: "d", maj: "d", action: { type: "code", source: "backlog", ligne: "x" } }] } });
+    const t = withSuggestions({ seed: { items: [codeItem("k1", { titre: "Améliorer mon code : x", action: { type: "code", source: "backlog", ligne: "x" } })] } });
     t.orch.acceptSuggestion("k1");
     await tick(); await tick();
     expect(t.task.workdir).toBe("/copies/k1");
     expect(t.task.command).toContain("x");
     t.task.emit({ type: "mode", mode: "execution" });
-    t.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, fr: "J'ai corrigé x." }, estimatedCostUsd: 0 });
-    await tick(); await tick();
+    await finishTask(t, "execution", { ...SUMMARY, fr: "J'ai corrigé x." }, false);
+    await tick();
     expect(t.ready()).toEqual({ id: "k1", titre: "Améliorer mon code : x", resume: "J'ai corrigé x.", diff: "app/a.ts | 2 +-" });
     expect(t.updates()).toBe(0); // nothing merged yet
     expect(await t.orch.acceptImprovement("k1")).toEqual({ ok: true, reason: "" });
     expect(t.updates()).toBe(0); // the window stays open for « Publier »
     t.orch.updateAfterImprovement();
     expect(t.updates()).toBe(1);
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
+    expect(states(t)).toEqual(["faite"]);
   });
 
   it("failing checks discard the copy and mark it failed", async () => {
     let discarded = "";
-    const t = withSuggestions({ improve: { verify: async () => ({ ok: false, reason: "tests rouges" }), discard: async (d) => { discarded = d; } },
-      seed: { items: [{ id: "k2", cle: "code:log:y", famille: "code", titre: "t", detail: "", etat: "nouvelle", date: "d", maj: "d",
-        action: { type: "code", source: "log", ligne: "y" } }] } });
-    t.orch.acceptSuggestion("k2");
-    await tick(); await tick();
-    t.task.emit({ type: "mode", mode: "execution" });
-    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick(); await tick();
+    const t = await readyImprovement({ verify: async () => ({ ok: false, reason: "tests rouges" }), discard: async (d) => { discarded = d; } },
+      codeItem("k2", { action: { type: "code", source: "log", ligne: "y" } }));
     expect(discarded).toBe("/copies/k2");
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("echouee");
+    expect(states(t)).toEqual(["echouee"]);
     expect(t.ready()).toBeNull();
   });
 
-  const item = (id: string, action: Suggestion["action"], famille: Suggestion["famille"] = "code") =>
-    ({ id, cle: `${action.type}:${id}`, famille, titre: `t ${id}`, detail: "", etat: "nouvelle" as const, date: "d", maj: "d", action });
-  const proposeByVoice = async (t: ReturnType<typeof withSuggestions>) => {
-    t.hear({ wake: true, command: "quelle heure est-il" });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-  };
-
   it("C1: « oui » by voice to a « cause » suggestion starts the task at once; it is done when the task ends", async () => {
-    const t = withSuggestions({ seed: { items: [item("c2", { type: "cause", commande: "x" }, "projet")] } });
+    const t = withSuggestions({ seed: { items: [causeItem("c2")] } });
     await proposeByVoice(t);
     t.hear({ text: "oui", confirm: "yes" });
     await tick();
-    expect(t.task.command).toBe("Cherche pourquoi « x » échoue et explique la cause probable.");
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("acceptee");
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
+    expect(t.task.command).toBe(CAUSE_CMD);
+    expect(states(t)).toEqual(["acceptee"]);
+    await finishTask(t);
+    expect(states(t)).toEqual(["faite"]);
   });
 
   it("I1: only one improvement at a time, even when two are accepted back to back", async () => {
     let prepared = 0;
     const t = withSuggestions({ improve: { prepare: async (id) => { prepared++; return `/copies/${id}`; } },
-      seed: { items: [item("k3", { type: "code", source: "backlog", ligne: "a" }), item("k4", { type: "code", source: "backlog", ligne: "b" })] } });
+      seed: { items: [codeItem("k3"), codeItem("k4")] } });
     t.orch.acceptSuggestion("k3");
     t.orch.acceptSuggestion("k4");
     await tick(); await tick();
     expect(prepared).toBe(1);
     expect(t.orch.suggestionsSnapshot().find((s) => s.id === "k4")?.etat).toBe("echouee");
   });
-
-  const readyImprovement = async (improve: Partial<ImprovePort>) => {
-    const t = withSuggestions({ improve, seed: { items: [item("k5", { type: "code", source: "backlog", ligne: "x" })] } });
-    t.orch.acceptSuggestion("k5");
-    await tick(); await tick();
-    t.task.emit({ type: "mode", mode: "execution" });
-    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick(); await tick();
-    return t;
-  };
 
   it("I2: after a failed merge nothing can be published and nothing is updated", async () => {
     let pushed = 0;
@@ -1019,7 +894,7 @@ describe("suggestions", () => {
     expect(t.updates()).toBe(0);
   });
 
-  it("I2: publishing is possible once, right after a successful merge", async () => {
+  it("I2: publishing is possible once, right after a successful merge; a failed push can be tried again", async () => {
     let pushed = 0;
     const t = await readyImprovement({ publish: async () => { pushed++; return { ok: true, reason: "" }; } });
     expect((await t.orch.publishImprovement()).ok).toBe(false); // not merged yet
@@ -1027,86 +902,61 @@ describe("suggestions", () => {
     expect((await t.orch.publishImprovement()).ok).toBe(true);
     expect((await t.orch.publishImprovement()).ok).toBe(false);
     expect(pushed).toBe(1);
+    let tries = 0;
+    const u = await readyImprovement({ publish: async () => (++tries === 1 ? { ok: false, reason: "hors ligne" } : { ok: true, reason: "" }) });
+    await u.orch.acceptImprovement("k5");
+    expect((await u.orch.publishImprovement()).ok).toBe(false);
+    expect((await u.orch.publishImprovement()).ok).toBe(true);
   });
 
   it("I4: a reload waits for the suggested task queued behind it", async () => {
-    const t = withSuggestions({ seed: { items: [item("v1", { type: "variante", texte: "de vansage" }, "reglage"),
-      item("c3", { type: "cause", commande: "x" }, "projet")] } });
+    const t = withSuggestions({ seed: { items: [item("v1", { type: "variante", texte: "de vansage" }, "reglage"), causeItem("c3")] } });
     t.hear({ wake: true, command: "analyse" });
     t.task.emit({ type: "mode", mode: "analyse" });
     t.orch.acceptSuggestion("v1");
     t.orch.acceptSuggestion("c3");
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "analyse", SUMMARY, false);
     for (let i = 0; i < 3 && t.task.command === "analyse"; i++) { t.orch.speechDone(t.plays.at(-1)!.id); await tick(); }
-    expect(t.task.command).toBe("Cherche pourquoi « x » échoue et explique la cause probable.");
+    expect(t.task.command).toBe(CAUSE_CMD);
     expect(t.reloads()).toBe(0);
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await finishTask(t);
+    await endSpeech(t);
     expect(t.reloads()).toBe(1);
   });
 
-  it("I9: Escape on a voice suggestion puts it off, it is not refused", async () => {
-    const t = withSuggestions({ seed: seedVariant() });
+  it.each([["Escape on a voice suggestion", async (t: S) => { t.orch.dispatch({ type: "escape" }); await tick(); }, undefined],
+    ["an unanswered voice suggestion after a while", async () => { await tick(40); }, 20],
+  ])("I9: %s puts it off, it is not refused, and the Sage returns to rest", async (_l, wait, suggestTimeoutMs) => {
+    const t = withSuggestions({ seed: seedVariant(), suggestTimeoutMs });
     t.orch.detectAll();
     await proposeByVoice(t);
-    t.orch.dispatch({ type: "escape" });
-    await tick();
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("nouvelle");
+    await wait(t);
+    expect(states(t)).toEqual(["nouvelle"]);
     expect(t.phases.at(-1)).not.toBe("confirmation");
-  });
-
-  it("I9: an unanswered voice suggestion is put off after a while and the Sage returns to rest", async () => {
-    const t = withSuggestions({ seed: seedVariant(), suggestTimeoutMs: 20 });
-    t.orch.detectAll();
-    await proposeByVoice(t);
-    await new Promise((r) => setTimeout(r, 40));
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("nouvelle");
-    expect(t.phases.at(-1)).not.toBe("confirmation");
-  });
-
-  it("I9: refusing only applies to a new suggestion", () => {
-    const t = withSuggestions({ seed: { items: [{ ...item("f1", { type: "cause", commande: "x" }, "projet"), etat: "faite" as const }] } });
-    t.orch.refuseSuggestion("f1");
-    expect(t.orch.suggestionsSnapshot()[0].etat).toBe("faite");
-  });
-
-  it("I2: a failed push can be tried again", async () => {
-    let tries = 0;
-    const t = await readyImprovement({ publish: async () => (++tries === 1 ? { ok: false, reason: "hors ligne" } : { ok: true, reason: "" }) });
-    await t.orch.acceptImprovement("k5");
-    expect((await t.orch.publishImprovement()).ok).toBe(false);
-    expect((await t.orch.publishImprovement()).ok).toBe(true);
   });
 
   it("I3: after a restart, nothing stays « acceptée »: the work in flight was lost", () => {
-    const t = withSuggestions({ seed: { items: [{ ...item("k6", { type: "code", source: "backlog", ligne: "x" }), etat: "acceptee" as const },
-      { ...item("c4", { type: "cause", commande: "x" }, "projet"), etat: "acceptee" as const }] } });
-    expect(t.orch.suggestionsSnapshot().map((s) => s.etat)).toEqual(["echouee", "echouee"]);
+    const t = withSuggestions({ seed: { items: [codeItem("k6", { etat: "acceptee" }), causeItem("c4", { etat: "acceptee" })] } });
+    expect(states(t)).toEqual(["echouee", "echouee"]);
   });
+
   it("« améliore-toi » improves the next unchecked line of ameliorations.md", async () => {
     const t = withSuggestions({ self: { readBacklog: () => "# A\n- [x] faite\n- [ ] corriger la ligne fine\n- [ ] autre\n" } });
-    t.hear({ wake: true, command: "améliore-toi" });
-    await tick(); await tick();
+    await say(t, "améliore-toi"); await tick();
     expect(t.task.workdir).toMatch(/^\/copies\//);
     expect(t.task.command).toContain("corriger la ligne fine");
   });
 
   it("« améliore-toi » with nothing left says so", async () => {
     const t = withSuggestions({ self: { readBacklog: () => "# A\n- [x] faite\n" } });
-    t.hear({ wake: true, command: "améliore-toi" });
-    await tick();
+    await say(t, "améliore-toi");
     expect(t.views.at(-1)?.subtitle?.fr).toContain("Rien à améliorer");
     expect(t.task.workdir).toBeUndefined();
   });
 
   it("« Grand Sage, menu » shows the ring with the current values", async () => {
     const t = withSuggestions({ self: { readBacklog: () => "- [ ] a\n- [ ] b\n- [x] c\n", confirmation: () => "risque" } });
-    t.hear({ wake: true, command: "menu" });
-    await tick();
+    await say(t, "menu");
     const m = t.views.at(-1)?.menu;
     expect(m?.page).toBe("main");
     expect(m?.items.map((x) => x.key)).toEqual(["croissance", "confirmations", "memoire", "amelioration", "recharger", "majour"]);
@@ -1140,22 +990,19 @@ describe("suggestions", () => {
     await tick(40);
     expect(t.orch.phase).toBe("veille");
   });
-
 });
 
 describe("retry", () => {
   const FAIL = { status: "failure" as const, jp: "告。失敗しました。", fr: "Le build casse encore.", chips: [] };
   const OK = { status: "success" as const, jp: "告。成功しました。", fr: "Build réparé.", chips: [] };
-  const begin = (t: ReturnType<typeof setup>) => {
+  const begin = (t: T) => {
     t.hear({ wake: true, command: "répare le build" });
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-9" });
     t.task.emit({ type: "mode", mode: "execution" });
   };
-  const failAttempt = async (t: ReturnType<typeof setup>) => {
-    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id); // « 失敗。再度実行します。» ends
-    await tick();
+  const failAttempt = async (t: T) => {
+    await finishTask(t, "execution", FAIL, false);
+    await endSpeech(t); // « 失敗。再度実行します。» ends
   };
 
   it("a failure resumes the same session asking to fix the cause, in the same mode", async () => {
@@ -1170,15 +1017,14 @@ describe("retry", () => {
   });
 
   it("success on the second attempt is reported as such, and counted once", async () => {
-    const entries: JournalEntry[] = [];
-    const t = setup({ journal: { load: () => EMPTY_JOURNAL, save: (j) => { entries.splice(0, entries.length, ...j.entries); }, warning: null } });
+    const journal = journalPort({}, { save: (j) => { journal.data = j; } });
+    const t = setup({ journal });
     begin(t);
     await failAttempt(t);
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-9" });
-    t.task.emit({ type: "done", mode: "execution", summary: OK, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", OK, false);
     expect(t.views.at(-1)?.subtitle?.fr).toContain("Réussi à la 2ᵉ tentative. Build réparé.");
-    const taches = entries.filter((e) => e.type === "tache");
+    const taches = journal.data.entries.filter((e) => e.type === "tache");
     expect(taches).toHaveLength(1);
     expect(taches[0]).toMatchObject({ issue: "reussie", tentatives: 2 });
   });
@@ -1188,8 +1034,7 @@ describe("retry", () => {
     begin(t);
     await failAttempt(t);
     await failAttempt(t);
-    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", FAIL, false);
     expect(t.task.runs).toBe(3);
     expect(t.orch.phase).toBe("annonce");
     expect(t.views.at(-1)?.subtitle?.fr).toContain("(après 3 tentatives)");
@@ -1200,8 +1045,7 @@ describe("retry", () => {
     begin(t);
     t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
     t.task.emit({ type: "confirmed", id: "c1", ok: false }); // timed out
-    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", FAIL, false);
     expect(t.task.runs).toBe(1);
     expect(t.orch.phase).toBe("annonce");
   });
@@ -1209,8 +1053,7 @@ describe("retry", () => {
   it("Escape while the failure is announced stops everything: no new attempt", async () => {
     const t = setup();
     begin(t);
-    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", FAIL, false);
     const retryLineId = t.plays.at(-1)!.id;
     t.orch.dispatch({ type: "escape" });
     await tick();
@@ -1240,8 +1083,7 @@ describe("retry", () => {
   it("« tout accepter » carries over to the new attempt", async () => {
     const t = setup();
     begin(t);
-    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" }, new AbortController().signal);
-    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier", auto: true });
+    const answer = askConfirm(t, "c1", { auto: true });
     t.orch.dispatch({ type: "click", id: "c1", ok: true, all: true });
     await answer;
     t.task.emit({ type: "confirmed", id: "c1", ok: true });
@@ -1253,9 +1095,7 @@ describe("retry", () => {
     const t = setup();
     t.orch.dispatch({ type: "run", command: "Amélioration : x", prompt: "p", workdir: "/copies/k1" });
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-1" });
-    t.task.emit({ type: "mode", mode: "execution" });
-    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", FAIL);
     expect(t.task.runs).toBe(1);
   });
 
@@ -1264,8 +1104,7 @@ describe("retry", () => {
     begin(t);
     t.task.emit({ type: "tool", tool: "Edit", detail: "Edit a.ts" });
     t.task.emit({ type: "tool", tool: "Edit", detail: "Edit b.ts" });
-    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", FAIL, false);
     t.hear({ wake: true, stop: true });
     await tick();
     expect(t.views.at(-1)?.subtitle?.fr).toBe("Arrêté. 2 action(s) déjà effectuée(s).");
@@ -1287,23 +1126,17 @@ describe("retry", () => {
 });
 
 describe("evolution into Raphael", () => {
-  type Data = import("../growth.js").GrowthData;
-  const growthPort = (seed: Partial<Data>) => {
-    const p = { data: { ...EMPTY_GROWTH, ...seed } as Data, objectif: 5, warning: null as string | null,
-      load: () => p.data, save: (d: Data) => { p.data = d; }, findApp: () => null, lookupSite: async () => null as string | null };
-    return p;
-  };
-  const ready = (over: Record<string, unknown> = {}, seed: Partial<Data> = { points: 10 }) => {
+  const ready = (over: Record<string, unknown> = {}, seed: Partial<GrowthData> = { points: 10 }) => {
     let evolved = 0;
-    const g = growthPort(seed);
+    const g = growthPort(seed, { objectif: 5 });
     const t = setup({ growth: g, onEvolved: () => { evolved++; }, stepScale: 0, ...over });
     return { t, g, evolved: () => evolved };
   };
-  const toQuestion = async (t: ReturnType<typeof setup>) => {
+  const toQuestion = async (t: T) => {
     t.orch.flushAnnouncements();
     await tick(); await tick();
   };
-  const steps = (t: ReturnType<typeof setup>) =>
+  const steps = (t: T) =>
     t.views.map((v) => (v.celebration?.kind === "evolution" ? v.celebration.step : null)).filter(Boolean);
 
   it("« oui » records the evolution at once, plays every step, then the Sage is Raphael", async () => {
@@ -1316,8 +1149,7 @@ describe("evolution into Raphael", () => {
     expect(steps(t)).toContain("tiles2");
     expect(steps(t).at(-1)).toBe("emb");
     expect(t.spoken).toContain("world:了。");
-    t.orch.speechDone(t.plays.at(-1)!.id); // the final line ends
-    await tick();
+    await endSpeech(t); // the final line ends
     expect(t.orch.phase).toBe("veille");
     expect(t.views.at(-1)?.growth?.evolved).toBe(true);
     expect(evolved()).toBe(1);
@@ -1358,12 +1190,18 @@ describe("evolution into Raphael", () => {
     expect([...new Set(steps(t).filter((s) => s !== "notice"))]).toEqual(["ok", "emb"]);
   });
 
-  it("stop during the sequence jumps to the emblem", async () => {
+  it("during the sequence a task or an announcement waits: nothing cuts it; stop jumps to the emblem", async () => {
     const { t } = ready({ stepScale: 1 });
     t.orch.flushAnnouncements();
     await tick(2300); // the 告 card, then the question
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     await tick();
+    const runs = t.task.runs;
+    t.orch.dispatch({ type: "run", command: "Cherche pourquoi « x » échoue" });
+    t.orch.showGrowth();
+    await tick();
+    expect(t.task.runs).toBe(runs);
+    expect(t.views.at(-1)?.celebration?.kind).toBe("evolution");
     t.hear({ wake: true, stop: true });
     await tick();
     expect(t.views.at(-1)?.celebration).toEqual({ kind: "evolution", step: "emb" });
@@ -1375,26 +1213,11 @@ describe("evolution into Raphael", () => {
     expect(t.views.at(-1)?.confirm ?? null).toBeNull();
   });
 
-  it("I1: during the sequence, a task or an announcement waits: nothing cuts it", async () => {
-    const { t } = ready({ stepScale: 1 });
-    t.orch.flushAnnouncements();
-    await tick(2300);
-    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
-    await tick();
-    const runs = t.task.runs;
-    t.orch.dispatch({ type: "run", command: "Cherche pourquoi « x » échoue" });
-    t.orch.showGrowth();
-    await tick();
-    expect(t.task.runs).toBe(runs);
-    expect(t.views.at(-1)?.celebration?.kind).toBe("evolution");
-  });
-
   it("I3: a command on the offer wins; the offer is not postponed", async () => {
     const { t, g } = ready({ stepScale: 0 });
     await toQuestion(t);
     expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
-    t.hear({ wake: true, command: "analyse ce projet" });
-    await tick();
+    await say(t, "analyse ce projet");
     expect(t.task.command).toBe("analyse ce projet");
     expect(g.data.evolutionReportee).toBeNull();
   });
@@ -1419,6 +1242,8 @@ describe("evolution into Raphael", () => {
 });
 
 describe("late speech", () => {
+  const FAILED = { status: "failure" as const, jp: "告。失敗しました。", fr: "x", chips: [] };
+
   it("a phrase synthesized after a newer one is not played over it, and its end is reported", async () => {
     const t = setup();
     let release: () => void = () => {};
@@ -1437,22 +1262,21 @@ describe("late speech", () => {
     const t = setup({ retryFallbackMs: 20 });
     t.hear({ wake: true, command: "répare le build" });
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s" });
-    t.task.emit({ type: "mode", mode: "execution" });
-    t.task.emit({ type: "done", mode: "execution", summary: { status: "failure", jp: "告。失敗しました。", fr: "x", chips: [] }, estimatedCostUsd: 0 });
+    await finishTask(t, "execution", FAILED);
     await tick(40);
     expect(t.task.runs).toBe(2);
   });
 
   it("a failure that cannot be retried now (another announcement on screen) closes the task normally", async () => {
-    const entries: JournalEntry[] = [];
-    const t = setup({ journal: { load: () => EMPTY_JOURNAL, save: (j) => { entries.splice(0, entries.length, ...j.entries); }, warning: null } });
+    const journal = journalPort({}, { save: (j) => { journal.data = j; } });
+    const t = setup({ journal });
     t.hear({ wake: true, command: "répare le build" });
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s" });
     t.orch.announce({ jp: "告。更新しました。", fr: "Mise à jour." }); // still thinking: the reducer lets it through
     t.task.emit({ type: "done", mode: "execution", summary: { status: "failure", jp: "告。失敗しました。", fr: "Le build casse." }, estimatedCostUsd: 0 } as never);
     await tick();
     expect(t.views.at(-1)?.outcome?.type).toBe("done");
-    expect(entries.filter((e) => e.type === "tache")).toHaveLength(1);
+    expect(journal.data.entries.filter((e) => e.type === "tache")).toHaveLength(1);
     t.orch.speechDone(t.plays.at(-1)!.id);
     t.hear({ wake: true, command: "analyse" });
     expect(t.task.command).toBe("analyse"); // not blocked by an orphan task
@@ -1462,23 +1286,16 @@ describe("late speech", () => {
 describe("priorité moyenne", () => {
   it("the Mémoire window is refreshed after « retiens que »", async () => {
     let changed = 0;
-    const g = { data: { ...EMPTY_GROWTH }, objectif: 100_000, warning: null as string | null,
-      load() { return this.data; }, save(d: typeof EMPTY_GROWTH) { this.data = d; }, findApp: () => null, lookupSite: async () => null as string | null };
-    const t = setup({ growth: g, onMemoryChanged: () => { changed++; } });
-    t.hear({ wake: true, command: "retiens que je travaille en TypeScript" });
-    await tick();
+    const t = setup({ growth: growthPort(), onMemoryChanged: () => { changed++; } });
+    await say(t, "retiens que je travaille en TypeScript");
     expect(changed).toBeGreaterThan(0);
   });
 
   it("« tout oublier » also ends the current conversation: the next request starts afresh", async () => {
-    const data = { ...EMPTY_GROWTH };
-    const t = setup({ memory: { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: "/p" } as never,
-      growth: { objectif: 100_000, warning: null, load: () => data, save: () => {}, findApp: () => null, lookupSite: async () => null } as never });
+    const t = setup({ memory: emptyMemory(), growth: growthPort({}, { save: () => {} }) });
     t.hear({ wake: true, command: "analyse" });
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "sess-1" });
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t);
     t.orch.speechDone(t.plays.at(-1)!.id);
     t.orch.forgetAllMemory();
     t.hear({ wake: true, command: "et ensuite ?" });
@@ -1486,48 +1303,39 @@ describe("priorité moyenne", () => {
   });
 
   it("an improvement of the Sage's own code does not count as the user's task", async () => {
-    const entries: JournalEntry[] = [];
-    const data = { ...EMPTY_GROWTH };
-    const saved: Array<typeof EMPTY_GROWTH> = [];
-    const t = setup({ journal: { load: () => EMPTY_JOURNAL, save: (j) => { entries.splice(0, entries.length, ...j.entries); }, warning: null },
-      growth: { objectif: 100_000, warning: null, load: () => data, save: (d: typeof EMPTY_GROWTH) => { saved.push(d); }, findApp: () => null, lookupSite: async () => null } as never });
+    const journal = journalPort({}, { save: (j) => { journal.data = j; } });
+    const saved: GrowthData[] = [];
+    const t = setup({ journal, growth: growthPort({}, { save: (d) => { saved.push(d); } }) });
     t.orch.dispatch({ type: "run", command: "Amélioration : x", prompt: "p", workdir: "/copies/k1" });
     t.task.emit({ type: "mode", mode: "execution" });
-    const answer = t.task.confirmer!({ id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" }, new AbortController().signal);
-    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
+    const answer = askConfirm(t);
     t.orch.dispatch({ type: "click", id: "c1", ok: true });
     await answer;
-    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", SUMMARY, false);
     expect(saved).toEqual([]); // no points, no confirmation counted
-    expect(entries.filter((e) => e.type === "tache")).toEqual([]);
+    expect(journal.data.entries.filter((e) => e.type === "tache")).toEqual([]);
   });
 
   it("« évolue » leaves the proposal already on screen pending until an explicit yes", async () => {
-    let data = { ...EMPTY_GROWTH, points: 10 };
-    const growth: GrowthPort = { objectif: 5, warning: null, load: () => data, save: (d) => { data = d; },
-      findApp: () => null, lookupSite: async () => null };
-    const t = setup({ growth, stepScale: 0 });
+    const g = growthPort({ points: 10 }, { objectif: 5 });
+    const t = setup({ growth: g, stepScale: 0 });
     t.hear({ wake: true, command: "évolue" });
     for (let i = 0; i < 50 && t.views.at(-1)?.confirm?.id !== "evolution"; i++) await tick(5);
     expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
     t.orch.speechDone(t.plays.at(-1)!.id);
     const spoken = [...t.spoken];
-    t.hear({ wake: true, command: "évolue" });
-    await tick();
+    await say(t, "évolue");
     expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
     expect(t.spoken).toEqual(spoken);
-    expect(data.evolution).toBeNull();
+    expect(g.data.evolution).toBeNull();
     expect(t.task.runs).toBe(0);
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
-    expect(data.evolution).not.toBeNull();
+    expect(g.data.evolution).not.toBeNull();
     t.orch.dispatch({ type: "escape" });
   });
 
   it("« évolue » offers the evolution now, even within the 24 h after a « non »", async () => {
-    const data = { ...EMPTY_GROWTH, points: 10, evolutionReportee: new Date().toISOString() };
-    const g = { objectif: 5, warning: null, load: () => data, save: () => {}, findApp: () => null, lookupSite: async () => null };
-    const t = setup({ growth: g as never, stepScale: 0 });
+    const t = setup({ growth: growthPort({ points: 10, evolutionReportee: new Date().toISOString() }, { objectif: 5 }), stepScale: 0 });
     t.hear({ wake: true, command: "évolue" });
     for (let i = 0; i < 50 && t.views.at(-1)?.confirm?.id !== "evolution"; i++) await tick(5);
     expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
@@ -1537,16 +1345,15 @@ describe("priorité moyenne", () => {
 describe("compétences — bonus", () => {
   const FAIL = { status: "failure" as const, jp: "告。失敗しました。", fr: "Le build casse encore.", chips: [] };
   function withOwned(ids: string[], extra: Parameters<typeof setup>[0] = {}) {
-    const store = { data: { ...EMPTY_GROWTH, competences: ids.map((id) => ({ id, date: "2026-09-01T00:00:00.000Z" })) } as GrowthData };
-    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
-      findApp: () => null, lookupSite: async () => null };
-    return { ...setup({ growth, ...extra }), store };
+    const growth = growthPort({ competences: ids.map((id) => ({ id, date: "2026-09-01T00:00:00.000Z" })) }, { objectif: 1e9 });
+    return { ...setup({ growth, ...extra }), store: growth };
   }
-  const begin = (t: ReturnType<typeof setup>, command: string, mode: Mode) => {
+  const begin = (t: T, command: string, mode: Mode) => {
     t.hear({ wake: true, command });
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
     t.task.emit({ type: "mode", mode });
   };
+  const netCut = { type: "failed", reason: "Erreur : fetch failed", retryable: false } as const;
 
   it("passes the step and « continuer ? » factors of owned skills to the brain, and nothing else", () => {
     const t = withOwned(["execution-precise", "concentration"]);
@@ -1560,25 +1367,22 @@ describe("compétences — bonus", () => {
   it("Indomptable gives a task 4 attempts", async () => {
     const t = withOwned(["indomptable"]);
     begin(t, "répare le build", "execution");
-    t.task.emit({ type: "done", mode: "execution", summary: FAIL, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", FAIL, false);
     expect(t.views.at(-1)?.retry).toMatchObject({ attempt: 2, max: 4 });
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.task.command).toContain("Tentative 2/4.");
   });
 
   it("with Résistance réseau a network cut is retried once, with a neutral prompt", async () => {
     const t = withOwned(["resistance-reseau"]);
     begin(t, "analyse le projet", "analyse");
-    t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+    t.task.emit(netCut);
     await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.task.runs).toBe(2);
     expect(t.task.command).toBe(networkRetryPrompt(2, 3)); // never « Trouve la cause… » for a cut
     expect(t.task.extra).toEqual({ mode: "analyse", acceptAll: false });
-    t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+    t.task.emit(netCut);
     await tick();
     expect(t.task.runs).toBe(2);
     expect(t.views.at(-1)?.outcome).toMatchObject({ type: "failed" });
@@ -1587,7 +1391,7 @@ describe("compétences — bonus", () => {
   it("without it a network cut ends the task", async () => {
     const t = withOwned([]);
     begin(t, "analyse le projet", "analyse");
-    t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
+    t.task.emit(netCut);
     await tick();
     expect(t.task.runs).toBe(1);
     expect(t.views.at(-1)?.outcome).toMatchObject({ type: "failed" });
@@ -1599,8 +1403,7 @@ describe("compétences — bonus", () => {
       clock = Date.parse("2026-09-28T10:00:00.000Z");
       const t = withOwned(ids, { now: () => clock });
       begin(t, "analyse le projet", "analyse");
-      t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-      await tick();
+      await finishTask(t, "analyse", SUMMARY, false);
       t.orch.speechDone(t.plays.at(-1)!.id);
       clock += 20 * 60_000;
       t.hear({ wake: true, command: "et les tests ?" });
@@ -1613,16 +1416,13 @@ describe("compétences — bonus", () => {
 
 describe("compétences — compteurs et annonces", () => {
   function withSkills(seed: Partial<GrowthData> = {}, c: Partial<Counters> = {}, extra: Parameters<typeof setup>[0] = {}) {
-    const store = { data: { ...EMPTY_GROWTH, ...seed, compteurs: { ...EMPTY_COUNTERS, ...c } } as GrowthData };
-    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
-      findApp: () => null, lookupSite: async () => null };
-    return { ...setup({ growth, ...extra }), store };
+    const growth = growthPort({ ...seed, compteurs: { ...EMPTY_COUNTERS, ...c } }, { objectif: 1e9 });
+    return { ...setup({ growth, ...extra }), store: growth };
   }
-  const run = async (t: ReturnType<typeof setup>, mode: Mode, tools: BrainEvent[] = []) => {
+  const run = async (t: T, mode: Mode, tools: BrainEvent[] = []) => {
     t.task.emit({ type: "mode", mode });
     for (const e of tools) t.task.emit(e);
-    t.task.emit({ type: "done", mode, summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, mode, SUMMARY, false);
   };
   const TOOLS: BrainEvent[] = [
     { type: "tool", tool: "Read", detail: "Read a.ts", file: "/p/a.ts", target: "a.ts" }, { type: "tool", tool: "Grep", detail: 'Grep "x"', target: "x" },
@@ -1636,13 +1436,10 @@ describe("compétences — compteurs et annonces", () => {
     await run(t, "execution", TOOLS);
     expect(t.store.data.compteurs).toMatchObject({ taches: 1, executions: 1, lectures: 1, recherchesCode: 1, fichiersModifies: 1, commandes: 1,
       pagesWeb: 1, recherchesWeb: 1, demandesVoix: 1, demandesClavier: 0 });
-  });
-
-  it("a request after the keyboard shortcut counts as a keyboard request", async () => {
-    const t = withSkills();
-    t.orch.dispatch({ type: "hotkey" });
-    t.hear({ text: "analyse ce projet" });
-    expect(t.store.data.compteurs).toMatchObject({ demandesClavier: 1, demandesVoix: 0 });
+    const k = withSkills(); // a request after the keyboard shortcut counts as a keyboard request
+    k.orch.dispatch({ type: "hotkey" });
+    k.hear({ text: "analyse ce projet" });
+    expect(k.store.data.compteurs).toMatchObject({ demandesClavier: 1, demandesVoix: 0 });
   });
 
   it("an improvement of the Sage's own code counts nothing", async () => {
@@ -1658,39 +1455,29 @@ describe("compétences — compteurs et annonces", () => {
     t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
     t.task.emit({ type: "mode", mode: "execution" });
     t.task.emit(TOOLS[0]);
-    t.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, status: "failure", fr: "2 tests échouent." }, estimatedCostUsd: 0 });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await finishTask(t, "execution", { ...SUMMARY, status: "failure", fr: "2 tests échouent." }, false);
+    await endSpeech(t);
     t.task.emit(TOOLS[0]);
-    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", SUMMARY, false);
     expect(t.store.data.compteurs).toMatchObject({ taches: 1, reprisesReussies: 1, testsRougesVerts: 1, echecs: 0, lectures: 2 });
   });
 
   it("counts a Notice card for a successful report only, never for a failure report", async () => {
     const t = withSkills();
     t.hear({ wake: true, command: "corrige les tests" });
-    t.task.emit({ type: "mode", mode: "execution" });
-    t.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, jp: "告。修正しました。" }, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", { ...SUMMARY, jp: "告。修正しました。" });
     t.orch.speechDone(t.plays.at(-1)!.id);
     t.hear({ wake: true, command: "analyse le projet" });
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, status: "failure", jp: "告。失敗しました。" }, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "analyse", { ...SUMMARY, status: "failure", jp: "告。失敗しました。" });
     expect(t.store.data.compteurs.notices).toBe(1);
   });
 
   it("« améliore-toi » is not an accepted suggestion", async () => {
     const sugg = { data: { ...EMPTY_SUGGESTIONS } as SuggestionsData };
-    const self: SelfPort = { readListen: () => ({ silenceMs: 700, variants: [] }), confirmation: () => "toujours", addWakeVariant: () => {},
-      setSilenceMs: () => {}, setConfirmation: () => {}, readBacklog: () => "- [ ] Rendre le menu plus lisible", readLog: () => null };
-    const improve: ImprovePort = { prepare: async (id) => `/copies/${id}`, verify: async () => ({ ok: true, reason: "" }), diff: async () => "",
-      accept: async () => ({ ok: true, reason: "" }), discard: async () => {}, publish: async () => ({ ok: true, reason: "" }) };
+    const self = selfPort({ readBacklog: () => "- [ ] Rendre le menu plus lisible" });
+    const improve = improvePort({ diff: async () => "" });
     const t = withSkills({}, {}, { suggestions: { load: () => sugg.data, save: (d) => { sugg.data = d; }, warning: null }, self, improve });
-    t.hear({ wake: true, command: "améliore-toi" });
-    await tick();
+    await say(t, "améliore-toi");
     expect(sugg.data.items).toHaveLength(1); // the improvement did start
     expect(t.store.data.compteurs.suggestions).toBe(0);
   });
@@ -1715,33 +1502,25 @@ describe("compétences — compteurs et annonces", () => {
       t.task.emit({ type: "mode", mode: "analyse" });
       t.task.emit({ type: "failed", reason: "Erreur : fetch failed", retryable: false });
       await tick();
-      t.orch.speechDone(t.plays.at(-1)!.id);
-      await tick();
+      await endSpeech(t);
     };
-    it("one cut retried then success counts 1", async () => {
-      const t = withSkills(own("resistance-reseau"));
+    it.each([
+      ["one cut retried then success counts 1", "resistance-reseau", 1, { echecs: 0, echecsReseau: 1, taches: 1 }],
+      ["two cuts retried then success counts 2", "annulation-reseau", 2, { echecsReseau: 2, taches: 1 }],
+    ])("%s", async (_l, skillId, cuts, expected) => {
+      const t = withSkills(own(skillId));
       t.hear({ wake: true, command: "analyse le projet" });
-      await cut(t);
+      for (let i = 0; i < cuts; i++) await cut(t);
       await run(t, "analyse");
-      expect(t.store.data.compteurs).toMatchObject({ echecs: 0, echecsReseau: 1, taches: 1 });
-    });
-    it("two cuts retried then success counts 2", async () => {
-      const t = withSkills(own("annulation-reseau"));
-      t.hear({ wake: true, command: "analyse le projet" });
-      await cut(t);
-      await cut(t);
-      await run(t, "analyse");
-      expect(t.store.data.compteurs).toMatchObject({ echecsReseau: 2, taches: 1 });
+      expect(t.store.data.compteurs).toMatchObject(expected);
     });
     it("a retried cut then a final failure counts nothing", async () => {
       const t = withSkills(own("resistance-reseau"));
       t.hear({ wake: true, command: "analyse le projet" });
       await cut(t);
       for (let i = 0; i < 2; i++) { // attempts 2 and 3 fail for good
-        t.task.emit({ type: "done", mode: "analyse", summary: { status: "failure", jp: "告。失敗しました。", fr: "Non.", chips: [] }, estimatedCostUsd: 0 });
-        await tick();
-        t.orch.speechDone(t.plays.at(-1)!.id);
-        await tick();
+        await finishTask(t, "analyse", { status: "failure", jp: "告。失敗しました。", fr: "Non.", chips: [] }, false);
+        await endSpeech(t);
       }
       expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 0 });
     });
@@ -1758,37 +1537,26 @@ describe("compétences — compteurs et annonces", () => {
       await run(t, "analyse");
       expect(t.store.data.compteurs).toMatchObject({ echecs: 1, echecsReseau: 2, taches: 1 }); // 1 final failure + 1 overcome cut
     });
-    it("an improvement of the Sage counts nothing", async () => {
-      const t = withSkills(own("resistance-reseau"));
-      t.orch.dispatch({ type: "run", command: "Amélioration : x", workdir: "/tmp/copie" });
-      await run(t, "execution");
-      expect(t.store.data.compteurs.echecsReseau).toBe(0);
-    });
   });
 
   it("counts refusals, « tout accepter » once per task, and « continuer ? »", async () => {
     const t = withSkills();
     t.hear({ wake: true, command: "corrige les tests" });
     t.task.emit({ type: "mode", mode: "execution" });
-    const ask = (id: string, kind: "action" | "continue" = "action") => {
-      void t.task.confirmer!({ id, kind, tool: "Edit", detail: `Edit ${id}.ts`, reason: "modification de fichier" }, new AbortController().signal);
-      t.task.emit({ type: "confirm", id, kind, tool: "Edit", detail: `Edit ${id}.ts`, reason: "modification de fichier", auto: true });
-    };
+    const ask = (id: string, kind: "action" | "continue" = "action") => void askConfirm(t, id, { kind, auto: true });
     ask("c1");
     t.orch.dispatch({ type: "click", id: "c1", ok: false });
     ask("c2");
     t.orch.dispatch({ type: "click", id: "c2", ok: true, all: true });
     ask("c3", "continue");
     t.orch.dispatch({ type: "click", id: "c3", ok: true });
-    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "execution", SUMMARY, false);
     expect(t.store.data.compteurs).toMatchObject({ refus: 1, toutAccepter: 1, delais: 1, confirmations: 3 });
   });
 
   it("counts the time asked, the menu opened, « Pouvez-vous répéter ? » and accounts", async () => {
     const t = withSkills({}, {}, { listenTimeoutMs: 10 });
-    t.hear({ wake: true, command: "quelle heure est-il" });
-    await tick();
+    await say(t, "quelle heure est-il");
     t.orch.speechDone(t.plays.at(-1)!.id);
     t.hear({ wake: true, command: "menu" });
     t.orch.dispatch({ type: "menuClose" });
@@ -1801,15 +1569,12 @@ describe("compétences — compteurs et annonces", () => {
     const t = withSkills({}, { lectures: 499, recherchesCode: 199 });
     t.hear({ wake: true, command: "analyse le projet" });
     await run(t, "analyse", TOOLS.slice(0, 2));
-    t.orch.speechDone(t.plays.at(-1)!.id); // the report ends: rest
-    await tick();
+    await endSpeech(t); // the report ends: rest
     expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "読解 · Lecture", rang: "courante", motif: "acquisition" });
     expect(t.spoken).toContain("獲得。読解。");
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", nom: "探知 · Recherche" });
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.views.at(-1)?.phase).toBe("veille");
     expect(t.store.data.competences.map((c) => c.id)).toEqual(["lecture", "recherche"]);
   });
@@ -1818,8 +1583,7 @@ describe("compétences — compteurs et annonces", () => {
     const t = withSkills({ competences: [{ id: "analyste", date: "2026-09-01T00:00:00.000Z" }] }, { analyses: 99 });
     t.hear({ wake: true, command: "analyse le projet" });
     await run(t, "analyse");
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "高速解析 · Analyse rapide", rang: "extraordinaire", motif: "evolution", aVenir: true });
     expect(t.spoken).toContain("進化。高速解析。");
   });
@@ -1829,20 +1593,14 @@ describe("compétences — compteurs et annonces", () => {
     t.orch.flushAnnouncements();
     await tick();
     expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", nom: "時計 · Horloge" });
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", nom: "整理 · Ordre" });
   });
 
-  it("ten encrypted backups give Résistance à la perte", () => {
+  it("ten encrypted backups give Résistance à la perte, announced at once at rest, not after the next task", async () => {
     const t = withSkills();
     for (let i = 0; i < 10; i++) t.orch.countBackup();
     expect(t.store.data.competences.map((c) => c.id)).toEqual(["resistance-perte"]);
-  });
-
-  it("a skill unlocked by the hourly backup at rest is announced at once, not after the next task", async () => {
-    const t = withSkills();
-    for (let i = 0; i < 10; i++) t.orch.countBackup();
     await tick();
     expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", motif: "resistance" });
   });
@@ -1910,18 +1668,13 @@ describe("compétences émergentes", () => {
   const SIG = (n: number) => ({ [KEY]: { type: "action" as const, projet: P, dates: Array.from({ length: n }, (_, i) => new Date(day(21 + i)).toISOString()),
     libelle: "« analyse ce projet »", commande: "analyse ce projet", motsCles: ["analyse", "projet"] } });
   function withEmergent(seed: Partial<GrowthData>, nameSkill?: (r: NamingRequest) => Promise<unknown>) {
-    const store = { data: { ...EMPTY_GROWTH, ...seed } as GrowthData };
-    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
-      findApp: () => null, lookupSite: async () => null };
-    const memory: MemoryPort = { load: () => EMPTY_MEMORY, save: () => {}, warning: null, projectDir: P };
+    const growth = growthPort(seed, { objectif: 1e9 });
     const clock = { t: day(28) };
-    return { ...setup({ growth, memory, now: () => clock.t, nameSkill }), store, clock };
+    return { ...setup({ growth, memory: { ...emptyMemory(), projectDir: P }, now: () => clock.t, nameSkill }), store: growth, clock };
   }
   const analyse = async (t: ReturnType<typeof setup>) => {
     t.hear({ wake: true, command: "analyse ce projet" });
-    t.task.emit({ type: "mode", mode: "analyse" });
-    t.task.emit({ type: "done", mode: "analyse", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
+    await finishTask(t, "analyse");
   };
   const skill = (over: Partial<EmergentSkill>): EmergentSkill => ({ id: "em:1", rang: "courante", kanji: "熟練", nom: "Spécialiste de migrations",
     description: "", type: "zone", effets: ["memoire"], signatures: [`zone:${P}:migrations:.sql`], projet: P, date: "2026-09-20T10:00:00.000Z",
@@ -1934,12 +1687,10 @@ describe("compétences émergentes", () => {
     expect(nameSkill).toHaveBeenCalledTimes(1);
     expect(nameSkill.mock.calls[0][0]).toMatchObject({ kind: "nouvelle", key: KEY, consigne: PHRASE_ASK });
     expect(t.store.data.emergentes[0]).toMatchObject({ phrase: "nouvelle route", commande: "analyse ce projet", effets: ["raccourci"] });
-    t.orch.speechDone(t.plays.at(-1)!.id); // the report ends
-    await tick();
+    await endSpeech(t); // the report ends
     expect(t.views.at(-1)?.celebration).toEqual({ kind: "skill", nom: "開拓 · Éclaireur", rang: "courante", motif: "acquisition", emergente: true });
     expect(t.spoken).toContain("獲得。開拓。");
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     const runs = t.task.runs;
     t.hear({ wake: true, command: "Nouvelle route" });
     expect(t.task.runs).toBe(runs + 1);
@@ -1995,10 +1746,8 @@ describe("compétences émergentes", () => {
     expect(t.store.data.emergentes).toHaveLength(1);
     expect(t.orch.phase).toBe("travail");
     expect(t.views.at(-1)?.celebration).toBeNull();
-    t.task.emit({ type: "done", mode: "execution", summary: SUMMARY, estimatedCostUsd: 0 });
-    await tick();
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await finishTask(t, "execution", SUMMARY, false);
+    await endSpeech(t);
     expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", emergente: true });
   });
 
@@ -2038,17 +1787,14 @@ describe("compétences émergentes", () => {
       conseil: "Les erreurs tsc reviennent ici : je vérifie avec tsc avant de dire terminé.", signatures: [`resistance:${P}:tsc`] });
     const t = withEmergent({ emergentes: [adv] });
     const time = async () => {
-      t.hear({ wake: true, command: "quelle heure est-il" });
-      await tick();
-      t.orch.speechDone(t.plays.at(-1)!.id);
-      await tick();
+      await say(t, "quelle heure est-il");
+      await endSpeech(t);
     };
     await time();
     expect(t.spoken).toContain("告。助言があります。");
     expect(t.views.at(-1)?.subtitle?.fr).toBe("Notice : Conseil : Les erreurs tsc reviennent ici : je vérifie avec tsc avant de dire terminé.");
     expect(t.store.data.dernierConseil).toBe("2026-09-28");
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     await time();
     expect(t.spoken.filter((s) => s === "告。助言があります。")).toHaveLength(1);
     expect(t.task.runs).toBe(0);
@@ -2057,17 +1803,13 @@ describe("compétences émergentes", () => {
 
 describe("compétences — ce que le Sage sait selon son niveau", () => {
   function withLevel(seed: Partial<GrowthData>) {
-    const store = { data: { ...EMPTY_GROWTH, ...seed } as GrowthData };
-    const growth: GrowthPort = { load: () => store.data, save: (d) => { store.data = d; }, objectif: 1e9, warning: null,
-      findApp: () => null, lookupSite: async () => null };
-    return setup({ growth });
+    return setup({ growth: growthPort(seed, { objectif: 1e9 }) });
   }
   const ask = async (t: ReturnType<typeof setup>, command: string) => {
     t.hear({ wake: true, command });
     await tick();
     const line = { jp: t.spoken.at(-1), fr: t.views.at(-1)?.subtitle?.fr };
-    t.orch.speechDone(t.plays.at(-1)!.id);
-    await tick();
+    await endSpeech(t);
     return line;
   };
 
