@@ -4,6 +4,19 @@ import { join } from "node:path";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import { it as base } from "vitest";
 
+/** Fake-mode environment where every state file lives in the test's own temp dir (main.ts would otherwise share $TMPDIR/sage-fake-*.json between tests). */
+export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record<string, string> {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
+  return {
+    ...inherited, SAGE_FAKE: "1",
+    SAGE_GROWTH_FILE: join(dir, "croissance.json"), SAGE_MEMORY_FILE: join(dir, "memoire.json"),
+    SAGE_JOURNAL_FILE: join(dir, "journal.json"), SAGE_SUGGESTIONS_FILE: join(dir, "suggestions.json"),
+    SAGE_WORK_FILE: join(dir, "travail.json"), SAGE_BEAT_TOKEN_FILE: join(dir, "battements.json"),
+    SAGE_SETTINGS_FILE: join(dir, "settings.json"),
+    ...extra,
+  };
+}
+
 export interface Resources {
   tempDir(prefix: string): string;
   launch: typeof electron.launch;

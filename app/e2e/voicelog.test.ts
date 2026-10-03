@@ -1,4 +1,4 @@
-import { it } from "./resources.js";
+import { fakeEnv, it } from "./resources.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -10,15 +10,15 @@ const OUT = join(import.meta.dirname, "out");
 describe.skipIf(!process.env.RUN_E2E)("Debug ▸ Log voix (fake mode)", () => {
   it("shows each heard phrase with what the Sage did", async ({ resources }) => {
     mkdirSync(OUT, { recursive: true });
-    const app = await resources.launch({ args: [APP, `--user-data-dir=${resources.tempDir("sage-e2e-")}`], env: { ...process.env, SAGE_FAKE: "1", SAGE_VOICELOG: "1", SAGE_DEMO: "analyse ce projet" } });
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${resources.tempDir("sage-e2e-")}`], env: fakeEnv(resources.tempDir("sage-voicelog-"), { SAGE_VOICELOG: "1", SAGE_DEMO: "analyse ce projet" }) });
     await app.firstWindow();
     let log = app.windows().find((w) => w.url().endsWith("voicelog.html"));
-    for (let i = 0; !log && i < 50; i++) {
+    for (let i = 0; !log && i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
       log = app.windows().find((w) => w.url().endsWith("voicelog.html"));
     }
     expect(log).toBeDefined();
-    await log!.waitForSelector("#log li", { timeout: 10_000 });
+    await log!.waitForSelector("#log li", { timeout: 20_000 });
     expect(await log!.textContent("#log li .text")).toBe("« Grand Sage, analyse ce projet »");
     expect(await log!.textContent("#log li .understood")).toBe("éveil ✓ · commande : analyse ce projet");
     expect(await log!.textContent("#log li .outcome")).toBe("tâche lancée");

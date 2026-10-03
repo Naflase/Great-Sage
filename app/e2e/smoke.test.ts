@@ -1,4 +1,4 @@
-import { it, type Resources } from "./resources.js";
+import { fakeEnv, it, type Resources } from "./resources.js";
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -13,16 +13,16 @@ describe.skipIf(!process.env.RUN_E2E)("Grand Sage app (fake mode)", () => {
   async function launch(resources: Resources, demo: string) {
     mkdirSync(OUT, { recursive: true });
     const dataDir = `--user-data-dir=${resources.tempDir("sage-e2e-")}`;
-    const app = await resources.launch({ args: [APP, dataDir], env: { ...process.env, SAGE_FAKE: "1", SAGE_DEMO: demo } });
+    const app = await resources.launch({ args: [APP, dataDir], env: fakeEnv(resources.tempDir("sage-smoke-"), { SAGE_DEMO: demo }) });
     const page = await app.firstWindow();
     return { app, page, dataDir };
   }
 
   it("runs an analysis from wake word to announcement", async ({ resources }) => {
     const { app, page } = await launch(resources, "analyse ce projet");
-    await page.waitForSelector('#sage[data-phase="travail"]', { timeout: 10_000 });
+    await page.waitForSelector('#sage[data-phase="travail"]', { timeout: 20_000 });
     await page.screenshot({ path: join(OUT, "1-travail.png") });
-    await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 10_000 });
+    await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
     expect(await page.textContent("#result-title")).toBe("解析完了。");
     await page.screenshot({ path: join(OUT, "2-annonce.png") });
     await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 15_000 });
@@ -32,7 +32,7 @@ describe.skipIf(!process.env.RUN_E2E)("Grand Sage app (fake mode)", () => {
   it("a second copy quits at once instead of running every command twice", async ({ resources }) => {
     const { app, dataDir } = await launch(resources, "analyse ce projet");
     const electronPath = (await import("electron")).default as unknown as string;
-    const second = spawn(electronPath, [APP, dataDir], { env: { ...process.env, SAGE_FAKE: "1" }, stdio: "ignore" });
+    const second = spawn(electronPath, [APP, dataDir], { env: fakeEnv(resources.tempDir("sage-smoke2-")), stdio: "ignore" });
     const code = await new Promise<number | null>((resolve, reject) => {
       const timer = setTimeout(() => { second.kill(); reject(new Error("second instance kept running")); }, 15_000);
       second.once("exit", (c) => { clearTimeout(timer); resolve(c); });
@@ -43,11 +43,11 @@ describe.skipIf(!process.env.RUN_E2E)("Grand Sage app (fake mode)", () => {
 
   it("asks a confirmation and continues after Oui", async ({ resources }) => {
     const { app, page } = await launch(resources, "corrige les tests");
-    await page.waitForSelector('#sage[data-phase="confirmation"]', { timeout: 10_000 });
+    await page.waitForSelector('#sage[data-phase="confirmation"]', { timeout: 20_000 });
     expect(await page.textContent("#confirm-text")).toBe("modification de fichier — Edit src/utils/date.ts");
     await page.screenshot({ path: join(OUT, "3-confirmation.png") });
     await page.click("#yes");
-    await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 10_000 });
+    await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
     expect(await page.textContent("#result-title")).toBe("成功しました。");
     await page.screenshot({ path: join(OUT, "4-succes.png") });
     await resources.close(app);

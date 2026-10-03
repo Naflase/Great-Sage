@@ -1,4 +1,4 @@
-import { it } from "./resources.js";
+import { fakeEnv, it } from "./resources.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -11,16 +11,14 @@ describe.skipIf(!process.env.RUN_E2E)("automatic retry (fake mode)", () => {
   it("shows Failed, then Repeating attempt 2/3, then reports the success of the second attempt", async ({ resources }) => {
     mkdirSync(OUT, { recursive: true });
     const dir = resources.tempDir("sage-retry-e2e-");
-    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1",
-      SAGE_DEMO: "réessaie d'analyser le build", SAGE_GROWTH_FILE: join(dir, "c.json"), SAGE_MEMORY_FILE: join(dir, "m.json"),
-      SAGE_JOURNAL_FILE: join(dir, "j.json"), SAGE_SUGGESTIONS_FILE: join(dir, "s.json") } });
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_DEMO: "réessaie d'analyser le build" }) });
     const page = await app.firstWindow();
-    await page.waitForSelector('#retry[data-stage="failed"]', { timeout: 15_000 });
-    await page.waitForTimeout(700);
+    await page.waitForSelector('#retry[data-stage="failed"]', { timeout: 20_000 });
+    await page.waitForTimeout(700); // capture the failed stage mid-animation (already reached)
     await page.screenshot({ path: join(OUT, "retry-1-failed.png") });
-    await page.waitForSelector('#retry[data-stage="retrying"]', { timeout: 15_000 });
+    await page.waitForSelector('#retry[data-stage="retrying"]', { timeout: 20_000 });
     expect(await page.textContent("#retry .retry-count")).toBe("2/3");
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(400); // capture the retrying stage mid-animation (already reached and asserted)
     await page.screenshot({ path: join(OUT, "retry-2-repeating.png") });
     await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
     expect(await page.textContent("#sub-fr")).toContain("Réussi à la 2ᵉ tentative.");

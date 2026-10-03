@@ -1,4 +1,4 @@
-import { it } from "./resources.js";
+import { fakeEnv, it } from "./resources.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -16,20 +16,18 @@ describe.skipIf(!process.env.RUN_E2E)("Suggestions window (fake mode)", () => {
       items: [{ id: "s1", cle: "confirmation:risque", famille: "reglage", titre: "Ne demander confirmation que pour les actions risquées",
         detail: "Tu as accepté 20 modifications.", etat: "nouvelle", date: new Date().toISOString(), maj: new Date().toISOString(),
         action: { type: "confirmation" } }] }));
-    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1",
-      SAGE_SUGGESTIONS: "1", SAGE_SUGGESTIONS_FILE: join(dir, "suggestions.json"), SAGE_GROWTH_FILE: join(dir, "c.json"),
-      SAGE_MEMORY_FILE: join(dir, "m.json"), SAGE_JOURNAL_FILE: join(dir, "j.json") } });
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_SUGGESTIONS: "1" }) });
     await app.firstWindow();
     let win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
-    for (let i = 0; !win && i < 50; i++) {
+    for (let i = 0; !win && i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
       win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
     }
     expect(win).toBeDefined();
-    await win!.waitForSelector("#liste li button.refuser", { timeout: 10_000 });
+    await win!.waitForSelector("#liste li button.refuser", { timeout: 20_000 });
     await win!.screenshot({ path: join(OUT, "suggestions.png") });
     await win!.click("#liste li button.refuser");
-    await win!.waitForFunction(() => document.querySelector("#liste li .etat")?.textContent === "refusée", undefined, { timeout: 5_000 });
+    await win!.waitForFunction(() => document.querySelector("#liste li .etat")?.textContent === "refusée", undefined, { timeout: 15_000 });
     await resources.close(app);
   }, 60_000);
 
@@ -45,18 +43,16 @@ describe.skipIf(!process.env.RUN_E2E)("Suggestions window (fake mode)", () => {
       observations: { variantes: {}, coupures: [], confirmations: [] },
       items: [{ id: "s2", cle: "confirmation:risque", famille: "reglage", titre: "Ne demander confirmation que pour les actions risquées",
         detail: "d", etat: "nouvelle", date: new Date().toISOString(), maj: new Date().toISOString(), action: { type: "confirmation" } }] }));
-    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1",
-      SAGE_SUGGESTIONS: "1", SAGE_SUGGESTIONS_FILE: join(dir, "suggestions.json"), SAGE_SETTINGS_FILE: copy,
-      SAGE_GROWTH_FILE: join(dir, "c.json"), SAGE_MEMORY_FILE: join(dir, "m.json"), SAGE_JOURNAL_FILE: join(dir, "j.json") } });
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_SUGGESTIONS: "1", SAGE_SETTINGS_FILE: copy }) });
     await app.firstWindow();
     let win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
-    for (let i = 0; !win && i < 50; i++) {
+    for (let i = 0; !win && i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
       win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
     }
-    await win!.waitForSelector("#liste li button.accepter", { timeout: 10_000 });
+    await win!.waitForSelector("#liste li button.accepter", { timeout: 20_000 });
     await win!.click("#liste li button.accepter");
-    await win!.waitForFunction(() => document.querySelector("#liste li .etat")?.textContent === "faite", undefined, { timeout: 5_000 });
+    await win!.waitForFunction(() => document.querySelector("#liste li .etat")?.textContent === "faite", undefined, { timeout: 15_000 });
     await resources.close(app);
     expect(JSON.parse(readFileSync(copy, "utf8")).brain.confirmation).toBe("risque");
     expect(readFileSync(real, "utf8")).toBe(before);

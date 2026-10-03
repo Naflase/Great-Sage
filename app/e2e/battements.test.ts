@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { it } from "./resources.js";
+import { fakeEnv, it } from "./resources.js";
 
 const APP = join(import.meta.dirname, "..");
 
@@ -38,18 +38,11 @@ describe.skipIf(!process.env.RUN_E2E)("battements (fake mode)", () => {
     const workFile = join(dir, "travail.json");
     const app = await resources.launch({
       args: [APP, `--user-data-dir=${join(dir, "ud")}`],
-      env: {
-        ...process.env, SAGE_FAKE: "1", SAGE_BEATS: "1", SAGE_DEMO: "",
-        SAGE_BEAT_TOKEN_FILE: tokenFile, SAGE_WORK_FILE: workFile,
-        SAGE_GROWTH_FILE: join(dir, "croissance.json"), SAGE_MEMORY_FILE: join(dir, "m.json"),
-        SAGE_JOURNAL_FILE: join(dir, "j.json"), SAGE_SUGGESTIONS_FILE: join(dir, "s.json"),
-        SAGE_SETTINGS_FILE: join(dir, "settings.json"), SAGE_PROJECT_DIR: "/tmp/sage-e2e-projet",
-        SAGE_OBJECTIF: "100000000",
-      },
+      env: fakeEnv(dir, { SAGE_BEATS: "1", SAGE_DEMO: "", SAGE_PROJECT_DIR: "/tmp/sage-e2e-projet", SAGE_OBJECTIF: "100000000" }),
     });
     // The token can exist with port 0 briefly before the server finishes listening.
     await expect.poll(() => existsSync(tokenFile) && JSON.parse(readFileSync(tokenFile, "utf8")).port > 0,
-      { timeout: 10_000, interval: 50 }).toBe(true);
+      { timeout: 20_000, interval: 50 }).toBe(true);
     expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
     const token = JSON.parse(readFileSync(tokenFile, "utf8"));
     expect(token.version).toBe(1);

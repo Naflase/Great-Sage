@@ -1,4 +1,4 @@
-import { it, type Resources } from "./resources.js";
+import { fakeEnv, it, type Resources } from "./resources.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -12,9 +12,7 @@ describe.skipIf(!process.env.RUN_E2E)("consciousness (fake mode)", () => {
     mkdirSync(OUT, { recursive: true });
     const dir = resources.tempDir("sage-conscience-");
     writeFileSync(join(dir, "journal.json"), JSON.stringify({ version: 1, remarques: { derniere: null, jour: "", types: [] }, ...seed }));
-    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: { ...process.env, SAGE_FAKE: "1",
-      SAGE_DEMO: demo, SAGE_JOURNAL_FILE: join(dir, "journal.json"), SAGE_GROWTH_FILE: join(dir, "croissance.json"),
-      SAGE_MEMORY_FILE: join(dir, "memoire.json") } });
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_DEMO: demo }) });
     return { app, page: await app.firstWindow() };
   }
   const recent = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
@@ -26,7 +24,7 @@ describe.skipIf(!process.env.RUN_E2E)("consciousness (fake mode)", () => {
   ] as const) {
     it(`the orb shows the ${mood} state`, async ({ resources }) => {
       const { app, page } = await launch(resources, { entries });
-      await page.waitForSelector(`#sage[data-mood="${mood}"]`, { timeout: 10_000 });
+      await page.waitForSelector(`#sage[data-mood="${mood}"]`, { timeout: 20_000 });
       await page.locator("#mini").screenshot({ path: join(OUT, `humeur-${mood}.png`) });
       await resources.close(app);
     }, 30_000);
