@@ -39,15 +39,12 @@ describe("reduce", () => {
     expect(b.effects).toEqual([{ type: "listenTimer", on: false }, { type: "startTask", command: "Analyse ce projet." }]);
   });
 
-  it("listening timeout goes back to veille asking to repeat", () => {
+  it("hotkey toggles listening; a listening timeout goes back to veille asking to repeat", () => {
+    expect(run([{ type: "hotkey" }]).state.phase).toBe("ecoute");
+    expect(run([{ type: "hotkey" }, { type: "hotkey" }]).state.phase).toBe("veille");
     const { state, effects } = run([{ type: "hotkey" }, { type: "listenTimeout" }]);
     expect(state.phase).toBe("veille");
     expect(effects.at(-1)).toEqual({ type: "say", id: "s1", jp: "問。もう一度お願いします。", fr: "Pouvez-vous répéter ?" });
-  });
-
-  it("hotkey toggles listening", () => {
-    expect(run([{ type: "hotkey" }]).state.phase).toBe("ecoute");
-    expect(run([{ type: "hotkey" }, { type: "hotkey" }]).state.phase).toBe("veille");
   });
 
   it("mode acknowledges aloud and shows the panel", () => {
@@ -74,11 +71,6 @@ describe("reduce", () => {
     const b = run([{ type: "speechEnded", id: "s2" }, heard({ text: "Oui", confirm: "yes" })], a.state);
     expect(b.effects).toEqual([{ type: "answer", id: "c1", ok: true }]);
     expect(b.state.phase).toBe("travail");
-  });
-
-  it("answers from the panel buttons", () => {
-    const a = run([confirmEvent("c1"), { type: "click", id: "c1", ok: false }], working());
-    expect(a.effects.at(-1)).toEqual({ type: "answer", id: "c1", ok: false });
   });
 
   it("stray yes outside a confirmation does nothing", () => {
@@ -165,6 +157,7 @@ describe("review fixes", () => {
   it("a click answers only the confirmation that is on screen", () => {
     expect(run([{ type: "click", id: "c9", ok: true }], asking()).effects).toEqual([]);
     expect(run([{ type: "click", id: "c1", ok: true }], asking()).effects).toEqual([{ type: "answer", id: "c1", ok: true }]);
+    expect(run([{ type: "click", id: "c1", ok: false }], asking()).effects).toEqual([{ type: "answer", id: "c1", ok: false }]);
   });
 
   it("a spoken answer counts only after the question has been heard", () => {
@@ -254,9 +247,7 @@ describe("growth", () => {
     const answered = run([{ type: "click", id: "site:Netflix", ok: true }], asked.state);
     expect(answered.effects).toEqual([{ type: "answer", id: "site:Netflix", ok: true }]);
     expect(answered.state.phase).toBe("reflexion");
-  });
-
-  it("a site found after the user moved on is ignored", () => {
+    // a site found after the user moved on is ignored
     expect(run([{ type: "siteFound", name: "Netflix", url: "https://www.netflix.com" }]).effects).toEqual([]);
   });
 
@@ -283,19 +274,12 @@ describe("work scene", () => {
     expect(again.scene.items).toEqual([]);
   });
 
-  it("a spoken or clicked no marks the refused file", () => {
-    let s = working();
-    s = run([brain({ type: "tool", tool: "Edit", detail: "Edit a.ts", target: "a.ts" }),
-      brain({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" })], s).state;
-    s = run([{ type: "click", id: "c1", ok: false }], s).state;
-    expect(s.scene.items[0].status).toBe("denied");
-  });
-
-  it("a confirmation refused by the brain (timeout) marks it too", () => {
-    let s = working();
-    s = run([brain({ type: "tool", tool: "Edit", detail: "Edit a.ts", target: "a.ts" }),
-      brain({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "x" }),
-      brain({ type: "confirmed", id: "c1", ok: false })], s).state;
+  it.each([
+    ["a spoken or clicked no", { type: "click", id: "c1", ok: false } as Input],
+    ["a confirmation refused by the brain (timeout)", brain({ type: "confirmed", id: "c1", ok: false })],
+  ])("%s marks the refused file", (_l, refusal) => {
+    const s = run([brain({ type: "tool", tool: "Edit", detail: "Edit a.ts", target: "a.ts" }),
+      brain({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" }), refusal], working()).state;
     expect(s.scene.items[0].status).toBe("denied");
   });
 
@@ -351,6 +335,8 @@ describe("retry", () => {
     expect(r.state.retry).toMatchObject({ attempt: 2, max: 3, stage: "failed" });
     expect(r.effects).toEqual([{ type: "say", id: r.state.retry!.sayId, jp: "失敗。再度実行します。", fr: "Échec — nouvelle tentative (2/3)" }]);
     expect(toView(r.state, null, true, true).retry).toEqual({ attempt: 2, max: 3, stage: "failed" });
+    // ignored at rest
+    expect(reduce(INITIAL, { type: "attemptFailed", attempt: 2, max: 3 }).state).toBe(INITIAL);
   });
 
   it("when the line ends, the new attempt starts", () => {
@@ -358,10 +344,6 @@ describe("retry", () => {
     const r = reduce(failed, { type: "speechEnded", id: failed.retry!.sayId! });
     expect(r.state.retry).toMatchObject({ stage: "retrying", attempt: 2 });
     expect(r.effects).toEqual([{ type: "retryTask", attempt: 2 }]);
-  });
-
-  it("is ignored at rest", () => {
-    expect(reduce(INITIAL, { type: "attemptFailed", attempt: 2, max: 3 }).state).toBe(INITIAL);
   });
 
   it("the final report counts the attempts and the retry state ends", () => {
