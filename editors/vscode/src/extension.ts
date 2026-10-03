@@ -64,6 +64,15 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     updateStatus();
   };
 
+  /** For the background flushes (timer, full queue): a failure never rejects into the extension host. */
+  const flushQuietly = async (): Promise<void> => {
+    try {
+      await flush();
+    } catch {
+      // the beats stay queued for the next flush
+    }
+  };
+
   const sendable = (folder: string): boolean => !consent.paused() && consent.choice(folder) === "oui" && consent.deps(folder);
 
   const sendDeps = async (folder: string, force: boolean): Promise<void> => {
@@ -132,7 +141,7 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     const beat = makeBeat(info, folder, { now: d.now(), isWrite, branch, editor });
     if (!beat) return;
     d.client.push(beat);
-    if (d.client.size >= FLUSH_AT) void flush();
+    if (d.client.size >= FLUSH_AT) void flushQuietly();
   };
 
   /** Never rejects into the extension host: a failure (globalState.update, git, the client) only loses that beat. */
@@ -198,7 +207,7 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     }),
   );
 
-  const timer = setInterval(() => void flush(), FLUSH_MS);
+  const timer = setInterval(() => void flushQuietly(), FLUSH_MS);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
   updateStatus();
   return { flush };

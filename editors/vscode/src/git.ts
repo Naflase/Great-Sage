@@ -13,6 +13,8 @@ const SAFE = ["-c", "core.fsmonitor="];
 /** git's own words (LC_ALL=C below) when no repository holds the folder. A broken gitfile (« not a git repository: <path> »)
  * or « dubious ownership » do not match: they are repositories git refuses to read, so their files count as ignored. */
 const NOT_A_REPO = /not a git repository \(or any of the parent directories\)/i;
+/** The project's repository saying the path belongs to one of its submodules (LC_ALL=C). */
+const IN_SUBMODULE = /^fatal: Pathspec '.*' is in submodule '/m;
 
 /**
  * Runs git directly (execFile, never a shell) with a 2 s timeout. A spawn failure or a timeout gives code -1.
@@ -59,24 +61,37 @@ export class Git {
   }
 
   /**
-   * Fails closed. git check-ignore runs from the file's own folder (so a submodule's repository answers for its files):
-   * exit 0 = ignored, 1 = not ignored. Exit 128 is « not ignored » only when the folder is in no repository at all;
-   * any other outcome (a submodule git cannot read, dubious ownership, a timeout, an error) = ignored.
+   * Fails closed, on both repositories that may hold the file. First the project's (cwd = workspace folder, path = rel):
+   * its .gitignore covers a nested clone in an ignored vendor/. Then, when the file is deeper, its own folder's
+   * (cwd = dirname, path = basename): a submodule's .gitignore applies there. Ignored as soon as one says so or fails;
+   * « not ignored » only when every query says exit 1 or 128 with no repository at all. The project's query may only
+   * defer — never clear — when git says the path is in one of its submodules: the submodule's own query then decides.
    */
   ignored(folder: string, rel: string): Promise<boolean> {
     const file = join(folder, rel);
     const dir = dirname(file);
     return this.cached(this.ignoredCache, file, IGNORE_MS, async () => {
-      try {
-        const { code } = await this.exec("git", [...SAFE, "check-ignore", "-q", "--", basename(file)], dir);
-        if (code === 0) return true;
-        if (code === 1) return false;
-        if (code === 128) return this.inRepo(dir);
-        return true;
-      } catch {
-        return true;
-      }
+      const root = await this.ignoredFrom(folder, rel);
+      if (root === true || dir === folder) return root !== false;
+      return (await this.ignoredFrom(dir, basename(file))) !== false;
     });
+  }
+
+  /**
+   * One check-ignore: exit 0 = ignored, 1 = not, 128 = not only outside any repository, « in submodule » = the
+   * submodule's own query must decide; anything else = ignored.
+   */
+  private async ignoredFrom(cwd: string, path: string): Promise<boolean | "submodule"> {
+    try {
+      const { code, err } = await this.exec("git", [...SAFE, "check-ignore", "-q", "--", path], cwd);
+      if (code === 0) return true;
+      if (code === 1) return false;
+      if (code === 128 && IN_SUBMODULE.test(err ?? "")) return "submodule";
+      if (code === 128) return this.inRepo(cwd);
+      return true;
+    } catch {
+      return true;
+    }
   }
 
   /** false only when git says no repository holds the folder; true (a repository, or unknown) otherwise. */

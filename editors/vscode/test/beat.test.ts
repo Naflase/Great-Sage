@@ -50,7 +50,27 @@ describe("Git", () => {
     const { exec, git } = make(1);
     await git.ignored("/p", "src/a b.ts");
     // From the file's own folder: inside a submodule, git then answers for the submodule's repository.
+    // Both repositories answer: the project's (from its root) and the file's own (a submodule or a nested clone).
+    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=", "check-ignore", "-q", "--", "src/a b.ts"], "/p");
     expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=", "check-ignore", "-q", "--", "a b.ts"], "/p/src");
+  });
+  it("ignoré dès qu'un des deux dépôts l'ignore ou échoue", async () => {
+    const by = (root: number, own: number) => new Git(vi.fn<Exec>(async (_c, _a, cwd) => ({ code: cwd === "/p" ? root : own, out: "" })), () => 0);
+    expect(await by(0, 1).ignored("/p", "src/a.ts")).toBe(true);
+    expect(await by(1, 0).ignored("/p", "src/a.ts")).toBe(true);
+    expect(await by(1, -1).ignored("/p", "src/a.ts")).toBe(true);
+    expect(await by(1, 1).ignored("/p", "src/a.ts")).toBe(false);
+    // The project's 128 « in submodule » defers to the submodule's query; any other 128 inside a repo fails closed.
+    const sub = (own: number, err: string) => new Git(vi.fn<Exec>(async (_c, args, cwd) => cwd === "/p"
+      ? { code: 128, out: "", err: args.includes("rev-parse") ? "" : err } : { code: own, out: "" }), () => 0);
+    expect(await sub(1, "fatal: Pathspec 'sub/a.ts' is in submodule 'sub'\n").ignored("/p", "sub/a.ts")).toBe(false);
+    expect(await sub(0, "fatal: Pathspec 'sub/a.ts' is in submodule 'sub'\n").ignored("/p", "sub/a.ts")).toBe(true);
+    expect(await sub(1, "fatal: detected dubious ownership in repository at '/p'\n").ignored("/p", "sub/a.ts")).toBe(true);
+    expect(await sub(1, "fatal: Pathspec 'sub/a.ts' is in submodule 'sub'\n").ignored("/p", "a.ts")).toBe(true);
+    // The root already ignores it: no second git.
+    const exec = vi.fn<Exec>(async () => ({ code: 0, out: "" }));
+    await new Git(exec, () => 0).ignored("/p", "src/a.ts");
+    expect(exec).toHaveBeenCalledTimes(1);
   });
   const fatal = (revParse: { code: number; out?: string; err?: string }) => {
     const exec = vi.fn<Exec>(async (_c, args) => args.includes("check-ignore") ? { code: 128, out: "" } : { out: "", ...revParse });
@@ -69,7 +89,8 @@ describe("Git", () => {
     const { exec, git } = fatal({ code: 128, err: "fatal: not a git repository (or any of the parent directories): .git\n" });
     await git.ignored("/p", "src/a.ts");
     await git.ignored("/p", "src/b.ts");
-    expect(exec.mock.calls.filter(([, args]) => args.includes("rev-parse"))).toHaveLength(1);
+    // Once for the project root, once for the file's folder.
+    expect(exec.mock.calls.filter(([, args]) => args.includes("rev-parse")).map(([, , cwd]) => cwd)).toEqual(["/p", "/p/src"]);
   });
   it("des appels simultanés pour un même fichier ne lancent qu'un git", async () => {
     let release!: () => void;
@@ -146,6 +167,26 @@ describe("git contre de vrais dépôts", () => {
         const git = new Git(defaultExec, Date.now);
         expect(await git.ignored(repo, "sub/secret.log")).toBe(true);
         expect(await git.ignored(repo, "sub/kept.ts")).toBe(false);
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it.skipIf(!hasGit)("un dépôt imbriqué dans un dossier que le dépôt du projet ignore : ignoré", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gs-nested-"));
+    try {
+      await isolated(async () => {
+        execFileSync("git", ["init", "-q"], { cwd: root });
+        writeFileSync(join(root, ".gitignore"), "vendor/\n");
+        const lib = join(root, "vendor", "lib");
+        mkdirSync(lib, { recursive: true });
+        // A cloned dependency: its own repository, which ignores nothing.
+        execFileSync("git", ["init", "-q"], { cwd: lib });
+        writeFileSync(join(lib, "x.ts"), "x");
+        writeFileSync(join(root, "a.ts"), "x");
+        const git = new Git(defaultExec, Date.now);
+        expect(await git.ignored(root, "vendor/lib/x.ts")).toBe(true);
+        expect(await git.ignored(root, "a.ts")).toBe(false);
       });
     } finally {
       rmSync(root, { recursive: true, force: true });

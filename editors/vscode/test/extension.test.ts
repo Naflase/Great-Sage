@@ -291,4 +291,22 @@ describe("extension", () => {
       expect(client.size).toBe(0);
     }
   });
+  it("un envoi qui échoue (10 battements, minuterie) ne remonte jamais à l'hôte", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const client = boot("Oui");
+      vi.spyOn(client, "flush").mockRejectedValue(new Error("réseau"));
+      for (let i = 0; i < 10; i++) await __fire("open", doc(`/p/src/f${i}.ts`));
+      await vi.advanceTimersByTimeAsync(30_000);
+      await new Promise((r) => setImmediate(r));
+      expect(client.flush).toHaveBeenCalledTimes(2);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      vi.useRealTimers();
+    }
+  });
 });
+
