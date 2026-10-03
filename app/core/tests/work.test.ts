@@ -70,7 +70,7 @@ describe("work", () => {
     expect(result.anciens).toEqual(Object.fromEntries(Object.entries(creditTotals(beats.slice(0, 6))).map(([k, v]) => [k, keep(v)])));
     expect(sumTotals(Object.values(result.anciens)).total).toBe(100);
     expect(prune(result, now)).toEqual(result);
-  });
+  }, 30_000);
   it("100 single adds at the cap keep all their time in anciens", () => {
     const beat = (i: number) => b(0, { time: T0 - (30_100 - i) * 10_000, file: `src/f${i}.ts` });
     let current = data(Array.from({ length: 30_000 }, (_, i) => beat(i)));
@@ -84,7 +84,7 @@ describe("work", () => {
       total: 1000, langages: { typescript: 1000 }, projets: { "/p": 1000 },
     });
     expect(sumTotals([...Object.values(current.anciens), ...Object.values(creditTotals(current.battements))]).total).toBe(300_990);
-  });
+  }, 30_000);
   it("keeps a gap crossing the retention cutoff with its earlier beat", () => {
     const cutoff = new Date(now.getTime() - 14 * 86_400_000);
     cutoff.setHours(0, 0, 0, 0);

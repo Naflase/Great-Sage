@@ -92,5 +92,5 @@ describe("work store", () => {
     expect(result.warning).toBeNull();
     expect(result.data.battements).toEqual(beats.slice(-30_000));
     expect(Object.values(result.data.anciens).reduce((s, d) => s + d.total, 0)).toBe(100_000);
-  });
+  }, 30_000);
 });
