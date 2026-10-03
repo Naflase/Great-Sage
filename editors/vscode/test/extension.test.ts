@@ -8,7 +8,11 @@ import { STATUS_OBSERVE, STATUS_PAUSE } from "../src/status.js";
 
 const fake = vscode as unknown as {
   window: { showInformationMessage: ReturnType<typeof vi.fn>; activeTextEditor: unknown };
-  workspace: { getWorkspaceFolder: ReturnType<typeof vi.fn>; fs: { readFile: ReturnType<typeof vi.fn> } };
+  workspace: {
+    isTrusted: boolean;
+    getWorkspaceFolder: ReturnType<typeof vi.fn>;
+    fs: { readFile: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn> };
+  };
 };
 
 function memory(): Memento & { data: Map<string, unknown> } {
@@ -27,6 +31,7 @@ function doc(fsPath: string, languageId = "typescript") {
 let ctx: { subscriptions: { dispose(): unknown }[]; globalState: ReturnType<typeof memory> };
 let posts: { url: string; body: string }[];
 let ignored: Set<string>;
+let gitCalls: number;
 let t: number;
 let flush: () => Promise<void>;
 
@@ -34,6 +39,8 @@ function boot(answer?: string) {
   ctx = { subscriptions: [], globalState: memory() };
   posts = [];
   ignored = new Set();
+  gitCalls = 0;
+  fake.workspace.fs.stat.mockResolvedValue({ type: 1, size: 100 });
   t = 1_000_000;
   fake.window.showInformationMessage.mockResolvedValue(answer);
   fake.workspace.getWorkspaceFolder.mockImplementation((uri: { fsPath: string }) =>
@@ -43,7 +50,10 @@ function boot(answer?: string) {
     post: async (url, _token, body) => { posts.push({ url, body }); return 200; },
   });
   const deps: StartDeps = {
-    git: { ignored: async (_f: string, rel: string) => ignored.has(rel), branch: async () => "main" },
+    git: {
+      ignored: async (_f: string, rel: string) => { gitCalls++; return ignored.has(rel); },
+      branch: async () => { gitCalls++; return "main"; },
+    },
     client,
     now: () => t,
     appName: "Visual Studio Code",
@@ -178,5 +188,62 @@ describe("extension", () => {
     await __run("grandSage.dependencies");
     const last = posts.filter((p) => p.url.endsWith("/dependances")).at(-1)!;
     expect(JSON.parse(last.body)).toEqual({ project: "/p", actif: false, noms: [] });
+  });
+  it("« Non » après « Oui » : les battements en file ne partent jamais", async () => {
+    const client = boot("Oui");
+    await __fire("open", doc("/p/src/a.ts"));
+    expect(client.size).toBe(1);
+    fake.window.activeTextEditor = { document: doc("/p/src/a.ts") };
+    fake.window.showInformationMessage.mockResolvedValue("Non");
+    await __run("grandSage.consent");
+    expect(client.size).toBe(0);
+    await flush();
+    expect(posts).toHaveLength(0);
+  });
+  it("un battement d'un projet refusé autrement est écarté à l'envoi", async () => {
+    const client = boot("Oui");
+    await __fire("open", doc("/p/src/a.ts"));
+    await ctx.globalState.update("grandSage.consent", { "/p": "non" });
+    await flush();
+    expect(posts).toHaveLength(0);
+    expect(client.size).toBe(0);
+  });
+  it("espace de travail non approuvé : aucun appel à git, fichier traité comme ignoré", async () => {
+    const client = boot("Oui");
+    fake.workspace.isTrusted = false;
+    await __fire("open", doc("/p/src/a.ts"));
+    expect(gitCalls).toBe(0);
+    expect(client.size).toBe(0);
+  });
+  it("dépendances : un fichier de plus de 1 Mio ou un lien symbolique n'est jamais lu", async () => {
+    boot("Oui");
+    fake.workspace.fs.stat.mockImplementation(async (uri: { fsPath: string }) => {
+      if (uri.fsPath === "/p/package.json") return { type: 1, size: 1_048_577 };
+      if (uri.fsPath === "/p/requirements.txt") return { type: 1 | 64, size: 10 };
+      throw new Error("ENOENT");
+    });
+    fake.workspace.fs.readFile.mockResolvedValue(new TextEncoder().encode("{}"));
+    await __fire("open", doc("/p/src/a.ts"));
+    fake.window.activeTextEditor = { document: doc("/p/src/a.ts") };
+    await __run("grandSage.dependencies");
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+    const dep = posts.filter((p) => p.url.endsWith("/dependances"));
+    expect(JSON.parse(dep[0].body)).toEqual({ project: "/p", actif: true, noms: [] });
+  });
+  it("dépendances activées pendant la pause : envoyées dès la reprise, sans attendre 10 min", async () => {
+    boot("Oui");
+    fake.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
+      if (uri.fsPath === "/p/package.json") return new TextEncoder().encode(JSON.stringify({ dependencies: { react: "1" } }));
+      throw new Error("ENOENT");
+    });
+    await __fire("open", doc("/p/src/a.ts"));
+    fake.window.activeTextEditor = { document: doc("/p/src/a.ts") };
+    await __run("grandSage.togglePause");
+    await __run("grandSage.dependencies");
+    expect(posts.filter((p) => p.url.endsWith("/dependances"))).toHaveLength(0);
+    await __run("grandSage.togglePause");
+    t += 1_000;
+    await __fire("save", doc("/p/package.json", "json"));
+    expect(posts.filter((p) => p.url.endsWith("/dependances"))).toHaveLength(1);
   });
 });

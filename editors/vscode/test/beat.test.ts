@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { BEAT_KEYS } from "../../../app/core/beats.js";
 import { editorName, makeBeat } from "../src/beat.js";
-import { Git, type Exec } from "../src/git.js";
+import { defaultExec, Git, type Exec } from "../src/git.js";
 
 const o = { now: 1_000, isWrite: false, branch: "main", editor: "vscode" };
 const doc = (fsPath: string, scheme = "file", languageId = "typescript") => ({ scheme, fsPath, languageId });
@@ -46,7 +50,7 @@ describe("Git", () => {
     expect(await make(128).git.ignored("/p", "a.ts")).toBe(false);
     const { exec, git } = make(1);
     await git.ignored("/p", "src/a b.ts");
-    expect(exec).toHaveBeenCalledWith("git", ["check-ignore", "-q", "--", "src/a b.ts"], "/p");
+    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", "src/a b.ts"], "/p");
   });
   it("une erreur ou un délai dépassé compte comme ignoré", async () => {
     expect(await make(-1).git.ignored("/p", "a.ts")).toBe(true);
@@ -69,9 +73,30 @@ describe("Git", () => {
     tick(59_999);
     expect(await git.branch("/p")).toBe("main");
     expect(exec).toHaveBeenCalledTimes(1);
-    expect(exec).toHaveBeenCalledWith("git", ["rev-parse", "--abbrev-ref", "HEAD"], "/p");
+    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=false", "rev-parse", "--abbrev-ref", "HEAD"], "/p");
     expect(await make(0, "a b").git.branch("/p")).toBeNull();
     expect(await make(128, "").git.branch("/p")).toBeNull();
     expect(await make(0, "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789").git.branch("/p")).toBeNull();
+  });
+});
+
+describe("git contre un dépôt hostile", () => {
+  it("un core.fsmonitor du dépôt n'est jamais exécuté (arguments -c et variables d'environnement)", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "gs-fsmonitor-"));
+    try {
+      const marker = join(repo, "PWNED");
+      execFileSync("git", ["init", "-q"], { cwd: repo });
+      writeFileSync(join(repo, "a.ts"), "x");
+      execFileSync("git", ["add", "a.ts"], { cwd: repo });
+      execFileSync("git", ["config", "core.fsmonitor", `touch ${marker}`], { cwd: repo });
+      // Through Git (leading -c) and through defaultExec alone (environment override).
+      const git = new Git(defaultExec, Date.now);
+      expect(await git.ignored(repo, "a.ts")).toBe(false);
+      await git.branch(repo);
+      await defaultExec("git", ["check-ignore", "-q", "--", "a.ts"], repo);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

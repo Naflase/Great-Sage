@@ -6,10 +6,13 @@ export type Exec = (cmd: string, args: string[], cwd: string) => Promise<{ code:
 const IGNORE_MS = 5 * 60_000;
 const BRANCH_MS = 60_000;
 const MAX_CACHE = 2_000;
+/** On every git version: a repository's core.fsmonitor would otherwise run as a command on a plain check-ignore. */
+const SAFE = ["-c", "core.fsmonitor=false"];
 
 /**
  * Runs git directly (execFile, never a shell) with a 2 s timeout. A spawn failure or a timeout gives code -1.
- * core.fsmonitor is forced off so a repository's config cannot make these read-only queries run a hook.
+ * core.fsmonitor is also forced off through the environment (Git adds the leading `-c` too): a repository's config
+ * must never make these read-only queries run a command.
  */
 export const defaultExec: Exec = (cmd, args, cwd) => new Promise((resolve) => {
   execFile(cmd, args, {
@@ -42,7 +45,7 @@ export class Git {
     if (hit && this.now() - hit.at < IGNORE_MS) return hit.value;
     let value = true;
     try {
-      const { code } = await this.exec("git", ["check-ignore", "-q", "--", rel], folder);
+      const { code } = await this.exec("git", [...SAFE, "check-ignore", "-q", "--", rel], folder);
       value = code !== 1 && code !== 128;
     } catch {
       value = true;
@@ -55,7 +58,7 @@ export class Git {
     if (hit && this.now() - hit.at < BRANCH_MS) return hit.value;
     let value: string | null = null;
     try {
-      const { code, out } = await this.exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], folder);
+      const { code, out } = await this.exec("git", [...SAFE, "rev-parse", "--abbrev-ref", "HEAD"], folder);
       const name = out.trim();
       if (code === 0 && BRANCH.test(name) && !secretPath(name) && !orderPath(name)) value = name;
     } catch {

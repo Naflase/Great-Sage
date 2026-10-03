@@ -31,6 +31,8 @@ export function __reset(): void {
   window.showInformationMessage.mockReset();
   workspace.getWorkspaceFolder.mockReset();
   workspace.fs.readFile.mockReset();
+  workspace.fs.stat.mockReset();
+  workspace.isTrusted = true;
 }
 
 export const window = {
@@ -42,14 +44,16 @@ export const window = {
 
 export const workspace = {
   workspaceFolders: undefined,
+  isTrusted: true,
   getWorkspaceFolder: vi.fn(),
   onDidOpenTextDocument: event("open"),
   onDidChangeTextDocument: event("change"),
   onDidSaveTextDocument: event("save"),
   onDidChangeWorkspaceFolders: event("folders"),
-  fs: { readFile: vi.fn() },
+  fs: { readFile: vi.fn(), stat: vi.fn() },
 };
 
+export const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 } as const;
 export const StatusBarAlignment = { Left: 1, Right: 2 } as const;
 export const Uri = {
   file: (fsPath: string) => ({ scheme: "file", fsPath }),

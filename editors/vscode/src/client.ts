@@ -1,4 +1,5 @@
 import { lstat, readFile } from "node:fs/promises";
+import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { MAX_BATCH } from "../../../app/core/beatRules.js";
@@ -32,20 +33,26 @@ export async function readTokenFile(file: string): Promise<{ port: number; jeton
   }
 }
 
-/** Only to 127.0.0.1, no Origin, no redirect followed, 3 s timeout. Errors never carry the token. */
+/**
+ * node:http straight to 127.0.0.1 with no agent: never the global fetch, which VS Code patches for proxies (a proxy
+ * must never see the token). No Origin, no redirect followed, 3 s timeout. Errors never carry the token.
+ */
 export const defaultClientDeps: ClientDeps = {
   readToken: () => readTokenFile(TOKEN_FILE),
-  post: async (url, token, body) => {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body,
-      redirect: "error",
-      signal: AbortSignal.timeout(3_000),
+  post: (url, token, body) => new Promise<number>((resolve, reject) => {
+    const u = new URL(url);
+    if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || !u.port) return reject(new Error("adresse refusée"));
+    const req = request({
+      host: "127.0.0.1", port: Number(u.port), path: u.pathname, method: "POST", agent: false, timeout: 3_000,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+    }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
     });
-    await res.body?.cancel().catch(() => undefined);
-    return res.status;
-  },
+    req.on("timeout", () => req.destroy(new Error("délai dépassé")));
+    req.on("error", () => reject(new Error("Grand Sage injoignable")));
+    req.end(body);
+  }),
 };
 
 /** The seven fields of a heartbeat and nothing else, whatever object was pushed. */
@@ -55,6 +62,8 @@ const pick = (b: Beat): Beat => ({
 
 /** 401/403 (token), 429 (rate) and 5xx keep the batch for later; any other answer removes it (400 = invalid, never resent). */
 const keeps = (status: number): boolean => status === 401 || status === 403 || status === 429 || status >= 500;
+
+export interface FlushOptions { stop?(): boolean; keep?(b: Beat): boolean }
 
 export class BeatClient {
   private queue: Beat[] = [];
@@ -69,9 +78,17 @@ export class BeatClient {
     if (this.queue.length > MAX_QUEUE) this.queue.splice(0, this.queue.length - MAX_QUEUE);
   }
 
-  /** true = the Sage answered. A flush while one runs returns the running one: a batch is never sent twice at once. */
-  flush(): Promise<boolean> {
-    if (!this.inFlight) this.inFlight = this.run().finally(() => { this.inFlight = null; });
+  /** Removes every queued beat of a project (consent withdrawn). */
+  drop(project: string): void {
+    this.queue = this.queue.filter((b) => b.project !== project);
+  }
+
+  /**
+   * true = the Sage answered. A flush while one runs returns the running one: a batch is never sent twice at once.
+   * Before each batch: `stop()` ends the flush (pause), beats failing `keep` are removed unsent (consent withdrawn).
+   */
+  flush(o: FlushOptions = {}): Promise<boolean> {
+    if (!this.inFlight) this.inFlight = this.run(o).finally(() => { this.inFlight = null; });
     return this.inFlight;
   }
 
@@ -80,11 +97,14 @@ export class BeatClient {
     return status !== null && status >= 200 && status < 300;
   }
 
-  private async run(): Promise<boolean> {
+  private async run(o: FlushOptions): Promise<boolean> {
     if (this.queue.length === 0) return true;
     const target = await this.target();
     if (!target) return false;
-    while (this.queue.length > 0) {
+    for (;;) {
+      if (o.stop?.()) return true;
+      if (o.keep) this.queue = this.queue.filter(o.keep);
+      if (this.queue.length === 0) return true;
       const batch = this.queue.slice(0, MAX_BATCH);
       let status: number;
       try {
@@ -97,7 +117,6 @@ export class BeatClient {
       const sent = new Set(batch);
       this.queue = this.queue.filter((b) => !sent.has(b));
     }
-    return true;
   }
 
   private async send(path: string, body: string): Promise<number | null> {

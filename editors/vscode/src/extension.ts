@@ -18,6 +18,7 @@ export interface StartDeps {
 const FLUSH_MS = 30_000;
 const FLUSH_AT = 10;
 const DEPS_MS = 10 * 60_000;
+const MAX_DEP_BYTES = 1_048_576;
 const ASK = "Autoriser Grand Sage à observer ce projet ?";
 
 /** Only these fields of a document are ever read: never getText(), never a change's content. */
@@ -57,27 +58,35 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
 
   const flush = async (): Promise<void> => {
     if (consent.paused()) return;
-    reachable = await d.client.flush();
+    // Paused between batches stops the flush; a beat of a project no longer « oui » is removed unsent.
+    reachable = await d.client.flush({ stop: () => consent.paused(), keep: (b) => consent.choice(b.project) === "oui" });
     updateStatus();
   };
+
+  const sendable = (folder: string): boolean => !consent.paused() && consent.choice(folder) === "oui" && consent.deps(folder);
 
   const sendDeps = async (folder: string, force: boolean): Promise<void> => {
     const last = depsSentAt.get(folder);
     if (!force && last !== undefined && d.now() - last < DEPS_MS) return;
-    depsSentAt.set(folder, d.now());
+    if (!sendable(folder)) return;
     const base = vscode.Uri.file(folder);
     const lists: string[][] = [];
     for (const name of DEP_FILES) {
       try {
-        const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(base, name));
+        const uri = vscode.Uri.joinPath(base, name);
+        // Checked before reading: never a link, never more than parseDeps' 1 MiB.
+        const st = await vscode.workspace.fs.stat(uri);
+        if ((st.type & vscode.FileType.SymbolicLink) !== 0 || st.size > MAX_DEP_BYTES) continue;
+        const bytes = await vscode.workspace.fs.readFile(uri);
         lists.push(parseDeps(name, new TextDecoder().decode(bytes)));
       } catch {
         // absent or unreadable: no names from this file
       }
     }
-    if (!consent.paused() && consent.choice(folder) === "oui" && consent.deps(folder)) {
-      await d.client.sendDeps(folder, true, mergeDeps(lists));
-    }
+    if (!sendable(folder)) return;
+    // Remembered only once actually sent: a send suppressed by a pause does not wait 10 min.
+    depsSentAt.set(folder, d.now());
+    await d.client.sendDeps(folder, true, mergeDeps(lists));
   };
 
   /** Asks once per session per folder; remembered only when the user answers. */
@@ -88,6 +97,7 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     asked.add(folder);
     const answer = await vscode.window.showInformationMessage(ASK, "Oui", "Non");
     if (answer === "Oui" || answer === "Non") await consent.set(folder, answer === "Oui" ? "oui" : "non");
+    if (answer === "Non") d.client.drop(folder);
     updateStatus();
     return answer === "Oui";
   };
@@ -104,7 +114,8 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     if (isWrite && dirname(doc.uri.fsPath) === folder && (DEP_FILES as readonly string[]).includes(name) && consent.deps(folder)) {
       await sendDeps(folder, false);
     }
-    if (await d.git.ignored(folder, draft.file)) return;
+    // An untrusted workspace never runs git (its config could run commands): its files count as ignored.
+    if (!vscode.workspace.isTrusted || await d.git.ignored(folder, draft.file)) return;
     if (!throttle.shouldSend(`${folder}\n${draft.file}`, isWrite, d.now())) return;
     const branch = await d.git.branch(folder);
     // Re-checked after the awaits: a pause or a refusal given meanwhile wins.
@@ -138,6 +149,8 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
       if (answer === "Oui") await consent.set(folder, "oui");
       if (answer === "Non") {
         await consent.set(folder, "non");
+        // Withdrawn consent: beats queued while « oui » never leave.
+        d.client.drop(folder);
         if (consent.deps(folder)) {
           await consent.setDeps(folder, false);
           await d.client.sendDeps(folder, false, []);
