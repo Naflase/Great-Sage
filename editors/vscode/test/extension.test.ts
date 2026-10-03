@@ -32,6 +32,7 @@ let ctx: { subscriptions: { dispose(): unknown }[]; globalState: ReturnType<type
 let posts: { url: string; body: string }[];
 let ignored: Set<string>;
 let gitCalls: number;
+let answerFor: (url: string) => number | Promise<number>;
 let t: number;
 let flush: () => Promise<void>;
 
@@ -40,6 +41,7 @@ function boot(answer?: string) {
   posts = [];
   ignored = new Set();
   gitCalls = 0;
+  answerFor = () => 200;
   fake.workspace.fs.stat.mockResolvedValue({ type: 1, size: 100 });
   t = 1_000_000;
   fake.window.showInformationMessage.mockResolvedValue(answer);
@@ -47,7 +49,7 @@ function boot(answer?: string) {
     uri.fsPath.startsWith("/p/") ? { uri: { scheme: "file", fsPath: "/p" }, name: "p", index: 0 } : undefined);
   const client = new BeatClient({
     readToken: async () => ({ port: 4000, jeton: "a".repeat(64) }),
-    post: async (url, _token, body) => { posts.push({ url, body }); return 200; },
+    post: async (url, _token, body) => { posts.push({ url, body }); return answerFor(url); },
   });
   const deps: StartDeps = {
     git: {
@@ -245,5 +247,33 @@ describe("extension", () => {
     t += 1_000;
     await __fire("save", doc("/p/package.json", "json"));
     expect(posts.filter((p) => p.url.endsWith("/dependances"))).toHaveLength(1);
+  });
+  it("dépendances : un envoi échoué n'est pas compté, deux sauvegardes rapprochées n'envoient qu'une fois", async () => {
+    boot("Oui");
+    fake.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
+      if (uri.fsPath === "/p/package.json") return new TextEncoder().encode(JSON.stringify({ dependencies: { react: "1" } }));
+      throw new Error("ENOENT");
+    });
+    await __fire("open", doc("/p/src/a.ts"));
+    fake.window.activeTextEditor = { document: doc("/p/src/a.ts") };
+    const depPosts = () => posts.filter((p) => p.url.endsWith("/dependances")).length;
+    answerFor = () => 500;
+    await __run("grandSage.dependencies");
+    expect(depPosts()).toBe(1);
+    answerFor = () => 200;
+    t += 1_000;
+    await __fire("save", doc("/p/package.json", "json"));
+    expect(depPosts()).toBe(2);
+    // Now sent: within 10 min no new send; then two quick saves while one send is running → one send.
+    t += 600_000;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    answerFor = async () => { await gate; return 200; };
+    const a = __fire("save", doc("/p/package.json", "json"));
+    const b = __fire("save", doc("/p/package.json", "json"));
+    await vi.waitFor(() => expect(depPosts()).toBe(3));
+    release();
+    await Promise.all([a, b]);
+    expect(depPosts()).toBe(3);
   });
 });

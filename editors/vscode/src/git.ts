@@ -6,8 +6,9 @@ export type Exec = (cmd: string, args: string[], cwd: string) => Promise<{ code:
 const IGNORE_MS = 5 * 60_000;
 const BRANCH_MS = 60_000;
 const MAX_CACHE = 2_000;
-/** On every git version: a repository's core.fsmonitor would otherwise run as a command on a plain check-ignore. */
-const SAFE = ["-c", "core.fsmonitor=false"];
+/** On every git version: a repository's core.fsmonitor would otherwise run as a command on a plain check-ignore.
+ * Empty, not « false »: older git reads core.fsmonitor as a hook path, where « false » would be a command name. */
+const SAFE = ["-c", "core.fsmonitor="];
 
 /**
  * Runs git directly (execFile, never a shell) with a 2 s timeout. A spawn failure or a timeout gives code -1.
@@ -17,7 +18,7 @@ const SAFE = ["-c", "core.fsmonitor=false"];
 export const defaultExec: Exec = (cmd, args, cwd) => new Promise((resolve) => {
   execFile(cmd, args, {
     cwd, timeout: 2_000, maxBuffer: 64 * 1024, windowsHide: true, shell: false,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false" },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "" },
   }, (error, stdout) => {
     if (!error) return resolve({ code: 0, out: String(stdout) });
     const code = (error as { code?: unknown }).code;

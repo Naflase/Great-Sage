@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { BEAT_KEYS, type Beat } from "../../../app/core/beats.js";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
+import { startBeatServer } from "../../../app/electron/beatServer.js";
 import { BeatClient, defaultClientDeps, readTokenFile, type ClientDeps } from "../src/client.js";
 
 const JETON = "a".repeat(64);
@@ -219,5 +220,65 @@ describe("defaultClientDeps.post", () => {
   it("refuse toute autre adresse que 127.0.0.1", async () => {
     await expect(defaultClientDeps.post("http://example.com:80/battement", JETON, "{}")).rejects.toThrow();
     await expect(defaultClientDeps.post("http://localhost:80/battement", JETON, "{}")).rejects.toThrow();
+  });
+});
+
+describe("envoi réel au serveur du Sage (beatServer.ts)", () => {
+  it("la requête écrite à la main est acceptée : 200, battement et dépendances reçus", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gs-real-"));
+    const tokenFile = join(dir, "battements.json");
+    const received: Beat[] = [];
+    const deps: unknown[] = [];
+    const server = await startBeatServer({ tokenFile, now: Date.now, onBeats: (b) => received.push(...b), onDependencies: (d) => deps.push(d) });
+    try {
+      const token = await readTokenFile(tokenFile);
+      expect(token?.port).toBe(server.port);
+      const statuses: number[] = [];
+      const client = new BeatClient({
+        readToken: () => readTokenFile(tokenFile),
+        post: async (url, jeton, body) => { const s = await defaultClientDeps.post(url, jeton, body); statuses.push(s); return s; },
+      });
+      const b: Beat = { time: Date.now(), project: "/home/u/projet", file: "src/a.ts", language: "typescript", branch: "main", isWrite: true, editor: "vscode" };
+      client.push(b);
+      expect(await client.flush()).toBe(true);
+      expect(statuses).toEqual([200]);
+      expect(received).toEqual([b]);
+      expect(client.size).toBe(0);
+      expect(await client.sendDeps("/home/u/projet", true, ["react"])).toBe(true);
+      expect(deps).toEqual([{ project: "/home/u/projet", actif: true, noms: ["react"] }]);
+      // A wrong token: 401, the beat is kept.
+      const wrong = new BeatClient({ readToken: async () => ({ port: server.port, jeton: "b".repeat(64) }), post: defaultClientDeps.post });
+      wrong.push(b);
+      expect(await wrong.flush()).toBe(true);
+      expect(wrong.size).toBe(1);
+    } finally {
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("defaultClientDeps.post — délai total", () => {
+  it("un serveur muet : rejet en 3 s au plus, sans le jeton", async () => {
+    const sockets: Socket[] = [];
+    const server = createNetServer((s) => { sockets.push(s); s.on("data", () => undefined); });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    const start = Date.now();
+    const err = await defaultClientDeps.post(`http://127.0.0.1:${port}/battement`, JETON, "{}").catch((e: unknown) => e);
+    expect(Date.now() - start).toBeLessThan(4_000);
+    expect(err).toBeInstanceOf(Error);
+    expect(String((err as Error).message) + String((err as Error).stack)).not.toContain(JETON);
+    sockets.forEach((s) => s.destroy());
+    await new Promise((r) => server.close(r));
+  }, 8_000);
+  it("une réponse qui n'est pas HTTP : rejet", async () => {
+    const sockets: Socket[] = [];
+    const server = createNetServer((s) => { sockets.push(s); s.on("error", () => undefined); s.end("SSH-2.0-nope\r\n"); });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    await expect(defaultClientDeps.post(`http://127.0.0.1:${port}/battement`, JETON, "{}")).rejects.toThrow("réponse invalide");
+    sockets.forEach((s) => s.destroy());
+    await new Promise((r) => server.close(r));
   });
 });

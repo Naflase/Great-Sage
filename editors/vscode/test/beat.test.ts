@@ -50,7 +50,7 @@ describe("Git", () => {
     expect(await make(128).git.ignored("/p", "a.ts")).toBe(false);
     const { exec, git } = make(1);
     await git.ignored("/p", "src/a b.ts");
-    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", "src/a b.ts"], "/p");
+    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=", "check-ignore", "-q", "--", "src/a b.ts"], "/p");
   });
   it("une erreur ou un délai dépassé compte comme ignoré", async () => {
     expect(await make(-1).git.ignored("/p", "a.ts")).toBe(true);
@@ -73,7 +73,7 @@ describe("Git", () => {
     tick(59_999);
     expect(await git.branch("/p")).toBe("main");
     expect(exec).toHaveBeenCalledTimes(1);
-    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=false", "rev-parse", "--abbrev-ref", "HEAD"], "/p");
+    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=", "rev-parse", "--abbrev-ref", "HEAD"], "/p");
     expect(await make(0, "a b").git.branch("/p")).toBeNull();
     expect(await make(128, "").git.branch("/p")).toBeNull();
     expect(await make(0, "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789").git.branch("/p")).toBeNull();
@@ -81,11 +81,16 @@ describe("Git", () => {
 });
 
 describe("git contre un dépôt hostile", () => {
-  it("un core.fsmonitor du dépôt n'est jamais exécuté (arguments -c et variables d'environnement)", async () => {
+  const hasGit = (() => { try { execFileSync("git", ["--version"]); return true; } catch { return false; } })();
+  it.skipIf(!hasGit)("un core.fsmonitor du dépôt n'est jamais exécuté (arguments -c et variables d'environnement)", async () => {
     const repo = mkdtempSync(join(tmpdir(), "gs-fsmonitor-"));
+    // Isolated from the user's and the system's git config.
+    const saved = { global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+    process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+    process.env.GIT_CONFIG_NOSYSTEM = "1";
     try {
       const marker = join(repo, "PWNED");
-      execFileSync("git", ["init", "-q"], { cwd: repo });
+      execFileSync("git", ["init", "-q"], { cwd: repo, env: process.env });
       writeFileSync(join(repo, "a.ts"), "x");
       execFileSync("git", ["add", "a.ts"], { cwd: repo });
       execFileSync("git", ["config", "core.fsmonitor", `touch ${marker}`], { cwd: repo });
@@ -96,6 +101,9 @@ describe("git contre un dépôt hostile", () => {
       await defaultExec("git", ["check-ignore", "-q", "--", "a.ts"], repo);
       expect(existsSync(marker)).toBe(false);
     } finally {
+      for (const [k, v] of [["GIT_CONFIG_GLOBAL", saved.global], ["GIT_CONFIG_NOSYSTEM", saved.nosystem]] as const) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
       rmSync(repo, { recursive: true, force: true });
     }
   });

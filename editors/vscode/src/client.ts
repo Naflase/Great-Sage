@@ -1,5 +1,5 @@
 import { lstat, readFile } from "node:fs/promises";
-import { request } from "node:http";
+import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { MAX_BATCH } from "../../../app/core/beatRules.js";
@@ -33,25 +33,48 @@ export async function readTokenFile(file: string): Promise<{ port: number; jeton
   }
 }
 
+const PATH = /^\/[a-z]+$/;
+const STATUS_LINE = /^HTTP\/1\.[01] (\d{3})(?: |$)/;
+
 /**
- * node:http straight to 127.0.0.1 with no agent: never the global fetch, which VS Code patches for proxies (a proxy
- * must never see the token). No Origin, no redirect followed, 3 s timeout. Errors never carry the token.
+ * A raw TCP socket to 127.0.0.1 with a hand-written HTTP/1.1 request: VS Code's proxy support patches fetch and
+ * node's http/https request in the extension host (never node:net), and a proxy must never see the token.
+ * No Origin, no redirect followed, only the status line is read, 3 s total deadline. Errors never carry the token.
  */
 export const defaultClientDeps: ClientDeps = {
   readToken: () => readTokenFile(TOKEN_FILE),
   post: (url, token, body) => new Promise<number>((resolve, reject) => {
     const u = new URL(url);
-    if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || !u.port) return reject(new Error("adresse refusée"));
-    const req = request({
-      host: "127.0.0.1", port: Number(u.port), path: u.pathname, method: "POST", agent: false, timeout: 3_000,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
-    }, (res) => {
-      res.resume();
-      resolve(res.statusCode ?? 0);
+    const port = Number(u.port);
+    if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || !Number.isInteger(port) || port < 1 || port > 65_535
+      || !PATH.test(u.pathname) || u.search || !TOKEN.test(token)) return reject(new Error("adresse refusée"));
+    const payload = Buffer.from(body, "utf8");
+    const head = `POST ${u.pathname} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nAuthorization: Bearer ${token}\r\n`
+      + `Content-Type: application/json\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n`;
+    const socket = connect({ host: "127.0.0.1", port });
+    let done = false;
+    let received = "";
+    const finish = (status: number | null, why = "Grand Sage injoignable"): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(deadline);
+      socket.destroy();
+      if (status === null) reject(new Error(why)); else resolve(status);
+    };
+    const deadline = setTimeout(() => finish(null, "délai dépassé"), 3_000);
+    socket.on("error", () => finish(null));
+    socket.on("close", () => finish(null));
+    socket.on("connect", () => socket.write(Buffer.concat([Buffer.from(head, "latin1"), payload])));
+    socket.on("data", (chunk: Buffer) => {
+      received += chunk.toString("latin1");
+      const end = received.indexOf("\r\n");
+      if (end < 0) {
+        if (received.length > 1_024) finish(null, "réponse invalide");
+        return;
+      }
+      const m = STATUS_LINE.exec(received.slice(0, end));
+      finish(m ? Number(m[1]) : null, "réponse invalide");
     });
-    req.on("timeout", () => req.destroy(new Error("délai dépassé")));
-    req.on("error", () => reject(new Error("Grand Sage injoignable")));
-    req.end(body);
   }),
 };
 

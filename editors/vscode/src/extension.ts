@@ -34,6 +34,7 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
   const editor = editorName(d.appName);
   const asked = new Set<string>();
   const depsSentAt = new Map<string, number>();
+  const depsSending = new Set<string>();
   let reachable = true;
 
   const folderOf = (uri: vscode.Uri): string | undefined =>
@@ -68,7 +69,16 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
   const sendDeps = async (folder: string, force: boolean): Promise<void> => {
     const last = depsSentAt.get(folder);
     if (!force && last !== undefined && d.now() - last < DEPS_MS) return;
-    if (!sendable(folder)) return;
+    if (!sendable(folder) || depsSending.has(folder)) return;
+    depsSending.add(folder);
+    try {
+      await readAndSendDeps(folder);
+    } finally {
+      depsSending.delete(folder);
+    }
+  };
+
+  const readAndSendDeps = async (folder: string): Promise<void> => {
     const base = vscode.Uri.file(folder);
     const lists: string[][] = [];
     for (const name of DEP_FILES) {
@@ -84,9 +94,8 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
       }
     }
     if (!sendable(folder)) return;
-    // Remembered only once actually sent: a send suppressed by a pause does not wait 10 min.
-    depsSentAt.set(folder, d.now());
-    await d.client.sendDeps(folder, true, mergeDeps(lists));
+    // Remembered only once the Sage accepted it: a send suppressed by a pause or failed is retried at the next save.
+    if (await d.client.sendDeps(folder, true, mergeDeps(lists))) depsSentAt.set(folder, d.now());
   };
 
   /** Asks once per session per folder; remembered only when the user answers. */
