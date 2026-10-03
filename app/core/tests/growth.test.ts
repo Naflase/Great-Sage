@@ -21,9 +21,9 @@ describe("record", () => {
     expect(e.journal.map((j) => [j.source, j.points])).toEqual([["analyse", 10], ["execution", 25]]);
   });
 
-  it("gives nothing for a failed task", () => {
-    const g = record(EMPTY_GROWTH, task("execution", false, ["/p/a.ts"]), OBJ, NOW);
-    expect(g.data).toEqual(EMPTY_GROWTH);
+  it("gives nothing for a failed task, not even its counters", () => {
+    expect(record(EMPTY_GROWTH, task("execution", false, ["/p/a.ts"]), OBJ, NOW).data).toEqual(EMPTY_GROWTH);
+    expect(record(EMPTY_GROWTH, { ...task("analyse", false), tools: [{ tool: "Read", target: "a.ts" }] }, OBJ, NOW).data).toBe(EMPTY_GROWTH);
   });
 
   it("counts each file once across tasks", () => {
@@ -59,6 +59,7 @@ describe("record", () => {
     expect(g.data.evolution).toBeNull();
     expect(growthView(g.data, 20)).toMatchObject({ available: true, evolved: false });
     expect(evolutionOffered(g.data, 20, new Date(NOW))).toBe(true);
+    expect(evolutionOffered({ ...EMPTY_GROWTH, points: 10 }, 20, new Date(NOW))).toBe(false); // below the objective nothing is offered
   });
 
   it("« oui » evolves once; « non » postpones the question by 24 h", () => {
@@ -71,10 +72,6 @@ describe("record", () => {
     expect(evolve(done, "2027-01-01T00:00:00.000Z").evolution).toBe(NOW);
     expect(evolutionOffered(done, 20, new Date(NOW))).toBe(false);
     expect(growthView(done, 20)).toMatchObject({ available: false, evolved: true, stage: 4 });
-  });
-
-  it("below the objective nothing is offered", () => {
-    expect(evolutionOffered({ ...EMPTY_GROWTH, points: 10 }, 20, new Date(NOW))).toBe(false);
   });
 
   it("keeps only the last 500 journal entries", () => {
@@ -112,6 +109,13 @@ describe("learn and forget", () => {
     expect(f.data.preferences.map((p) => p.texte)).toEqual(["mes tests se lancent avec pnpm"]);
     expect(forget(d, "le chocolat").removed).toBeNull();
   });
+
+  it("dictating the opposite of a fact replaces it", () => {
+    const d = { ...EMPTY_GROWTH, preferences: [{ texte: "j'utilise pnpm", date: NOW }] };
+    const r = learn(d, "je n'utilise plus pnpm", 100_000, NOW);
+    expect(r.added).toBe(true);
+    expect(r.data.preferences.map((p) => p.texte)).toEqual(["je n'utilise plus pnpm"]);
+  });
 });
 
 describe("addShortcut", () => {
@@ -135,9 +139,11 @@ describe("addShortcut", () => {
     expect(g.unlocked).toEqual([{ id: "portail:Spotify", nom: "開門 · Spotify", rang: "courante", motif: "acquisition", aVenir: false }]);
     expect(g.data.points).toBe(100);
     expect(g.data.journal.at(-1)?.source).toBe("compétence 開門 · Spotify"); // the readable name, never « portail:Spotify »
+    expect(g.data.compteurs.raccourcisAjoutes).toBe(1);
     const again = addShortcut(g.data, "Spotify", "app:Spotify", OBJ, NOW);
     expect(again.added).toBe(false);
     expect(again.unlocked).toEqual([]);
+    expect(again.data.compteurs.raccourcisAjoutes).toBe(1);
   });
 });
 
@@ -216,26 +222,15 @@ describe("growthView", () => {
 });
 
 describe("learning by itself", () => {
-  it("an auto-learned fact is marked and earns 20 points", () => {
+  it("an auto-learned fact is marked and earns 20 points; a lesson is rewarded", () => {
     const r = learnAuto(EMPTY_GROWTH, "tu travailles en TypeScript", 100_000, "2026-09-27T10:00:00.000Z");
     expect(r.added).toBe(true);
     expect(r.data.preferences).toEqual([{ texte: "tu travailles en TypeScript", date: "2026-09-27T10:00:00.000Z", origine: "auto" }]);
     expect(r.data.points).toBe(20);
     expect(learnAuto(r.data, "Tu travailles en TypeScript.", 100_000, "x").added).toBe(false);
+    expect(reward(EMPTY_GROWTH, "leçon", 20, 100_000, "x").data.points).toBe(20); // a lesson is rewarded too
   });
 
-  it("rewards a lesson", () => {
-    expect(reward(EMPTY_GROWTH, "leçon", 20, 100_000, "x").data.points).toBe(20);
-  });
-});
-
-describe("« retiens que » and contradictions", () => {
-  it("dictating the opposite of a fact replaces it", () => {
-    const d = { ...EMPTY_GROWTH, preferences: [{ texte: "j'utilise pnpm", date: NOW }] };
-    const r = learn(d, "je n'utilise plus pnpm", 100_000, NOW);
-    expect(r.added).toBe(true);
-    expect(r.data.preferences.map((p) => p.texte)).toEqual(["je n'utilise plus pnpm"]);
-  });
 });
 
 describe("counters (spec compétences §3)", () => {
@@ -247,16 +242,9 @@ describe("counters (spec compétences §3)", () => {
     const c = record(EMPTY_GROWTH, { ...task("execution"), tools, at }, OBJ, NOW).data.compteurs;
     expect(c).toEqual({ ...EMPTY_COUNTERS, taches: 1, executions: 1, lectures: 2, recherchesCode: 2, fichiersModifies: 2, commandes: 1,
       pagesWeb: 1, recherchesWeb: 1, tachesAube: 1 });
-  });
-
-  it("does not count an unidentified write as a modified file", () => {
-    const c = record(EMPTY_GROWTH, { ...task("execution"), tools: [{ tool: "Write" }, { tool: "Edit" }] }, OBJ, NOW).data.compteurs;
-    expect(c.fichiersModifies).toBe(0);
-    expect(c.executions).toBe(1);
-  });
-
-  it("a failed task counts nothing", () => {
-    expect(record(EMPTY_GROWTH, { ...task("analyse", false), tools: [{ tool: "Read", target: "a.ts" }] }, OBJ, NOW).data).toBe(EMPTY_GROWTH);
+    // an unidentified write is not a modified file
+    const u = record(EMPTY_GROWTH, { ...task("execution"), tools: [{ tool: "Write" }, { tool: "Edit" }] }, OBJ, NOW).data.compteurs;
+    expect([u.fichiersModifies, u.executions]).toEqual([0, 1]);
   });
 
   it("counts night tasks, successes after a retry and tests repaired", () => {
@@ -283,25 +271,18 @@ describe("counters (spec compétences §3)", () => {
     expect(count(EMPTY_GROWTH, "heure", 0, OBJ, NOW).data).toBe(EMPTY_GROWTH);
   });
 
-  it("adding a shortcut counts it, adding it again does not", () => {
-    const one = addShortcut(EMPTY_GROWTH, "Spotify", "app:Spotify", OBJ, NOW).data;
-    expect(one.compteurs.raccourcisAjoutes).toBe(1);
-    expect(addShortcut(one, "Spotify", "app:Spotify", OBJ, NOW).data.compteurs.raccourcisAjoutes).toBe(1);
-  });
-});
-
-
-describe("counter guards", () => {
   it.each([NaN, 0, -1])("ignores an invalid increment %s", (n) => {
     const gain = count(EMPTY_GROWTH, "lectures", n, OBJ, NOW);
     expect(gain.data).toBe(EMPTY_GROWTH);
     expect(gain.unlocked).toEqual([]);
   });
+
   it("ignores inherited tool names", () => {
     const tools = ["__proto__", "constructor", "toString"].map((tool) => ({ tool }));
     expect(record(EMPTY_GROWTH, { ...task("execution"), tools }, OBJ, NOW).data.compteurs)
       .toEqual({ ...EMPTY_COUNTERS, taches: 1, executions: 1 });
   });
+
   it("owns its default counters independently", () => {
     expect(EMPTY_GROWTH.compteurs).toEqual(EMPTY_COUNTERS);
     expect(EMPTY_GROWTH.compteurs).not.toBe(EMPTY_COUNTERS);
