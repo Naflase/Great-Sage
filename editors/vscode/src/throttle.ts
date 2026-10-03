@@ -9,7 +9,8 @@ export class Throttle {
     const previous = this.last.get(key);
     if (!isWrite && previous !== undefined && now - previous < this.ms) return false;
 
-    // Insertion order tracks the oldest key, even when an existing key is sent again.
+    // Least recently sent first: delete before set moves a key sent again to the end of the insertion order.
+    this.last.delete(key);
     this.last.set(key, now);
     if (this.last.size > 2_000) {
       const oldest = this.last.keys().next();

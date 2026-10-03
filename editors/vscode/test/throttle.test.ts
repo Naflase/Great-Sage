@@ -25,4 +25,12 @@ describe("Throttle", () => {
     expect(throttle.shouldSend("k2000", false, 2)).toBe(false);
     expect(throttle.shouldSend("k0", false, 2)).toBe(true);
   });
+  it("un fichier encore actif n'est jamais oublié : renvoyer k0 évince k1, pas k0", () => {
+    const throttle = new Throttle();
+    for (let i = 0; i < 2_000; i++) expect(throttle.shouldSend(`k${i}`, false, 0)).toBe(true);
+    expect(throttle.shouldSend("k0", true, 1)).toBe(true);
+    expect(throttle.shouldSend("new", false, 2)).toBe(true);
+    expect(throttle.shouldSend("k0", false, 3)).toBe(false);
+    expect(throttle.shouldSend("k1", false, 3)).toBe(true);
+  });
 });
