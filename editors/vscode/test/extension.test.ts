@@ -276,4 +276,19 @@ describe("extension", () => {
     await Promise.all([a, b]);
     expect(depPosts()).toBe(3);
   });
+  it("un échec pendant l'observation ne remonte jamais à l'hôte d'extensions", async () => {
+    const events: [string, unknown][] = [
+      ["open", doc("/p/src/a.ts")], ["change", { document: doc("/p/src/a.ts") }],
+      ["save", doc("/p/src/a.ts")], ["activeEditor", { document: doc("/p/src/a.ts") }],
+    ];
+    for (const [name, e] of events) {
+      ctx?.subscriptions.forEach((s) => s.dispose());
+      __reset();
+      const client = boot("Oui");
+      // The consent answer cannot be stored: globalState.update rejects.
+      ctx.globalState.update = async () => { throw new Error("disque plein"); };
+      await expect(__fire(name, e), name).resolves.toBeUndefined();
+      expect(client.size).toBe(0);
+    }
+  });
 });

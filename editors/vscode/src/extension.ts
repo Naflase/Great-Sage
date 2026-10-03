@@ -135,14 +135,27 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     if (d.client.size >= FLUSH_AT) void flush();
   };
 
+  /** Never rejects into the extension host: a failure (globalState.update, git, the client) only loses that beat. */
+  const watch = async (doc: Doc, isWrite: boolean): Promise<void> => {
+    try {
+      await observe(doc, isWrite);
+    } catch {
+      // the beat is lost, nothing else
+    }
+  };
+
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument((doc) => observe(doc, false)),
+    vscode.workspace.onDidOpenTextDocument((doc) => watch(doc, false)),
     // Only e.document is read: never e.contentChanges.
-    vscode.workspace.onDidChangeTextDocument((e) => observe(e.document, false)),
-    vscode.workspace.onDidSaveTextDocument((doc) => observe(doc, true)),
+    vscode.workspace.onDidChangeTextDocument((e) => watch(e.document, false)),
+    vscode.workspace.onDidSaveTextDocument((doc) => watch(doc, true)),
     vscode.window.onDidChangeActiveTextEditor(async (e) => {
-      updateStatus();
-      if (e) await observe(e.document, false);
+      try {
+        updateStatus();
+      } catch {
+        // the status bar is cosmetic
+      }
+      if (e) await watch(e.document, false);
     }),
     vscode.commands.registerCommand("grandSage.togglePause", async () => {
       await consent.setPaused(!consent.paused());

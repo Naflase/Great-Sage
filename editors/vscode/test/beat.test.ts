@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -44,13 +44,42 @@ describe("Git", () => {
     const git = new Git(exec, () => t);
     return { exec, git, tick: (ms: number) => { t += ms; } };
   };
-  it("check-ignore : 0 → ignoré, 1 → non, 128 → non, sans shell", async () => {
+  it("check-ignore depuis le dossier du fichier : 0 → ignoré, 1 → non, sans shell", async () => {
     expect(await make(0).git.ignored("/p", "a.ts")).toBe(true);
     expect(await make(1).git.ignored("/p", "a.ts")).toBe(false);
-    expect(await make(128).git.ignored("/p", "a.ts")).toBe(false);
     const { exec, git } = make(1);
     await git.ignored("/p", "src/a b.ts");
-    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=", "check-ignore", "-q", "--", "src/a b.ts"], "/p");
+    // From the file's own folder: inside a submodule, git then answers for the submodule's repository.
+    expect(exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=", "check-ignore", "-q", "--", "a b.ts"], "/p/src");
+  });
+  const fatal = (revParse: { code: number; out?: string; err?: string }) => {
+    const exec = vi.fn<Exec>(async (_c, args) => args.includes("check-ignore") ? { code: 128, out: "" } : { out: "", ...revParse });
+    return { exec, git: new Git(exec, () => 0) };
+  };
+  it("128 : non ignoré seulement hors de tout dépôt, sinon ignoré (sous-module, propriété douteuse, autre)", async () => {
+    const notRepo = fatal({ code: 128, err: "fatal: not a git repository (or any of the parent directories): .git\n" });
+    expect(await notRepo.git.ignored("/p", "src/a.ts")).toBe(false);
+    expect(notRepo.exec).toHaveBeenCalledWith("git", ["-c", "core.fsmonitor=", "rev-parse", "--is-inside-work-tree"], "/p/src");
+    expect(await fatal({ code: 128, err: "fatal: detected dubious ownership in repository at '/p'\n" }).git.ignored("/p", "a.ts")).toBe(true);
+    expect(await fatal({ code: 0, out: "true\n" }).git.ignored("/p", "a.ts")).toBe(true);
+    expect(await fatal({ code: -1 }).git.ignored("/p", "a.ts")).toBe(true);
+    expect(await fatal({ code: 128, err: "fatal: not a git repository: /p/.git/modules/sub\n" }).git.ignored("/p", "a.ts")).toBe(true);
+  });
+  it("128 : la question « dépôt ? » est gardée par dossier", async () => {
+    const { exec, git } = fatal({ code: 128, err: "fatal: not a git repository (or any of the parent directories): .git\n" });
+    await git.ignored("/p", "src/a.ts");
+    await git.ignored("/p", "src/b.ts");
+    expect(exec.mock.calls.filter(([, args]) => args.includes("rev-parse"))).toHaveLength(1);
+  });
+  it("des appels simultanés pour un même fichier ne lancent qu'un git", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const exec = vi.fn<Exec>(async () => { await gate; return { code: 1, out: "" }; });
+    const git = new Git(exec, () => 0);
+    const all = Promise.all([git.ignored("/p", "a.ts"), git.ignored("/p", "a.ts"), git.ignored("/p", "a.ts")]);
+    release();
+    expect(await all).toEqual([false, false, false]);
+    expect(exec).toHaveBeenCalledTimes(1);
   });
   it("une erreur ou un délai dépassé compte comme ignoré", async () => {
     expect(await make(-1).git.ignored("/p", "a.ts")).toBe(true);
@@ -80,8 +109,64 @@ describe("Git", () => {
   });
 });
 
+const hasGit = (() => { try { execFileSync("git", ["--version"]); return true; } catch { return false; } })();
+
+/** Runs fn with git isolated from the user's and the system's config. */
+async function isolated(fn: () => Promise<void>): Promise<void> {
+  const saved = { global: process.env.GIT_CONFIG_GLOBAL, nosystem: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  try {
+    await fn();
+  } finally {
+    for (const [k, v] of [["GIT_CONFIG_GLOBAL", saved.global], ["GIT_CONFIG_NOSYSTEM", saved.nosystem]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+}
+
+describe("git contre de vrais dépôts", () => {
+  const id = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+  it.skipIf(!hasGit)("un fichier ignoré par le .gitignore d'un sous-module est ignoré", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gs-submodule-"));
+    try {
+      await isolated(async () => {
+        const lib = join(root, "lib");
+        const repo = join(root, "repo");
+        mkdirSync(lib);
+        mkdirSync(repo);
+        execFileSync("git", ["init", "-q"], { cwd: lib });
+        writeFileSync(join(lib, ".gitignore"), "secret.log\n");
+        execFileSync("git", ["add", ".gitignore"], { cwd: lib });
+        execFileSync("git", [...id, "commit", "-q", "-m", "x"], { cwd: lib });
+        execFileSync("git", ["init", "-q"], { cwd: repo });
+        execFileSync("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "sub"], { cwd: repo, stdio: "ignore" });
+        writeFileSync(join(repo, "sub", "secret.log"), "x");
+        writeFileSync(join(repo, "sub", "kept.ts"), "x");
+        const git = new Git(defaultExec, Date.now);
+        expect(await git.ignored(repo, "sub/secret.log")).toBe(true);
+        expect(await git.ignored(repo, "sub/kept.ts")).toBe(false);
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it.skipIf(!hasGit)("un dossier hors de tout dépôt : non ignoré", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gs-plain-"));
+    try {
+      await isolated(async () => {
+        mkdirSync(join(root, "src"));
+        writeFileSync(join(root, "src", "a.ts"), "x");
+        const git = new Git(defaultExec, Date.now);
+        expect(await git.ignored(root, "src/a.ts")).toBe(false);
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("git contre un dépôt hostile", () => {
-  const hasGit = (() => { try { execFileSync("git", ["--version"]); return true; } catch { return false; } })();
   it.skipIf(!hasGit)("un core.fsmonitor du dépôt n'est jamais exécuté (arguments -c et variables d'environnement)", async () => {
     const repo = mkdtempSync(join(tmpdir(), "gs-fsmonitor-"));
     // Isolated from the user's and the system's git config.
