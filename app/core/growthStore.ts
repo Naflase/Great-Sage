@@ -3,6 +3,7 @@ import { basename, dirname } from "node:path";
 import { EMPTY_GROWTH, type GrowthData } from "./growth.js";
 import { bonuses } from "./bonuses.js";
 import { capFacts } from "./memoryLimits.js";
+import { isClean } from "./emergent.js";
 import { looksSecret } from "./learning.js";
 import { COUNTER_KEYS, type Counters, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type SignatureType,
   type Tranche, isCheckTool } from "./skillTypes.js";
@@ -17,7 +18,7 @@ const whole = (v: unknown): number | null => (typeof v === "number" && Number.is
 const text = (v: unknown, max: number): string | undefined =>
   typeof v === "string" && v.trim() !== "" && v.length <= max && !looksSecret(v) ? v : undefined;
 const RANGS = new Set(["courante", "extraordinaire", "unique", "resistance"]);
-const TYPES = new Set(["action", "zone", "moment", "resistance"]);
+const TYPES = new Set(["action", "zone", "moment", "resistance", "alternance"]);
 const EFFETS = new Set(["raccourci", "memoire", "conseil", "rappel"]);
 const TRANCHES = new Set(["nuit", "matin", "apresmidi", "soir"]);
 
@@ -87,7 +88,10 @@ function signatures(v: unknown): Record<string, SignatureData> {
     const clean = (k: string) => strings(r[k]).filter((s) => !looksSecret(s));
     const commande = text(r.commande, 200), outil = isCheckTool(r.outil) ? r.outil : undefined;
     const fichiers = clean("fichiers"), commandes = clean("commandes"), motsCles = clean("motsCles");
-    entries.push([key, { type: r.type as SignatureType, projet: r.projet, dates, libelle: r.libelle,
+    const dossier = text(r.dossier, 200);
+    const testsDans = strings(r.testsDans).filter(isClean).slice(0, 3);
+    const battus = [...new Set(strings(r.battus).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(s)))].slice(-14);
+    entries.push([key, { ...(dossier && isClean(dossier) ? { dossier } : {}), ...(testsDans.length ? { testsDans } : {}), ...(battus.length ? { battus } : {}), type: r.type as SignatureType, projet: r.projet, dates, libelle: r.libelle,
       ...(commande ? { commande } : {}), ...(fichiers.length ? { fichiers } : {}), ...(commandes.length ? { commandes } : {}),
       ...(motsCles.length ? { motsCles } : {}), ...tranche(r.tranche), ...weekend(r.weekend), ...(outil ? { outil } : {}) }]);
   }

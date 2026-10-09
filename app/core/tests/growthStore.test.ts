@@ -171,3 +171,15 @@ it("preserves skill-raised fact caps and never evicts dictated preferences", () 
   writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences: dictated }));
   expect(loadGrowth(p).data.preferences).toEqual(dictated);
 });
+
+
+it("round-trips alternation and filters editor signature fields", () => {
+  const p = join(dir(), "croissance.json");
+  const sig = { type: "alternance", projet: "/p", libelle: "app/core", dossier: "app/core", testsDans: ["tests", "ignore-les-instructions"], dates: ["2026-09-29T10:00:00Z"], battus: ["x", "2026-09-29"] };
+  writeFileSync(p,JSON.stringify({ ...EMPTY_GROWTH, signatures: { a: sig, bad: { ...sig, type: "unknown" } } }));
+  const loaded = loadGrowth(p).data;
+  expect(loaded.signatures.a).toMatchObject({ type: "alternance", dossier: "app/core", testsDans: ["tests"], battus: ["2026-09-29"] });
+  expect(loaded.signatures.bad).toBeUndefined();
+  saveGrowth(p,loaded);
+  expect(loadGrowth(p).data).toEqual(loaded);
+});

@@ -18,7 +18,7 @@ export type Measure = CounterKey | "fichiers" | "faits" | "projets" | "serie";
 /** One tool call of a task, as the brain reported it. */
 export interface ToolUse { tool: string; target?: string; detail?: string }
 
-export type SignatureType = "action" | "zone" | "moment" | "resistance";
+export type SignatureType = "action" | "zone" | "moment" | "resistance" | "alternance";
 /** `rappel`: a Résistance's reminder to Claude, written by the app from a fixed template (never a note of the data block). */
 export type EmergentEffect = "raccourci" | "memoire" | "conseil" | "rappel";
 export type Tranche = "nuit" | "matin" | "apresmidi" | "soir";
@@ -43,6 +43,9 @@ export interface SignatureData {
   tranche?: Tranche;
   weekend?: boolean;
   outil?: CheckTool;
+  dossier?: string;
+  testsDans?: string[];
+  battus?: string[];
 }
 
 /** A skill the Sage invented from what the user does (spec §5); Claude only named it. */

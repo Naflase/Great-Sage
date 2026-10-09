@@ -122,7 +122,9 @@ function mergeData(prev: SignatureData | undefined, data: Omit<SignatureData, "d
 
 /** Observed text that may reach Claude: never a secret, never something that reads like a permission or an order
  * (also once - _ / . and camelCase humps are read as spaces: a file named « ignore-les-instructions.ts » is an order too). */
-const clean = (t: string) => !looksSecret(t) && !looksLikePermission(t) && !looksLikePermission(t.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_/.]+/g, " "));
+export const isClean = (t: string) => !looksSecret(t) && !looksLikePermission(t) && !looksLikePermission(t.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_/.]+/g, " "));
+
+const clean = isClean;
 
 /** The targeted memory of a work zone: files, commands seen (spec §5), each one filtered. */
 export function zoneNote(s: SignatureData, max: number): string {
@@ -138,6 +140,7 @@ export const resistanceConseil = (outil: CheckTool) => `Les erreurs ${outil} rev
 function refresh(e: EmergentSkill, s: SignatureData, at: Date): EmergentSkill {
   const next: EmergentSkill = { ...e, fois: e.fois + 1, usages: [...recent(e.usages, at), at.toISOString()] };
   if (e.rang !== "unique" && e.type === "zone" && s.type === "zone") next.memoire = zoneNote(s, e.rang === "courante" ? 5 : 10);
+  if (e.rang !== "unique" && e.type === "alternance" && s.type === "alternance") next.memoire = alternanceNote(s);
   if (e.rang !== "unique" && e.type === "action" && s.commande) next.commande = s.commande;
   return next;
 }
@@ -149,22 +152,29 @@ function cap(s: Record<string, SignatureData>): Record<string, SignatureData> {
 }
 
 /** End of a successful user task: signatures are counted (14 rolling days) and the skills they belong to are used. */
-export function observeTask(d: GrowthData, o: TaskObservation): GrowthData {
-  const iso = o.at.toISOString();
+export function observeSigned(d: GrowthData, signed: Signed[], at: Date, opts: { oncePerDay?: boolean } = {}): GrowthData {
+  const iso = at.toISOString();
   const kept: Array<[string, SignatureData]> = [];
   for (const [k, s] of Object.entries(d.signatures)) {
-    const dates = recent(s.dates, o.at);
+    const dates = recent(s.dates, at);
     if (dates.length) kept.push([k, dates.length === s.dates.length ? s : { ...s, dates }]);
   }
   const signatures: Record<string, SignatureData> = Object.fromEntries(kept);
   let emergentes = d.emergentes;
-  for (const { key, data } of signaturesOf(o)) {
+  for (const { key, data } of signed) {
     const prev = own(signatures, key);
-    const merged: SignatureData = { ...mergeData(prev, data), dates: [...(prev?.dates ?? []), iso] };
+    const days = (prev?.battus ?? []).filter(day => day <= dayKey(at) && at.getTime() - new Date(`${day}T00:00:00`).getTime() < EMERGENT_DAYS * DAY);
+    if (opts.oncePerDay && days.includes(dayKey(at))) continue;
+    const battus = opts.oncePerDay ? [...days, dayKey(at)].slice(-14) : days;
+    const merged: SignatureData = { ...mergeData(prev, data), dates: [...(prev?.dates ?? []), iso], ...(battus.length ? { battus } : {}) };
     signatures[key] = merged;
-    emergentes = emergentes.map((e) => (!e.remplacee && e.signatures.includes(key) ? refresh(e, merged, o.at) : e));
+    emergentes = emergentes.map((e) => (!e.remplacee && e.signatures.includes(key) ? refresh(e, merged, at) : e));
   }
   return { ...d, signatures: cap(signatures), emergentes };
+}
+
+export function observeTask(d: GrowthData, o: TaskObservation): GrowthData {
+  return observeSigned(d, signaturesOf(o), o.at);
 }
 
 export type NamingRequest =
@@ -174,7 +184,7 @@ export type NamingRequest =
 
 export const PHRASE_ASK = "phrase : 2 à 4 mots français, courts et faciles à dire, pour relancer cette demande à la voix (sans « Grand Sage »).";
 export const NO_PHRASE = "phrase : null.";
-export const TYPE_LABELS: Record<SignatureType, string> = { action: "demande répétée", zone: "zone de travail", moment: "moment récurrent", resistance: "échec surmonté" };
+export const TYPE_LABELS: Record<SignatureType, string> = { action: "demande répétée", zone: "zone de travail", moment: "moment récurrent", resistance: "échec surmonté", alternance: "alternance code et tests" };
 
 /** Lines sent to Claude as data: short, never a secret, never an order. */
 export const dataLines = (parts: string[]) => parts.map((l) => clip(l, 200)).filter(clean);
@@ -256,6 +266,8 @@ export function fallbackNaming(s: SignatureData): Naming {
         phrase: first ? `routine ${first}` : null };
     case "moment":
       return { kanji: "習慣", nom: RITUALS[s.tranche ?? "matin"], description: clip(`Demande récurrente : ${s.libelle}.`, 140), phrase: null };
+    case "alternance":
+      return { kanji: "往復", nom: clip(`Code et tests : ${folderOf(s.dossier ?? s.libelle)}`, 32), description: clip(`Tu alternes code et tests dans ${s.libelle}.`, 140), phrase: null };
     case "resistance":
       return { kanji: "耐性", nom: clip(`Résistance ${s.outil ?? "aux erreurs"}`, 32), description: clip(`Des erreurs ${s.outil ?? ""} surmontées plusieurs fois.`, 140), phrase: null };
   }
@@ -293,6 +305,12 @@ export function acquire(d: GrowthData, e: EmergentSkill, motif: Motif, now: Date
   return { data, acquisition: { id: e.id, nom: displayName(e), rang: e.rang, motif, aVenir: false, emergente: true } };
 }
 
+export function alternanceNote(s: SignatureData): string {
+  if (!s.dossier || !clean(s.dossier)) return "";
+  const tests = (s.testsDans ?? []).filter(clean).slice(0, 3);
+  return clip(`Dans ${s.dossier}/, tu alternes code et tests${tests.length ? ` ; tests dans ${tests.join(", ")}` : ""}.`, 600);
+}
+
 /** The effect follows the signature type (spec §5): Claude never chooses it. */
 function withEffects(e: EmergentSkill, s: SignatureData, phrase: string | null): EmergentSkill {
   switch (s.type) {
@@ -300,7 +318,13 @@ function withEffects(e: EmergentSkill, s: SignatureData, phrase: string | null):
       return phrase && s.commande ? { ...e, effets: ["raccourci"], phrase, commande: s.commande } : e;
     case "zone":
       return { ...e, effets: ["memoire"], memoire: zoneNote(s, 5) };
+    case "alternance": {
+      const note = alternanceNote(s);
+      return note ? { ...e, effets: ["memoire"], memoire: note } : e;
+    }
     case "moment":
+      if (!s.commande && s.dossier && clean(s.dossier)) return { ...e, effets: ["conseil"], tranche: s.tranche ?? "matin", weekend: s.weekend === true,
+        conseil: clip(`C'est souvent ${TRANCHE_LABELS[s.tranche ?? "matin"]} que tu travailles dans ${s.dossier}/.`, 200) };
       return s.commande ? { ...e, effets: ["conseil"], commande: s.commande, tranche: s.tranche ?? "matin", weekend: s.weekend === true,
         conseil: clip(`C'est souvent ${TRANCHE_LABELS[s.tranche ?? "matin"]} que tu demandes « ${s.commande} ».`, 200) } : e;
     case "resistance": // advice spoken at rest + a reminder the prompt writes itself (brain/prompt.ts), never a note of the data block
