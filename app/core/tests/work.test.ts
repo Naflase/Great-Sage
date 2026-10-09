@@ -81,7 +81,7 @@ describe("work", () => {
     }
     expect(current.battements).toHaveLength(30_000);
     expect(sumTotals(Object.values(current.anciens))).toEqual({
-      total: 1000, langages: { typescript: 1000 }, projets: { "/p": 1000 },
+      total: 1000, langages: { typescript: 1000 }, projets: { "/p": 1000 }, frameworks: {},
     });
     expect(sumTotals([...Object.values(current.anciens), ...Object.values(creditTotals(current.battements))]).total).toBe(300_990);
   }, 30_000);
@@ -93,7 +93,7 @@ describe("work", () => {
     const result = prune(data([old, kept, b(0, { time: cutoff.getTime() + 60_000 })]), now);
     expect(result.battements).toHaveLength(2);
     expect(result.anciens).toEqual({
-      [dayKey(new Date(old.time))]: { total: 60, langages: { typescript: 60 }, projets: { "/p": 60 } },
+      [dayKey(new Date(old.time))]: { total: 60, langages: { typescript: 60 }, projets: { "/p": 60 }, frameworks: {} },
     });
     expect(prune(result, now)).toEqual(result);
   });
@@ -103,7 +103,7 @@ describe("work", () => {
     const result = prune(data([ancient, ...old, b(0)]), now);
     expect(result.battements).toEqual([b(0)]);
     expect(result.anciens).toEqual({
-      [dayKey(new Date(old[0].time))]: { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 } },
+      [dayKey(new Date(old[0].time))]: { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 }, frameworks: {} },
     });
   });
   it("sets and removes dependencies without changing input", () => {
@@ -115,4 +115,10 @@ describe("work", () => {
     }
     expect(result.dependances["/p"].noms).toEqual(["react"]);
   });
+});
+
+it("freezes dependency framework time with old beats", () => {
+  const d = data([b(-16 * 1440), b(-16 * 1440 + 10)]);
+  d.dependances = { "/p": { noms: ["react"], date: now.toISOString() } };
+  expect(Object.values(prune(d, now).anciens)[0].frameworks).toEqual({ react: 600 });
 });

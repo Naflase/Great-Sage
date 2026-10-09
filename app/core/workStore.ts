@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { basename, dirname } from "node:path";
 import { FUTURE_MS, LANGUAGE_ID, safeProject } from "./beatRules.js";
 import { validateBeat, validateDependencies, type Beat } from "./beats.js";
+import { FRAMEWORKS } from "./languages.js";
 import { EMPTY_WORK, prune, type WorkData } from "./work.js";
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -39,7 +40,8 @@ function coerce(raw: unknown, now: Date): WorkData | null {
       const total = own(value, "total");
       if (!seconds(total)) continue;
       data.anciens[day] = { total, langages: numbers(own(value, "langages"), key => LANGUAGE_ID.test(key)),
-        projets: numbers(own(value, "projets"), safeProject) };
+        projets: numbers(own(value, "projets"), safeProject),
+        frameworks: numbers(own(value, "frameworks"), key => FRAMEWORKS.some(f => f.id === key)) };
     }
   }
   const dependances = own(raw, "dependances");

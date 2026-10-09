@@ -21,7 +21,7 @@ export function prune(d: WorkData, now: Date): WorkData {
   while (count < sorted.length && sorted[count].time < cutoff.getTime()) count++;
   count = Math.max(count, sorted.length - MAX_BEATS);
   const anciens = { ...d.anciens };
-  for (const [day, totals] of Object.entries(creditTotals(count > 0 ? sorted.slice(0, count + 1) : []))) {
+  for (const [day, totals] of Object.entries(creditTotals(count > 0 ? sorted.slice(0, count + 1) : [], d.dependances))) {
     const frozen = keep(totals);
     anciens[day] = Object.hasOwn(anciens, day) ? sumTotals([anciens[day], frozen]) : frozen;
   }

@@ -13,7 +13,7 @@ const b = (over: Partial<Beat> = {}): Beat => ({ time: T0, project: "/p", file: 
 const dirs: string[] = [];
 const path = () => { const dir = mkdtempSync(join(tmpdir(), "sage-work-")); dirs.push(dir); return join(dir, "travail.json"); };
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
-const totals = { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 } };
+const totals = { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 }, frameworks: {} };
 
 describe("work store", () => {
   it("round trips using an atomic write, including a new folder", () => {
@@ -53,7 +53,7 @@ describe("work store", () => {
     const result = loadWork(p, now);
     expect(result.warning).toBeNull();
     expect(result.data.battements).toEqual([b()]);
-    expect(result.data.anciens).toEqual({ "2026-09-02": { total: 300, langages: { typescript: 300, constructor: 2 }, projets: { "/p": 300 } } });
+    expect(result.data.anciens).toEqual({ "2026-09-02": { total: 300, langages: { typescript: 300, constructor: 2 }, projets: { "/p": 300 }, frameworks: {} } });
     expect(result.data.dependances).toEqual({ "/p": { noms: ["react"], date: now.toISOString() } });
     expect(Object.getPrototypeOf(result.data.anciens)).toBe(Object.prototype);
     expect(Object.getPrototypeOf(result.data.anciens["2026-09-02"].langages)).toBe(Object.prototype);
@@ -93,4 +93,14 @@ describe("work store", () => {
     expect(result.data.battements).toEqual(beats.slice(-30_000));
     expect(Object.values(result.data.anciens).reduce((s, d) => s + d.total, 0)).toBe(100_000);
   }, 30_000);
+});
+
+it("loads legacy frameworks and drops unknown ids", () => {
+  const p = path();
+  const legacy = { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 } };
+  writeFileSync(p, JSON.stringify({ ...EMPTY_WORK, anciens: {
+    "2026-09-01": legacy, "2026-09-02": { ...totals, frameworks: { react: 20, unknown: 30 } },
+  } }));
+  expect(loadWork(p, now).data.anciens["2026-09-01"].frameworks).toEqual({});
+  expect(loadWork(p, now).data.anciens["2026-09-02"].frameworks).toEqual({ react: 20 });
 });
