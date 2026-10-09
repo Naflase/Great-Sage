@@ -183,3 +183,17 @@ it("round-trips alternation and filters editor signature fields", () => {
   saveGrowth(p,loaded);
   expect(loadGrowth(p).data).toEqual(loaded);
 });
+
+
+it("loads legacy progression and validates code skills and rewarded units",()=>{
+  const p=join(dir(),"croissance.json");
+  writeFileSync(p,JSON.stringify({version:1,points:0}));
+  expect(loadGrowth(p).data).toMatchObject({langages:[],pointsCode:0});
+  const skill={id:"langage:typescript",sujet:"langage",cle:"typescript",rang:"courante",niveau:1,kanji:"熟練",nom:"Types",description:"",date:"d"};
+  writeFileSync(p,JSON.stringify({...EMPTY_GROWTH,pointsCode:3,langages:[skill,{...skill,id:"oops"},{...skill,niveau:0},{...skill,nom:"mot de passe hunter2"},{...skill,id:"fusion:1",sujet:"fusion",rang:"unique",outil:"rm -rf",memoire:"Dans src/, travail habituel."}]}));
+  const d=loadGrowth(p).data;
+  expect(d.pointsCode).toBe(3);
+  expect(d.langages.map(s=>s.id)).toEqual(["langage:typescript","fusion:1"]);
+  expect(d.langages[1].outil).toBeUndefined();
+  saveGrowth(p,d);expect(loadGrowth(p).data).toEqual(d);
+});

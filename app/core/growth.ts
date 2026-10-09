@@ -1,3 +1,6 @@
+import { familyOf, labelOf } from "./languages.js";
+import type { TimeSummary } from "./workTime.js";
+import type { CodeSkill } from "./skillTypes.js";
 import { RANK_ORDER, RANK_TITLES, type Rank } from "./ranks.js";
 import { bonuses } from "./bonuses.js";
 import type { Mode } from "../brain/policy.js";
@@ -15,6 +18,8 @@ export interface JournalEntry {
 
 export interface GrowthData {
   version: 1;
+  langages: CodeSkill[];
+  pointsCode: number;
   points: number;
   journal: JournalEntry[];
   compteurs: Counters;
@@ -40,7 +45,7 @@ export interface GrowthData {
 }
 
 export const EMPTY_GROWTH: GrowthData = {
-  version: 1, points: 0, journal: [], compteurs: { ...EMPTY_COUNTERS }, fichiers: [], competences: [], preferences: [], raccourcis: {},
+  version: 1, langages: [], pointsCode: 0, points: 0, journal: [], compteurs: { ...EMPTY_COUNTERS }, fichiers: [], competences: [], preferences: [], raccourcis: {},
   evolution: null, evolutionReportee: null, projets: [], serie: { dernier: null, jours: 0, max: 0 }, historique: [], emergentes: [],
   signatures: {}, derniereEmergente: null, dernierConseil: null,
 };
@@ -95,7 +100,7 @@ export const addPoints = add;
 /** A skill's readable name for « Derniers gains » (never its internal id); undefined for an id nobody knows. */
 function skillLabel(d: GrowthData, id: string): string | undefined {
   if (id.startsWith("portail:")) return portalName(id.slice("portail:".length));
-  const s = CATALOGUE.find((x) => x.id === id) ?? d.emergentes.find((e) => e.id === id);
+  const s = CATALOGUE.find((x) => x.id === id) ?? d.emergentes.find((e) => e.id === id) ?? d.langages.find((e) => e.id === id);
   return s && displayName(s);
 }
 
@@ -210,6 +215,14 @@ export function reward(d: GrowthData, source: string, points: number, objectif: 
   return settle(add(d, source, points, now), objectif, now);
 }
 
+/** Only newly observed ten-minute units earn points; repeated batches never reward twice. */
+export function codePoints(d: GrowthData, totalSeconds: number, objectif: number, now: string): Gain {
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return nothing(d);
+  const units = Math.floor(totalSeconds / 600);
+  if (units <= d.pointsCode) return nothing(d);
+  return reward({ ...d, pointsCode: units }, "temps de code", units - d.pointsCode, objectif, now);
+}
+
 /** Removes the preference sharing the most words (3+ letters) with `texte`; points are kept. */
 export function forget(d: GrowthData, texte: string): { data: GrowthData; removed: string | null } {
   const words = new Set(key(texte).split(" ").filter((w) => w.length >= 3));
@@ -238,10 +251,17 @@ export function addShortcut(d: GrowthData, name: string, target: string, objecti
 }
 
 /** One owned skill as Croissance shows it (spec §6): kanji, name, effect, date; never renamed nor removed. */
-export interface SkillCard { id: string; kanji: string; nom: string; effet: string; date: string | null; emergente: boolean; aVenir: boolean }
+export interface SkillCard { niveau?: number; id: string; kanji: string; nom: string; effet: string; date: string | null; emergente: boolean; aVenir: boolean }
 export interface RankGroup { rang: Rank; titre: string; skills: SkillCard[] }
 
+export interface CodeView {
+  semaine: number;
+  total: number;
+  langages: Array<{ cle: string; label: string; semaine: number; total: number; niveau: number | null }>;
+}
+
 export interface GrowthView {
+  code: CodeView | null;
   points: number;
   objectif: number;
   ratio: number;
@@ -279,7 +299,26 @@ function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
     const effet = e.effets.map((k) => (k === "raccourci" && e.phrase ? `raccourci vocal « ${e.phrase} »` : EMERGENT_EFFECTS[k])).join(", ") || "Titre";
     out.push({ id: e.id, kanji: e.kanji, nom: e.nom, rang: e.rang, date: e.date || null, emergente: true, aVenir: false, effet });
   }
+  for (const s of d.langages.filter(x => !x.remplacee)) {
+    out.push({ id: s.id, kanji: s.kanji, nom: s.nom, rang: s.rang, date: s.date || null, emergente: false, aVenir: false,
+      niveau: s.niveau, effet: `mémoire ciblée${s.outil ? ", rappel à Claude" : ""} · niveau ${s.niveau}` });
+  }
   return out;
+}
+
+function codeView(d: GrowthData, code?: TimeSummary): CodeView | null {
+  if (!code || code.total <= 0) return null;
+  const families = new Map<string, { total: number; semaine: number }>();
+  for (const [id, time] of Object.entries(code.langages)) {
+    const family = familyOf(id);
+    if (family === null) continue;
+    const prev = families.get(family) ?? { total: 0, semaine: 0 };
+    families.set(family, { total: prev.total + time.total, semaine: prev.semaine + time.semaine });
+  }
+  return { total: code.total, semaine: code.semaine,
+    langages: [...families].filter(([,t]) => t.total >= 60).sort((a,b) => b[1].total - a[1].total || a[0].localeCompare(b[0])).slice(0,8)
+      .map(([cle,t]) => ({ cle, label: labelOf(cle), ...t,
+        niveau: d.langages.find(s => !s.remplacee && s.sujet !== "framework" && s.cle === cle)?.niveau ?? null })) };
 }
 
 /** Gains stored before the readable names (« compétence em:1 ») are shown with the skill's name. */
@@ -289,7 +328,7 @@ const readable = (d: GrowthData) => (j: JournalEntry): JournalEntry => {
   return label ? { ...j, source: `compétence ${label}` } : j;
 };
 
-export function growthView(d: GrowthData, objectif: number): GrowthView {
+export function growthView(d: GrowthData, objectif: number, code?: TimeSummary): GrowthView {
   const ratio = Math.min(1, d.points / objectif);
   const evolved = d.evolution !== null;
   const stage = evolved ? 4 : ratio >= 0.75 ? 3 : ratio >= 0.5 ? 2 : ratio >= 0.25 ? 1 : 0;
@@ -298,7 +337,7 @@ export function growthView(d: GrowthData, objectif: number): GrowthView {
     skills: all.filter((c) => c.rang === rang).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "")).map(({ rang: _r, ...card }) => card) }))
     .filter((g) => g.skills.length);
   return {
-    points: d.points, objectif, ratio, stage, evolved, available: !evolved && d.points >= objectif, rangs,
+    code: codeView(d, code), points: d.points, objectif, ratio, stage, evolved, available: !evolved && d.points >= objectif, rangs,
     preferences: d.preferences.map((p) => p.texte), journal: d.journal.slice(-10).reverse().map(readable(d)),
   };
 }

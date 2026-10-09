@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_GROWTH, type GrowthData, addShortcut, count, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record, learnAuto, reward } from "../growth.js";
+import { EMPTY_GROWTH, type GrowthData, addShortcut, count, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record, learnAuto, reward, codePoints } from "../growth.js";
 import { EMPTY_COUNTERS } from "../skillTypes.js";
 
 const NOW = "2026-09-26T12:00:00.000Z";
@@ -286,5 +286,30 @@ describe("counters (spec compétences §3)", () => {
   it("owns its default counters independently", () => {
     expect(EMPTY_GROWTH.compteurs).toEqual(EMPTY_COUNTERS);
     expect(EMPTY_GROWTH.compteurs).not.toBe(EMPTY_COUNTERS);
+  });
+});
+
+
+describe("code growth",()=>{
+  it("rewards only new ten-minute units, ignoring repeated and decreased totals",()=>{
+    expect(codePoints(EMPTY_GROWTH,0,OBJ,NOW).data).toBe(EMPTY_GROWTH);
+    const a=codePoints(EMPTY_GROWTH,1799,OBJ,NOW).data;
+    expect(a).toMatchObject({points:2,pointsCode:2,journal:[{source:"temps de code",points:2,date:NOW}]});
+    expect(codePoints(a,1799,OBJ,NOW).data).toBe(a);
+    expect(codePoints(a,1000,OBJ,NOW).data).toBe(a);
+    expect(codePoints(a,3000,OBJ,NOW).data).toMatchObject({points:5,pointsCode:5});
+    expect(codePoints(a,NaN,OBJ,NOW).data).toBe(a);
+  });
+  it("applies the same point bonus as other rewards",()=>{
+    const d={...EMPTY_GROWTH,competences:[{id:"expert",date:NOW}]};
+    expect(codePoints(d,1800,OBJ,NOW).data.points).toBe(reward(d,"test",3,OBJ,NOW).data.points);
+  });
+  it("shows active language cards and merges editor families in time rows",()=>{
+    const skill={id:"langage:typescript",sujet:"langage" as const,cle:"typescript",rang:"extraordinaire" as const,niveau:4,kanji:"達人",nom:"Maître",description:"",date:NOW};
+    const d={...EMPTY_GROWTH,langages:[skill,{...skill,id:"langage:python",cle:"python",remplacee:"fusion:1"}]};
+    const g=growthView(d,OBJ,{total:151800,semaine:12600,frameworks:{},langages:{typescript:{total:151200,semaine:12000},typescriptreact:{total:600,semaine:600},plaintext:{total:3600,semaine:3600}}});
+    expect(g.rangs.flatMap(x=>x.skills).filter(x=>x.id.startsWith("langage:"))).toEqual([expect.objectContaining({id:"langage:typescript",niveau:4,effet:"mémoire ciblée · niveau 4"})]);
+    expect(g.code?.langages).toEqual([{cle:"typescript",label:"TypeScript",total:151800,semaine:12600,niveau:4}]);
+    expect(growthView(d,OBJ).code).toBeNull();
   });
 });

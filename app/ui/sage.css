@@ -188,7 +188,7 @@ button { pointer-events: auto; }
 #growth ul { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.6; color: #cfe3f0; }
 #growth li.acquise::before { content: "◆ "; color: #7ff0e4; }
 /* Croissance by rank (spec compétences §6): the list scrolls, each rank in its colour, emergent skills marked */
-#skills { max-height: 30vh; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; }
+#growth-skills { max-height: 30vh; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; }
 #skills section { margin: 0 0 8px; }
 #skills h4 { margin: 6px 0 2px; font: 700 13px Menlo, monospace; letter-spacing: 2px; color: var(--r, #7ff0e4); }
 #skills section[data-rank="intrinseque"] { --r: #5ff5e6; } #skills section[data-rank="courante"] { --r: #6dffa0; }
@@ -595,3 +595,7 @@ button { pointer-events: auto; }
 #sage[data-still="on"] #ring-menu *, #sage[data-still="on"] #mini { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { #ring-menu *, #mini { animation: none !important; transition: none !important; } }
 /* ---- end ring menu ---- */
+
+#code-time { margin: 0 0 8px; }
+#code-time h4 { margin: 6px 0 2px; font: 700 13px Menlo, monospace; letter-spacing: 2px; }
+#code-time li { font-variant-numeric: tabular-nums; }

@@ -252,7 +252,7 @@ describe("growth", () => {
   });
 
   it("toView carries the growth view and the celebration", () => {
-    const g = { points: 1, objectif: 10, ratio: 0.1, stage: 0 as const, evolved: false, available: false, rangs: [], preferences: [], journal: [] };
+    const g = { code: null, points: 1, objectif: 10, ratio: 0.1, stage: 0 as const, evolved: false, available: false, rangs: [], preferences: [], journal: [] };
     const v = toView(INITIAL, null, true, true, g);
     expect(v.growth).toBe(g);
     expect(v.celebration).toBeNull();

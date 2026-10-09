@@ -78,3 +78,9 @@ export interface EmergentSkill {
   tranche?: Tranche;
   weekend?: boolean;
 }
+
+export interface CodeSkill {
+  id: string; sujet: "langage" | "framework" | "fusion"; cle: string; rang: "courante" | "extraordinaire" | "unique"; niveau: number;
+  kanji: string; nom: string; description: string; date: string;
+  sources?: string[]; remplacee?: string; outil?: CheckTool; memoire?: string;
+}

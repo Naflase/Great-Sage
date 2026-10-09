@@ -5,7 +5,7 @@ import { bonuses } from "./bonuses.js";
 import { capFacts } from "./memoryLimits.js";
 import { isClean } from "./emergent.js";
 import { looksSecret } from "./learning.js";
-import { COUNTER_KEYS, type Counters, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type SignatureType,
+import { COUNTER_KEYS, type Counters, type CodeSkill, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type SignatureType,
   type Tranche, isCheckTool } from "./skillTypes.js";
 
 // Same rule as settings.json shortcuts: only an https site or an app name.
@@ -78,6 +78,28 @@ function emergent(v: unknown): EmergentSkill | null {
   };
 }
 
+/** Code skills loaded from a hand-edited progression must not become permissions or executable checks. */
+function codeSkills(v: unknown): CodeSkill[] {
+  const seen = new Set<string>();
+  return list<unknown>(v).flatMap(x => {
+    const r = obj(x);
+    if (!r || typeof r.id !== "string" || !/^(?:(?:langage|framework):[a-z0-9+#._-]{1,32}|fusion:\d+)$/.test(r.id) || seen.has(r.id)) return [];
+    if (!["langage", "framework", "fusion"].includes(String(r.sujet)) || !r.id.startsWith(`${r.sujet}:`)
+      || typeof r.cle !== "string" || !/^[a-z0-9][a-z0-9+#._-]{0,31}$/.test(r.cle) || !isClean(r.cle)
+      || !["courante", "extraordinaire", "unique"].includes(String(r.rang))
+      || !Number.isSafeInteger(r.niveau) || (r.niveau as number) < 1) return [];
+    const kanji = text(r.kanji, 12), nom = text(r.nom, 40);
+    if (!kanji || !nom || !isClean(nom)) return [];
+    const description = text(r.description, 160), memoire = text(r.memoire, 600);
+    const sources = strings(r.sources).filter(isClean);
+    seen.add(r.id);
+    return [{ id: r.id, sujet: r.sujet as CodeSkill["sujet"], cle: r.cle, rang: r.rang as CodeSkill["rang"], niveau: r.niveau as number,
+      kanji, nom, description: description && isClean(description) ? description : "", date: typeof r.date === "string" ? r.date : "",
+      ...(sources.length ? { sources } : {}), ...(typeof r.remplacee === "string" ? { remplacee: r.remplacee } : {}),
+      ...(isCheckTool(r.outil) ? { outil: r.outil } : {}), ...(memoire && isClean(memoire) ? { memoire } : {}) }];
+  });
+}
+
 function signatures(v: unknown): Record<string, SignatureData> {
   const entries: Array<[string, SignatureData]> = [];
   for (const [key, x] of Object.entries(obj(v) ?? {})) {
@@ -117,6 +139,7 @@ function coerce(raw: unknown): GrowthData | null {
     projets: strings(r.projets), serie: serie(r.serie), historique: historique(r.historique),
     emergentes: list<unknown>(r.emergentes).map(emergent).filter((e): e is EmergentSkill => e !== null),
     signatures: signatures(r.signatures),
+    langages: codeSkills(r.langages), pointsCode: Number.isSafeInteger(r.pointsCode) && r.pointsCode >= 0 ? r.pointsCode : 0,
     derniereEmergente: typeof r.derniereEmergente === "string" ? r.derniereEmergente : null,
     dernierConseil: typeof r.dernierConseil === "string" ? r.dernierConseil : null,
   };

@@ -30,9 +30,9 @@ describe("render", () => {
     const first = mini.firstElementChild;
     render(document, { ...base, phase: "ecoute" });
     expect(mini.firstElementChild).toBe(first); // not rebuilt on every view
-    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, rangs: [], preferences: [], journal: [] } as View["growth"] });
+    render(document, { ...base, growth: { code: null, points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, rangs: [], preferences: [], journal: [] } as View["growth"] });
     expect(mini.dataset.theme).toBe("raphael");
-    render(document, { ...base, growth: { points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, rangs: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
+    render(document, { ...base, growth: { code: null, points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, rangs: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
     expect(mini.dataset.still).toBe("on");
   });
 
@@ -164,7 +164,7 @@ describe("render", () => {
 
 describe("growth screen", () => {
   const g = {
-    points: 12480, objectif: 100000, ratio: 0.1248, stage: 0 as const, evolved: false, available: false,
+    code: null, points: 12480, objectif: 100000, ratio: 0.1248, stage: 0 as const, evolved: false, available: false,
     rangs: [
       { rang: "unique" as const, titre: "Uniques", skills: [{ id: "em:3", kanji: "統合", nom: "<b>Routine</b>", effet: "raccourci vocal « grande routine »",
         date: "2026-09-27T12:00:00.000Z", emergente: true, aVenir: false }] },
@@ -174,6 +174,29 @@ describe("growth screen", () => {
     preferences: ["je travaille en <b>TypeScript</b>"], journal: [{ date: "2026-09-26T12:00:00.000Z", source: "analyse", points: 10 }],
   };
 
+
+  it("shows time per language, level and hides stale code time", () => {
+    const code = { semaine: 12000, total: 151200, langages: [
+      { cle: "typescript", label: "TypeScript", semaine: 12000, total: 151200, niveau: 4 },
+      { cle: "python", label: "Python", semaine: 0, total: 2700, niveau: null },
+    ] };
+    render(document, { ...base, growth: { ...g, code } });
+    expect($("code-time").hidden).toBe(false);
+    expect([...$("code-time-list").children].map(x=>x.textContent)).toEqual([
+      "TypeScript — 3 h 20 cette semaine · 42 h en tout · niveau 4",
+      "Python — 0 min cette semaine · 45 min en tout",
+    ]);
+    expect($("code-time-list").querySelector('[data-lang="typescript"]')).not.toBeNull();
+    render(document, { ...base, growth: { ...g, code: null } });
+    expect($("code-time").hidden).toBe(true);
+    expect($("code-time-list").children).toHaveLength(0);
+  });
+  it("renders language labels as text", () => {
+    render(document, { ...base, growth: { ...g, code: { total: 60, semaine: 60,
+      langages: [{ cle: "x", label: "<b>x</b>", total: 60, semaine: 60, niveau: null }] } } });
+    expect($("code-time-list").textContent).toContain("<b>x</b>");
+    expect($("code-time-list").querySelector("b")).toBeNull();
+  });
 
   it("shows the theme, stage and name of the Sage", () => {
     render(document, { ...base, growth: { ...g, stage: 2 } });
@@ -213,7 +236,7 @@ describe("growth screen", () => {
 
   it("the skills list scrolls when it is long", () => {
     const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
-    expect(css).toMatch(/#skills \{[^}]*max-height:[^}]*overflow-y: auto/);
+    expect(css).toMatch(/#growth-skills \{[^}]*max-height:[^}]*overflow-y: auto/);
   });
 
   it("renders effect phrases as text and omits empty or invalid dates", () => {
@@ -245,7 +268,7 @@ describe("inner state vs listening", () => {
   });
 
   it("the growth panel says when the evolution is available", () => {
-    const g = { points: 12, objectif: 10, ratio: 1, stage: 3 as const, evolved: false, available: true, rangs: [], preferences: [], journal: [] };
+    const g = { code: null, points: 12, objectif: 10, ratio: 1, stage: 3 as const, evolved: false, available: true, rangs: [], preferences: [], journal: [] };
     render(document, { ...base, phase: "annonce", celebration: { kind: "croissance" }, growth: g });
     expect($("gauge-text").textContent).toContain("Évolution disponible — dis « évolue »");
   });

@@ -1,3 +1,4 @@
+import { duree } from "../core/languages.js";
 import { fmt } from "../core/numbers.js";
 import { RAPHAEL_RANKS, heraldOf } from "../core/ranks.js";
 import type { View } from "../core/types.js";
@@ -192,6 +193,14 @@ export function render(doc: Document, v: View): void {
       }));
       section.append(h, ul);
       return section;
+    }));
+    const codeSection = doc.getElementById("code-time");
+    if (codeSection) codeSection.hidden = !g.code;
+    doc.getElementById("code-time-list")?.replaceChildren(...(g.code?.langages ?? []).map((l) => {
+      const li = doc.createElement("li");
+      li.dataset.lang = l.cle;
+      li.textContent = `${l.label} — ${duree(l.semaine)} cette semaine · ${duree(l.total)} en tout${l.niveau !== null ? ` · niveau ${l.niveau}` : ""}`;
+      return li;
     }));
     items("prefs", g.preferences.map((p) => [p, ""]));
     items("journal", g.journal.map((j) => [`+${j.points} ${j.source}`, ""]));
