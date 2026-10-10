@@ -29,6 +29,7 @@ import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS } from "./menu.js";
 import { heraldMs } from "./ranks.js";
+import { captionMs } from "./themes.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
@@ -1274,14 +1275,14 @@ export class Orchestrator {
     this.subtitle = labelled(line);
     this.lastSayId = id;
     const c = this.state.phase === "annonce" ? this.state.celebration : null; // the reducer has already moved to this phrase's phase
-    this.hold = c?.kind === "skill" ? { id, until: this.now() + heraldMs(c.rang) * (this.opts.heraldScale ?? 1) } : null;
+    this.hold = c?.kind === "skill" ? { id, until: this.now() + heraldMs(c.rang, this.bonus.annonce) * (this.opts.heraldScale ?? 1) } : null;
     this.voice.setListening(false); // the Sage must not hear itself
     const spoken = await this.voice.speak(id, line.jp, voice).catch(() => null);
     if (this.lastSayId !== id) { // a newer phrase is already on screen: this one is over, it never replaces it
       this.dispatch({ type: "speechEnded", id });
       return;
     }
-    const ms = spoken ? Math.round(spoken.duration * 1000) : Math.max(2500, line.fr.length * 60);
+    const ms = spoken ? Math.round(spoken.duration * 1000) : captionMs(line.fr, this.bonus.sousTitres);
     this.refresh();
     this.ui.play(id, spoken?.path ?? null, ms);
   }

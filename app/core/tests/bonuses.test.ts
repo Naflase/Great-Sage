@@ -9,7 +9,7 @@ const having = (...ids: string[]): GrowthData => ({ ...EMPTY_GROWTH, competences
 describe("bonuses (spec §4)", () => {
   it("are the base values when no skill raises them", () => {
     expect(bonuses(EMPTY_GROWTH)).toEqual({ faits: 100, lecons: 50, tentatives: 3, etapes: 1, continuer: 1, conversation: 1, points: 1,
-      variantes: 3, reprisesReseau: 0 });
+      variantes: 3, reprisesReseau: 0, annonce: 1, sousTitres: 1 });
   });
 
   it("take the strongest value of each parameter, never the sum", () => {
@@ -33,7 +33,8 @@ describe("bonuses (spec §4)", () => {
   });
 
   it("are a closed list of numbers: no skill can touch the confirmation policy", () => {
-    expect([...BONUS_KEYS].sort()).toEqual(["continuer", "conversation", "etapes", "faits", "lecons", "points", "reprisesReseau", "tentatives", "variantes"]);
+    expect([...BONUS_KEYS].sort()).toEqual(["annonce", "continuer", "conversation", "etapes", "faits", "lecons", "points", "reprisesReseau", "sousTitres",
+      "tentatives", "variantes"]);
     for (const s of CATALOGUE) for (const k of Object.keys(s.effet.bonus ?? {})) expect(BONUS_KEYS, `${s.id}.${k}`).toContain(k);
     const b = bonuses(having(...CATALOGUE.map((s) => s.id)));
     expect(Object.keys(b).sort()).toEqual([...BONUS_KEYS].sort());

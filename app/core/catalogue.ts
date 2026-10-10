@@ -1,6 +1,7 @@
 import { fmt } from "./numbers.js";
 import type { Rank } from "./ranks.js";
 import type { Measure } from "./skillTypes.js";
+import { BIRTH_SKILLS, type BirthSkillId } from "./onboarding.js";
 
 /** A value a skill raises (spec §4 [Bonus]); the strongest one of each parameter applies, never the sum. */
 export interface Bonus {
@@ -22,10 +23,22 @@ export interface Bonus {
   variantes?: number;
   /** attempts after a network cut (base 0) */
   reprisesReseau?: number;
+  /** factor on how long the herald of a skill announcement is held (base 1; lower is stronger) */
+  annonce?: number;
+  /** factor on how long a subtitle without voice stays on screen (base 1) */
+  sousTitres?: number;
 }
 
-export type EffectType = "titre" | "bonus" | "aptitude" | "activation";
-export interface Effet { type: EffectType; texte: string; bonus?: Bonus; /** already part of the app */ deja?: boolean }
+/** The colour themes a birth skill unlocks (spec onboarding §5); the default look is always allowed. */
+export type ThemeId = "aube" | "plein-jour" | "crepuscule" | "nuit";
+/** What an aptitude or an activation switches on (read by themes.ts abilities()). */
+export type Ability = "reglages-voix" | "nom-dit";
+
+export type EffectType = "titre" | "bonus" | "aptitude" | "activation" | "theme";
+export interface Effet {
+  type: EffectType; texte: string; bonus?: Bonus; /** already part of the app */ deja?: boolean;
+  theme?: ThemeId; capacite?: Ability;
+}
 
 export type Obtention =
   | { type: "depart" }
@@ -33,7 +46,9 @@ export type Obtention =
   | { type: "usage"; mesure: Measure; seuil: number }
   | { type: "resistance"; mesure: Measure; seuil: number }
   | { type: "evolution"; de: string; mesure: Measure; seuil: number }
-  | { type: "fusion"; sources: string[] };
+  | { type: "fusion"; sources: string[] }
+  /** given once by the onboarding (growth.ts grantBirthSkills), never reached by a counter */
+  | { type: "naissance" };
 
 export interface SkillDef {
   n: number; id: string; kanji: string; nom: string; rang: Rank; obtention: Obtention; effet: Effet;
@@ -45,6 +60,7 @@ const titre = (texte = ""): Effet => ({ type: "titre", texte });
 const bonus = (texte: string, b?: Bonus): Effet => (b ? { type: "bonus", texte, bonus: b } : { type: "bonus", texte });
 const aptitude = (texte: string, deja = false): Effet => (deja ? { type: "aptitude", texte, deja } : { type: "aptitude", texte });
 const activation = (texte: string): Effet => ({ type: "activation", texte });
+const theme = (texte: string, t: ThemeId): Effet => ({ type: "theme", texte, theme: t });
 const usage = (mesure: Measure, seuil: number): Obtention => ({ type: "usage", mesure, seuil });
 const resist = (mesure: Measure, seuil: number): Obtention => ({ type: "resistance", mesure, seuil });
 const evo = (de: string, mesure: Measure, seuil: number): Obtention => ({ type: "evolution", de, mesure, seuil });
@@ -60,7 +76,26 @@ export const RESISTANCE_IDS = [
   "resistance-fatigue", "resistance-perte", "annulation-reseau", "annulation-echec", "annulation-confusion", "annulation-fatigue",
 ];
 
-/** The 100 skills of docs/superpowers/specs/2026-09-28-competences-catalogue.md, in its order. */
+/** The birth skills, in BIRTH_SKILLS order; their catalogue ids are prefixed (« aube » and « perseverance » already exist). */
+export const BIRTH_IDS = Object.keys(BIRTH_SKILLS) as BirthSkillId[];
+export const birthCatalogueId = (id: BirthSkillId): string => `naissance-${id}`;
+
+/** Real effect of each birth skill (spec onboarding §5 « Effets réels »). */
+const BIRTH_EFFECTS: Record<BirthSkillId, Effet> = {
+  "eveil-eclair": bonus("annonces de compétence 25 % plus rapides", { annonce: 0.75 }),
+  "eveil-mesure": bonus("délai avant « continuer ? » +25 %", { continuer: 1.25 }),
+  "eveil-patient": bonus("délai avant « continuer ? » +50 %", { continuer: 1.5 }),
+  aube: theme("thème Aube (rose et or)", "aube"),
+  "plein-jour": theme("thème Plein jour (turquoise vif, contraste fort)", "plein-jour"),
+  crepuscule: theme("thème Crépuscule (violets et orangés)", "crepuscule"),
+  nuit: theme("thème Nuit (fond noir profond)", "nuit"),
+  "voix-choisie": { ...activation("réglages de voix : vitesse et intonation depuis le menu"), capacite: "reglages-voix" },
+  "nom-recu": { ...aptitude("le Sage t'appelle par ton nom aux annonces importantes"), capacite: "nom-dit" },
+  perseverance: bonus("4 tentatives au lieu de 3", { tentatives: 4 }),
+  contemplation: bonus("sous-titres affichés 30 % plus longtemps", { sousTitres: 1.3 }),
+};
+
+/** The 100 skills of docs/superpowers/specs/2026-09-28-competences-catalogue.md, in its order, then the 11 birth skills (n° 101–111). */
 export const CATALOGUE: SkillDef[] = [
   ...rows("intrinseque", [
     [1, "pensee-acceleree", "思考加速", "Pensée accélérée", DEPART, titre("l'analyse par Claude")],
@@ -185,6 +220,8 @@ export const CATALOGUE: SkillDef[] = [
     [99, "annulation-confusion", "混乱無効", "Annulation de la confusion", evo("resistance-confusion", "repetitions", 100), bonus("demande moins souvent de répéter")],
     [100, "annulation-fatigue", "疲労無効", "Annulation de la fatigue", evo("resistance-fatigue", "sessionsLongues", 100), titre()],
   ]),
+  ...rows("intrinseque", BIRTH_IDS.map((id, i): Row =>
+    [101 + i, birthCatalogueId(id), BIRTH_SKILLS[id].kanji, BIRTH_SKILLS[id].nom, { type: "naissance" }, BIRTH_EFFECTS[id]])),
 ];
 
 export const skillById = new Map(CATALOGUE.map((s) => [s.id, s]));
@@ -229,6 +266,7 @@ export function obtentionText(o: Obtention): string {
     case "resistance": return `${fmt(o.seuil)} ${measureLabel(o.mesure, o.seuil)}`;
     case "evolution": return `${skillById.get(o.de)?.nom ?? o.de} + ${fmt(o.seuil)} ${measureLabel(o.mesure, o.seuil)}`;
     case "fusion": return o.sources.map((id) => skillById.get(id)?.nom ?? id).join(" + ");
+    case "naissance": return "reçue à l'éveil";
   }
 }
 

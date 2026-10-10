@@ -24,7 +24,7 @@ export const BIRTH_SKILLS: Record<BirthSkillId, { kanji: string; nom: string; pa
   nuit: { kanji: "夜生", nom: "Né de la nuit", parametre: "premier lancement la nuit" },
   "voix-choisie": { kanji: "選声", nom: "Voix choisie", parametre: "modèle de voix posé" },
   "nom-recu": { kanji: "命名", nom: "Nom reçu", parametre: "nom donné" },
-  perseverance: { kanji: "不屈", nom: "Persévérance", parametre: "2 rafraîchissements ou plus" },
+  perseverance: { kanji: "再試", nom: "Nouvel essai", parametre: "2 rafraîchissements ou plus" },
   contemplation: { kanji: "観照", nom: "Contemplation", parametre: "intro vue en entier" },
 };
 

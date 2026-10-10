@@ -28,7 +28,8 @@ export function measure(d: GrowthData, m: Measure): number {
 export function meets(o: Obtention, d: GrowthData, has: Set<string>): boolean {
   switch (o.type) {
     case "depart":
-    case "raphael": return false; // born with them / given by the evolution sequence
+    case "raphael":
+    case "naissance": return false; // born with them / given by the evolution sequence / given once by the onboarding
     case "usage":
     case "resistance": return measure(d, o.mesure) >= o.seuil;
     case "evolution": return has.has(o.de) && measure(d, o.mesure) >= o.seuil;

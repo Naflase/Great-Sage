@@ -6,15 +6,16 @@ import { CHECK_TOOLS, COUNTER_KEYS, EMPTY_COUNTERS, isCheckTool } from "../skill
 const get = (id: string) => skillById.get(id)!;
 
 describe("catalogue", () => {
-  it("holds the 100 skills of the catalogue, numbered once, with unique ids", () => {
-    expect(CATALOGUE).toHaveLength(100);
-    expect(CATALOGUE.map((s) => s.n)).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
-    expect(new Set(CATALOGUE.map((s) => s.id)).size).toBe(100);
+  // 100 skills of the catalogue + the 11 birth skills of the onboarding (n° 101–111, plan 14 T2)
+  it("holds the 100 skills of the catalogue and the 11 birth skills, numbered once, with unique ids", () => {
+    expect(CATALOGUE).toHaveLength(111);
+    expect(CATALOGUE.map((s) => s.n)).toEqual(Array.from({ length: 111 }, (_, i) => i + 1));
+    expect(new Set(CATALOGUE.map((s) => s.id)).size).toBe(111);
   });
 
-  it("has the catalogue's count per rank", () => {
+  it("has the catalogue's count per rank (5 intrinsèques of departure + 11 of birth)", () => {
     const count = Object.fromEntries(RANK_ORDER.map((r) => [r, CATALOGUE.filter((s) => s.rang === r).length]));
-    expect(count).toEqual({ origine: 2, ultime: 8, unique: 18, extraordinaire: 25, courante: 30, resistance: 12, intrinseque: 5 });
+    expect(count).toEqual({ origine: 2, ultime: 8, unique: 18, extraordinaire: 25, courante: 30, resistance: 12, intrinseque: 16 });
   });
 
   it("keeps the six skills of the earlier growth as Courantes with their ids and thresholds", () => {

@@ -4,7 +4,8 @@ import type { CodeSkill } from "./skillTypes.js";
 import { RANK_ORDER, RANK_TITLES, type Rank } from "./ranks.js";
 import { bonuses } from "./bonuses.js";
 import type { Mode } from "../brain/policy.js";
-import { CATALOGUE, displayName, effectToCome } from "./catalogue.js";
+import { BIRTH_IDS, CATALOGUE, birthCatalogueId, displayName, effectToCome } from "./catalogue.js";
+import type { BirthSkillId } from "./onboarding.js";
 import { dayKey } from "./journal.js";
 import { opposite } from "./learning.js";
 import { type Acquisition, absorbed, acquisitionOf, newlyMet, owned } from "./obtention.js";
@@ -131,6 +132,29 @@ function settle(d: GrowthData, _objectif: number, now: string, already: Acquisit
     }
   }
   return { data, unlocked };
+}
+
+/** Birth skills that exclude each other: one duration, one moment of the day (onboarding.ts awardBirthSkills). */
+const BIRTH_GROUPS: ReadonlyArray<readonly BirthSkillId[]> = [
+  ["eveil-eclair", "eveil-mesure", "eveil-patient"], ["aube", "plein-jour", "crepuscule", "nuit"],
+];
+
+/**
+ * Gives the birth skills of the onboarding (plan 14 T2), dated `now`. Idempotent: an owned one keeps its date; only the 11 birth ids
+ * are accepted (anything else, e.g. from the onboarding window, is ignored), at most one per group; no points, nothing else changes.
+ */
+export function grantBirthSkills(d: GrowthData, ids: readonly BirthSkillId[], now: string): GrowthData {
+  if (!Array.isArray(ids)) return d;
+  const has = new Set(d.competences.map((c) => c.id));
+  const added: GrowthData["competences"] = [];
+  for (const id of ids) {
+    if (!(BIRTH_IDS as unknown[]).includes(id)) continue;
+    const group = BIRTH_GROUPS.find((g) => g.includes(id)) ?? [id];
+    if (group.some((x) => has.has(birthCatalogueId(x)))) continue;
+    has.add(birthCatalogueId(id));
+    added.push({ id: birthCatalogueId(id), date: now });
+  }
+  return added.length ? { ...d, competences: [...d.competences, ...added] } : d;
 }
 
 /** Start-up check (spec §3: « à chaque fin de tâche et au démarrage »). */

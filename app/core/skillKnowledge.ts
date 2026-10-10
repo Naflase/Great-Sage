@@ -30,7 +30,8 @@ export function insightOf(s: SkillDef, evolved: boolean): Insight {
 }
 
 const bare = (t: string) => norm(t).replace(/^(?:(?:la|le|l) )?(?:competence )?(?:(?:de|d) )?(?:(?:la|le|l) )?/, "");
-const BY_NAME = new Map(CATALOGUE.map((s) => [bare(s.nom), s]));
+// the first skill of a name wins: « Persévérance » stays the catalogue's n° 29, not the birth skill of the same name
+const BY_NAME = new Map([...CATALOGUE].reverse().map((s) => [bare(s.nom), s]));
 
 /** The catalogue skill a spoken name designates, exactly (« la compétence Analyse rapide », « l'Analyste », « 高速解析 »), or null. */
 export function findSkill(said: string): SkillDef | null {

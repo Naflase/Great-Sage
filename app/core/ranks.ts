@@ -16,7 +16,9 @@ export const RAPHAEL_RANKS: ReadonlySet<Rank> = new Set<Rank>(["ultime", "origin
 /** How long the herald of an announcement lasts on screen (app/ui/sage.css `--d`); the phase `annonce` lasts at least this. */
 export const HERALD_MS = 4200;
 export const HERALD_LONG_MS = 6400;
-export const heraldMs = (rang?: Rank): number => (rang !== undefined && RAPHAEL_RANKS.has(rang) ? HERALD_LONG_MS : HERALD_MS);
+/** `factor`: the `annonce` bonus (Éveil éclair 0.75), 1 without it. */
+export const heraldMs = (rang?: Rank, factor = 1): number =>
+  (rang !== undefined && RAPHAEL_RANKS.has(rang) ? HERALD_LONG_MS : HERALD_MS) * factor;
 
 export interface Herald { l: string; r: string; mid: string; voix: string }
 

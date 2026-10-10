@@ -1389,6 +1389,41 @@ describe("compétences — bonus", () => {
     expect(u.task.extra).toBeUndefined();
   });
 
+  it("birth skills: Éveil mesuré passes « continuer ? » ×1.25, Persévérance gives 4 attempts", async () => {
+    const t = withOwned(["naissance-eveil-mesure"]);
+    t.hear({ wake: true, command: "corrige les tests" });
+    expect(t.task.extra).toEqual({ facteurs: { etapes: 1, continuer: 1.25 } });
+    const u = withOwned(["naissance-perseverance"]);
+    begin(u, "répare le build", "execution");
+    await finishTask(u, "execution", FAIL, false);
+    expect(u.views.at(-1)?.retry).toMatchObject({ attempt: 2, max: 4 });
+  });
+
+  it("Contemplation keeps a subtitle shown without voice 30 % longer, only when owned", async () => {
+    const line = { jp: "告。テスト。", fr: "x".repeat(100) };
+    const t = withOwned(["naissance-contemplation"], { online: false });
+    t.orch.dispatch({ type: "announce", line, celebration: null });
+    await tick();
+    const u = withOwned([], { online: false });
+    u.orch.dispatch({ type: "announce", line, celebration: null });
+    await tick();
+    expect([t.plays.at(-1)?.ms, u.plays.at(-1)?.ms]).toEqual([7800, 6000]);
+  });
+
+  it("Éveil éclair shortens the herald hold by 25 %, only when owned", async () => {
+    const herald = async (ids: string[]) => {
+      const t = withOwned(ids, { heraldScale: 0.05 }); // 210 ms; 157.5 ms with Éveil éclair
+      t.orch.dispatch({ type: "announce", line: { jp: "獲得。解析者。", fr: "Compétence acquise : Analyste." },
+        celebration: { kind: "skill", nom: "解析者 · Analyste", rang: "courante", motif: "acquisition" } });
+      await tick();
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      await tick(185);
+      return t.orch.phase;
+    };
+    expect(await herald(["naissance-eveil-eclair"])).toBe("veille");
+    expect(await herald([])).toBe("annonce");
+  });
+
   it("Indomptable gives a task 4 attempts", async () => {
     const t = withOwned(["indomptable"]);
     begin(t, "répare le build", "execution");
