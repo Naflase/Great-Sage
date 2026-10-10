@@ -1,0 +1,76 @@
+<h2>Le nom : attribution par la Voix du Monde (saisie corrigée)</h2>
+<p class="subtitle">Version C retenue, avec « Continuer » à la place d'« Inscrire ». La Voix du Monde demande le nom, l'utilisateur l'écrit, le sceau 名 en losange s'inscrit, et il décide si le Sage peut dire son nom à voix haute. Boucle de 10 s.</p>
+<style>
+  .vs { position: relative; width: 100%; height: 100%; min-height: 440px; align-self: stretch; overflow: hidden; border-radius: 6px; display: block; background: radial-gradient(ellipse at 50% 55%, #091830 0%, #060d1c 55%, #04080f 100%); color: #eef6ff; font-family: "Hiragino Mincho ProN", Georgia, serif; }
+  .vs > * { position: absolute; }
+  .vs .stars { inset: 0; background:
+    radial-gradient(1px 1px at 10% 20%, #fff, transparent), radial-gradient(1px 1px at 30% 70%, #cfe3ff, transparent),
+    radial-gradient(1.5px 1.5px at 55% 35%, #fff, transparent), radial-gradient(1px 1px at 75% 80%, #bcd, transparent),
+    radial-gradient(1px 1px at 88% 15%, #fff, transparent); background-size: 220px 200px, 260px 240px, 300px 260px, 240px 220px, 280px 300px; opacity: .85; }
+  .vs .col { left: 50%; bottom: 0; width: 46%; height: 100%; translate: -50% 0; background: radial-gradient(ellipse at 50% 100%, rgba(140,200,255,.26) 0%, rgba(90,150,255,.08) 38%, transparent 70%); animation: breathe 4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .6; } }
+  .vs .dia { left: 16px; top: 14px; width: 30px; height: 30px; rotate: 45deg; border: 2px solid #eaf4ff; box-shadow: 0 0 12px rgba(120,180,255,.8), inset 0 0 8px rgba(120,180,255,.45); background: radial-gradient(circle, rgba(120,170,255,.2), rgba(4,9,22,.6)); }
+  .vs .dia-k { left: 16px; top: 14px; width: 30px; text-align: center; font-size: 16px; font-weight: 800; line-height: 30px; text-shadow: 0 0 10px rgba(120,180,255,.9); }
+  .vs .tag { left: 60px; top: 20px; font: 10.5px Menlo, monospace; letter-spacing: 5px; color: #9cc3ff; }
+  .vs .t { left: 18px; right: 18px; top: 56px; margin: 0; font: 700 22px Georgia, serif; text-shadow: 0 0 12px rgba(120,180,255,.8), 0 0 3px #000; }
+  .vs .s { left: 18px; right: 18px; top: 88px; font: 12px/1.45 Georgia, serif; color: #bcd0e8; }
+  .vs .btn { font: 700 11px Menlo, monospace; padding: 8px 12px; border-radius: 6px; letter-spacing: .5px; }
+  .vs .yes { background: #9cc3ff; color: #06101f; border: 1px solid #9cc3ff; }
+  .vs .ghost { border: 1px solid #9cc3ff; color: #cfe3ff; }
+  .vs .skip { font: 11px Menlo, monospace; color: #8fa9c8; letter-spacing: 1px; }
+  .vs .bar { left: 18px; right: 18px; bottom: 14px; display: flex; gap: 8px; align-items: center; }
+  .vs .inp { left: 18px; right: 18px; height: 42px; border: 1px solid #9cc3ff; background: rgba(5,12,26,.82); box-shadow: 0 0 14px rgba(120,180,255,.3); display: flex; align-items: center; padding: 0 12px; font: 17px Georgia, serif; color: #fff; }
+  .vs .inp { font-family: Menlo, monospace; } .vs .inp .typed { overflow: hidden; white-space: nowrap; width: 0; letter-spacing: var(--ls, 0px); animation: typeName 10s steps(7) infinite; }
+  .vs .inp .caret { width: 2px; height: 20px; background: #9cc3ff; margin-left: 2px; animation: blink 1s steps(1) infinite; }
+  .vs .lbl { left: 18px; font: 10px Menlo, monospace; letter-spacing: 3px; color: #9cc3ff; }
+  @keyframes typeName { 0%,8% { width: 0 } 34%,100% { width: calc(7 * (1ch + var(--ls, 0px))) } }
+  @keyframes blink { 50% { opacity: 0 } }
+  .tg { display: flex; align-items: center; gap: 10px; font: 12px Georgia, serif; }
+  .sw { width: 42px; height: 22px; border: 1px solid #9cc3ff; border-radius: 12px; background: rgba(5,12,26,.8); position: relative; flex: none; }
+  .sw i { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #8fa9c8; animation: sw 10s infinite; }
+  @keyframes sw { 0%,46% { left: 3px; background: #8fa9c8 } 54%,100% { left: 23px; background: #9cc3ff; box-shadow: 0 0 8px #9cc3ff } }
+  .pv { padding: 8px 10px; border-left: 3px solid #9cc3ff; background: rgba(120,170,255,.08); font: italic 12.5px Georgia, serif; color: #dfeaff; opacity: 0; animation: pv 10s infinite; }
+  @keyframes pv { 0%,56% { opacity: 0; translate: 0 6px } 64%,94% { opacity: 1; translate: 0 0 } 100% { opacity: 0 } }
+
+  .A .inp { top: 134px; } .A .lbl { top: 118px; }
+  .A .tg { position: absolute; left: 18px; right: 18px; top: 202px; }
+  .A .pv { left: 18px; right: 18px; top: 250px; }
+  .A .nb { left: 18px; right: 18px; top: 292px; font: 11px Georgia, serif; color: #8fa9c8; }
+
+  #mini .orb, #mini .layer { position: absolute; inset: 0; }
+  #mini svg { width: 100%; height: 100%; overflow: visible; display: block; }
+  #mini .spin { animation: mini-spin var(--t, 20s) linear infinite; }
+  #mini .rev { animation-direction: reverse; }
+  #mini .gyro { animation: mini-gyro var(--g, 8s) ease-in-out infinite; }
+  #mini .breathe { animation: mini-breathe 3.2s ease-in-out infinite; }
+  #mini .ripple { display: none; }
+  @keyframes mini-spin { to { transform: rotate(360deg); } }
+  @keyframes mini-gyro { 50% { transform: scaleY(var(--m, .35)); } }
+  @keyframes mini-breathe { 50% { transform: scale(1.08); opacity: .85; } }
+  .B #mini { left: 16px; top: 56px; width: 92px; height: 92px; perspective: 400px; }
+  .B .spk { left: 122px; right: 14px; top: 64px; font: 10.5px Menlo, monospace; letter-spacing: 4px; color: rgba(200,255,250,.8); }
+  .B .say { left: 122px; right: 14px; top: 86px; font: 700 15px/1.45 Georgia, serif; text-shadow: 0 0 10px rgba(120,180,255,.7); }
+  .B .inp { top: 170px; } .B .tg { position: absolute; left: 18px; right: 18px; top: 232px; } .B .pv { left: 18px; right: 18px; top: 276px; }
+
+  .C .wv { left: 18px; right: 18px; top: 60px; font: 10.5px Menlo, monospace; letter-spacing: 4px; color: #9cc3ff; text-align: center; }
+  .C .big { left: 0; right: 0; top: 96px; text-align: center; font: 800 18px Georgia, serif; color: #bcd0e8; }
+  .C .big b { display: block; font-size: 15px; font-weight: 400; letter-spacing: 2px; margin-bottom: 8px; }
+  .C .inp { --ls: 3px; top: 152px; justify-content: flex-start; padding-left: calc(50% - 18px - 3.5 * (1ch + 3px)); font-size: 22px; height: 54px; border-color: #eaf4ff; box-shadow: 0 0 18px rgba(120,180,255,.5), inset 0 0 14px rgba(120,180,255,.16); }
+  .C .stamp { left: 50%; top: 226px; width: 54px; height: 54px; translate: -50% 0; rotate: 45deg; border: 2px solid #eaf4ff; box-shadow: 0 0 14px rgba(120,180,255,.9); opacity: 0; animation: stampC 10s infinite; display: flex; align-items: center; justify-content: center; }
+  .C .stamp i { rotate: -45deg; font: 800 22px Georgia, serif; font-style: normal; }
+  .C .tg { position: absolute; left: 18px; right: 18px; top: 296px; justify-content: center; }
+  @keyframes stampC { 0%,40% { opacity: 0; scale: 1.8 } 48%,100% { opacity: 1; scale: 1 } }
+  @media (prefers-reduced-motion: reduce) { .vs *, .vs { animation: none !important; } .vs .pv { opacity: 1 !important; } .vs .inp .typed { width: auto !important; } .C .stamp { opacity: 1 !important; } }
+</style>
+
+<div class="mockup"><div class="mockup-header">Écran « Nom » — attribution du nom (C)</div>
+<div class="mockup-body" style="padding:0"><div class="vs C" style="max-width:560px;margin:0 auto;">
+      <div class="stars"></div><div class="col"></div>
+      <div class="dia"></div><div class="dia-k">告</div><div class="tag">ATTRIBUTION DU NOM</div>
+      <div class="wv">VOIX DU MONDE</div>
+      <div class="big"><b>名前を告げよ</b>Quel est ton nom ?</div>
+      <div class="inp"><span class="typed">Naflase</span><span class="caret"></span></div>
+      <div class="stamp"><i>名</i></div>
+      <div class="tg"><span class="sw"><i></i></span><span>Le Sage peut dire mon nom à voix haute</span></div>
+      <div class="bar"><span class="btn yes">CONTINUER</span><span class="skip" style="margin-left:auto">PASSER</span></div>
+</div></div></div>

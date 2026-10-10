@@ -1,0 +1,87 @@
+<h2>Intro « Naissance » : fond homogène</h2>
+<p class="subtitle">Le fond est maintenant un seul dégradé constant, très doux (bleu nuit, un peu plus clair au centre), qui ne bouge jamais ; seuls les étoiles, la colonne et le flash s'ajoutent par-dessus. Boucle de 13 s.</p>
+<style>
+  .st { position: relative; width: 100%; height: 100%; min-height: 460px; align-self: stretch; overflow: hidden; border-radius: 6px; display: block; background: radial-gradient(ellipse at 50% 55%, #091830 0%, #060d1c 55%, #04080f 100%); font-family: "Hiragino Mincho ProN", Georgia, serif; color: #fff; }
+  .st > * { position: absolute; }
+  .st .stars { inset: 0; opacity: 0; animation: starsIn 13s infinite; background:
+    radial-gradient(1px 1px at 10% 20%, #fff, transparent), radial-gradient(1px 1px at 30% 70%, #cfe3ff, transparent),
+    radial-gradient(1.5px 1.5px at 55% 35%, #fff, transparent), radial-gradient(1px 1px at 75% 80%, #bcd, transparent),
+    radial-gradient(1px 1px at 88% 15%, #fff, transparent);
+    background-size: 220px 200px, 260px 240px, 300px 260px, 240px 220px, 280px 300px; }
+  .st .column { left: 50%; bottom: 0; width: 18%; height: 100%; translate: -50% 0; opacity: 0; transform-origin: 50% 100%;
+    background: radial-gradient(ellipse at 50% 100%, rgba(140,200,255,.30) 0%, rgba(90,150,255,.10) 35%, transparent 70%); animation: colIn 13s infinite; }
+  @keyframes starsIn { 0% { opacity: 0 } 8%,90% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes colIn { 0%,3% { opacity: 0; transform: scaleY(.1) } 14% { opacity: .9; transform: scaleY(1) } 44% { opacity: .9 } 54%,100% { opacity: 0 } }
+
+  .st .dia { left: 50%; top: 46%; width: 190px; height: 190px; translate: -50% -50%; rotate: 45deg; border: 3px solid #eaf4ff; opacity: 0;
+    box-shadow: 0 0 22px rgba(120,180,255,.8), inset 0 0 22px rgba(120,180,255,.45); background: radial-gradient(circle, rgba(120,170,255,.2), rgba(4,9,22,.6)); animation: dia 13s infinite; }
+  .st .kj { left: 0; right: 0; top: 46%; translate: 0 -50%; text-align: center; font-size: 110px; font-weight: 800; color: #eef6ff; text-shadow: 0 0 24px rgba(120,180,255,.8); opacity: 0; animation: kj 13s infinite; }
+  .st .bottom { left: 0; right: 0; bottom: 14%; text-align: center; font: 700 28px Georgia, serif; color: #eef6ff; text-shadow: 0 0 12px rgba(120,180,255,.8); opacity: 0; animation: bottom 13s infinite; }
+  @keyframes dia { 0%,12% { opacity: 0; scale: .3 } 18% { opacity: 1; scale: 1 } 42% { opacity: 1; scale: 1 } 46%,100% { opacity: 0; scale: 1.15 } }
+  @keyframes kj { 0%,13% { opacity: 0; scale: 1.25; filter: blur(8px) } 20% { opacity: 1; scale: 1; filter: none } 42% { opacity: 1 } 46%,100% { opacity: 0 } }
+  @keyframes bottom { 0%,20% { opacity: 0 } 25%,42% { opacity: 1 } 46%,100% { opacity: 0 } }
+
+  .st .white { inset: 0; background: radial-gradient(circle, #ffffff 0%, rgba(255,255,255,.9) 45%, rgba(223,248,255,.7) 100%); opacity: 0; animation: white 13s infinite; }
+  @keyframes white { 0%,43% { opacity: 0 } 47% { opacity: 1 } 56%,100% { opacity: 0 } }
+
+  .st #mini { left: 50%; top: 44%; width: 250px; height: 250px; margin: -125px 0 0 -125px; perspective: 600px; opacity: 0; scale: .2; animation: orbIn 13s infinite; }
+  #mini .orb, #mini .layer { position: absolute; inset: 0; }
+  #mini svg { width: 100%; height: 100%; overflow: visible; display: block; }
+  #mini .spin { animation: mini-spin var(--t, 20s) linear infinite; }
+  #mini .rev { animation-direction: reverse; }
+  #mini .gyro { animation: mini-gyro var(--g, 8s) ease-in-out infinite; }
+  #mini .breathe { animation: mini-breathe 3.2s ease-in-out infinite; }
+  #mini .ripple { display: none; }
+  @keyframes mini-spin { to { transform: rotate(360deg); } }
+  @keyframes mini-gyro { 50% { transform: scaleY(var(--m, .35)); } }
+  @keyframes mini-breathe { 50% { transform: scale(1.08); opacity: .85; } }
+  @keyframes orbIn { 0%,46% { opacity: 0; scale: .2 } 52% { opacity: 1; scale: 1.2 } 57% { scale: .96 } 60% { scale: 1 } 92% { opacity: 1; scale: 1 } 100% { opacity: 0; scale: 1.04 } }
+
+  .st .speaker { left: 48px; top: 30px; font: 16px Menlo, monospace; letter-spacing: 8px; color: rgba(200,255,250,.8); opacity: 0; animation: spk 13s infinite; }
+  .st .ok { left: 0; right: 0; bottom: 15%; text-align: center; font-size: 30px; font-weight: 800; color: #f2f7ff; text-shadow: 0 0 14px rgba(120,180,255,.8); opacity: 0; animation: okk 13s infinite; }
+  .st .card { left: 50%; bottom: 7%; width: min(76%, 640px); translate: -50% 0; padding: 12px 18px; border: 1px solid rgba(127,240,228,.6); border-radius: 12px; background: rgba(6,16,31,.88); text-align: center; opacity: 0; animation: card 13s infinite; box-shadow: 0 0 22px rgba(127,240,228,.25); }
+  .st .card b { display: block; font-size: 19px; color: #e1fffa; letter-spacing: 1px; }
+  .st .card span { display: block; font-size: 14px; color: #bcd0d8; margin-top: 4px; }
+  @keyframes spk { 0%,58% { opacity: 0 } 64%,92% { opacity: 1 } 100% { opacity: 0 } }
+  @keyframes okk { 0%,60% { opacity: 0 } 64%,74% { opacity: 1 } 78%,100% { opacity: 0 } }
+  @keyframes card { 0%,74% { opacity: 0; translate: -50% 14px } 80%,92% { opacity: 1; translate: -50% 0 } 100% { opacity: 0 } }
+  @media (prefers-reduced-motion: reduce) { .st *, .st { animation: none !important; } .st #mini, .st .speaker, .st .card { opacity: 1 !important; scale: 1; } .st .stars { opacity: 1 } }
+</style>
+<div class="mockup">
+  <div class="mockup-header">Intro « Naissance » resserrée — couleurs du Grand Sage, orbe du bureau</div>
+  <div class="mockup-body" style="padding:0">
+    <div class="st">
+      <div class="stars"></div>
+      <div class="column"></div>
+      <div class="dia"></div>
+      <div class="kj">告</div>
+      <div class="bottom">Notice.</div>
+      <div class="white"></div>
+      <div id="mini"><div class="orb sage">
+    <svg class="layer" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><defs>
+  <filter id="mini-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <filter id="mini-shadow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="2.2" flood-color="#021018" flood-opacity=".85"/></filter>
+  <radialGradient id="mini-core"><stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#e8fffb"/><stop offset=".7" stop-color="#5ff5e6" stop-opacity=".6"/><stop offset="1" stop-color="#3fd88a" stop-opacity="0"/></radialGradient></defs>
+      <polygon points="85.98,78.00 60.00,96.00 34.02,78.00 34.02,42.00 60.00,24.00 85.98,42.00" fill="none" stroke="#6dffa0" stroke-width="3" opacity=".75" transform="rotate(-15 60 60)" filter="url(#mini-shadow)"/></svg>
+    <div class="layer ripple"><svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><circle cx="60" cy="60" r="48" fill="none" stroke="#5ff5e6" stroke-width="2"/></svg></div><div class="layer ripple late"><svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><circle cx="60" cy="60" r="48" fill="none" stroke="#5ff5e6" stroke-width="2"/></svg></div>
+    <div class="layer spin" style="--t: 24s"><svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><g filter="url(#mini-shadow)"><line x1="73.93" y1="61.40" x2="111.74" y2="65.19" stroke="#ffffff" stroke-width=".9" opacity=".7"/><line x1="72.33" y1="66.62" x2="95.24" y2="78.92" stroke="#6ff5e8" stroke-width=".9" opacity=".7"/><line x1="68.86" y1="70.84" x2="92.92" y2="100.26" stroke="#6aa8ff" stroke-width=".9" opacity=".7"/><line x1="64.04" y1="73.40" x2="71.54" y2="98.30" stroke="#6dffa0" stroke-width=".9" opacity=".7"/><line x1="58.60" y1="73.93" x2="54.81" y2="111.74" stroke="#ffffff" stroke-width=".9" opacity=".7"/><line x1="53.38" y1="72.33" x2="41.08" y2="95.24" stroke="#6ff5e8" stroke-width=".9" opacity=".7"/><line x1="49.16" y1="68.86" x2="19.74" y2="92.92" stroke="#6aa8ff" stroke-width=".9" opacity=".7"/><line x1="46.60" y1="64.04" x2="21.70" y2="71.54" stroke="#6dffa0" stroke-width=".9" opacity=".7"/><line x1="46.07" y1="58.60" x2="8.26" y2="54.81" stroke="#ffffff" stroke-width=".9" opacity=".7"/><line x1="47.67" y1="53.38" x2="24.76" y2="41.08" stroke="#6ff5e8" stroke-width=".9" opacity=".7"/><line x1="51.14" y1="49.16" x2="27.08" y2="19.74" stroke="#6aa8ff" stroke-width=".9" opacity=".7"/><line x1="55.96" y1="46.60" x2="48.46" y2="21.70" stroke="#6dffa0" stroke-width=".9" opacity=".7"/><line x1="61.40" y1="46.07" x2="65.19" y2="8.26" stroke="#ffffff" stroke-width=".9" opacity=".7"/><line x1="66.62" y1="47.67" x2="78.92" y2="24.76" stroke="#6ff5e8" stroke-width=".9" opacity=".7"/><line x1="70.84" y1="51.14" x2="100.26" y2="27.08" stroke="#6aa8ff" stroke-width=".9" opacity=".7"/><line x1="73.40" y1="55.96" x2="98.30" y2="48.46" stroke="#6dffa0" stroke-width=".9" opacity=".7"/></g></svg></div>
+    <div class="layer spin rev" style="--t: 18s"><svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><g filter="url(#mini-shadow)"><rect x="100.00" y="57.50" width="8" height="5" fill="none" stroke="#6ff5e8" stroke-width=".8" opacity=".9" transform="rotate(-20 104.00 60.00)"/><rect x="83.43" y="76.42" width="8" height="5" fill="#8fbcff" stroke="#6aa8ff" stroke-width=".8" opacity=".9" transform="rotate(-7 87.43 78.92)"/><rect x="46.21" y="81.09" width="8" height="5" fill="#8dffb4" stroke="#6dffa0" stroke-width=".8" opacity=".9" transform="rotate(6 50.21 83.59)"/><rect x="16.36" y="68.00" width="8" height="5" fill="none" stroke="#6ff5e8" stroke-width=".8" opacity=".9" transform="rotate(19 20.36 70.50)"/><rect x="16.36" y="47.00" width="8" height="5" fill="#8fbcff" stroke="#6aa8ff" stroke-width=".8" opacity=".9" transform="rotate(32 20.36 49.50)"/><rect x="46.21" y="33.91" width="8" height="5" fill="#8dffb4" stroke="#6dffa0" stroke-width=".8" opacity=".9" transform="rotate(45 50.21 36.41)"/><rect x="83.43" y="38.58" width="8" height="5" fill="none" stroke="#6ff5e8" stroke-width=".8" opacity=".9" transform="rotate(58 87.43 41.08)"/></g></svg></div>
+    <div class="layer" style="transform: rotate(-20deg)"><div class="layer gyro" style="--g: 7s; --m: 0.35"><svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="58.8" cy="60" r="34" fill="none" stroke="#ff4d6d" stroke-opacity=".45" stroke-width="4.5"/>
+      <circle cx="61.2" cy="60" r="34" fill="none" stroke="#4dd8ff" stroke-opacity=".45" stroke-width="4.5"/>
+      <circle cx="60" cy="60" r="34" fill="none" stroke="#5ff5e6" stroke-width="4.5" filter="url(#mini-glow)"/></svg></div></div><div class="layer" style="transform: rotate(40deg)"><div class="layer gyro" style="--g: 9s; --m: 0.29"><svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="58.8" cy="60" r="28" fill="none" stroke="#ff4d6d" stroke-opacity=".45" stroke-width="2.6"/>
+      <circle cx="61.2" cy="60" r="28" fill="none" stroke="#4dd8ff" stroke-opacity=".45" stroke-width="2.6"/>
+      <circle cx="60" cy="60" r="28" fill="none" stroke="#6aa8ff" stroke-width="2.6" filter="url(#mini-glow)"/></svg></div></div>
+    <div class="layer breathe"><svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><circle cx="60" cy="60" r="26" fill="url(#mini-core)"/><circle cx="60" cy="60" r="8" fill="#fff" filter="url(#mini-glow)"/></svg></div>
+  </div></div>
+      <div class="speaker">大賢者 · GREAT SAGE</div>
+      <div class="ok">成功しました。<span style="display:block;font:normal 16px Georgia;color:#9cc3ff">Réussite.</span></div>
+      <div class="card"><b>ユニークスキル「大賢者」を獲得しました</b><span>Compétence unique « Grand Sage » acquise.</span></div>
+    </div>
+  </div>
+</div>
+<div class="section">
+  <h3>Déroulé (13 s)</h3>
+  <p class="subtitle">0–2 s : étoiles et colonne de lumière qui monte.&nbsp; 2–6 s : 告 se pose dans un losange, « Notice. ».&nbsp; 6–7 s : flash turquoise et blanc.&nbsp; 7–8 s : l'orbe du bureau naît avec un rebond.&nbsp; 8–10 s : « Réussite. » puis l'étiquette 大賢者 · GREAT SAGE.&nbsp; 10–12 s : carte « compétence unique ».</p>
+</div>

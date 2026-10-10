@@ -1,0 +1,113 @@
+# Premier lancement du Grand Sage : intro, voix, nom, compétences
+
+Date : 2026-10-11 · Statut : conception validée avec l'utilisateur, en attente de relecture écrite.
+
+Les maquettes animées validées sont dans `onboarding-mockups/` (fragments HTML pour le compagnon visuel de brainstorming, plus les quatre schémas générés).
+
+## 1. Objectif
+
+Au premier lancement, l'utilisateur vit une courte cérémonie de création du Grand Sage :
+
+1. une intro animée, racontée par la **Voix du Monde** (texte seul) ;
+2. une vérification de la voix : où poser son modèle, avec un bouton **Rafraîchir**, et « Passer » toujours possible ;
+3. la saisie de son **nom** (écrit), et le choix de laisser le Sage le dire ou non à voix haute ;
+4. la remise des **compétences** : des compétences acquises (3 au minimum) qui dépendent de ses paramètres, puis la compétence unique **Grand Sage** (évolutive en Raphael), puis l'initialisation du Grand Sage.
+
+Réussite = l'utilisateur arrive sur le bureau avec un Sage configuré (voix connue, nom choisi, compétences affichées), sans avoir ouvert un fichier de réglages, et sans jamais être bloqué (tout est passable).
+
+Hors périmètre : traduction de l'interface (voir §9), effets de jeu des compétences de naissance (cosmétiques au départ, §5).
+
+## 2. Parcours
+
+| # | Écran | Contenu | Passer ? |
+|---|---|---|---|
+| 1 | Intro « Naissance » | étoiles, colonne de lumière, 告 dans un losange (« Notice. »), flash court, naissance de l'orbe du bureau avec un rebond, étiquette 大賢者 · GREAT SAGE | clic ou Échap |
+| 2 | Vérification de la voix | deux lignes (moteur VOICEVOX, modèle RVC), encadré d'aide, boutons Ouvrir le dossier / Rafraîchir / Passer ; trois temps (absent, Rafraîchir mis en avant, trouvé → Continuer) | oui |
+| 3 | Nom | la Voix du Monde demande « 名前を告げよ / Quel est ton nom ? » ; champ ; sceau 名 qui s'inscrit ; interrupteur « Le Sage peut dire mon nom à voix haute » ; bouton **Continuer** | oui |
+| 4 | Fin de parcours | « 成功しました / Réussite » ; compétences acquises une à une ; révélation du Grand Sage ; « 大賢者 初期化中 » avec barre ; retour au bureau | clic ou Échap (résumé immédiat) |
+
+La **Voix du Monde est du texte seul** (décision utilisateur). Aucune voix n'est requise pour terminer.
+
+## 3. Direction visuelle
+
+- Palette du Grand Sage, pas celle de Raphael : bleu nuit `#030814` / `#06101f`, turquoise `#7ff0e4`, anneaux blanc glacé, nébuleuse turquoise / indigo / violet / or discret. Le fond reste un seul dégradé constant, très doux.
+- **L'orbe est celui du bureau** : on réutilise `miniMarkup("sage")` (`app/ui/mini.ts`), jamais un redessin. Le disque sombre verdâtre derrière l'orbe a été retiré (commit `fix(ui): remove the dark disc behind the Sage orb`).
+- Les polices et les lueurs de l'écran « Notice » de l'évolution sont reprises (Georgia pour les titres, Menlo pour les étiquettes espacées, lueur bleue `rgba(120,180,255,.8)`).
+- Les cartes de compétences suivent la grammaire de la vidéo de référence « Every Great Sage Game Menu » : bande noire aux bords incurvés, texte en gros caractères lourds avec petite traduction dessous, cadre à repères d'angle, étiquettes verticales, micro-texte de scan, rayons et losange blanc pour la compétence unique.
+- **Aucune peinture lumineuse générée** : la figure centrale de chaque compétence est un **schéma** (traits fins ice-white et cyan sur noir, un seul aplat turquoise, aucune ombre ni particule). Les cadres, repères, graduations et textes sont du code.
+- Rayons du tunnel : un disque plus grand que l'écran (180 % de sa plus grande dimension), jamais un rectangle qui tourne.
+
+## 4. Séquence de fin (chronologie de la maquette, 26 s)
+
+| Temps | Contenu |
+|---|---|
+| 0–3 s | tunnel bleu nuit / turquoise, étoile centrale |
+| 3–5 s | cadre « 成功しました / RÉUSSITE » (centré, sans point final) |
+| 5–13 s | bande noire, « Compétences acquises · 獲得スキル », une compétence à la fois : schéma dans un anneau gradué, code `ID 101 · ACQUISITION`, nom, micro-texte |
+| 13–15 s | flash blanc |
+| 14–20 s | nébuleuse, rayons blancs, panneaux flottants, losange noir avec schéma du Grand Sage et 大賢者 / Grand Sage |
+| 20–24 s | « 大賢者 初期化中 / INITIALISATION DU GRAND SAGE », barre qui se remplit, puis l'orbe du bureau reprend |
+
+Retirés à la demande de l'utilisateur : l'analyse des cinq intrinsèques une à une, la mention « Compétence unique », « Peut évoluer », le cadre « Compris ». Les cinq compétences intrinsèques restent possédées dès le départ (catalogue `DEPART`) ; elles ne sont simplement plus mises en scène.
+
+Version « Réduire les animations » : image fixe avec les mêmes textes, sans tunnel, rayons ni flash. L'intro est passable (clic ou Échap) et ne se rejoue pas.
+
+## 5. Règles de génération des compétences acquises
+
+Les compétences acquises sont **déterministes** : mêmes paramètres, mêmes compétences. Elles s'ajoutent aux compétences existantes du catalogue (le Grand Sage et les cinq intrinsèques restent `DEPART`).
+
+Paramètres mesurés localement pendant le parcours (aucun n'est envoyé à Claude) :
+
+| Paramètre | Valeurs → compétence (réservoir d'exemples, noms à finaliser) |
+|---|---|
+| Durée de configuration | moins de 90 s → *Éveil éclair* ; 90 s à 4 min → *Éveil mesuré* ; plus de 4 min → *Éveil patient* |
+| Moment de la journée (type `Tranche` existant : nuit, matin, après-midi, soir) | matin → *Né de l'aube* ; après-midi → *Né du plein jour* ; soir → *Né du crépuscule* ; nuit → *Né de la nuit* |
+| Voix | modèle posé → *Voix choisie* ; passée → *Voix brute* |
+| Nom | donné → *Nom reçu* ; passé → *Sans nom* |
+| Rafraîchissements | 2 ou plus → *Persévérance* |
+| Intro | passée → *Hâte* ; vue en entier → *Contemplation* |
+
+Règle de sélection : durée et moment donnent toujours deux compétences ; on ajoute voix, nom, rafraîchissements, intro dans cet ordre jusqu'à avoir au moins **trois** (maximum cinq). Au départ, ce sont des **titres** (effet cosmétique) : aucun bonus de jeu, pour ne pas déséquilibrer le catalogue de 100 compétences.
+
+Nommage : « origine » est un rang réservé de l'après-Raphael (`起源`) ; on dit donc « compétences **acquises** » (獲得) pour ces compétences de naissance, et « **intrinsèques** » (固有) reste le rang des cinq compétences de départ.
+
+## 6. Architecture
+
+- **Fonction pure** `core/onboarding.ts` : `awardBirthSkills(params): SkillId[]`, testable sans interface. Les paramètres sont un objet simple (`durationMs`, `tranche`, `voiceFound`, `nameGiven`, `refreshes`, `introSkipped`).
+- **État** : `data/onboarding.json` (`done: boolean`, date, compétences remises). Les utilisateurs existants (qui ont déjà `data/`) sont marqués `done` à la première lecture : pas d'intro forcée. Une entrée « Rejouer l'intro » du menu la relance sans effacer les données.
+- **Fenêtre dédiée** `onboarding.html` / `onboarding.ts` (comme Mémoire et Suggestions) : la fenêtre du Sage laisse passer les clics et ne convient pas à la saisie. L'orbe du bureau apparaît à la fin.
+- **Voix** : le message `ready` du service (`voicevox`, `rvc`) fournit l'état. **Rafraîchir** envoie une demande de re-détection ; le service recharge déjà le modèle quand le dossier change. Le dossier est `voices/rvc/` (`rvc_dir` de `voice/config.py`). Le repli système (Kyoko) reste dans le service mais n'est pas affiché.
+- **Nom** : stocké localement dans la mémoire du Sage avec le réglage `sayName`. Jamais envoyé à Claude, sauf si l'utilisateur le demande explicitement ailleurs (à confirmer au plan).
+- **Canaux IPC** : `onboarding:state`, `onboarding:refreshVoice`, `onboarding:setName`, `onboarding:finish`. Charges utiles validées (chaîne, longueur 40, caractères de contrôle et bidi retirés, comme pour la saisie au clic sur l'orbe).
+- **Annonce** : l'obtention passe par le héraut existant (`heraldOf`) pour le texte de rang ; la séquence de fin est un composant propre à l'onboarding.
+
+## 7. Images
+
+- Une illustration (schéma) par compétence acquise du réservoir, plus celle du Grand Sage : environ douze images, en 1254 × 1254, générées par Codex dans le style schéma (traits fins, un aplat turquoise, aucune ombre).
+- Elles deviennent des ressources de l'app (`app/ui/assets/skills/`), converties en WebP (de l'ordre de 100 à 200 Ko chacune).
+- Elles sont décrites comme « générées par IA, ajoutées au dépôt sous la même licence que le code » dans le README.
+- Quatre schémas d'exemple validés sont dans `onboarding-mockups/` (aube, éclair, voix, Grand Sage).
+
+## 8. Accessibilité
+
+- Tout est passable au clavier (Tab, Entrée, Échap) ; le champ du nom a un libellé et un message d'aide lus par les lecteurs d'écran.
+- « Réduire les animations » est respecté ; pas de clignotement rapide (le flash est unique et dure moins d'une seconde).
+- Le contraste du texte sur la bande noire est élevé ; les étiquettes de micro-texte sont décoratives (`aria-hidden`).
+
+## 9. Langues
+
+L'interface et les phrases du Sage sont en français (voix japonaise). Les chaînes de l'onboarding sont isolées dans un module (`core/onboardingText.ts`) pour permettre une traduction anglaise plus tard (ligne « Plusieurs langues » de `docs/ameliorations.md`).
+
+## 10. Tests
+
+- **Unitaires** : `awardBirthSkills` (tableau de cas : durée, tranche, voix, nom, rafraîchissements, intro ; minimum 3, maximum 5, déterminisme) ; nettoyage du nom ; migration des utilisateurs existants.
+- **Interface** : ouverture et fermeture, Échap, passer chaque écran, Rafraîchir relance la détection, mode « Réduire les animations ».
+- **E2E mode factice** : un parcours complet jusqu'au bureau, vérifie `data/onboarding.json` et les compétences remises.
+- **Revue** : sécurité de la saisie du nom et des canaux IPC (opus), revue finale de la branche.
+
+## 11. Décisions ouvertes (non bloquantes)
+
+1. Noms définitifs des compétences acquises et leurs kanji (réservoir d'exemples ci-dessus).
+2. Détection automatique du dossier de modèle (surveillance de fichiers) en plus du bouton Rafraîchir.
+3. Emplacement du dossier de voix dans une application empaquetée (aujourd'hui `voices/rvc/` à la racine du projet, comme `data/`).
+4. Si les compétences de naissance doivent un jour avoir un effet de jeu.

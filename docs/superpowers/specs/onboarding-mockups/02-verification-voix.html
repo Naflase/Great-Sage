@@ -1,0 +1,97 @@
+<h2>Vérification de la voix : deux lignes, sans voix macOS</h2>
+<p class="subtitle">Piste A retenue. Le bouton <b>Rafraîchir</b> devient l'action principale dès que l'utilisateur a ouvert le dossier : il relance la détection sans quitter l'écran. Trois temps : (1) le modèle manque, (2) « Tu as posé ton fichier ? » avec Rafraîchir mis en avant, (3) le modèle est trouvé, la ligne s'allume et « Continuer » apparaît. Boucle de 14 s.</p>
+<style>
+  .vs { position: relative; width: 100%; height: 100%; min-height: 430px; align-self: stretch; overflow: hidden; border-radius: 6px; display: block; background: radial-gradient(ellipse at 50% 55%, #091830 0%, #060d1c 55%, #04080f 100%); color: #eef6ff; font-family: "Hiragino Mincho ProN", Georgia, serif; }
+  .vs > * { position: absolute; }
+  .vs .stars { inset: 0; background:
+    radial-gradient(1px 1px at 10% 20%, #fff, transparent), radial-gradient(1px 1px at 30% 70%, #cfe3ff, transparent),
+    radial-gradient(1.5px 1.5px at 55% 35%, #fff, transparent), radial-gradient(1px 1px at 75% 80%, #bcd, transparent),
+    radial-gradient(1px 1px at 88% 15%, #fff, transparent); background-size: 220px 200px, 260px 240px, 300px 260px, 240px 220px, 280px 300px; opacity: .85; }
+  .vs .col { left: 50%; bottom: 0; width: 40%; height: 100%; translate: -50% 0; background: radial-gradient(ellipse at 50% 100%, rgba(140,200,255,.26) 0%, rgba(90,150,255,.08) 38%, transparent 70%); animation: breathe 4s ease-in-out infinite; }
+  @keyframes breathe { 50% { opacity: .6; } }
+  .vs .wrap { left: 50%; top: 0; bottom: 0; width: 560px; max-width: 94%; translate: -50% 0; }
+  .vs .wrap > * { position: absolute; }
+  .vs .dia { left: 0; top: 22px; width: 34px; height: 34px; rotate: 45deg; border: 2px solid #eaf4ff; box-shadow: 0 0 12px rgba(120,180,255,.8), inset 0 0 8px rgba(120,180,255,.45); background: radial-gradient(circle, rgba(120,170,255,.2), rgba(4,9,22,.6)); }
+  .vs .dia-k { left: 0; top: 22px; width: 34px; text-align: center; font-size: 18px; font-weight: 800; line-height: 34px; text-shadow: 0 0 10px rgba(120,180,255,.9); }
+  .vs .tag { left: 50px; top: 30px; font: 11px Menlo, monospace; letter-spacing: 5px; color: #9cc3ff; }
+  .vs .t { left: 0; right: 0; top: 72px; margin: 0; font: 700 26px Georgia, serif; text-shadow: 0 0 12px rgba(120,180,255,.8), 0 0 3px #000; }
+  .vs .s { left: 0; right: 0; top: 112px; font: 13.5px/1.45 Georgia, serif; color: #bcd0e8; }
+  .vs .btn { font: 700 11.5px Menlo, monospace; padding: 10px 14px; border-radius: 6px; letter-spacing: .6px; white-space: nowrap; }
+  .vs .yes { background: #9cc3ff; color: #06101f; border: 1px solid #9cc3ff; }
+  .vs .ghost { border: 1px solid #9cc3ff; color: #cfe3ff; }
+  .vs .skip { font: 11.5px Menlo, monospace; color: #8fa9c8; letter-spacing: 1px; white-space: nowrap; }
+  .vs .pulse { animation: pulse 1.1s ease-in-out infinite; box-shadow: 0 0 0 0 rgba(156,195,255,.7); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(156,195,255,0); transform: scale(1.04); } }
+  .bu { display: inline-block; width: 10px; height: 10px; rotate: 45deg; margin-right: 12px; border: 1.5px solid; flex: none; }
+  .bu.ok { background: #9cc3ff; border-color: #eaf4ff; box-shadow: 0 0 8px rgba(156,195,255,.9); }
+  .bu.no { background: transparent; border-color: #ff9aa8; box-shadow: 0 0 8px rgba(255,120,150,.55); }
+  .bu.fb { background: rgba(156,195,255,.25); border-color: #9cc3ff; }
+  .st-ok { color: #cfe3ff; } .st-no { color: #ff9aa8; } .st-fb { color: #9cc3ff; }
+  .vs .rows { left: 0; right: 0; top: 168px; }
+  .vs .row { position: relative; height: 44px; display: flex; align-items: center; padding: 0 14px; margin-bottom: 10px; border: 1px solid rgba(156,195,255,.5); background: rgba(5,12,26,.78); box-shadow: 0 0 10px rgba(120,180,255,.18); font: 14px Georgia, serif; opacity: 0; animation: rowIn 14s infinite; }
+  .vs .row:nth-child(2) { animation-delay: .35s; } .vs .row:nth-child(3) { animation-delay: .7s; }
+  .vs .row b { font-weight: 700; letter-spacing: .5px; }
+  .vs .row em { margin-left: auto; font: normal 11.5px Menlo, monospace; letter-spacing: 1px; }
+  .vs .row .swap { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 14px; }
+  .vs .row .swap em { margin-left: auto; }
+  .vs .row .a { animation: no_a 14s infinite; } .vs .row .b { opacity: 0; animation: ok_b 14s infinite; background: rgba(156,195,255,.12); }
+  .vs .scan { left: 0; right: 0; height: 2px; background: rgba(160,220,255,.95); box-shadow: 0 0 10px rgba(130,210,255,.9); opacity: 0; }
+  .vs .scan.one { animation: scan1 14s infinite; } .vs .scan.two { animation: scan2 14s infinite; }
+  .vs .hint { left: 0; right: 0; top: 288px; padding: 10px 12px; font: 13px/1.4 Georgia, serif; opacity: 0; }
+  .vs .hint code { font: 12px Menlo, monospace; color: #fff; }
+  .vs .hint.a { border: 1px solid rgba(255,154,168,.55); background: rgba(255,120,150,.07); color: #f0dde2; animation: hintA 14s infinite; }
+  .vs .hint.b { border: 1px solid rgba(156,195,255,.6); background: rgba(120,170,255,.09); color: #dfeaff; animation: hintB 14s infinite; }
+  .vs .say { left: 0; right: 0; top: 346px; font: italic 13px Georgia, serif; color: #bcd0e8; opacity: 0; animation: say 14s infinite; }
+  .vs .bar { left: 0; right: 0; bottom: 18px; height: 40px; }
+  .vs .grp { position: absolute; inset: 0; display: flex; gap: 10px; align-items: center; opacity: 0; }
+  .vs .grp .skip { margin-left: auto; }
+  .vs .gA { animation: grpA 14s infinite; } .vs .gB { animation: grpB 14s infinite; } .vs .gC { animation: grpC 14s infinite; }
+  .vs .pop { right: 0; top: 76px; padding: 5px 9px; font: 10.5px Menlo, monospace; letter-spacing: 2px; border: 1px solid #9cc3ff; color: #06101f; background: #9cc3ff; opacity: 0; animation: pop 14s infinite; }
+  @keyframes rowIn { 0%,1.43% { opacity:0; translate:0 8px } 5.00%,90.71% { opacity:1; translate:0 0 } 94.29%,100% { opacity:0; translate:0 8px } }
+  @keyframes scan1 { 0%,2.14% { opacity:0; top:158px } 3.21% { opacity:1 } 12.86% { top:262px; opacity:1 } 14.29%,100% { opacity:0 } }
+  @keyframes scan2 { 0%,52.14% { opacity:0; top:158px } 53.21% { opacity:1 } 62.86% { top:262px; opacity:1 } 64.29%,100% { opacity:0 } }
+  @keyframes no_a { 0%,0.00% { opacity:0 } 0.07%,56.43% { opacity:1 } 58.57%,100% { opacity:0 } }
+  @keyframes ok_b { 0%,57.14% { opacity:0 } 59.29%,92.14% { opacity:1 } 95.71%,100% { opacity:0 } }
+  @keyframes hintA { 0%,15.71% { opacity:0 } 18.57%,55.00% { opacity:1 } 57.14%,100% { opacity:0 } }
+  @keyframes hintB { 0%,61.43% { opacity:0 } 64.29%,92.14% { opacity:1 } 95.71%,100% { opacity:0 } }
+  @keyframes grpA { 0%,0.00% { opacity:0 } 0.07%,29.29% { opacity:1 } 31.43%,100% { opacity:0 } }
+  @keyframes grpB { 0%,30.00% { opacity:0 } 32.14%,56.43% { opacity:1 } 58.57%,100% { opacity:0 } }
+  @keyframes grpC { 0%,61.43% { opacity:0 } 63.57%,92.14% { opacity:1 } 95.71%,100% { opacity:0 } }
+  @keyframes say { 0%,30.00% { opacity:0 } 32.86%,55.00% { opacity:1 } 57.14%,100% { opacity:0 } }
+  @keyframes pop { 0%,57.14% { opacity:0; scale:.6 } 58.57%,61.43% { opacity:1; scale:1 } 65.71%,100% { opacity:0; scale:.6 } }
+  @media (prefers-reduced-motion: reduce) { .vs *, .vs { animation: none !important; } .vs .row, .vs .hint.a, .vs .gA, .vs .row .a { opacity: 1 !important; } }
+</style>
+<div class="mockup">
+  <div class="mockup-header">Écran « Vérification de la voix » : trois temps, avec le bouton Rafraîchir</div>
+  <div class="mockup-body" style="padding:0">
+    <div class="vs">
+      <div class="stars"></div><div class="col"></div>
+      <div class="wrap">
+        <div class="dia"></div><div class="dia-k">告</div><div class="tag">VOIX · NOTICE</div>
+        <h4 class="t">Vérification de la voix</h4>
+        <div class="s">Je parle grâce à deux éléments : le moteur de voix et ton modèle.</div>
+        <div class="pop">MODÈLE DÉTECTÉ</div>
+        <div class="scan one"></div><div class="scan two"></div>
+        <div class="rows">
+          <div class="row"><i class="bu ok"></i><b>Moteur VOICEVOX</b><em class="st-ok">TROUVÉ</em></div>
+          <div class="row">
+            <div class="swap a"><i class="bu no"></i><b>Modèle de voix (RVC)</b><em class="st-no">ABSENT</em></div>
+            <div class="swap b"><i class="bu ok"></i><b>Modèle de voix (RVC)</b><em class="st-ok">TROUVÉ · MA-VOIX.PTH</em></div>
+          </div>
+        </div>
+        <div class="hint a">Dépose un fichier <code>.pth</code> (et son <code>.index</code>) dans&nbsp;: <code>voices/rvc/</code>, puis clique sur Rafraîchir.</div>
+        <div class="hint b">Modèle <code>ma-voix.pth</code> détecté. Le Sage parlera avec cette voix.</div>
+        <div class="say">Tu as posé ton fichier ? Clique sur Rafraîchir.</div>
+        <div class="bar">
+          <div class="grp gA"><span class="btn yes">OUVRIR LE DOSSIER</span><span class="btn ghost">RAFRAÎCHIR</span><span class="skip">PASSER</span></div>
+          <div class="grp gB"><span class="btn ghost">OUVRIR LE DOSSIER</span><span class="btn yes pulse">RAFRAÎCHIR</span><span class="skip">PASSER</span></div>
+          <div class="grp gC"><span class="btn yes">CONTINUER</span><span class="btn ghost">RAFRAÎCHIR</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="section">
+  <h3>Déroulé (14 s)</h3>
+  <p class="subtitle">0–4 s : détection (balayage), le modèle manque, « Ouvrir le dossier » est l'action principale.&nbsp; 4–8 s : « Tu as posé ton fichier ? », <b>Rafraîchir</b> devient le bouton plein qui pulse.&nbsp; 8–13 s : nouveau balayage, la ligne passe à « Trouvé · ma-voix.pth », l'encadré change, « Continuer » apparaît et « Passer » disparaît.</p>
+</div>
