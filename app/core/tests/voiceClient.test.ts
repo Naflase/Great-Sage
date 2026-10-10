@@ -14,7 +14,7 @@ class FakeSocket implements SocketLike {
   receive(msg: object) { this.onmessage?.({ data: JSON.stringify(msg) }); }
 }
 
-function setup(opts: { retryMs?: number; speakTimeoutMs?: number; prepare?: string[]; prepareWorld?: string[] } = {}) {
+function setup(opts: { retryMs?: number; speakTimeoutMs?: number; rescanTimeoutMs?: number; prepare?: string[]; prepareWorld?: string[] } = {}) {
   const sockets: FakeSocket[] = [];
   const client = new VoiceClient("ws://test", { ...opts, connect: () => { const s = new FakeSocket(); sockets.push(s); return s; } });
   client.start();
@@ -25,6 +25,50 @@ function setup(opts: { retryMs?: number; speakTimeoutMs?: number; prepare?: stri
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 describe("VoiceClient", () => {
+  it("rescans and resolves with the next fresh ready status", async () => {
+    const { client, sockets, ready } = setup();
+    ready();
+    const statuses: unknown[] = [];
+    client.onStatus((status) => statuses.push(status));
+    const result = client.rescan();
+    expect(sockets[0].sent).toEqual([{ type: "rescan" }]);
+    sockets[0].receive({ type: "pong" });
+    sockets[0].receive({ type: "ready", voicevox: false, rvc: true, listening: false });
+    expect(await result).toEqual({ connected: true, voicevox: false, rvc: true, listening: false });
+    expect(statuses).toEqual([client.status]);
+    client.stop();
+  });
+
+  it("rejects rescan when offline or when sending fails", async () => {
+    const { client, sockets, ready } = setup();
+    await expect(client.rescan()).rejects.toThrow(/offline/i);
+    ready();
+    sockets[0].send = () => { throw new Error("send failed"); };
+    await expect(client.rescan()).rejects.toThrow("send failed");
+    client.stop();
+  });
+
+  it("rejects timed out rescans and allows another rescan", async () => {
+    const { client, ready } = setup({ rescanTimeoutMs: 20 });
+    ready();
+    await expect(client.rescan()).rejects.toThrow(/timed out/i);
+    const next = client.rescan();
+    ready();
+    expect((await next).connected).toBe(true);
+    client.stop();
+  });
+
+  it.each(["disconnect", "stop"])("rejects all pending rescans on %s", async (action) => {
+    const { client, sockets, ready } = setup({ retryMs: 10_000 });
+    ready();
+    const first = expect(client.rescan()).rejects.toThrow(/closed/i);
+    const second = expect(client.rescan()).rejects.toThrow(/closed/i);
+    if (action === "stop") client.stop();
+    else sockets[0].close();
+    await Promise.all([first, second]);
+    client.stop();
+  });
+
   it("is offline until the service says ready", () => {
     const { client, ready } = setup();
     expect(client.online).toBe(false);

@@ -27,6 +27,7 @@ export interface VoiceClientOptions {
   connect?: (url: string) => SocketLike;
   retryMs?: number;
   speakTimeoutMs?: number;
+  rescanTimeoutMs?: number;
   /** Fixed phrases the service prepares in advance, so they are spoken at once. */
   prepare?: string[];
   /** Voix du Monde phrases, prepared with its own speaker (spec 4b §4.1). */
@@ -35,11 +36,12 @@ export interface VoiceClientOptions {
 
 const OFFLINE: VoiceStatus = { connected: false, voicevox: false, rvc: false, listening: false };
 
-/** Client of the local voice service (voice/README.md). Every failure resolves to null, never throws. */
+/** Client of the local voice service (voice/README.md). Speech failures resolve to null; rescans reject. */
 export class VoiceClient {
   status: VoiceStatus = { ...OFFLINE };
   private socket: SocketLike | null = null;
   private pending = new Map<string, (r: Spoken | null) => void>();
+  private rescans = new Set<(status: VoiceStatus | Error) => void>();
   private heardCbs: Array<(h: Heard) => void> = [];
   private statusCbs: Array<(s: VoiceStatus) => void> = [];
   private retry: ReturnType<typeof setTimeout> | undefined;
@@ -103,6 +105,26 @@ export class VoiceClient {
     if (this.online) this.send({ type: "listen", enabled: on });
   }
 
+  rescan(): Promise<VoiceStatus> {
+    if (!this.socket || !this.online) return Promise.reject(new Error("Voice service offline"));
+    const socket = this.socket;
+    return new Promise((resolve, reject) => {
+      const finish = (result: VoiceStatus | Error) => {
+        clearTimeout(timer);
+        this.rescans.delete(finish);
+        if (result instanceof Error) reject(result);
+        else resolve(result);
+      };
+      const timer = setTimeout(() => finish(new Error("Voice rescan timed out")), this.opts.rescanTimeoutMs ?? 30_000);
+      this.rescans.add(finish);
+      try {
+        socket.send(JSON.stringify({ type: "rescan" }));
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
   private send(message: object): void {
     try {
       this.socket?.send(JSON.stringify(message));
@@ -148,6 +170,7 @@ export class VoiceClient {
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") {
       this.setStatus({ connected: true, voicevox: m.voicevox === true, rvc: m.rvc === true, listening: m.listening === true });
+      for (const finish of [...this.rescans]) finish(this.status);
       const world = this.opts.prepareWorld ?? [];
       if (this.opts.prepare?.length || world.length) {
         this.send({ type: "prepare", texts: this.opts.prepare ?? [], ...(world.length ? { world } : {}) });
@@ -176,6 +199,7 @@ export class VoiceClient {
   }
 
   private flush(): void {
+    for (const finish of [...this.rescans]) finish(new Error("Voice connection closed"));
     const all = [...this.pending.values()];
     this.pending.clear();
     for (const resolve of all) resolve(null);

@@ -12,7 +12,8 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 | client → service | `{"type":"listen","enabled":true\|false}` — couper le micro pendant que le Sage parle |
 | client → service | `{"type":"prepare","texts":["<japonais>", …]}` — phrases fixes à préparer d'avance (une par une, sans bloquer les `speak`) |
 | client → service | `{"type":"ping"}` |
-| service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion |
+| client → service | `{"type":"rescan"}` — relire le dossier du modèle RVC et renvoyer l'état courant (rechargement paresseux à la prochaine synthèse) |
+| service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion et après `rescan` |
 | service → client | `{"type":"spoken","id","path","duration","voice","warnings":[...]}` |
 | service → client | `{"type":"heard","text","wake","command","stop","confirm"}` à chaque phrase entendue |
 | service → client | `{"type":"error","id":"<id ou null>","message":"<français>"}` |

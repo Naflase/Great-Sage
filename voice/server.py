@@ -155,6 +155,9 @@ class VoiceServer:
                         (self.listener.resume if msg.get("enabled") else self.listener.pause)()
                 elif kind == "ping":
                     await self._send(ws, {"type": "pong"})
+                elif kind == "rescan":
+                    # Status scans the model folder; RvcConverter reloads lazily on synthesis.
+                    await self._send(ws, {"type": "ready", **await asyncio.to_thread(self.status)})
                 else:
                     await self._send(ws, {"type": "error", "id": msg.get("id"), "message": f"type inconnu: {kind}"})
         except ConnectionClosed:

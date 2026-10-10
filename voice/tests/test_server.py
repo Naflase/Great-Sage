@@ -7,6 +7,7 @@ from websockets.asyncio.client import connect
 
 from voice.keywords import Heard
 from voice.server import VoiceServer
+from voice.rvc import RvcConverter
 from voice.speak import SpeakError, SpeakResult
 from voice.tests.conftest import make_wav
 
@@ -34,6 +35,55 @@ class FakeListener:
 
     def resume(self):
         self.paused = False
+
+
+class MessageSocket:
+    """Exercise the handler without opening a network socket."""
+    def __init__(self, messages):
+        self.messages = messages
+        self.sent = []
+
+    async def send(self, raw):
+        self.sent.append(json.loads(raw))
+
+    def __aiter__(self):
+        return self.messages()
+
+
+async def test_rescan_refreshes_ready_from_model_folder_without_socket(tmp_path):
+    model = tmp_path / "sage.pth"
+    rvc = RvcConverter(tmp_path)
+    state = {"voicevox": False, "listening": True}
+    server = VoiceServer(FakeSpeaker(), tmp_path,
+                         status=lambda: {**state, "rvc": rvc.available()})
+
+    async def messages():
+        model.write_bytes(b"fake model")
+        state.update(voicevox=True, listening=False)
+        yield '{"type":"rescan"}'
+        model.unlink()
+        yield '{"type":"rescan"}'
+
+    ws = MessageSocket(messages)
+    await server.handler(ws)
+    assert ws.sent == [
+        {"type": "ready", "voicevox": False, "rvc": False, "listening": True},
+        {"type": "ready", "voicevox": True, "rvc": True, "listening": False},
+        {"type": "ready", "voicevox": True, "rvc": False, "listening": False},
+    ]
+
+
+async def test_rescan_keeps_invalid_and_unknown_errors_without_socket(tmp_path):
+    async def messages():
+        yield 'invalid json'
+        yield '{"type":"unknown","id":"x"}'
+
+    ws = MessageSocket(messages)
+    await VoiceServer(FakeSpeaker(), tmp_path).handler(ws)
+    assert ws.sent[1:] == [
+        {"type": "error", "id": None, "message": "message JSON invalide"},
+        {"type": "error", "id": "x", "message": "type inconnu: unknown"},
+    ]
 
 
 async def started(tmp_path, speaker=None, listener=None):
