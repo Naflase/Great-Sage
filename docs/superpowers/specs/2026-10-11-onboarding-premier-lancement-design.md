@@ -15,7 +15,7 @@ Au premier lancement, l'utilisateur vit une courte cérémonie de création du G
 
 Réussite = l'utilisateur arrive sur le bureau avec un Sage configuré (voix connue, nom choisi, compétences affichées), sans avoir ouvert un fichier de réglages, et sans jamais être bloqué (tout est passable).
 
-Hors périmètre : traduction de l'interface (voir §9), effets de jeu des compétences de naissance (cosmétiques au départ, §5).
+Hors périmètre : traduction de l'interface (voir §9).
 
 ## 2. Parcours
 
@@ -77,7 +77,27 @@ Paramètres mesurés localement pendant le parcours (aucun n'est envoyé à Clau
 | Intro | passée | 性急 · Hâte | pressé d'agir |
 | | vue en entier | 観照 · Contemplation | a pris le temps de regarder |
 
-Règle de sélection (corrigée après simulation) : une compétence n'est remise **que si l'action a été faite**. Durée et moment donnent toujours une compétence chacun ; *Voix choisie*, *Nom reçu*, *Contemplation* et *Persévérance* exigent l'action correspondante ; **les valeurs « passées » ne donnent rien** (donc pas de *Voix brute*, *Sans nom* ni *Hâte* dans la version courante : ils restent au catalogue des idées). Résultat : de 2 à 6 compétences, ce qui rend les parcours réellement différents. Plafond d'affichage de **5**, par priorité : durée, moment, voix, nom, persévérance, intro. Au départ, ce sont des **titres** (cosmétiques) : aucun bonus de jeu.
+Règle de sélection (corrigée après simulation) : une compétence n'est remise **que si l'action a été faite**. Durée et moment donnent toujours une compétence chacun ; *Voix choisie*, *Nom reçu*, *Contemplation* et *Persévérance* exigent l'action correspondante ; **les valeurs « passées » ne donnent rien** (donc pas de *Voix brute*, *Sans nom* ni *Hâte* dans la version courante). Résultat : de 2 à 6 compétences. Plafond d'affichage de **5**, par priorité : durée, moment, voix, nom, persévérance, intro.
+
+### Effets réels (décision : chaque compétence de naissance fait quelque chose)
+
+Chaque compétence débloque un effet **expliqué et illustré** par une mini-animation pendant la remise (« EFFET DÉBLOQUÉ », titre, description, démonstration animée). Là où c'est possible, l'effet réutilise un bonus qui existe déjà (`continuer`, `tentatives`).
+
+| Compétence | Effet | Mise en œuvre |
+|---|---|---|
+| 電光覚醒 Éveil éclair | Animations vives : les annonces de fin de tâche se jouent 25 % plus vite | nouveau bonus `annonce` (facteur de durée du héraut) |
+| 平静覚醒 Éveil mesuré | Rythme posé : délai avant « continuer ? » +25 % | bonus existant `continuer: 1.25` |
+| 忍耐覚醒 Éveil patient | Longue patience : délai +50 % et attente d'écoute un peu plus longue | bonus existant `continuer: 1.5` |
+| 暁生 Né de l'aube | **Thème Aube** (rose et or) ; salutation au premier réveil du jour | nouvel effet `thème` |
+| 昼生 Né du plein jour | **Thème Plein jour** : contraste plus fort, turquoise vif | nouvel effet `thème` |
+| 夕生 Né du crépuscule | **Thème Crépuscule** : violets et orangés, lueurs adoucies | nouvel effet `thème` |
+| 夜生 Né de la nuit | **Thème Nuit (noir)** : fond noir profond, lueurs réduites, activé tout seul après 21 h | nouvel effet `thème` |
+| 選声 Voix choisie | Réglages de voix : vitesse et intonation depuis le menu | activation d'une entrée de menu |
+| 命名 Nom reçu | Le Sage t'appelle par ton nom aux annonces importantes (désactivable) | usage du nom par la persona |
+| 不屈 Persévérance | Une tentative de plus : 4 essais au lieu de 3 après un échec | bonus existant `tentatives: 4` |
+| 観照 Contemplation | Sous-titres posés : +30 % de durée d'affichage | nouveau bonus `sousTitres` |
+
+Les thèmes sont **cosmétiques et sans danger** ; ils se choisissent dans le menu une fois débloqués, la Nuit pouvant s'activer automatiquement. Les paramètres et les effets restent locaux.
 
 Nommage : « origine » est un rang réservé de l'après-Raphael (`起源`) ; on dit donc « compétences **acquises** » (獲得) pour ces compétences de naissance, et « **intrinsèques** » (固有) reste le rang des cinq compétences de départ.
 
@@ -120,4 +140,4 @@ L'interface et les phrases du Sage sont en français (voix japonaise). Les chaî
 1. Noms et kanji des compétences acquises : proposés au §5, à valider.
 2. Détection automatique du dossier de modèle (surveillance de fichiers) en plus du bouton Rafraîchir.
 3. Emplacement du dossier de voix dans une application empaquetée (aujourd'hui `voices/rvc/` à la racine du projet, comme `data/`).
-4. Si les compétences de naissance doivent un jour avoir un effet de jeu.
+4. Valeurs exactes des bonus (+25 %, +30 %) et horaire d'activation automatique du thème Nuit : à ajuster à l'usage.

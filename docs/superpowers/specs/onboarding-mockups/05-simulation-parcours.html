@@ -1,4 +1,4 @@
-<h2>Simulation du parcours (v3) : schémas centrés, mouvement propre à chaque compétence</h2>
+<h2>Simulation du parcours (v4) : Réussite encadrée, effets expliqués et animés</h2>
 <p class="subtitle">Règle les paramètres de l'utilisateur, puis « Lancer la simulation » : le simulateur calcule les compétences de naissance avec les règles de la spécification, puis joue la séquence complète (Réussite, chaque compétence avec son animation d'introduction, révélation du Grand Sage, initialisation). « Au hasard » tire un parcours.</p>
 <style>
   .sim { font-family: -apple-system, Helvetica, Arial, sans-serif; }
@@ -100,6 +100,72 @@
   .sim .init .bar i { position: absolute; left: 0; top: 0; height: 100%; width: 0; background: #7ff0e4; box-shadow: 0 0 10px #7ff0e4; animation: bar 3.4s ease-in-out both; }
   @keyframes bar { to { width: 100%; } }
   .sim .done { color: #cfe3f2; }
+
+  /* Réussite / Terminé : cadre qui se trace, balayage, frange prismatique */
+  .sim .rs { position: relative; width: 100%; max-width: 1000px; margin: 0 auto; }
+  .sim .rs svg { width: 100%; display: block; }
+  .sim .rs .fr { fill: none; stroke: #7ff0e4; stroke-width: 2.5; stroke-dasharray: 1; stroke-dashoffset: 1; stroke-linecap: butt; opacity: 0; animation: rsDraw 3.4s cubic-bezier(.4,.1,.2,1) both; }
+  .sim .rs .fr2 { stroke-width: 1.2; stroke-opacity: .6; animation-delay: .18s; }
+  .sim .rs .tk { stroke: #7ff0e4; stroke-width: 2; opacity: 0; animation: rsTk 3.4s ease-out both; }
+  .sim .rs .scan { fill: url(#rsG); opacity: 0; animation: rsScan 3.4s ease-in-out both; }
+  .sim .rs .glow { fill: none; stroke: #7ff0e4; stroke-width: 6; opacity: 0; filter: blur(5px); animation: rsGlow 3.4s ease-out both; }
+  .sim .rs .kj { font: 900 74px "Hiragino Mincho ProN", serif; text-anchor: middle; opacity: 0; }
+  .sim .rs .k0 { fill: #f4f4f2; animation: rsK 3.4s steps(1) both; }
+  .sim .rs .k1 { fill: #ff5a78; animation: rsKr 3.4s steps(1) both; }
+  .sim .rs .k2 { fill: #4dd8ff; animation: rsKc 3.4s steps(1) both; }
+  .sim .rs .sub { font: 700 17px -apple-system, Helvetica, sans-serif; text-anchor: middle; fill: #dffcf8; opacity: 0; animation: rsSub 3.4s ease-out both; }
+  .sim .rs .micro { font: 9px Menlo, monospace; text-anchor: middle; fill: #7ff0e4; opacity: 0; letter-spacing: 3px; animation: rsMicro 3.4s ease-out both; }
+  .sim .rs .out { animation: rsOut 3.4s ease-in-out both; }
+  @keyframes rsDraw { 0%,4% { stroke-dashoffset: 1; opacity: 0 } 5% { opacity: 1 } 38%,100% { stroke-dashoffset: 0; opacity: 1 } }
+  @keyframes rsTk { 0%,36% { opacity: 0 } 44%,100% { opacity: .9 } }
+  @keyframes rsScan { 0%,30% { opacity: 0; transform: translateX(-60px) } 34% { opacity: .9 } 62% { opacity: .9; transform: translateX(520px) } 66%,100% { opacity: 0; transform: translateX(520px) } }
+  @keyframes rsGlow { 0%,36% { opacity: 0 } 44% { opacity: .9 } 70%,100% { opacity: 0 } }
+  @keyframes rsK { 0%,30% { opacity: 0 } 31% { opacity: 1; transform: translate(0,0) } 35% { transform: translate(-6px,2px) } 38% { transform: translate(5px,-1px) } 42%,100% { opacity: 1; transform: translate(0,0) } }
+  @keyframes rsKr { 0%,30% { opacity: 0 } 31% { opacity: .85; transform: translate(-10px,0) } 38% { transform: translate(-12px,-2px) } 46%,100% { opacity: .75; transform: translate(-3px,0) } }
+  @keyframes rsKc { 0%,30% { opacity: 0 } 31% { opacity: .85; transform: translate(10px,0) } 38% { transform: translate(12px,2px) } 46%,100% { opacity: .75; transform: translate(3px,0) } }
+  @keyframes rsSub { 0%,44% { opacity: 0; letter-spacing: 16px } 60%,100% { opacity: 1; letter-spacing: 6px } }
+  @keyframes rsMicro { 0%,52% { opacity: 0 } 66%,100% { opacity: .8 } }
+  @keyframes rsOut { 0%,86% { opacity: 1 } 100% { opacity: 0 } }
+  /* bloc « effet débloqué » */
+  .sim .eff { display: flex; align-items: stretch; gap: 26px; width: 100%; max-width: 900px; margin: 0 auto; padding: 0 20px; color: #fff; font-family: "Hiragino Mincho ProN", Georgia, serif; animation: effIn 3.8s ease-in-out both; }
+  @keyframes effIn { 0% { opacity: 0; transform: translateY(14px) } 10%,86% { opacity: 1; transform: translateY(0) } 100% { opacity: 0 } }
+  .sim .eff .demo { position: relative; width: 250px; height: 170px; flex: none; border: 1px solid rgba(127,240,228,.55); background: #04101c; overflow: hidden; box-shadow: 0 0 22px rgba(127,240,228,.18); }
+  .sim .eff .demo::before, .sim .eff .demo::after { content: ""; position: absolute; width: 14px; height: 14px; border: 2px solid #7ff0e4; }
+  .sim .eff .demo::before { left: -1px; top: -1px; border-right: 0; border-bottom: 0; } .sim .eff .demo::after { right: -1px; bottom: -1px; border-left: 0; border-top: 0; }
+  .sim .eff .txt { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .sim .eff .tag { font: 600 10px Menlo, monospace; letter-spacing: 4px; color: #7ff0e4; }
+  .sim .eff h3 { margin: 6px 0 4px; font: 800 34px Georgia, serif; color: #fff; text-shadow: 0 0 14px rgba(127,240,228,.6); }
+  .sim .eff p { margin: 0; font: 15px/1.5 -apple-system, Helvetica, sans-serif; color: #d6e6f1; max-width: 460px; }
+  .sim .eff .src { margin-top: 10px; font: 11px Menlo, monospace; letter-spacing: 2px; color: #8fb7b2; }
+  /* mini démonstrations */
+  .sim .dm { position: absolute; inset: 0; }
+  .sim .dm .win { position: absolute; left: 22px; right: 22px; top: 20px; bottom: 20px; border-radius: 6px; animation: dmTheme 3.4s ease-in-out infinite; }
+  .sim .dm .win i { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 2px solid var(--ac); box-shadow: 0 0 16px var(--ac); animation: dmOrb 3.4s ease-in-out infinite; }
+  .sim .dm .win b { position: absolute; left: 10px; top: 8px; width: 60px; height: 5px; border-radius: 3px; background: var(--ac); opacity: .7; }
+  .sim .dm .lab2 { position: absolute; left: 10px; bottom: 6px; font: 600 9px Menlo, monospace; letter-spacing: 2px; color: #9fb4bf; }
+  @keyframes dmTheme { 0%,30% { background: #0a1730; } 55%,100% { background: var(--bg); } }
+  @keyframes dmOrb { 0%,30% { border-color: #7ff0e4; box-shadow: 0 0 16px #7ff0e4 } 55%,100% { border-color: var(--ac); box-shadow: 0 0 var(--gl) var(--ac) } }
+  .sim .dm .tm { position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; margin: -46px 0 0 -46px; }
+  .sim .dm .tm circle { fill: none; stroke-width: 6; stroke-linecap: round; }
+  .sim .dm .tm .bg { stroke: rgba(127,240,228,.18); } .sim .dm .tm .a { stroke: #7ff0e4; stroke-dasharray: 1; stroke-dashoffset: 1; animation: dmTm var(--t1) linear infinite; }
+  .sim .dm .tm .b { stroke: #ffd36b; stroke-dasharray: 1; stroke-dashoffset: 1; animation: dmTm var(--t2) linear infinite; opacity: .95; }
+  @keyframes dmTm { to { stroke-dashoffset: 0 } }
+  .sim .dm .bar { position: absolute; left: 22px; right: 22px; height: 12px; background: rgba(127,240,228,.15); border-radius: 6px; overflow: hidden; }
+  .sim .dm .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #7ff0e4; animation: dmBar var(--t) ease-in-out infinite; }
+  @keyframes dmBar { 0% { width: 0 } 80%,100% { width: 100% } }
+  .sim .dm .sl { position: absolute; left: 24px; right: 24px; height: 4px; background: rgba(127,240,228,.25); border-radius: 2px; }
+  .sim .dm .sl i { position: absolute; top: -6px; width: 16px; height: 16px; border-radius: 50%; background: #7ff0e4; box-shadow: 0 0 10px #7ff0e4; animation: dmSl var(--t) ease-in-out infinite alternate; }
+  @keyframes dmSl { 0% { left: 6% } 100% { left: 78% } }
+  .sim .dm .sb { position: absolute; left: 18px; right: 18px; bottom: 26px; background: rgba(0,0,0,.7); border: 1px solid rgba(127,240,228,.4); padding: 8px 10px; font: 700 13px Georgia, serif; color: #fff; white-space: nowrap; overflow: hidden; }
+  .sim .dm .sb span { display: inline-block; overflow: hidden; vertical-align: bottom; width: 0; animation: dmType 3.4s steps(18) infinite; }
+  @keyframes dmType { 0%,8% { width: 0 } 50%,92% { width: 17ch } 100% { width: 17ch } }
+  .sim .dm .ret { position: absolute; left: 22px; right: 22px; top: 62px; display: flex; justify-content: space-between; }
+  .sim .dm .ret i { width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgba(127,240,228,.3); position: relative; animation: dmRet 3.4s ease-out infinite; }
+  .sim .dm .ret i:nth-child(1) { animation-delay: .1s } .sim .dm .ret i:nth-child(2) { animation-delay: .5s } .sim .dm .ret i:nth-child(3) { animation-delay: .9s } .sim .dm .ret i:nth-child(4) { animation-delay: 1.3s; }
+  @keyframes dmRet { 0%,6% { border-color: rgba(127,240,228,.3); background: transparent } 14%,100% { border-color: #7ff0e4; background: rgba(127,240,228,.3) } }
+  .sim .fin { color: #fff; text-align: center; font-family: "Hiragino Mincho ProN", Georgia, serif; }
+  .sim .fin .chips2 { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 8px; padding: 0 30px; }
+  .sim .fin .chips2 span { border: 1px solid #1f7f78; background: #0c1830; border-radius: 99px; padding: 4px 10px; font: 600 12px Georgia, serif; animation: effIn 4.6s ease-out both; }
 </style>
 <div class="sim">
   <div class="ctl">
@@ -118,7 +184,7 @@
   </div>
   <div class="chips" id="chips"></div>
   <div class="stage" id="stage"><div class="ph done"><b>Prêt</b><small>CHOISIS DES PARAMÈTRES PUIS LANCE LA SIMULATION</small></div></div>
-  <p class="note">Les 5 compétences intrinsèques (Pensée accélérée, Analyse et expertise, Parole, Transmission, Perception) sont possédées dès le départ et ne sont pas mises en scène. Règle d'attribution : durée, moment, voix, nom, persévérance (si 2 rafraîchissements ou plus), puis intro ; plafond de 5.</p>
+  <p class="note">Les 5 compétences intrinsèques (Pensée accélérée, Analyse et expertise, Parole, Transmission, Perception) sont possédées dès le départ et ne sont pas mises en scène. Règle d'attribution : une compétence n'est remise que si l'action est faite (voix posée, nom donné, intro vue en entier, 2 rafraîchissements ou plus) ; durée et moment donnent toujours une compétence ; plafond de 5.</p>
 </div>
 <script>
 (function () {
@@ -182,24 +248,80 @@
     '<text class="mono micro" x="464" y="292" font-size="8" fill="var(--acc)" letter-spacing="1.2"><tspan x="464" dy="0">PARAMÈTRE · ' + s[2] + '</tspan><tspan x="464" dy="14">' + hexOf(id) + ' · 解析完了</tspan></text>' +
     '<g clip-path="url(#clipBand)"><rect class="sweep" x="-80" y="40" width="160" height="280" fill="url(#sweepG)" transform="skewX(-20)"/></g></g></svg>';
   }
+
+  var EFF = {
+    "eveil-eclair": ["Animations vives", "Les annonces de fin de tâche se jouent 25 % plus vite : moins d'attente entre deux demandes.", "speed"],
+    "eveil-mesure": ["Rythme posé", "Le délai avant « continuer ? » est allongé de 25 % : tu as le temps de relire avant de répondre.", "timer25"],
+    "eveil-patient": ["Longue patience", "Le délai avant « continuer ? » est allongé de 50 % et le Sage attend un peu plus avant de te couper la parole.", "timer50"],
+    "aube": ["Thème Aube débloqué", "Une palette douce, rose et or, pour les premières heures. Le Sage te salue au premier réveil du jour.", "theme-aube"],
+    "plein-jour": ["Thème Plein jour débloqué", "Un contraste plus fort et un turquoise vif, lisibles en pleine lumière.", "theme-jour"],
+    "crepuscule": ["Thème Crépuscule débloqué", "Des violets et des orangés chauds pour la fin de journée, avec des lueurs adoucies.", "theme-crepuscule"],
+    "nuit": ["Thème Nuit débloqué", "Un fond noir profond, des lueurs réduites qui reposent les yeux. Il s'active tout seul après 21 h.", "theme-nuit"],
+    "voix-choisie": ["Réglages de voix", "La vitesse et l'intonation de la voix se règlent depuis le menu, pour que le Sage parle comme tu veux.", "sliders"],
+    "nom-recu": ["Il te nomme", "Le Sage t'appelle par ton nom aux annonces importantes (tu peux le désactiver dans le menu).", "name"],
+    "perseverance": ["Une tentative de plus", "Après un échec, le Sage essaie une quatrième fois au lieu de trois avant d'abandonner.", "retry"],
+    "contemplation": ["Sous-titres posés", "Les sous-titres restent 30 % plus longtemps à l'écran, pour mieux les lire.", "caption"]
+  };
+  var THEMES = { "theme-aube": ["#2b1b2a", "#ffb59a", "10px", "AUBE"], "theme-jour": ["#0c3a5e", "#8ff6ff", "26px", "PLEIN JOUR"], "theme-crepuscule": ["#1c1038", "#ff9a5a", "14px", "CRÉPUSCULE"], "theme-nuit": ["#010203", "#6f7c8a", "3px", "NUIT"] };
+  function demo(type) {
+    if (THEMES[type]) { var t = THEMES[type]; return '<div class="dm"><div class="win" style="--bg:' + t[0] + ';--ac:' + t[1] + ';--gl:' + t[2] + '"><b></b><i></i></div><span class="lab2">THÈME · ' + t[3] + '</span></div>'; }
+    if (type === "timer25" || type === "timer50") { var f = type === "timer25" ? 1.25 : 1.5; return '<div class="dm"><svg class="tm" viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="b" pathLength="1" cx="50" cy="50" r="40" style="--t2:' + (3 * f) + 's;transform:rotate(-90deg);transform-origin:50% 50%"/><circle class="a" pathLength="1" cx="50" cy="50" r="30" style="--t1:3s;transform:rotate(-90deg);transform-origin:50% 50%"/></svg><span class="lab2">« CONTINUER ? » · +' + (type === "timer25" ? 25 : 50) + ' %</span></div>'; }
+    if (type === "speed") return '<div class="dm"><div class="bar" style="top:46px;--t:3s"><i></i></div><div class="bar" style="top:92px;--t:2.25s"><i style="background:#ffd36b"></i></div><span class="lab2">ANNONCE · −25 %</span></div>';
+    if (type === "sliders") return '<div class="dm"><div class="sl" style="top:56px;--t:2.4s"><i></i></div><div class="sl" style="top:104px;--t:3.1s"><i></i></div><span class="lab2">VITESSE · INTONATION</span></div>';
+    if (type === "name") return '<div class="dm"><div class="sb"><span>Bonjour, Naflase.</span></div><span class="lab2">SOUS-TITRE</span></div>';
+    if (type === "retry") return '<div class="dm"><div class="ret"><i></i><i></i><i></i><i></i></div><span class="lab2">TENTATIVES · 3 → 4</span></div>';
+    if (type === "caption") return '<div class="dm"><div class="bar" style="top:46px;--t:2s"><i></i></div><div class="bar" style="top:92px;--t:2.6s"><i style="background:#ffd36b"></i></div><span class="lab2">SOUS-TITRE · +30 %</span></div>';
+    return '<div class="dm"></div>';
+  }
+  function effect(id) {
+    var e = EFF[id], sk = SK[id];
+    return '<div class="eff"><div class="demo">' + demo(e[2]) + '</div><div class="txt"><div class="tag">EFFET DÉBLOQUÉ</div><h3>' + e[0] + '</h3><p>' + e[1] + '</p><div class="src">' + sk[0] + ' · ' + sk[1].toUpperCase() + '</div></div></div>';
+  }
+  function frameCard(kanji, sub, micro, w) {
+    var x0 = 480 - w / 2, x1 = 480 + w / 2, y0 = 98, y1 = 262;
+    var rect = 'M' + x0 + ' ' + y0 + ' H' + x1 + ' V' + y1 + ' H' + x0 + ' Z';
+    var inset = 'M' + (x0 + 10) + ' ' + (y0 + 10) + ' H' + (x1 - 10) + ' V' + (y1 - 10) + ' H' + (x0 + 10) + ' Z';
+    var ticks = '';
+    for (var i = 1; i < 12; i++) { var tx = x0 + (w / 12) * i; ticks += 'M' + tx + ' ' + (y0 - 8) + ' v8 M' + tx + ' ' + (y1 + 8) + ' v-8 '; }
+    return '<div class="rs"><svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="rsG" x1="0" x2="1"><stop offset="0" stop-color="#7ff0e4" stop-opacity="0"/><stop offset=".5" stop-color="#e1fffa" stop-opacity=".9"/><stop offset="1" stop-color="#7ff0e4" stop-opacity="0"/></linearGradient><clipPath id="rsClip"><rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="164"/></clipPath></defs>' +
+      '<g class="out"><rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="164" fill="rgba(2,8,16,.82)"/>' +
+      '<path class="glow" d="' + rect + '"/><path class="fr" pathLength="1" d="' + rect + '"/><path class="fr fr2" pathLength="1" d="' + inset + '"/>' +
+      '<path class="tk" d="' + ticks + '"/>' +
+      '<g clip-path="url(#rsClip)"><rect class="scan" x="' + x0 + '" y="' + y0 + '" width="70" height="164"/></g>' +
+      '<text class="kj k1" x="480" y="200">' + kanji + '</text><text class="kj k2" x="480" y="200">' + kanji + '</text><text class="kj k0" x="480" y="200">' + kanji + '</text>' +
+      '<text class="sub" x="480" y="234">' + sub + '</text><text class="micro" x="480" y="252">' + micro + '</text></g></svg></div>';
+  }
   var skip = null, running = 0;
   function speed() { return parseFloat($("p-speed").value); }
   function wait(ms) { return new Promise(function (res) { var t = setTimeout(res, ms * speed()); skip = function () { clearTimeout(t); res(); }; }); }
-  function chips(list) { $("chips").innerHTML = list.map(function (id, i) { return '<span class="chip">' + SK[id][0] + ' · ' + SK[id][1] + '<small>' + SK[id][2].toLowerCase() + '</small></span>'; }).join("") + '<span class="chip" style="border-color:#b98cff">大賢者 · Grand Sage<small>compétence unique</small></span>'; }
+  function chips(list) { $("chips").innerHTML = list.map(function (id) { return '<span class="chip">' + SK[id][0] + ' · ' + SK[id][1] + '<small>' + SK[id][2].toLowerCase() + '</small></span>'; }).join("") + '<span class="chip" style="border-color:#b98cff">大賢者 · Grand Sage<small>compétence unique</small></span>'; }
+  function award2(p) {
+    var l = [];
+    l.push({ vite: "eveil-eclair", moyen: "eveil-mesure", long: "eveil-patient" }[p.duree]);
+    l.push({ matin: "aube", apresmidi: "plein-jour", soir: "crepuscule", nuit: "nuit" }[p.moment]);
+    if (p.voix === "posee") l.push("voix-choisie");
+    if (p.nom === "donne") l.push("nom-recu");
+    if (p.refresh === "2") l.push("perseverance");
+    if (p.intro === "vue") l.push("contemplation");
+    return l.slice(0, 5);
+  }
   async function run() {
-    var token = ++running, p = readP(), list = award(p), st = $("stage");
+    var token = ++running, p = readP(), list = award2(p), st = $("stage");
     chips(list);
-    st.innerHTML = '<div class="ph ok"><b>成功しました</b><small>RÉUSSITE</small></div>';
-    await wait(2300); if (token !== running) return;
+    st.innerHTML = frameCard("成功しました", "R É U S S I T E", "CONFIGURATION TERMINÉE", 560);
+    await wait(3600); if (token !== running) return;
     for (var i = 0; i < list.length; i++) {
       st.innerHTML = card(list[i], i);
       await wait(5700); if (token !== running) return;
+      st.innerHTML = effect(list[i]);
+      await wait(3900); if (token !== running) return;
     }
     st.innerHTML = '<div class="gs"><div class="neb"></div><div class="rays"></div><div class="plate"><svg viewBox="0 0 400 400"><g class="stroke" fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".85">' + SCHEMAS["grand-sage"] + '</g></svg></div><div class="kj">大賢者</div><div class="fr">Grand Sage</div><div class="flash"></div></div>';
     await wait(6700); if (token !== running) return;
     st.innerHTML = '<div class="ph init"><b>大賢者 初期化中</b><small>INITIALISATION DU GRAND SAGE</small><div class="bar"><i></i></div></div>';
     await wait(3600); if (token !== running) return;
-    st.innerHTML = '<div class="ph done"><b>了</b><small>TERMINÉ · ' + (list.length + 1) + ' COMPÉTENCES OBTENUES</small></div>';
+    st.innerHTML = '<div class="fin">' + frameCard("了", "T E R M I N É", (list.length + 1) + " COMPÉTENCES · " + list.length + " EFFETS DÉBLOQUÉS", 560) + '</div>';
+    await wait(4200);
   }
   function rand(a) { return a[Math.floor(Math.random() * a.length)]; }
   $("b-go").onclick = run;
@@ -210,8 +332,7 @@
     $("p-refresh").value = rand(["0", "2"]); $("p-intro").value = rand(["vue", "passee"]);
     run();
   };
-  var rd = ["p-duree", "p-moment", "p-voix", "p-nom", "p-refresh", "p-intro"];
-  rd.forEach(function (id) { $(id).onchange = function () { chips(award(readP())); }; });
-  chips(award(readP()));
+  ["p-duree", "p-moment", "p-voix", "p-nom", "p-refresh", "p-intro"].forEach(function (id) { $(id).onchange = function () { chips(award2(readP())); }; });
+  chips(award2(readP()));
 })();
 </script>

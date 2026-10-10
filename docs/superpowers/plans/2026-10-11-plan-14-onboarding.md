@@ -35,9 +35,11 @@ Statut : proposé, en attente de validation par l'utilisateur.
 - Règle : durée (3 paliers 90 s / 4 min) et moment donnent toujours une compétence ; *Voix choisie* si voix posée, *Nom reçu* si nom donné, *Persévérance* si 2 rafraîchissements ou plus, *Contemplation* si intro vue en entier ; **rien** pour les valeurs « passées ». Priorité d'affichage et plafond de 5 : durée, moment, voix, nom, persévérance, intro. Déterministe.
 - Tests : tableau de cas (au moins 12) dont minimum 2, maximum 5, déterminisme, ordre. `cleanName(raw)` : chaîne seulement, rognée, 40 caractères, contrôles C0/C1 et bidi retirés, vide refusé.
 
-### T2 : catalogue et remise · [Arch] · opus high (touche la progression)
-- Ajouter à `SkillDef` le type d'obtention `{ type: "naissance" }` (jamais atteint par un compteur) et les 14 entrées (kanji, nom, rang `intrinseque`, effet `titre`).
+### T2 : catalogue, effets et remise · [Arch] · opus high (touche la progression et les réglages)
+- Ajouter à `SkillDef` le type d'obtention `{ type: "naissance" }` (jamais atteint par un compteur) et les 11 entrées (kanji, nom, rang `intrinseque`) avec leur **effet réel** : bonus existants `continuer` et `tentatives`, nouveaux bonus `annonce` et `sousTitres`, nouvel effet `thème` (quatre thèmes : Aube, Plein jour, Crépuscule, Nuit) et activation « réglages de voix », usage du nom par la persona (voir le tableau du §5 de la spécification).
+- Les thèmes sont des jeux de variables CSS (`data-theme`) ; la fenêtre du Sage et celle d'onboarding les appliquent ; le menu permet de choisir un thème débloqué.
 - API `grantBirthSkills(ids, now)` côté croissance : **idempotente**, enregistre la date, n'écrase rien, compatible avec les fichiers existants.
+- Tests des effets : chaque bonus modifie bien la valeur lue par l'orchestrateur ; un thème non débloqué est refusé.
 - Mettre à jour les tests qui supposent exactement 100 compétences et la fenêtre Croissance (rang « Intrinsèques »).
 - Revue : rétrocompatibilité d'un `croissance.json` d'avant, aucun doublon.
 
@@ -55,7 +57,7 @@ Statut : proposé, en attente de validation par l'utilisateur.
 
 ### T6 : fenêtre d'onboarding (UI) · [Feature] · sonnet medium, puis revue opus
 - Fenêtre dédiée (comme Mémoire) : étapes `intro`, `voix`, `nom`, `fin` ; état piloté par un réducteur pur (testable) ; navigation clavier, Échap pour passer, libellés accessibles.
-- Intro : reprendre `01-intro-naissance.html`, orbe via `miniMarkup("sage")`. Voix : trois temps de `02-verification-voix.html`, Rafraîchir appelle `rescan` ; « Continuer » quand le modèle est trouvé. Nom : `03-nom.html` (police à chasse fixe, départ fixe). Fin : `04-fin-parcours.html` avec les cartes T5, la révélation du Grand Sage et l'initialisation.
+- Intro : reprendre `01-intro-naissance.html`, orbe via `miniMarkup("sage")`. Voix : trois temps de `02-verification-voix.html`, Rafraîchir appelle `rescan` ; « Continuer » quand le modèle est trouvé. Nom : `03-nom.html` (police à chasse fixe, départ fixe). Fin : `05-simulation-parcours.html` (Réussite encadrée, carte puis **bloc « effet débloqué »** avec démonstration animée, révélation du Grand Sage, initialisation, carte « Terminé » encadrée de la même façon).
 - Mode « Réduire les animations » : état final fixe avec les mêmes textes.
 - Tests : réducteur, rendu de chaque étape, Échap, mode réduit.
 
