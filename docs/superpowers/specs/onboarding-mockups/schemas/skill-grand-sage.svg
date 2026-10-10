@@ -1,0 +1,35 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Grand Sage</title>
+<desc>Schéma technique : octaèdre allongé en fil de fer qui pivote sur son axe vertical, deux orbites inclinées en contre-rotation et cercle de mesure.</desc>
+<style>
+[class*=m-grand-sage-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out;transform-box:view-box;transform-origin:200px 200px}
+.m-grand-sage-fig{animation-name:grand-sage-spin;animation-direction:alternate}
+.m-grand-sage-o1{animation-name:grand-sage-cw;animation-duration:calc(var(--d,6s)*2);animation-timing-function:linear}
+.m-grand-sage-o2{animation-name:grand-sage-ccw;animation-duration:calc(var(--d,6s)*2.6);animation-timing-function:linear}
+@keyframes grand-sage-spin{0%{transform:scaleX(1)}100%{transform:scaleX(.72)}}
+@keyframes grand-sage-cw{to{transform:rotate(360deg)}}
+@keyframes grand-sage-ccw{to{transform:rotate(-360deg)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke-width="1.25" stroke-opacity=".55">
+<circle class="ln ann" pathLength="1" cx="200" cy="200" r="148"/>
+</g>
+<g stroke-opacity=".55">
+<g transform="rotate(-22 200 200)"><g class="m m-grand-sage-o1"><ellipse class="ln" pathLength="1" cx="200" cy="200" rx="140" ry="34"/></g></g>
+<g transform="rotate(22 200 200)"><g class="m m-grand-sage-o2"><ellipse class="ln" pathLength="1" cx="200" cy="200" rx="140" ry="34"/></g></g>
+</g>
+<g class="m m-grand-sage-fig">
+<path class="ln" pathLength="1" d="M200 60 L140 200 L200 340 L260 200 Z"/>
+<g stroke="#ffffff">
+<path class="ln" pathLength="1" d="M140 200 L212 228 L260 200"/>
+<path class="ln" pathLength="1" d="M200 60 L212 228 L200 340"/>
+</g>
+<g stroke-opacity=".55">
+<path class="ln" pathLength="1" d="M200 60 L188 172 L200 340"/>
+<path class="ln" pathLength="1" d="M140 200 L188 172 L260 200"/>
+</g>
+</g>
+<circle class="ln" pathLength="1" cx="200" cy="200" r="5" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</svg>

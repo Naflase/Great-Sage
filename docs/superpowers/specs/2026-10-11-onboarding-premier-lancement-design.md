@@ -34,7 +34,7 @@ La **Voix du Monde est du texte seul** (décision utilisateur). Aucune voix n'es
 - **L'orbe est celui du bureau** : on réutilise `miniMarkup("sage")` (`app/ui/mini.ts`), jamais un redessin. Le disque sombre verdâtre derrière l'orbe a été retiré (commit `fix(ui): remove the dark disc behind the Sage orb`).
 - Les polices et les lueurs de l'écran « Notice » de l'évolution sont reprises (Georgia pour les titres, Menlo pour les étiquettes espacées, lueur bleue `rgba(120,180,255,.8)`).
 - Les cartes de compétences suivent la grammaire de la vidéo de référence « Every Great Sage Game Menu » : bande noire aux bords incurvés, texte en gros caractères lourds avec petite traduction dessous, cadre à repères d'angle, étiquettes verticales, micro-texte de scan, rayons et losange blanc pour la compétence unique.
-- **Aucune peinture lumineuse générée** : la figure centrale de chaque compétence est un **schéma** (traits fins ice-white et cyan sur noir, un seul aplat turquoise, aucune ombre ni particule). Les cadres, repères, graduations et textes sont du code.
+- **Aucune image générée** : la figure centrale de chaque compétence est un **schéma SVG écrit à la main** (traits fins ice-white et cyan sur noir, un seul aplat turquoise, aucune ombre ni particule), centré dans son anneau et doté d'une animation propre. Les cadres, repères, graduations et textes sont aussi du code.
 - Rayons du tunnel : un disque plus grand que l'écran (180 % de sa plus grande dimension), jamais un rectangle qui tourne.
 
 ## 4. Séquence de fin (chronologie de la maquette, 26 s)
@@ -47,6 +47,8 @@ La **Voix du Monde est du texte seul** (décision utilisateur). Aucune voix n'es
 | 13–15 s | flash blanc |
 | 14–20 s | nébuleuse, rayons blancs, panneaux flottants, losange noir avec schéma du Grand Sage et 大賢者 / Grand Sage |
 | 20–24 s | « 大賢者 初期化中 / INITIALISATION DU GRAND SAGE », barre qui se remplit, puis l'orbe du bureau reprend |
+
+**Carte de compétence animée (SVG autonome, 8 s dans la maquette ; 5,6 s dans la séquence)** : la bande s'ouvre depuis le centre, repères d'angle et étiquettes verticales, libellé « COMPÉTENCE ACQUISE · 獲得 », anneau puis schéma qui se trace et son mouvement propre, nom par balayage avec frange prismatique, code et micro-texte, balayage de lumière. Règles : tout élément est invisible avant son tour (opacité 0, bouts droits sur les traits tracés), aucun délai d'animation (les instants sont des pourcentages de la boucle), et un test échantillonne l'image à t = 0, 0,3, 0,6 et 1 s pour vérifier qu'aucun pixel d'accent n'apparaît avant l'ouverture de la bande. Modèle : `onboarding-mockups/skill-intro-horloge.svg` ; simulateur : `onboarding-mockups/05-simulation-parcours.html`.
 
 Retirés à la demande de l'utilisateur : l'analyse des cinq intrinsèques une à une, la mention « Compétence unique », « Peut évoluer », le cadre « Compris ». Les cinq compétences intrinsèques restent possédées dès le départ (catalogue `DEPART`) ; elles ne sont simplement plus mises en scène.
 
@@ -75,7 +77,7 @@ Paramètres mesurés localement pendant le parcours (aucun n'est envoyé à Clau
 | Intro | passée | 性急 · Hâte | pressé d'agir |
 | | vue en entier | 観照 · Contemplation | a pris le temps de regarder |
 
-Règle de sélection : durée et moment donnent toujours deux compétences ; on ajoute voix, nom, rafraîchissements, intro dans cet ordre jusqu'à avoir au moins **trois** (maximum cinq). Au départ, ce sont des **titres** (effet cosmétique) : aucun bonus de jeu, pour ne pas déséquilibrer le catalogue de 100 compétences.
+Règle de sélection (corrigée après simulation) : une compétence n'est remise **que si l'action a été faite**. Durée et moment donnent toujours une compétence chacun ; *Voix choisie*, *Nom reçu*, *Contemplation* et *Persévérance* exigent l'action correspondante ; **les valeurs « passées » ne donnent rien** (donc pas de *Voix brute*, *Sans nom* ni *Hâte* dans la version courante : ils restent au catalogue des idées). Résultat : de 2 à 6 compétences, ce qui rend les parcours réellement différents. Plafond d'affichage de **5**, par priorité : durée, moment, voix, nom, persévérance, intro. Au départ, ce sont des **titres** (cosmétiques) : aucun bonus de jeu.
 
 Nommage : « origine » est un rang réservé de l'après-Raphael (`起源`) ; on dit donc « compétences **acquises** » (獲得) pour ces compétences de naissance, et « **intrinsèques** » (固有) reste le rang des cinq compétences de départ.
 
@@ -89,12 +91,12 @@ Nommage : « origine » est un rang réservé de l'après-Raphael (`起源`) ; o
 - **Canaux IPC** : `onboarding:state`, `onboarding:refreshVoice`, `onboarding:setName`, `onboarding:finish`. Charges utiles validées (chaîne, longueur 40, caractères de contrôle et bidi retirés, comme pour la saisie au clic sur l'orbe).
 - **Annonce** : l'obtention passe par le héraut existant (`heraldOf`) pour le texte de rang ; la séquence de fin est un composant propre à l'onboarding.
 
-## 7. Images
+## 7. Schémas (SVG)
 
-- Une illustration (schéma) par compétence acquise du réservoir, plus celle du Grand Sage : environ douze images, en 1254 × 1254, générées par Codex dans le style schéma (traits fins, un aplat turquoise, aucune ombre).
-- Elles deviennent des ressources de l'app (`app/ui/assets/skills/`), converties en WebP (de l'ordre de 100 à 200 Ko chacune).
-- Elles sont décrites comme « générées par IA, ajoutées au dépôt sous la même licence que le code » dans le README.
-- Quatre schémas d'exemple validés sont dans `onboarding-mockups/` (aube, éclair, voix, Grand Sage).
+- Un schéma SVG par compétence acquise (14) plus celui du Grand Sage, **écrits à la main**, sans modèle d'image : de 1,7 à 2,9 Ko chacun, nets à toute taille, recolorables par le rang.
+- Centrés sur (200, 200) dans un rayon de 150 ; tout trait animé porte `class="ln"` et `pathLength="1"` ; aucun `stroke-dasharray` ni `transform` sur un trait de tracé ; chaque partie mobile a son groupe `m-<slug>-<partie>` et sa chorégraphie propre (classes et keyframes préfixés par le slug).
+- Rangés dans `app/ui/assets/skills/` ; les quinze versions de référence sont dans `onboarding-mockups/schemas/`.
+- Pas de licence d'image à mentionner : c'est du code original, sous la licence du projet.
 
 ## 8. Accessibilité
 

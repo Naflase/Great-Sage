@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" role="img" aria-labelledby="ti td">
+  <title id="ti">Introduction d'une compétence : Horloge</title>
+  <desc id="td">Séquence animée : la bande s'ouvre, le cadre se trace, l'anneau et le schéma se dessinent, le nom apparaît avec une frange prismatique, puis un balayage de lumière.</desc>
+  <style>
+    :root { --acc: #6dffa0; --ice: #bff7f0; }
+    svg { background: transparent; }
+    * { animation-fill-mode: both; }
+    text { font-family: "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; }
+    .mono { font-family: Menlo, "SF Mono", monospace; }
+    .sans { font-family: -apple-system, Helvetica, Arial, sans-serif; }
+    .stroke { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .draw { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; stroke-linecap: butt; } /* bouts droits : un trait caché ne laisse aucun point */
+    /* ——— 8 s ; les secondes ci-dessous sont des fractions de 8 s ——— */
+    .band  { transform-box: fill-box; transform-origin: 50% 50%; animation: band 8s cubic-bezier(.2,.8,.2,1) infinite; }
+    .edge  { animation: edge 8s ease-out infinite; }
+    .corner{ animation: corner 8s ease-out infinite; }
+    .vtag  { opacity: 0; animation: vtag 8s ease-out infinite; }
+    .lab   { opacity: 0; animation: fadeIn 8s ease-out infinite; }
+    .ring  { animation: ring 8s ease-out infinite; }
+    .ticks { opacity: 0; animation: ticks 8s ease-out infinite; }
+    circle.ticks { stroke-linecap: butt; } /* vraies graduations (traits), pas des points */
+    .schema .ln { animation: ln 8s ease-in-out infinite; }
+    .hnd { animation: hnd 8s ease-out infinite; }
+    .hand-m { transform-box: view-box; transform-origin: 200px 200px; animation: spinM 8s linear infinite; }
+    .hand-h { transform-box: view-box; transform-origin: 200px 200px; animation: spinH 8s linear infinite; }
+    .dot { transform-box: fill-box; transform-origin: 50% 50%; animation: dot 8s ease-out infinite; opacity: 0; }
+    .k-main, .k-r, .k-c { opacity: 0; }
+    .k-main { animation: kMain 8s steps(1) infinite; }
+    .k-r   { animation: kR 8s steps(1) infinite; }
+    .k-c   { animation: kC 8s steps(1) infinite; }
+    .wipe  { animation: wipe 8s cubic-bezier(.2,.8,.2,1) infinite; }
+    .cap   { opacity: 0; animation: cap 8s ease-out infinite; }
+    .micro { opacity: 0; animation: micro 8s ease-out infinite; }
+    .sweep { animation: sweep 8s ease-in-out infinite; }
+    .whole { animation: whole 8s ease-in-out infinite; }
+    @keyframes whole  { 0%,86% { opacity: 1 } 96%,100% { opacity: 0 } }
+    @keyframes band   { 0%,4% { transform: scaleY(.012); opacity: 0 } 6% { opacity: 1 } 16%,100% { transform: scaleY(1); opacity: 1 } }
+    @keyframes edge   { 0%,2.9% { stroke-dashoffset: 1; opacity: 0 } 3%,3.1% { stroke-dashoffset: 1; opacity: 1 } 14%,100% { stroke-dashoffset: 0; opacity: 1 } }
+    @keyframes corner { 0%,11.9% { stroke-dashoffset: 1; opacity: 0 } 12%,12.1% { stroke-dashoffset: 1; opacity: 1 } 22%,100% { stroke-dashoffset: 0; opacity: 1 } }
+    @keyframes vtag   { 0%,16% { opacity: 0; transform: translateX(-10px) } 26%,100% { opacity: 1; transform: translateX(0) } }
+    @keyframes fadeIn { 0%,14% { opacity: 0; transform: translateY(6px) } 24%,100% { opacity: 1; transform: translateY(0) } }
+    @keyframes ring   { 0%,19.9% { stroke-dashoffset: 1; opacity: 0 } 20%,20.1% { stroke-dashoffset: 1; opacity: 1 } 34%,100% { stroke-dashoffset: 0; opacity: 1 } }
+    @keyframes ticks  { 0%,44% { opacity: 0 } 54%,100% { opacity: 1 } }
+    @keyframes ln     { 0%,25.9% { stroke-dashoffset: 1; opacity: 0 } 26%,26.1% { stroke-dashoffset: 1; opacity: 1 } 44%,100% { stroke-dashoffset: 0; opacity: 1 } }
+    @keyframes hnd    { 0%,41.9% { stroke-dashoffset: 1; opacity: 0 } 42%,42.1% { stroke-dashoffset: 1; opacity: 1 } 50%,100% { stroke-dashoffset: 0; opacity: 1 } }
+    @keyframes spinM  { 0%,50% { rotate: 0deg } 100% { rotate: 540deg } }
+    @keyframes spinH  { 0%,50% { rotate: 0deg } 100% { rotate: 45deg } }
+    @keyframes dot    { 0%,46% { opacity: 0; scale: .2 } 50%,100% { opacity: 1; scale: 1 } }
+    /* nom : balayage de gauche à droite, puis frange prismatique qui se rejoint (sauts nets, pas de fondu) */
+    @keyframes wipe   { 0%,30% { width: 0 } 42%,100% { width: 470px } }
+    @keyframes kMain  { 0%,30% { opacity: 0 } 31% { opacity: 1; transform: translate(0,0) } 34% { transform: translate(-6px,2px) } 36% { transform: translate(5px,-1px) } 38% { transform: translate(-2px,0) } 40%,100% { transform: translate(0,0) } }
+    @keyframes kR     { 0%,30% { opacity: 0 } 31% { opacity: .85; transform: translate(-9px,1px) } 36% { transform: translate(-11px,-2px) } 40% { transform: translate(-4px,0) } 44%,100% { transform: translate(-3px,0); opacity: .75 } }
+    @keyframes kC     { 0%,30% { opacity: 0 } 31% { opacity: .85; transform: translate(9px,-1px) } 36% { transform: translate(12px,2px) } 40% { transform: translate(5px,0) } 44%,100% { transform: translate(3px,0); opacity: .75 } }
+    @keyframes cap    { 0%,40% { opacity: 0; letter-spacing: 14px } 52%,100% { opacity: 1; letter-spacing: 6px } }
+    @keyframes micro  { 0%,48% { opacity: 0 } 58%,100% { opacity: .75 } }
+    @keyframes sweep  { 0%,58% { transform: translateX(-260px) } 70%,100% { transform: translateX(1200px) } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } .draw { stroke-dashoffset: 0; opacity: 1 } .dot { opacity: 1 } .band { transform: none } .wipe { width: 470px } }
+  </style>
+  <defs>
+    <clipPath id="clipName"><rect class="wipe" x="430" y="150" width="470" height="110"/></clipPath>
+    <clipPath id="clipBand"><rect x="0" y="40" width="960" height="280"/></clipPath>
+    <linearGradient id="sweepG" x1="0" x2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <g class="whole">
+    <!-- bande noire qui s'ouvre depuis le centre -->
+    <rect class="band" x="0" y="40" width="960" height="280" fill="#000"/>
+    <g class="stroke" stroke="var(--acc)" stroke-width="2">
+      <path class="edge draw" pathLength="1" d="M0 40 H960"/>
+      <path class="edge draw" pathLength="1" d="M0 320 H960"/>
+    </g>
+
+    <!-- libellé -->
+    <g class="lab" text-anchor="middle" fill="#fff" style="transform-box: fill-box">
+      <text class="sans" x="480" y="84" font-size="15" font-weight="700" letter-spacing="1.5">COMPÉTENCE ACQUISE</text>
+      <text x="480" y="108" font-size="15" letter-spacing="5">- 獲得 -</text>
+    </g>
+
+    <!-- cadre à repères d'angle -->
+    <g class="stroke" stroke="var(--acc)" stroke-width="2">
+      <path class="corner draw" pathLength="1" d="M130 136 V120 H146"/>
+      <path class="corner draw" pathLength="1" d="M830 136 V120 H814"/>
+      <path class="corner draw" pathLength="1" d="M130 284 V300 H146"/>
+      <path class="corner draw" pathLength="1" d="M830 284 V300 H814"/>
+    </g>
+    <g class="vtag sans" fill="var(--acc)" font-size="9" font-weight="600" letter-spacing="3">
+      <text transform="translate(163 200) rotate(90)" text-anchor="middle">獲得スキル</text>
+      <text transform="translate(797 200) rotate(90)" text-anchor="middle">SKILL ACQUIRED</text>
+    </g>
+
+    <!-- anneau gradué + schéma -->
+    <g transform="translate(300 206)">
+      <circle class="ring stroke draw" pathLength="1" r="76" stroke="var(--acc)" stroke-width="1.25" stroke-opacity=".7"/>
+      <circle class="ticks stroke" r="86" stroke="var(--acc)" stroke-width="7" stroke-dasharray="1.5 7.715" stroke-linecap="butt" stroke-opacity=".85"/>
+      <g class="schema" transform="translate(-104 -104) scale(.52)">
+        <g class="stroke" stroke="var(--ice)" stroke-width="2">
+          <circle class="ln draw" pathLength="1" cx="200" cy="200" r="108"/>
+          <path class="ln draw" pathLength="1" d="M200 92 v14 M200 294 v14 M92 200 h14 M294 200 h14 M259 105 l-6 10 M295 141 l-10 6 M295 259 l-10 -6 M259 295 l-6 -10 M141 295 l6 -10 M105 259 l10 -6 M105 141 l10 6 M141 105 l6 10"/>
+          <g class="hand-h"><path class="hnd draw" pathLength="1" d="M200 200 V142" stroke="#fff" stroke-width="5"/></g>
+          <g class="hand-m"><path class="hnd draw" pathLength="1" d="M200 200 V104" stroke="var(--ice)" stroke-width="3"/></g>
+        </g>
+        <circle class="dot" cx="200" cy="200" r="9" fill="var(--acc)"/>
+      </g>
+    </g>
+
+    <!-- nom : trois couches (rouge, cyan, blanc) pour la frange prismatique -->
+    <text class="mono" x="440" y="156" font-size="11" fill="var(--acc)" letter-spacing="3.5" opacity=".9">
+      <tspan class="cap">ID 034 · COURANTE</tspan>
+    </text>
+    <g clip-path="url(#clipName)">
+      <text class="k-r" x="440" y="238" font-size="84" font-weight="900" fill="#ff5a78">時計</text>
+      <text class="k-c" x="440" y="238" font-size="84" font-weight="900" fill="#4dd8ff">時計</text>
+      <text class="k-main" x="440" y="238" font-size="84" font-weight="900" fill="#f4f4f2">時計</text>
+    </g>
+    <text class="sans cap" x="442" y="270" font-size="14" font-weight="600" fill="#d6e6f1" letter-spacing="6">HORLOGE</text>
+    <text class="mono micro" x="442" y="292" font-size="8" fill="var(--acc)" letter-spacing="1.2">
+      <tspan x="442" dy="0">COMPTEUR heure 10 / 10 · DEMANDER L'HEURE x10</tspan>
+      <tspan x="442" dy="14">0x22A0 0x5B17 0xD3E1 · 解析完了</tspan>
+    </text>
+
+    <!-- dix repères (les dix demandes d'heure) -->
+    <g transform="translate(300 206)" fill="none" stroke="var(--acc)" stroke-width="1.5" opacity=".0"></g>
+
+    <!-- balayage de lumière -->
+    <g clip-path="url(#clipBand)">
+      <rect class="sweep" x="-80" y="40" width="160" height="280" fill="url(#sweepG)" transform="skewX(-20)"/>
+    </g>
+  </g>
+</svg>

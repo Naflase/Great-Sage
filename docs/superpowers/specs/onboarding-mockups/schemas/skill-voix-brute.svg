@@ -1,0 +1,27 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Voix brute</title>
+<desc>Schéma technique : forme d'onde irrégulière dont l'amplitude tressaute par à-coups, ligne de base, bornes d'amplitude et réticule qui balaie l'onde.</desc>
+<style>
+[class*=m-voix-brute-]{animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;transform-box:view-box;transform-origin:200px 200px}
+.m-voix-brute-wave{animation-name:voix-brute-jit;animation-duration:calc(var(--d,6s)*.9);animation-timing-function:steps(1,end)}
+.m-voix-brute-cur{animation-name:voix-brute-sweep;animation-duration:calc(var(--d,6s)*.7);animation-timing-function:ease-in-out;animation-direction:alternate}
+@keyframes voix-brute-jit{0%{transform:scaleY(1)}13%{transform:scaleY(.55)}29%{transform:scaleY(.9)}41%{transform:scaleY(.35)}58%{transform:scaleY(.8)}77%{transform:scaleY(.5)}89%{transform:scaleY(1)}}
+@keyframes voix-brute-sweep{0%{transform:translateX(-120px)}100%{transform:translateX(120px)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke-opacity=".55"><line class="ln" pathLength="1" x1="60" y1="200" x2="340" y2="200"/></g>
+<g class="m m-voix-brute-wave" stroke="#ffffff">
+<path class="ln" pathLength="1" d="M70 200 L86 200 L96 172 L108 226 L120 150 L134 256 L148 128 L162 270 L176 160 L190 228 L200 108 L210 250 L224 140 L238 272 L252 130 L266 252 L280 150 L292 226 L304 172 L314 200 L330 200"/>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="140" y1="100" x2="260" y2="100"/>
+<line class="ln ann" pathLength="1" x1="140" y1="300" x2="260" y2="300"/>
+</g>
+<g class="m m-voix-brute-cur">
+<circle class="ln" pathLength="1" cx="200" cy="200" r="12"/>
+<path class="ln" pathLength="1" d="M200 178 V186 M200 214 V222 M178 200 H186 M214 200 H222"/>
+<circle class="ln" pathLength="1" cx="200" cy="200" r="3" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</g>
+</svg>

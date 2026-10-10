@@ -1,0 +1,27 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Né du plein jour</title>
+<desc>Schéma technique : soleil plein au centre d'un anneau, douze rayons de longueurs alternées en rotation lente, rayons courts qui pulsent, repères cardinaux.</desc>
+<style>
+[class*=m-plein-jour-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out;transform-box:view-box;transform-origin:200px 200px}
+.m-plein-jour-rot{animation-name:plein-jour-rot;animation-duration:calc(var(--d,6s)*4);animation-timing-function:linear}
+.m-plein-jour-pulse{animation-name:plein-jour-pulse}
+@keyframes plein-jour-rot{to{transform:rotate(360deg)}}
+@keyframes plein-jour-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.22)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff"><circle class="ln" pathLength="1" cx="200" cy="200" r="48"/></g>
+<circle class="ln" pathLength="1" cx="200" cy="200" r="30" stroke-opacity=".55"/>
+<g class="m m-plein-jour-rot">
+<path class="ln" pathLength="1" d="M266 200 L300 200 M233 143 L250 113 M167 143 L150 113 M134 200 L100 200 M167 257 L150 287 M233 257 L250 287"/>
+<g class="m m-plein-jour-pulse" stroke-opacity=".55">
+<path class="ln" pathLength="1" d="M257 167 L273 158 M200 134 L200 116 M143 167 L127 158 M143 233 L127 242 M200 266 L200 284 M257 233 L273 242"/>
+</g>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<circle class="ln ann" pathLength="1" cx="200" cy="200" r="128"/>
+<path class="ln ann" pathLength="1" d="M200 72 L200 58 M200 328 L200 342 M72 200 L58 200 M328 200 L342 200"/>
+</g>
+<circle class="ln" pathLength="1" cx="200" cy="200" r="8" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</svg>

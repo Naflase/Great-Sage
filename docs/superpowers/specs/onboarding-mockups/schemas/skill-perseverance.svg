@@ -1,0 +1,18 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Persévérance</title>
+<desc>Schéma technique : escalier de quatre marches, un petit repère qui gravit les marches l'une après l'autre et un drapeau qui se hisse au sommet.</desc>
+<style>
+[class*=m-perseverance-]{animation-duration:calc(var(--d,6s)*1.2);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+.m-perseverance-mark{animation-name:perseverance-climb}
+.m-perseverance-flag{animation-name:perseverance-raise;transform-box:view-box;transform-origin:270px 135px}
+@keyframes perseverance-climb{0%{transform:translate(0,0);opacity:1}.1%{transform:translate(0,0);opacity:0}5%{transform:translate(0,0);opacity:1}18%{transform:translate(0,0)}30%{transform:translate(50px,-40px)}42%{transform:translate(100px,-80px)}54%{transform:translate(150px,-120px)}90%{transform:translate(150px,-120px);opacity:1}100%{transform:translate(150px,-120px);opacity:0}}
+@keyframes perseverance-raise{0%{transform:scaleY(1)}.1%{transform:scaleY(0)}54%{transform:scaleY(0)}70%,90%{transform:scaleY(1)}100%{transform:scaleY(0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff"><path class="ln" pathLength="1" d="M100 295 V255 H150 V215 H200 V175 H250 V135 H300 V295 Z"/></g>
+<line class="ln" pathLength="1" x1="270" y1="135" x2="270" y2="90"/>
+<g class="m m-perseverance-flag"><path class="ln" pathLength="1" d="M270 90 L300 102 L270 114"/></g>
+<g class="m m-perseverance-mark"><circle class="ln" pathLength="1" cx="125" cy="248" r="7" fill="#7ff0e4" stroke="#7ff0e4"/></g>
+</g>
+</svg>
