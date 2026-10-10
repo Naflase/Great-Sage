@@ -52,6 +52,8 @@ La **Voix du Monde est du texte seul** (décision utilisateur). Aucune voix n'es
 
 **Transitions (décision)** : entre deux phases de la séquence (Réussite, carte de compétence, explication de l'effet, Grand Sage, initialisation, Terminé), le contenu sortant se **déchire en tranches avec la frange rouge et cyan** (0,5 s, par sauts), puis le suivant se reconstitue de la même façon (0,5 s). La carte et son explication se succèdent donc par un glitch, cohérent avec la frange prismatique des noms. Alternatives examinées et écartées : barre lumineuse, volets, fusion de l'anneau, zoom à travers (voir `onboarding-mockups/06-transitions-et-formes.html`).
 
+**Cadre de « Réussite » et de « Terminé » (décision)** : un **carré** (jamais un rectangle), double filet turquoise qui se trace, sans graduations ni tirets ; kanji sur deux lignes (成功 / しました ; 了 seul), mot français en capitales espacées, légende en petit. Même cadre au début et à la fin.
+
 **Cadres par famille (à adapter compcompétence par compétence, avec l'utilisateur)** : cadran pour la durée, arche d'horizon pour le moment, capsule pour la voix, carte à coin coupé pour le nom, hexagone pour la persévérance et l'effort, losange pour le Grand Sage. Le cadran à graduations de l'Horloge n'est plus le cadre commun à toutes les cartes.
 
 Retirés à la demande de l'utilisateur : l'analyse des cinq intrinsèques une à une, la mention « Compétence unique », « Peut évoluer », le cadre « Compris ». Les cinq compétences intrinsèques restent possédées dès le départ (catalogue `DEPART`) ; elles ne sont simplement plus mises en scène.

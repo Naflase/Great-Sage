@@ -1,4 +1,4 @@
-<h2>Simulation du parcours (v6) : transition glitch entre présentation et explication</h2>
+<h2>Simulation du parcours (v7) : cadres carrés pour Réussite et Terminé, sans tirets</h2>
 <p class="subtitle">Règle les paramètres de l'utilisateur, puis « Lancer la simulation » : le simulateur calcule les compétences de naissance avec les règles de la spécification, puis joue la séquence complète (Réussite, chaque compétence avec son animation d'introduction, révélation du Grand Sage, initialisation). « Au hasard » tire un parcours.</p>
 <style>
   .sim { font-family: -apple-system, Helvetica, Arial, sans-serif; }
@@ -106,14 +106,14 @@
   .sim .rs svg { width: 100%; display: block; }
   .sim .rs .fr { fill: none; stroke: #7ff0e4; stroke-width: 2.5; stroke-dasharray: 1; stroke-dashoffset: 1; stroke-linecap: butt; opacity: 0; animation: rsDraw 3.4s cubic-bezier(.4,.1,.2,1) both; }
   .sim .rs .fr2 { stroke-width: 1.2; stroke-opacity: .6; animation-delay: .18s; }
-  .sim .rs .tk { stroke: #7ff0e4; stroke-width: 2; opacity: 0; animation: rsTk 3.4s ease-out both; }
+  
   .sim .rs .scan { fill: url(#rsG); opacity: 0; animation: rsScan 3.4s ease-in-out both; }
   .sim .rs .glow { fill: none; stroke: #7ff0e4; stroke-width: 6; opacity: 0; filter: blur(5px); animation: rsGlow 3.4s ease-out both; }
   .sim .rs .kj { font: 900 74px "Hiragino Mincho ProN", serif; text-anchor: middle; opacity: 0; }
   .sim .rs .k0 { fill: #f4f4f2; animation: rsK 3.4s steps(1) both; }
   .sim .rs .k1 { fill: #ff5a78; animation: rsKr 3.4s steps(1) both; }
   .sim .rs .k2 { fill: #4dd8ff; animation: rsKc 3.4s steps(1) both; }
-  .sim .rs .sub { font: 700 17px -apple-system, Helvetica, sans-serif; text-anchor: middle; fill: #dffcf8; opacity: 0; animation: rsSub 3.4s ease-out both; }
+  .sim .rs .sub { letter-spacing: 7px; font: 700 17px -apple-system, Helvetica, sans-serif; text-anchor: middle; fill: #dffcf8; opacity: 0; animation: rsSub 3.4s ease-out both; }
   .sim .rs .micro { font: 9px Menlo, monospace; text-anchor: middle; fill: #7ff0e4; opacity: 0; letter-spacing: 3px; animation: rsMicro 3.4s ease-out both; }
   .sim .rs .out { animation: rsOut 3.4s ease-in-out both; }
   @keyframes rsDraw { 0%,4% { stroke-dashoffset: 1; opacity: 0 } 5% { opacity: 1 } 38%,100% { stroke-dashoffset: 0; opacity: 1 } }
@@ -300,19 +300,18 @@
     var e = EFF[id], sk = SK[id];
     return '<div class="eff"><div class="demo">' + demo(e[2]) + '</div><div class="txt"><div class="tag">EFFET DÉBLOQUÉ</div><h3>' + e[0] + '</h3><p>' + e[1] + '</p><div class="src">' + sk[0] + ' · ' + sk[1].toUpperCase() + '</div></div></div>';
   }
-  function frameCard(kanji, sub, micro, w) {
-    var x0 = 480 - w / 2, x1 = 480 + w / 2, y0 = 84, y1 = 276;
+  function frameCard(lines, sub, micro) {
+    var sz = 250, x0 = 480 - sz / 2, x1 = 480 + sz / 2, y0 = 55, y1 = 305;
     var rect = 'M' + x0 + ' ' + y0 + ' H' + x1 + ' V' + y1 + ' H' + x0 + ' Z';
     var inset = 'M' + (x0 + 10) + ' ' + (y0 + 10) + ' H' + (x1 - 10) + ' V' + (y1 - 10) + ' H' + (x0 + 10) + ' Z';
-    var ticks = '';
-    for (var i = 1; i < 12; i++) { var tx = x0 + (w / 12) * i; ticks += 'M' + tx + ' ' + (y0 - 8) + ' v8 M' + tx + ' ' + (y1 + 8) + ' v-8 '; }
-    return '<div class="rs"><svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="rsG" x1="0" x2="1"><stop offset="0" stop-color="#7ff0e4" stop-opacity="0"/><stop offset=".5" stop-color="#e1fffa" stop-opacity=".9"/><stop offset="1" stop-color="#7ff0e4" stop-opacity="0"/></linearGradient><clipPath id="rsClip"><rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="192"/></clipPath></defs>' +
-      '<g class="out"><rect x="' + x0 + '" y="' + y0 + '" width="' + w + '" height="192" fill="rgba(2,8,16,.82)"/>' +
+    var ys = lines.length > 1 ? [148, 196] : [182], fs = lines.length > 1 ? [72, 36] : [120], k = '';
+    ["k1", "k2", "k0"].forEach(function (c) { lines.forEach(function (t, i) { k += '<text class="kj ' + c + '" x="480" y="' + ys[i] + '" style="font-size:' + fs[i] + 'px">' + t + '</text>'; }); });
+    var m = micro.map(function (t, i) { return '<text class="micro" x="480" y="' + (262 + i * 14) + '">' + t + '</text>'; }).join("");
+    return '<div class="rs"><svg viewBox="335 35 290 290" xmlns="http://www.w3.org/2000/svg" style="width:340px;max-width:100%;margin:0 auto"><defs><linearGradient id="rsG" x1="0" x2="1"><stop offset="0" stop-color="#7ff0e4" stop-opacity="0"/><stop offset=".5" stop-color="#e1fffa" stop-opacity=".9"/><stop offset="1" stop-color="#7ff0e4" stop-opacity="0"/></linearGradient><clipPath id="rsClip"><rect x="' + x0 + '" y="' + y0 + '" width="' + sz + '" height="' + sz + '"/></clipPath></defs>' +
+      '<g class="out"><rect x="' + x0 + '" y="' + y0 + '" width="' + sz + '" height="' + sz + '" fill="rgba(2,8,16,.85)"/>' +
       '<path class="glow" d="' + rect + '"/><path class="fr" pathLength="1" d="' + rect + '"/><path class="fr fr2" pathLength="1" d="' + inset + '"/>' +
-      '<path class="tk" d="' + ticks + '"/>' +
-      '<g clip-path="url(#rsClip)"><rect class="scan" x="' + x0 + '" y="' + y0 + '" width="70" height="192"/></g>' +
-      '<text class="kj k1" x="480" y="196">' + kanji + '</text><text class="kj k2" x="480" y="196">' + kanji + '</text><text class="kj k0" x="480" y="196">' + kanji + '</text>' +
-      '<text class="sub" x="480" y="232">' + sub + '</text><text class="micro" x="480" y="254">' + micro + '</text></g></svg></div>';
+      '<g clip-path="url(#rsClip)"><rect class="scan" x="' + x0 + '" y="' + y0 + '" width="60" height="' + sz + '"/></g>' +
+      k + '<text class="sub" x="480" y="238">' + sub + '</text>' + m + '</g></svg></div>';
   }
   var skip = null, running = 0;
   function speed() { return parseFloat($("p-speed").value); }
@@ -341,7 +340,7 @@
     chips(list);
     st.innerHTML = '<div class="sc" id="sc"></div><div class="wipe" id="wipe"></div>';
     var sc = $("sc");
-    sc.innerHTML = frameCard("成功しました", "R É U S S I T E", "CONFIGURATION TERMINÉE", 560);
+    sc.innerHTML = frameCard(["成功", "しました"], "RÉUSSITE", ["CONFIGURATION TERMINÉE"]);
     await wait(3600); if (token !== running) return;
     for (var i = 0; i < list.length; i++) {
       await swapTo(card(list[i], i), sc, 430); if (token !== running) return;
@@ -353,7 +352,7 @@
     await wait(6700); if (token !== running) return;
     await swapTo('<div class="ph init"><b>大賢者 初期化中</b><small>INITIALISATION DU GRAND SAGE</small><div class="bar"><i></i></div></div>', sc, 430);
     await wait(3600); if (token !== running) return;
-    await swapTo('<div class="fin">' + frameCard("了", "T E R M I N É", (list.length + 1) + " COMPÉTENCES · " + list.length + " EFFETS DÉBLOQUÉS", 560) + '</div>', sc, 430);
+    await swapTo('<div class="fin">' + frameCard(["了"], "TERMINÉ", [(list.length + 1) + " COMPÉTENCES", list.length + " EFFETS DÉBLOQUÉS"]) + '</div>', sc, 430);
     await wait(4200);
   }
   function rand(a) { return a[Math.floor(Math.random() * a.length)]; }
