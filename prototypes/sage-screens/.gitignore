@@ -1,0 +1,5 @@
+# audio is generated on launch by gen_voice.py from the user's own voice setup; never shipped
+assets/voice/*.wav
+renders/
+snapshots/
+node_modules/
