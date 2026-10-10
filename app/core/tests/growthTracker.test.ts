@@ -99,6 +99,23 @@ describe("GrowthTracker", () => {
 
 describe("GrowthTracker editor activity", () => {
   const work = (hours: number): WorkData => ({ ...EMPTY_WORK, anciens: { "2026-09-27": {total: hours*3600, langages: {typescript: hours*3600}, projets: {"/p": hours*3600}, frameworks:{}} } });
+  it("logs a fixed path-free error when work becomes corrupt after naming", async () => {
+    let answer!: (raw: unknown) => void;
+    let w = work(6);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const t = setup({ work: () => w, nameSkill: () => new Promise(r => { answer = r; }) });
+      t.box.t += 180000;
+      t.tracker.observeWork(true);
+      // The evolution is saved before the next naming reads the now-corrupt work.
+      t.host.named = () => { w = { ...w, battements: null as never }; };
+      answer(null);
+      await new Promise(r => setTimeout(r, 0));
+      expect(t.box.data?.langages[0]?.cle).toBe("typescript");
+      expect(errors).toHaveBeenCalledWith("Échec du suivi des compétences après le nommage.");
+      expect(errors).toHaveBeenCalledTimes(1);
+    } finally { errors.mockRestore(); }
+  });
   it("grants code time once, names only at rest after startup grace, and throttles checks", async () => {
     const requests: NamingRequest[]=[];
     let answer!: (raw: unknown)=>void;

@@ -1,3 +1,4 @@
+import * as workTime from "../workTime.js";
 import { EMPTY_WORK, type WorkData } from "../work.js";
 import type { WorkPort } from "../../electron/workPort.js";
 type NamingRequest = { lignes: string[]; consigne: string };
@@ -1844,6 +1845,46 @@ describe("editor growth integration",()=>{
   const now=new Date(2026,8,28,15).getTime();
   const w: WorkData={...EMPTY_WORK,battements:Array.from({length:64},(_,i)=>({time:now-3600000-(63-i)*300000,project:"/p",file:i%2?"src/ui/a.tsx":"src/ui/b.tsx",language:"typescript",branch:null,isWrite:false,editor:"vscode"}))};
   const work: WorkPort={data:()=>w,warning:null};
+  it("recomputes the code summary across midnight with the same work object", async () => {
+    const summary = vi.spyOn(workTime, "timeSummary");
+    try {
+      let clock = new Date(2026, 8, 28, 23, 59).getTime();
+      const current: WorkData = { ...EMPTY_WORK, anciens: {
+        "2026-09-22": { total: 3600, langages: { typescript: 3600 }, projets: {}, frameworks: {} },
+      } };
+      const t = setup({ growth: growthPort(), work: { data: () => current, warning: null }, now: () => clock });
+      await say(t, "montre ta croissance");
+      const calls = summary.mock.calls.length;
+      expect(t.views.at(-1)?.growth?.code?.semaine).toBe(3600);
+      clock = new Date(2026, 8, 29, 0, 1).getTime();
+      t.orch.refresh();
+      expect(t.views.at(-1)?.growth?.code?.semaine).toBe(0);
+      expect(t.views.at(-1)?.growth?.code?.total).toBe(3600);
+      expect(summary).toHaveBeenCalledTimes(calls + 1);
+    } finally { summary.mockRestore(); }
+  });
+  it("reuses the rendered code summary until work data or beats change", async () => {
+    const summary = vi.spyOn(workTime, "timeSummary");
+    try {
+      let current: WorkData = { ...EMPTY_WORK };
+      const t = setup({ growth: growthPort(), work: { data: () => current, warning: null }, now: () => now });
+      await say(t, "montre ta croissance");
+      const calls = summary.mock.calls.length;
+      t.orch.refresh();
+      expect(summary).toHaveBeenCalledTimes(calls);
+      expect(t.views.at(-1)?.growth?.code).toBeNull();
+      current = { ...current, anciens: { "2026-09-27": { total: 3600, langages: { typescript: 3600 }, projets: {}, frameworks: {} } } };
+      t.orch.refresh();
+      expect(summary).toHaveBeenCalledTimes(calls + 1);
+      expect(t.views.at(-1)?.growth?.code?.total).toBe(3600);
+      current = { ...current, battements: w.battements };
+      t.orch.refresh();
+      expect(summary).toHaveBeenCalledTimes(calls + 2);
+      expect(t.views.at(-1)?.growth?.code?.total).toBeGreaterThan(3600);
+      t.orch.refresh();
+      expect(summary).toHaveBeenCalledTimes(calls + 2);
+    } finally { summary.mockRestore(); }
+  });
   it("shows code time and passes language memory only to user tasks",async()=>{
     const growth=growthPort({langages:[{id:"langage:typescript",sujet:"langage",cle:"typescript",rang:"courante",niveau:1,kanji:"熟練",nom:"Types",description:"",date:new Date(now).toISOString()}]});
     const t=setup({growth,work,memory:emptyMemory(),now:()=>now});

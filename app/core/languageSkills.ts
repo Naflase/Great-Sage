@@ -277,7 +277,7 @@ export function fusionPartner(d: GrowthData, i: CodeInput, lang: CodeSkill, now:
     )?.id ?? null
   );
 }
-const cleanNote = (note: string) => note.split(/\s[—:;]\s|,\s/).every(isClean) && isClean(note);
+const cleanNote = (note: string) => note.split(/\s[—:;]\s/).every(isClean) && isClean(note);
 export function fuseCodeSkill(
   d: GrowthData,
   id: string,
@@ -363,7 +363,9 @@ export function fuseCodeSkill(
 
 const filteredNote = (note: string): string | null => {
   const kept = note
-    .split(/\s[—:;]\s|,\s/)
+    .split(/\s[—:;]\s/)
+    // Keep clean names intact; recover safe siblings from contaminated legacy lists.
+    .flatMap(part => isClean(part) ? [part] : part.split(/,\s/))
     .filter(isClean)
     .join(" ; ");
   return kept && cleanNote(kept) ? kept : null;

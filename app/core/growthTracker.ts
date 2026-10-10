@@ -225,6 +225,9 @@ export class GrowthTracker {
       if (!made) return;
       this.host.named(); // otherwise it waits for rest like any announcement
       this.nameNext(); // an evolution or a fusion may follow
+    }).catch(() => {
+      this.naming = false;
+      console.error("Échec du suivi des compétences après le nommage.");
     });
   }
 }

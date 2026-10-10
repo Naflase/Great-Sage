@@ -123,3 +123,14 @@ it("does not mistake French elisions for a one-letter language", () => {
   expect(touchedLanguages(d, work(), "/p", "corrige a.c", now)).toEqual(["c", "typescript"]);
   expect(touchedLanguages(d, work(), "/p", "programme en C", now)).toEqual(["c", "typescript"]);
 });
+
+it("preserves commas inside inherited folder names", () => {
+  const w = work();
+  w.battements.forEach(b => { b.file = "src/alpha, beta/a.ts"; });
+  const d = { ...data, langages: [{ ...skill("typescript"), sujet: "fusion" as const,
+    memoire: "dossiers : src/alpha, beta" }] };
+  const note = languageMemory(d, w, "/p", "typescript", now)[0];
+  expect(note.endsWith("src/alpha, beta")).toBe(true);
+  expect(note).toContain("dossiers : src/alpha, beta");
+  expect(note).not.toContain("src/alpha ; beta");
+});

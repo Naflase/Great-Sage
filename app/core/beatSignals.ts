@@ -37,10 +37,11 @@ export function sessionsOf(beats: Beat[]): Session[] {
 }
 export function signalsOf(s: Session): Signed[] {
   const safe=s.beats.filter(b=>safeRelPath(b.file) && isClean(b.file) && familyOf(b.language)!==null);
+  const safeSet=new Set(safe);
   const times=new Map<string,number>();
   for(let i=0;i+1<s.beats.length;i++) {
     const b=s.beats[i]; const dir=dirOf(b.file); const gap=s.beats[i+1].time-b.time;
-    if(!safe.includes(b) || dir==="." || !isClean(dir) || gap<=0 || gap>=GAP_MS) continue;
+    if(!safeSet.has(b) || dir==="." || !isClean(dir) || gap<=0 || gap>=GAP_MS) continue;
     times.set(dir,(times.get(dir)??0)+gap/1000);
   }
   const zone=[...times].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).find(([dir,t])=>t>=600 && new Set(safe.filter(b=>dirOf(b.file)===dir).map(b=>b.file)).size>=2)?.[0];

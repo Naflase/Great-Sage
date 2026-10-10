@@ -34,7 +34,7 @@ import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
   memoryView, undoLearning } from "./knowledge.js";
 import type { MemoryData } from "./memoryStore.js";
-import { type JournalData, addEntry, commandText, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
+import { type JournalData, addEntry, commandText, dayKey, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
 import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
 import { noteRemark, pickRemark } from "./remarks.js";
 import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat, syncBacklog, requestSuggestion } from "./suggestions.js";
@@ -207,6 +207,7 @@ export class Orchestrator {
   private listenTimer: ReturnType<typeof setTimeout> | undefined;
   private lastSayId: string | null = null;
   private growthData: GrowthData | null = null;
+  private workSummaryCache: { work: ReturnType<WorkPort["data"]>; day: string; summary: ReturnType<typeof timeSummary> } | null = null;
   private announcements: Array<{ line: Line; celebration: Celebration | null; remark?: boolean }> = [];
   private taskFiles: string[] = [];
   private pendingSites = new Map<string, { name: string; url: string }>();
@@ -688,7 +689,14 @@ export class Orchestrator {
 
   private workSummary() {
     const work = this.opts.work?.data();
-    return work ? timeSummary(work.anciens, work.battements, new Date(this.now()), work.dependances) : undefined;
+    if (!work) { this.workSummaryCache = null; return undefined; }
+    const now = new Date(this.now());
+    const day = dayKey(now);
+    // WorkHolder replaces its data whenever beats, restored totals or dependencies change.
+    if (this.workSummaryCache?.work !== work || this.workSummaryCache.day !== day) {
+      this.workSummaryCache = { work, day, summary: timeSummary(work.anciens, work.battements, now, work.dependances) };
+    }
+    return this.workSummaryCache.summary;
   }
 
   workChanged(): void {
