@@ -8,7 +8,9 @@ const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
 const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null,
   warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null };
 const calls: Array<[string, unknown[]]> = [];
+let acceptTyped = true;
 let pushView: (v: View) => void = () => {};
+let closeFromMain: () => void = () => {};
 
 describe("screen bridge (review fixes)", () => {
   beforeAll(async () => {
@@ -19,6 +21,9 @@ describe("screen bridge (review fixes)", () => {
       speechEnded: (...a: unknown[]) => calls.push(["speechEnded", a]),
       click: (...a: unknown[]) => calls.push(["click", a]),
       setInteractive: (...a: unknown[]) => calls.push(["setInteractive", a]),
+      typed: async (...a: unknown[]) => { calls.push(["typed", a]); return acceptTyped; },
+      typing: (...a: unknown[]) => calls.push(["typing", a]),
+      onCloseTyped: (cb: () => void) => { closeFromMain = cb; },
       menuPick: (...a: unknown[]) => calls.push(["menuPick", a]),
     };
     await import("../main.js");
@@ -54,4 +59,102 @@ describe("screen bridge (review fixes)", () => {
     node.click();
     expect(calls.at(-1)).toEqual(["menuPick", ["memoire"]]);
   });
+  it("opens a focused text box from the orb, sends on Enter and clears it", async () => {
+    pushView(base);
+    document.getElementById("mini")!.click();
+    const input = document.getElementById("typed-input") as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(document.getElementById("typed-box")!.hidden).toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(calls.at(-1)).toEqual(["typing", [true]]);
+    input.value = "analyse ce projet";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(calls.at(-1)).toEqual(["typed", ["analyse ce projet"]]);
+    await Promise.resolve();
+    expect(calls.at(-1)).toEqual(["typing", [false]]);
+    expect(input.value).toBe("");
+    expect(document.getElementById("typed-box")!.hidden).toBe(true);
+  });
+  it("keeps a rejected request and shows a French hint, then clears an accepted stop", async () => {
+    pushView({ ...base, phase: "travail", mode: "execution" });
+    document.getElementById("mini")!.click();
+    const input = document.getElementById("typed-input") as HTMLInputElement;
+    acceptTyped = false;
+    input.value = "analyse <b>ce projet</b>";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await Promise.resolve();
+    expect(input.value).toBe("analyse <b>ce projet</b>");
+    expect(document.getElementById("typed-box")!.hidden).toBe(false);
+    expect(document.getElementById("typed-hint")!.textContent).toContain("Le Sage travaille");
+    expect(document.getElementById("typed-hint")!.querySelector("b")).toBeNull();
+    acceptTyped = true;
+    input.value = "stop";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await Promise.resolve();
+    expect(input.value).toBe("");
+    expect(document.getElementById("typed-box")!.hidden).toBe(true);
+    pushView(base);
+  });
+
+  it("closes on Esc, an outside click or loss of window focus", () => {
+    for (const close of [
+      () => document.getElementById("typed-input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      () => document.body.click(),
+      () => window.dispatchEvent(new Event("blur")),
+      () => closeFromMain(),
+    ]) {
+      document.getElementById("mini")!.click();
+      close();
+      expect(document.getElementById("typed-box")!.hidden).toBe(true);
+      expect(calls.at(-1)).toEqual(["typing", [false]]);
+    }
+  });
+  it("ignores orb clicks during confirmation and closes an existing draft", () => {
+    document.getElementById("mini")!.click();
+    pushView({ ...base, phase: "confirmation", confirm: { id: "typed-c", kind: "action", detail: "Edit a.ts", reason: "modification" } });
+    document.getElementById("mini")!.click();
+    expect(document.getElementById("typed-box")!.hidden).toBe(true);
+    expect((document.getElementById("typed-input") as HTMLInputElement).disabled).toBe(true);
+    pushView(base);
+  });
+  it("takes the mouse only over the orb or the open box, retaining hover across view updates", () => {
+    const orb = document.getElementById("mini")!;
+    const box = document.getElementById("typed-box")!;
+    orb.dispatchEvent(new Event("mouseenter"));
+    expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+    pushView(base);
+    expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+    orb.click();
+    orb.dispatchEvent(new Event("mouseleave"));
+    expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
+    box.dispatchEvent(new Event("mouseenter"));
+    expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+    box.dispatchEvent(new Event("mouseleave"));
+    expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
+    document.body.dispatchEvent(new Event("mouseenter"));
+    expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
+    window.dispatchEvent(new Event("blur"));
+    box.dispatchEvent(new Event("mouseenter"));
+    expect(calls.filter(([name]) => name === "setInteractive").at(-1)).toEqual(["setInteractive", [false]]);
+    box.dispatchEvent(new Event("mouseleave"));
+    orb.dispatchEvent(new Event("mouseenter"));
+    orb.click();
+    document.getElementById("typed-input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    expect(box.hidden).toBe(false);
+    window.dispatchEvent(new Event("blur"));
+    orb.dispatchEvent(new Event("mouseleave"));
+  });
+
+  it("keeps an invisible orb click-through while the full scene replaces it", () => {
+    const orb = document.getElementById("mini")!;
+    pushView(base);
+    orb.dispatchEvent(new Event("mouseenter"));
+    pushView({ ...base, phase: "reflexion", mode: "analyse" });
+    expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
+    orb.click();
+    expect(document.getElementById("typed-box")!.hidden).toBe(true);
+    pushView(base);
+    orb.dispatchEvent(new Event("mouseleave"));
+  });
+
 });

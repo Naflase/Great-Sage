@@ -25,6 +25,16 @@ button { pointer-events: auto; }
 
 /* ---- form A: mini core, always present ---- */
 #mini { right: 28px; bottom: 28px; width: 120px; height: 120px; perspective: 600px; opacity: .85; transition: opacity .3s, transform .3s; }
+#mini { pointer-events: auto; cursor: pointer; border-radius: 50%; }
+#mini > * { pointer-events: none; }
+#mini[aria-disabled="true"] { pointer-events: none; cursor: default; }
+#sage[data-typing="on"] #mini { bottom: 80px; }
+#typed-box { position: absolute; right: 28px; bottom: 28px; width: min(300px, calc(100vw - 56px)); z-index: 10; pointer-events: auto; }
+#typed-box[hidden] { display: none; }
+#typed-input { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid rgba(127,240,228,.5);
+  border-radius: 8px; background: rgba(6,16,31,.96); color: var(--white); font: 16px system-ui, sans-serif; }
+#typed-input::placeholder { color: #b9c9d2; }
+#typed-input:focus, #mini:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 #sage[data-phase="ecoute"] #mini { opacity: 1; transform: scale(1.25); }
 /* the orb is made of layers moved only by CSS transforms (compositor): no repaint while it turns */
 #mini .orb, #mini .layer { position: absolute; inset: 0; }

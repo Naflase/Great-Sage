@@ -9,6 +9,7 @@ import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort
   type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
+import { installOverlayInput } from "./overlayInput.js";
 import type { HeardLogEntry } from "../core/voiceLog.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { PREPARED_PHRASES } from "../core/phrases.js";
@@ -285,9 +286,15 @@ async function main(): Promise<void> {
   const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, { prepare: PREPARED_PHRASES, prepareWorld: WORLD_PHRASES });
   const voice = fakeVoice ?? realVoice!;
 
+  let confirmationPending = false;
+  let typingOpen = false;
   const ui: UiPort = {
     canConfirm: true,
-    render: (view) => sendTo(win, "view", { ...view, animations: settings.animations }),
+    render: (view) => {
+      confirmationPending = view.confirm !== null;
+      if (confirmationPending) typingOpen = false;
+      sendTo(win, "view", { ...view, animations: settings.animations });
+    },
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
@@ -299,7 +306,10 @@ async function main(): Promise<void> {
   let escapeOn = false;
   const onPhase = (phase: Phase) => {
     const want = wantsEscape(phase); // never steal Escape from other apps during a long task
-    if (want && !escapeOn) escapeOn = globalShortcut.register("Escape", () => orch.dispatch({ type: "escape" }));
+    if (want && !escapeOn) escapeOn = globalShortcut.register("Escape", () => {
+      if (typingOpen) sendTo(win, "close-typed");
+      else orch.dispatch({ type: "escape" });
+    });
     if (!want && escapeOn) {
       globalShortcut.unregister("Escape");
       escapeOn = false;
@@ -439,6 +449,10 @@ async function main(): Promise<void> {
   if (FAKE && process.env.SAGE_SUGGESTIONS === "1") openSuggestions(); // end-to-end test of the Suggestions window
   if (FAKE && process.env.SAGE_MEMOIRE === "1") openMemoire(); // end-to-end test of the Mémoire window
   const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
+  installOverlayInput(ipcMain, win, {
+    phase: () => orch.phase, confirmationPending: () => confirmationPending,
+    onHeard, setTypingOpen: (on) => { typingOpen = on; },
+  });
   fakeVoice?.onHeard(onHeard);
   realVoice?.onHeard(onHeard);
   realVoice?.onStatus(() => orch.refresh());
@@ -462,7 +476,6 @@ async function main(): Promise<void> {
     else if (state !== "echec") orch.updateAfterImprovement();
   };
   ipcMain.on("voicelog-copy", (_e, text) => clipboard.writeText(String(text)));
-  ipcMain.on("interactive", (_e, on) => win.setIgnoreMouseEvents(on !== true, { forward: true }));
 
   if (!globalShortcut.register(settings.hotkey, () => orch.dispatch({ type: "hotkey" }))) {
     log(`[app] raccourci ${settings.hotkey} indisponible\n`);

@@ -9,6 +9,9 @@ export interface SageBridge {
   click(id: string, ok: boolean, all?: boolean): void;
   menuPick(key: string): void;
   setInteractive(on: boolean): void;
+  typed(text: string): Promise<boolean>;
+  typing(on: boolean): void;
+  onCloseTyped(cb: () => void): void;
 }
 
 declare global {
@@ -25,24 +28,105 @@ let current: string | null = null;
 let fallback: ReturnType<typeof setTimeout> | undefined;
 let interactive = false;
 let confirmId: string | null = null;
+const orb = document.getElementById("mini")!;
+const typedBox = document.getElementById("typed-box")!;
+const typedInput = document.getElementById("typed-input") as HTMLInputElement;
+const typedHint = document.getElementById("typed-hint")!;
+let sendingTyped = false;
+let overOrb = false;
+let overTyped = false;
+let overConfirm = false;
+let orbAvailable = true;
 
-/** The window lets clicks through to other apps, except while the pointer is over the confirmation box. */
+/** Only the currently pointed controls take the mouse from the apps underneath. */
 function setInteractive(on: boolean): void {
   if (on === interactive) return;
   interactive = on;
   window.sage.setInteractive(on);
 }
 
+function refreshInteractive(): void {
+  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null));
+}
+
+function closeTyped(): void {
+  const wasOpen = !typedBox.hidden;
+  typedBox.hidden = true;
+  typedInput.value = "";
+  typedHint.textContent = "";
+  typedHint.hidden = true;
+  typedInput.blur();
+  root.dataset.typing = "off";
+  orb.setAttribute("aria-expanded", "false");
+  overTyped = false;
+  refreshInteractive();
+  if (wasOpen) window.sage.typing(false);
+}
+
+function openTyped(): void {
+  if (confirmId || !orbAvailable) return;
+  typedBox.hidden = false;
+  root.dataset.typing = "on";
+  orb.setAttribute("aria-expanded", "true");
+  window.sage.typing(true);
+  typedInput.focus();
+}
+
+orb.addEventListener("mouseenter", () => { overOrb = true; refreshInteractive(); });
+orb.addEventListener("mouseleave", () => { overOrb = false; refreshInteractive(); });
+orb.addEventListener("click", openTyped);
+orb.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openTyped(); }
+});
+typedBox.addEventListener("mouseenter", () => { overTyped = true; refreshInteractive(); });
+typedBox.addEventListener("mouseleave", () => { overTyped = false; refreshInteractive(); });
+typedInput.addEventListener("keydown", async (ev) => {
+  if (ev.isComposing) return;
+  if (ev.key === "Escape") { ev.preventDefault(); closeTyped(); }
+  if (ev.key === "Enter" && !confirmId) {
+    ev.preventDefault();
+    if (sendingTyped) return;
+    const text = typedInput.value;
+    sendingTyped = true;
+    try {
+      const accepted = await window.sage.typed(text);
+      if (typedBox.hidden || typedInput.value !== text) return;
+      if (accepted) closeTyped();
+      else {
+        typedHint.textContent = "Le Sage travaille — dis ou écris « stop » pour l'arrêter.";
+        typedHint.hidden = false;
+      }
+    } catch {
+      typedHint.textContent = "Demande non envoyée — réessaie.";
+      typedHint.hidden = false;
+    } finally {
+      sendingTyped = false;
+    }
+  }
+});
+document.addEventListener("click", (ev) => {
+  const target = ev.target as Node;
+  if (!typedBox.hidden && !orb.contains(target) && !typedBox.contains(target)) closeTyped();
+});
+// Outside clicks pass through the overlay: clicking another app blurs this window.
+window.addEventListener("blur", () => { overOrb = false; overConfirm = false; closeTyped(); });
+window.sage.onCloseTyped(closeTyped);
+
 window.sage.onView((view) => {
   render(document, view);
   scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));
   confirmId = view.confirm?.id ?? null;
-  if (!confirmId) setInteractive(false);
+  orbAvailable = view.phase !== "reflexion" && !(view.phase === "annonce" && view.outcome !== null);
+  orb.style.pointerEvents = orbAvailable && !confirmId ? "auto" : "none";
+  typedInput.disabled = confirmId !== null;
+  orb.setAttribute("aria-disabled", String(confirmId !== null));
+  if (confirmId || !orbAvailable) { overOrb = false; closeTyped(); }
+  refreshInteractive();
 });
 
 const box = document.getElementById("confirm")!;
-box.addEventListener("mouseenter", () => setInteractive(confirmId !== null));
-box.addEventListener("mouseleave", () => setInteractive(false));
+box.addEventListener("mouseenter", () => { overConfirm = true; refreshInteractive(); });
+box.addEventListener("mouseleave", () => { overConfirm = false; refreshInteractive(); });
 
 window.sage.onPlay(({ id, url, ms }) => {
   current = id;

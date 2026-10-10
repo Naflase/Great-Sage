@@ -9,7 +9,11 @@
   <body>
     <div id="sage" data-phase="veille" data-mode="" data-voice="on" data-mic="on" data-confirm="off" data-outcome="none" data-continued="off" data-result="" data-theme="sage" data-stage="0" data-celebration="" data-report="" data-mood="repos" data-speaking="off">
       <canvas id="scene"></canvas>
-      <div id="mini" class="core"></div>
+      <div id="mini" class="core" role="button" tabindex="0" aria-label="Écrire au Grand Sage" aria-controls="typed-box" aria-expanded="false"></div>
+      <div id="typed-box" hidden>
+        <input id="typed-input" aria-describedby="typed-hint" type="text" maxlength="500" aria-label="Votre demande au Grand Sage" placeholder="Écrivez votre demande…" autocomplete="off" />
+        <p id="typed-hint" role="status" hidden></p>
+      </div>
       <div id="ring-menu" data-page=""><div class="ring"></div><div class="hint">dis le nom ou clique · « stop » pour fermer</div></div>
       <div id="wake"><div class="rays"></div><div class="ring w1"></div><div class="ring w2"></div><div class="core"></div></div>
 

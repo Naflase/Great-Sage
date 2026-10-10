@@ -29,6 +29,19 @@ describe.skipIf(!process.env.RUN_E2E)("Grand Sage app (fake mode)", () => {
     await resources.close(app);
   }, 60_000);
 
+  it("types a request through the orb and reaches the announcement", async ({ resources }) => {
+    const { app, page } = await launch(resources, "");
+    await page.waitForSelector('#sage[data-phase="veille"]');
+    await page.click("#mini");
+    await page.waitForSelector("#typed-input:focus");
+    await page.fill("#typed-input", "analyse ce projet");
+    await page.press("#typed-input", "Enter");
+    await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
+    expect(await page.textContent("#result-title")).toBe("解析完了。");
+    expect(await page.locator("#typed-box").isVisible()).toBe(false);
+    await resources.close(app);
+  }, 60_000);
+
   it("a second copy quits at once instead of running every command twice", async ({ resources }) => {
     const { app, dataDir } = await launch(resources, "analyse ce projet");
     const electronPath = (await import("electron")).default as unknown as string;

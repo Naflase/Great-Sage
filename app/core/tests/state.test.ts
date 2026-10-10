@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { typedHeard } from "../typed.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { API_KEY_WARNING, INITIAL, MAX_TOOLS, reduce, toView, wantsEscape } from "../state.js";
 import type { Effect, Heard, Input, SageState } from "../types.js";
@@ -397,6 +398,15 @@ describe("ring menu", () => {
     expect(r.effects[0]).toMatchObject({ type: "say", jp: "問。どれを開きますか？" });
     expect(wantsEscape("menu")).toBe(true);
     expect(reduce(r.state, { type: "escape" }).state.phase).toBe("veille");
+  });
+
+  it("typed menu words follow the voice menu path instead of starting a task", () => {
+    const s = { ...open(), asked: true };
+    for (const text of ["mémoire", "confirmations", "quelque chose d'autre", "stop"]) {
+      expect(reduce(s, { type: "heard", heard: typedHeard(text, s.phase)! })).toEqual(say(s, text));
+    }
+    const c = say(s, "confirmations").state;
+    expect(reduce(c, { type: "heard", heard: typedHeard("automatique", c.phase)! })).toEqual(say(c, "automatique"));
   });
 
   it("an option said without the wake word, or clicked, is chosen", () => {
