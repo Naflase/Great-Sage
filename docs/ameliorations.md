@@ -4,15 +4,15 @@ Petits défauts laissés pour plus tard par les revues. Le Grand Sage peut propo
 chaque ligne cochée `- [x]` est faite.
 
 ## Écran de travail animé (projet 2)
-- [ ] La scène ne suit pas un changement de résolution en cours de route (densité de pixels écoutée une seule fois)
-- [ ] L'écriture calligraphique est un peu floue sur écran Retina (sprites rendus à la taille CSS)
-- [ ] Environ 30 Mo restent en mémoire au repos (canvas et sprites non libérés en veille)
+- [x] La scène ne suit pas un changement de résolution en cours de route (densité de pixels écoutée une seule fois)
+- [x] L'écriture calligraphique est un peu floue sur écran Retina (sprites rendus à la taille CSS)
+- [x] Environ 30 Mo restent en mémoire au repos (canvas et sprites non libérés en veille)
 - [x] Le nom d'une recherche web est coupé deux fois (« …ore words… »)
-- [ ] Un fichier relu ne réaffiche pas son nom
-- [ ] Petit saut de l'animation après une confirmation ; un effet arrivé pendant une confirmation n'est jamais dessiné
+- [x] Un fichier relu ne réaffiche pas son nom
+- [x] Petit saut de l'animation après une confirmation ; un effet arrivé pendant une confirmation n'est jamais dessiné
 - [x] Les chemins Windows (antislash) vont tous dans le même secteur
 - [ ] Bref à-coup à la première image de Raphael (trois bandes calligraphiques construites d'un coup)
-- [ ] Un nom en bas de l'écran peut passer sous les sous-titres
+- [x] Un nom en bas de l'écran peut passer sous les sous-titres
 
 ## Mémoire apprise (projet 3a)
 - [ ] Avec plus de 100 préférences dictées, un fait appris est annoncé puis retiré aussitôt, à chaque tâche
@@ -52,8 +52,8 @@ chaque ligne cochée `- [x]` est faite.
 - [x] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
 - [x] croissance : afficher « Évolution disponible » (GrowthView.available) et pouvoir la demander avant 24 h
 - [x] évolution : EVOLUTION_LINE n'est plus utilisée mais reste préparée au démarrage
-- [ ] évolution : la scène canvas joue encore son ancien effet d'évolution sous #evo
-- [ ] évolution : le jeton evolutionRun repart de 0 (utiliser un compteur + un drapeau)
+- [x] évolution : la scène canvas joue encore son ancien effet d'évolution sous #evo
+- [x] évolution : le jeton evolutionRun repart de 0 (utiliser un compteur + un drapeau)
 - [x] apparitions : titre de suggestion long qui déborde de l'annonce ; la question du Sage affiche « Notice : » au lieu de « Question : »
 - [x] apparitions : règle #wake en double ; fine ligne du volet sur Failed
 - [ ] apparences : l'écran ne reçoit que le réglage de l'app (le réglage macOS « Réduire les animations » n'est lu qu'au démarrage et pas envoyé à l'écran ; le CSS le couvre en grande partie)

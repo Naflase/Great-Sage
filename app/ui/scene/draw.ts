@@ -14,6 +14,8 @@ export interface Frame {
   effectStart: ReadonlyMap<number, number>;
   /** Reduced motion: time stands still, so only the latest file shows its name. */
   reduced?: boolean;
+  /** Top of the subtitle area in CSS pixels. */
+  labelBottom?: number;
   /** 0 = work view … 1 = settled behind the announcement (files gone, core lower and centred). */
   announce?: number;
   /** The announcement of a failure: everything turns red. */
@@ -52,12 +54,13 @@ function poly(n: number, r: number, rot: number, sy = 1): Array<[number, number]
 export class CanvasDrawer implements Drawer {
   private L: Layout = layout(1, 1);
   private dpr = 1;
+  private idle = false;
   /** Per theme and tint ("sage", "raphael:failure"…), for the current size. */
   private sprites = new Map<string, Sprites>();
   private readonly rays: Ray[];
   private readonly tiles: Tile[];
   private readonly feathers: Feather[];
-  /** Item id + status → time it lit up, so its label shows for a few seconds. */
+  /** Item id + revision + status → time it lit up, so its label shows for a few seconds. */
   private readonly lit = new Map<string, number>();
 
   constructor(private readonly target: Surface, private readonly make: MakeSurface = browserSurface) {
@@ -74,18 +77,40 @@ export class CanvasDrawer implements Drawer {
   }
 
   resize(w: number, h: number, dpr: number): void {
-    this.target.canvas.width = Math.round(w * dpr);
-    this.target.canvas.height = Math.round(h * dpr);
+    if (!this.idle) {
+      this.target.canvas.width = Math.round(w * dpr);
+      this.target.canvas.height = Math.round(h * dpr);
+    }
     this.dpr = dpr;
     this.L = layout(w, h);
-    this.sprites.clear(); // recomputed for the new size
+    this.releaseSprites(); // recomputed for the new size
+  }
+
+  private releaseSprites(): void {
+    for (const sp of this.sprites.values()) for (const sf of [sp.veil, sp.core, ...sp.bands]) {
+      if (sf) { sf.canvas.width = 0; sf.canvas.height = 0; }
+    }
+    this.sprites.clear();
   }
 
   draw(f: Frame): void {
+    if (f.alpha <= 0) {
+      if (!this.idle) {
+        this.target.canvas.width = 0; this.target.canvas.height = 0;
+        this.releaseSprites();
+        this.lit.clear();
+        this.idle = true;
+      }
+      return;
+    }
+    if (this.idle) {
+      this.idle = false;
+      this.target.canvas.width = Math.round(this.L.w * this.dpr);
+      this.target.canvas.height = Math.round(this.L.h * this.dpr);
+    }
     const { ctx } = this.target;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.L.w, this.L.h);
-    if (f.alpha <= 0) return;
     const failure = f.failure === true && f.evolution === undefined;
     const P = paletteOf(f.theme, failure);
     const sp = this.ensure(f.theme, failure);
@@ -191,16 +216,17 @@ export class CanvasDrawer implements Drawer {
   /** A ring of calligraphy (our own Latin words), outlined with a soft glow. */
   private band(r: number, size: number, color: string, alpha: number): Surface | null {
     const half = r + size * 1.5;
-    const sf = this.make(half * 2, half * 2);
+    const sf = this.make(half * 2 * this.dpr, half * 2 * this.dpr);
     if (!sf) return null;
     const c = sf.ctx;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.translate(half, half);
     c.font = `${size}px Zapfino, "Snell Roundhand", "Apple Chancery", cursive`;
     c.strokeStyle = color;
     c.globalAlpha = alpha;
     c.lineWidth = Math.max(1, size / 30);
     c.shadowColor = color;
-    c.shadowBlur = size / 6;
+    c.shadowBlur = size * this.dpr / 6;
     let a = 0;
     for (let guard = 0; a < TAU && guard < 2000; guard++) {
       const ch = BAND_WORDS[guard % BAND_WORDS.length];
@@ -298,11 +324,11 @@ export class CanvasDrawer implements Drawer {
     const turns = [TAU / 140, -TAU / 110, TAU / 80];
     sp.bands.forEach((band, i) => {
       if (!band) return;
-      const half = band.canvas.width / 2;
+      const half = band.canvas.width / (2 * this.dpr);
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(t * turns[i]);
-      ctx.drawImage(band.canvas as CanvasImageSource, -half, -half);
+      ctx.drawImage(band.canvas as CanvasImageSource, -half, -half, half * 2, half * 2);
       ctx.restore();
     });
     ctx.save(); ctx.strokeStyle = P.frame; ctx.globalAlpha *= 0.5; ctx.lineWidth = 2 * s;
@@ -375,7 +401,7 @@ export class CanvasDrawer implements Drawer {
     const { cx, cy, s } = this.L;
     const seen = new Set<string>();
     f.scene.items.forEach((item, i) => {
-      const key = `${item.id}:${item.status}`;
+      const key = `${item.id}:${item.revision ?? 0}:${item.status}`;
       seen.add(key);
       if (!this.lit.has(key)) this.lit.set(key, f.t);
       const { x, y } = itemPosition(item, this.L, f.theme);
@@ -393,7 +419,10 @@ export class CanvasDrawer implements Drawer {
         ctx.font = `${15 * s}px Menlo, monospace`;
         // …and never under the panel: a right-hand name that would reach it goes left of its node
         const left = x < cx || x + 16 * s + ctx.measureText(item.label).width > this.L.w - PANEL_SPACE;
-        const lx = x + (left ? -16 : 16) * s, ly = y + 5 * s + ((item.id % 3) - 1) * 20 * s;
+        const lx = x + (left ? -16 : 16) * s;
+        // Clamp the shared baseline with room for all three offsets, then stagger the names.
+        const baseline = Math.max(35 * s, Math.min(y + 5 * s, Math.min(f.labelBottom ?? this.L.h, this.L.h) - 35 * s));
+        const ly = baseline + ((item.id % 3) - 1) * 20 * s;
         ctx.textAlign = left ? "right" : "left";
         ctx.lineWidth = 4 * s; ctx.strokeStyle = P.labelStroke; ctx.fillStyle = P.label;
         ctx.strokeText(item.label, lx, ly);

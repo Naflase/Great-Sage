@@ -1159,6 +1159,27 @@ describe("evolution into Raphael", () => {
     expect(evolved()).toBe(1);
   });
 
+  it("a command withdraws the offer, then a late « oui » plays the full sequence", async () => {
+    const { t, g, evolved } = ready();
+    await toQuestion(t);
+    expect(t.views.at(-1)?.confirm?.id).toBe("evolution");
+    await say(t, "lance YouTube");
+    expect(t.opened).toContain("https://www.youtube.com");
+    expect(t.views.at(-1)?.confirm).toBeNull();
+    // The delayed question arrives after the command withdrew the original offer.
+    t.orch.dispatch({ type: "evolutionAsk" });
+    await tick();
+    await endSpeech(t);
+    t.hear({ text: "oui", confirm: "yes" });
+    expect(g.data.evolution).not.toBeNull();
+    for (let i = 0; i < 100 && steps(t).at(-1) !== "emb"; i++) await tick(10);
+    expect([...new Set(steps(t))]).toEqual(["notice", "ok", "prog", "attempt", "failed", "tiles", "tiles2", "veins", "ring", "emb"]);
+    expect(evolved()).toBe(1);
+    await endSpeech(t);
+    expect(t.views.at(-1)?.growth?.evolved).toBe(true);
+    expect(t.orch.phase).toBe("veille");
+  });
+
   it("« non » postpones by 24 h and says so", async () => {
     const { t, g } = ready();
     await toQuestion(t);

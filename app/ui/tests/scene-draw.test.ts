@@ -21,18 +21,96 @@ function fakeSurface(log: string[][] = []): Surface {
 const frame = (over: object = {}) => ({ t: 1, theme: "sage" as const, scene: EMPTY_SCENE, alpha: 1, scale: 1, effectStart: new Map(), ...over });
 
 describe("CanvasDrawer", () => {
+  it("keeps the bottommost name above the measured subtitle area", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1920, 600, 1);
+    const item = { id: 2, kind: "web" as const, key: "w:a.org", label: "a.org", ring: 4 as const,
+      angle: Math.PI / 2, status: "read" as const, detail: "", details: [] };
+    d.draw(frame({ theme: "raphael", labelBottom: 400, scene: { items: [item], effects: [], seq: 2 } }));
+    const text = log.find((c) => c[0] === "fillText" && c[1] === "a.org")!;
+    expect(Number(text[3])).toBeLessThanOrEqual(400 - 15 * layout(1920, 600).s);
+  });
+
+  it.each([40, 0, -10])("keeps tiny-window names on canvas and staggered with subtitle top %s", (labelBottom) => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(800, 120, 1);
+    const items = [1, 2, 3].map((id) => ({ id, kind: "web" as const, key: `w:${id}`, label: `${id}.org`,
+      ring: 4 as const, angle: Math.PI / 2, status: "read" as const, detail: "", details: [] }));
+    d.draw(frame({ theme: "raphael", labelBottom, scene: { items, effects: [], seq: 3 } }));
+    const ys = log.filter((c) => c[0] === "fillText" && c[1].endsWith(".org")).map((c) => Number(c[3])).sort((a, b) => a - b);
+    const s = layout(800, 120).s;
+    expect(ys).toHaveLength(3);
+    expect(ys[0]).toBeGreaterThanOrEqual(15 * s);
+    expect(ys[2]).toBeLessThanOrEqual(120 - 15 * s);
+    expect(ys[1] - ys[0]).toBeCloseTo(20 * s);
+    expect(ys[2] - ys[1]).toBeCloseTo(20 * s);
+    if (labelBottom > 0) expect(ys[2]).toBeLessThanOrEqual(labelBottom - 15 * s);
+  });
+
+  it("lights a reread file again after its label expired", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1440, 900, 1);
+    const event = { tool: "Read", detail: "Read a.ts", target: "a.ts" };
+    const scene = sceneAdd(EMPTY_SCENE, event);
+    d.draw(frame({ t: 1, scene })); log.length = 0;
+    d.draw(frame({ t: 5, scene }));
+    expect(log.some((c) => c[0] === "fillText" && c[1] === "a.ts")).toBe(false);
+    log.length = 0;
+    d.draw(frame({ t: 6, scene: sceneAdd(scene, event) }));
+    expect(log.some((c) => c[0] === "fillText" && c[1] === "a.ts")).toBe(true);
+  });
+
+  it("releases every backing canvas at rest and rebuilds at the same size on wake", () => {
+    const target = fakeSurface();
+    const made: Surface[] = [];
+    const d = new CanvasDrawer(target, (w, h) => {
+      const sf = fakeSurface(); sf.canvas.width = Math.round(w); sf.canvas.height = Math.round(h); made.push(sf); return sf;
+    });
+    d.resize(1440, 900, 2); d.draw(frame({ theme: "raphael" }));
+    const count = made.length;
+    d.draw(frame({ alpha: 0 }));
+    expect(target.canvas).toEqual({ width: 0, height: 0 });
+    expect(made.every((sf) => sf.canvas.width === 0 && sf.canvas.height === 0)).toBe(true);
+    d.resize(800, 600, 1);
+    expect(target.canvas.width).toBe(0);
+    d.draw(frame({ theme: "raphael" }));
+    expect(target.canvas).toEqual({ width: 800, height: 600 });
+    expect(made.length).toBeGreaterThan(count);
+  });
+
+  it("renders calligraphy at Retina density but draws it at CSS size", () => {
+    const surfaces: Array<{ w: number; h: number; log: string[][] }> = [];
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), (w, h) => {
+      const calls: string[][] = [];
+      surfaces.push({ w, h, log: calls });
+      const sf = fakeSurface(calls); sf.canvas.width = Math.round(w); sf.canvas.height = Math.round(h); return sf;
+    });
+    d.resize(1440, 900, 2); d.draw(frame({ theme: "raphael" }));
+    const bands = surfaces.filter((sf) => sf.log.some((c) => c[0] === "strokeText"));
+    expect(bands).toHaveLength(3);
+    expect(bands[0].w).toBeCloseTo((455 + 46 * 1.5) * layout(1440, 900).s * 4);
+    expect(bands.every((sf) => sf.log.some((c) => c.join(",") === "setTransform,2,0,0,2,0,0"))).toBe(true);
+    const images = log.filter((c) => c[0] === "drawImage" && Number(c[2]) < 0);
+    expect(images[0]).toHaveLength(6);
+    expect(Number(images[0][4])).toBeCloseTo(Math.round(bands[0].w) / 2);
+  });
+
   it("sizes the canvas for the pixel density", () => {
     const target = fakeSurface();
     new CanvasDrawer(target, () => fakeSurface()).resize(1440, 900, 2);
     expect(target.canvas).toEqual({ width: 2880, height: 1800 });
   });
 
-  it("an invisible frame only clears the canvas", () => {
+  it("an invisible frame releases the canvas without drawing", () => {
     const log: string[][] = [];
     const d = new CanvasDrawer(fakeSurface(log), () => fakeSurface());
     d.resize(800, 600, 1);
     d.draw(frame({ alpha: 0 }));
-    expect(log.map((l) => l[0])).toEqual(["setTransform", "clearRect"]);
+    expect(log.map((l) => l[0])).toEqual([]);
   });
 
   it("draws both themes, with file names as plain text, without throwing", () => {

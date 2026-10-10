@@ -21,6 +21,7 @@ export interface EngineDeps {
   raf?: (cb: () => void) => number;
   caf?: (id: number) => void;
   now?: () => number;
+  labelBottom?: () => number;
 }
 
 export const FADE_MS = 600;
@@ -31,15 +32,16 @@ const LOOPING = new Set<Phase>(["reflexion", "travail"]);
 
 export function sceneViewOf(view: View, prefersReduced: boolean): SceneView {
   const o = view.outcome;
-  const announcing = view.phase === "annonce";
+  const evolving = view.celebration?.kind === "evolution" || view.confirm?.kind === "evolution";
+  const announcing = view.phase === "annonce" && !evolving;
   return {
-    phase: view.phase,
+    phase: evolving ? "veille" : view.phase,
     theme: view.growth?.evolved ? "raphael" : "sage",
     scene: view.scene ?? EMPTY_SCENE,
     reduced: prefersReduced || view.animations === "reduit",
     announce: announcing && (o !== null || view.celebration !== null),
     failure: announcing && (o?.type === "failed" || (o?.type === "done" && o.summary.status === "failure")),
-    evolution: announcing && view.celebration?.kind === "evolution",
+    evolution: false,
   };
 }
 
@@ -49,9 +51,12 @@ export class SceneEngine {
   private frame = 0;
   private readonly started: number;
   private frozen = 0;
+  private pausedAt: number | null = null;
+  private pausedMs = 0;
   private fadeFrom: number | null = null;
   private evolutionFrom: number | null = null;
   private avg = 0;
+  private labelBottom: number | undefined;
   private readonly effectStart = new Map<number, number>();
   private readonly raf: (cb: () => void) => number;
   private readonly caf: (id: number) => void;
@@ -70,12 +75,20 @@ export class SceneEngine {
 
   resize(w: number, h: number, dpr: number): void {
     this.deps.drawer.resize(w, h, dpr);
+    this.labelBottom = this.deps.labelBottom?.();
     if (!this.running) this.paint();
   }
 
   update(v: SceneView): void {
+    this.clock(); // capture time elapsed at rest before the new view can freeze the clock
+    this.labelBottom = this.deps.labelBottom?.();
     const before = this.view?.phase;
     const wasEvolving = this.view?.evolution === true;
+    if (v.phase === "confirmation" && before !== "confirmation") this.pausedAt = this.now();
+    if (v.phase !== "confirmation" && this.pausedAt !== null) {
+      this.pausedMs += this.now() - this.pausedAt;
+      this.pausedAt = null;
+    }
     this.view = v;
     const t = this.clock();
     const ids = new Set(v.scene.effects.map((e) => e.id));
@@ -90,7 +103,7 @@ export class SceneEngine {
   }
 
   private clock(): number {
-    const t = (this.now() - this.started) / 1000;
+    const t = (this.now() - this.started - this.pausedMs) / 1000;
     if (this.view?.phase !== "confirmation") this.frozen = t;
     return this.frozen;
   }
@@ -142,7 +155,7 @@ export class SceneEngine {
     else if (v.phase === "annonce" && v.announce) { alpha = 1; announce = this.settled(); }
     const t = v.reduced ? 0 : this.clock();
     const frame: Frame = { t, theme: v.theme, scene: v.scene, alpha, scale: 1, effectStart: this.effectStart, reduced: v.reduced,
-      announce, failure: v.failure === true, evolution: this.evolution() };
+      labelBottom: this.labelBottom, announce, failure: v.failure === true, evolution: this.evolution() };
     this.deps.drawer.draw(frame);
   }
 }
@@ -152,10 +165,22 @@ export function mountScene(canvas: HTMLCanvasElement, root: HTMLElement): SceneE
   const ctx = canvas.getContext("2d");
   root.dataset.scene = ctx ? "on" : "off";
   if (!ctx) return null;
-  const engine = new SceneEngine({ drawer: new CanvasDrawer({ canvas, ctx }, browserSurface), root });
+  const engine = new SceneEngine({ drawer: new CanvasDrawer({ canvas, ctx }, browserSurface), root,
+    labelBottom: () => {
+      const box = root.ownerDocument.getElementById("subtitle")?.getBoundingClientRect();
+      return box && box.height > 0 ? box.top : window.innerHeight;
+    },
+  });
   const fit = () => engine.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
   fit();
   window.addEventListener("resize", fit);
-  window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener?.("change", fit);
+  let resolution: MediaQueryList | undefined;
+  const densityChanged = () => { fit(); watchDensity(); };
+  const watchDensity = () => {
+    resolution?.removeEventListener?.("change", densityChanged);
+    resolution = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    resolution?.addEventListener?.("change", densityChanged);
+  };
+  watchDensity();
   return engine;
 }

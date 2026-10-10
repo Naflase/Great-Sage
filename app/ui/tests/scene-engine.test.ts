@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EMPTY_SCENE, sceneAdd } from "../../core/scene.js";
 import type { View } from "../../core/types.js";
 import type { Frame } from "../scene/draw.js";
 import { CONFIRM_ALPHA, EVOLUTION_MS, FADE_MS, SceneEngine, mountScene, sceneViewOf } from "../scene/engine.js";
 
-function setup() {
+function setup(labelBottom?: () => number) {
   const frames: Frame[] = [];
   let clock = 0;
   let queued: Array<() => void> = [];
   const root = { dataset: {} as Record<string, string | undefined> };
   const engine = new SceneEngine({
     drawer: { resize: () => {}, draw: (f) => frames.push({ ...f, effectStart: new Map(f.effectStart) }) },
-    root, now: () => clock,
+    root, now: () => clock, labelBottom,
     raf: (cb) => { queued.push(cb); return queued.length; },
     caf: () => { queued = []; },
   });
@@ -23,6 +23,53 @@ function setup() {
 const v = (phase: View["phase"], extra: object = {}) => ({ phase, theme: "sage" as const, scene: EMPTY_SCENE, reduced: false, ...extra });
 
 describe("SceneEngine", () => {
+  it("resumes the frozen clock without consuming effects received during confirmation", () => {
+    const t = setup();
+    t.engine.update(v("travail")); t.step(100);
+    const before = t.frames.at(-1)!.t;
+    t.engine.update(v("confirmation")); t.step(2000);
+    const scene = sceneAdd(EMPTY_SCENE, { tool: "Bash", detail: "Bash ls" });
+    t.engine.update(v("confirmation", { scene }));
+    t.step(2000);
+    t.engine.update(v("travail", { scene })); t.step(16);
+    const resumed = t.frames.at(-1)!;
+    expect(resumed.t).toBeCloseTo(before + 0.016);
+    expect(resumed.t - resumed.effectStart.get(1)!).toBeCloseTo(0.016);
+  });
+
+  it("captures the current clock before confirmation after a long rest", () => {
+    const t = setup();
+    t.engine.update(v("veille"));
+    t.step(60_000);
+    t.engine.update(v("confirmation"));
+    expect(t.frames.at(-1)!.t).toBe(60);
+    t.step(2000);
+    const scene = sceneAdd(EMPTY_SCENE, { tool: "Bash", detail: "Bash ls" });
+    t.engine.update(v("confirmation", { scene }));
+    t.step(2000);
+    t.engine.update(v("travail", { scene })); t.step(16);
+    const resumed = t.frames.at(-1)!;
+    expect(resumed.t).toBeCloseTo(60.016);
+    expect(resumed.t - resumed.effectStart.get(1)!).toBeCloseTo(0.016);
+  });
+
+  it("measures the subtitle boundary only on update and resize, never on animation frames", () => {
+    const measure = vi.fn(() => 400);
+    const t = setup(measure);
+    t.engine.update(v("travail"));
+    t.step(); t.step(); t.step();
+    expect(measure).toHaveBeenCalledTimes(1);
+    expect(t.frames.at(-1)!.labelBottom).toBe(400);
+    measure.mockReturnValue(300);
+    t.engine.update(v("travail")); t.step(); t.step();
+    expect(measure).toHaveBeenCalledTimes(2);
+    expect(t.frames.at(-1)!.labelBottom).toBe(300);
+    measure.mockReturnValue(200);
+    t.engine.resize(800, 600, 1); t.step(); t.step();
+    expect(measure).toHaveBeenCalledTimes(3);
+    expect(t.frames.at(-1)!.labelBottom).toBe(200);
+  });
+
   it("animates only while the Sage works, and stops at rest", () => {
     const t = setup();
     t.engine.update(v("veille"));
@@ -158,6 +205,13 @@ describe("SceneEngine", () => {
 });
 
 describe("sceneViewOf", () => {
+  it("stops the canvas behind every evolution layer, including its question", () => {
+    const base = { phase: "annonce", outcome: null, celebration: { kind: "evolution", step: "emb" }, growth: null } as View;
+    expect(sceneViewOf(base, false)).toMatchObject({ announce: false, evolution: false });
+    expect(sceneViewOf({ ...base, phase: "confirmation", celebration: null,
+      confirm: { kind: "evolution" } as View["confirm"] }, false).phase).toBe("veille");
+  });
+
   const base = { phase: "travail", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
     voiceOnline: true, micOnline: true, celebration: null, growth: null } as View;
   it("uses Raphael once evolved, and reduces motion by setting or by macOS", () => {
@@ -177,12 +231,35 @@ describe("sceneViewOf", () => {
     expect(sceneViewOf(partial, false).failure).toBe(true);
     expect(sceneViewOf({ ...annonce, outcome: { type: "failed", reason: "x" } }, false).failure).toBe(true);
     expect(sceneViewOf({ ...annonce, celebration: { kind: "skill", nom: "x" } }, false).announce).toBe(true);
-    expect(sceneViewOf({ ...annonce, celebration: { kind: "evolution", step: "emb" } }, false)).toMatchObject({ announce: true, evolution: true });
+    expect(sceneViewOf({ ...annonce, celebration: { kind: "evolution", step: "emb" } }, false)).toMatchObject({ phase: "veille", announce: false, evolution: false });
     expect(sceneViewOf({ ...base, outcome: { type: "failed", reason: "x" } }, false).announce).toBe(false); // not while working
   });
 });
 
 describe("mountScene", () => {
+  it("rearms the resolution query after every density change", () => {
+    const listeners: Array<() => void> = [];
+    const queries: string[] = [];
+    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      queries.push(query);
+      return { addEventListener: (_: string, cb: () => void) => listeners.push(cb),
+        removeEventListener: () => {} } as unknown as MediaQueryList;
+    });
+    const density = vi.spyOn(window, "devicePixelRatio", "get");
+    density.mockReturnValue(1);
+    const canvas = document.createElement("canvas");
+    canvas.getContext = (() => ({})) as unknown as typeof canvas.getContext;
+    try {
+      mountScene(canvas, document.createElement("div"));
+      density.mockReturnValue(2); listeners[0]();
+      expect(canvas.width).toBe(window.innerWidth * 2);
+      expect(queries.at(-1)).toBe("(resolution: 2dppx)");
+      density.mockReturnValue(1); listeners.at(-1)!();
+      expect(canvas.width).toBe(window.innerWidth);
+      expect(queries).toHaveLength(3);
+    } finally { media.mockRestore(); density.mockRestore(); }
+  });
+
   it("returns null without a 2D context, so the Sage works without the scene", () => {
     const canvas = document.createElement("canvas");
     (canvas as unknown as { getContext: () => null }).getContext = () => null;

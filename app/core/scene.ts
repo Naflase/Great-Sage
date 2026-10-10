@@ -11,6 +11,8 @@ export interface SceneItem {
   /** Radians in [0, 2π[, stable for a given path. */
   angle: number;
   status: SceneStatus;
+  /** Repeated touches relight the label without moving the node. */
+  revision?: number;
   /** Panel line of the last event that touched it. */
   detail: string;
   /** Panel lines of its recent events: a refusal may concern an earlier one (parallel calls). */
@@ -86,7 +88,7 @@ export function sceneAdd(s: Scene, e: { tool: string; detail: string; target?: s
   const status: SceneStatus = EDIT.has(e.tool) ? "edit" : existing?.status === "edit" ? "edit" : "read";
   const id = existing?.id ?? s.seq + 1;
   const item: SceneItem = existing
-    ? { ...existing, status, detail: e.detail, details: [...existing.details, e.detail].slice(-4) }
+    ? { ...existing, revision: (existing.revision ?? 0) + 1, status, detail: e.detail, details: [...existing.details, e.detail].slice(-4) }
     : { id, kind: web ? "web" : "file", key, label: e.tool === "WebSearch" && target.length > 32 ? `${target.slice(0, 31)}…` : labelOf(target), ring: web ? 4 : ringOf(target),
       angle: angleOf(target), status, detail: e.detail, details: [e.detail] };
   const items = [...s.items.filter((i) => i.key !== key), item].slice(-MAX_SCENE_ITEMS);

@@ -360,7 +360,7 @@ export class Orchestrator {
       const waiting = this.pendingRuns.shift();
       if (waiting) return this.dispatch({ type: "run", ...waiting });
       const g = this.opts.growth;
-      if (g && this.growthData && !this.evolutionRun && evolutionOffered(this.growthData, g.objectif, new Date(this.now()))) {
+      if (g && this.growthData && !this.evolutionActive && evolutionOffered(this.growthData, g.objectif, new Date(this.now()))) {
         void this.offerEvolution();
         return;
       }
@@ -965,21 +965,23 @@ export class Orchestrator {
     this.dispatch({ type: "speechEnded", id });
   }
 
-  /** Running evolution offer or sequence (0 = none); a newer value cancels the older timers. */
+  /** Monotonic cancellation token, separate from whether an offer or sequence is active. */
   private evolutionRun = 0;
+  private evolutionActive = false;
   private evolutionTimer: ReturnType<typeof setTimeout> | undefined;
 
   private sleep(ms: number, run: number): Promise<boolean> {
-    return new Promise((r) => setTimeout(() => r(this.evolutionRun === run), ms * (this.opts.stepScale ?? 1)));
+    return new Promise((r) => setTimeout(() => r(this.evolutionActive && this.evolutionRun === run), ms * (this.opts.stepScale ?? 1)));
   }
 
   /** The 告 Notice card, then the Sage offers the evolution himself (spec 4b §4.1). */
   private async offerEvolution(): Promise<void> {
     const run = ++this.evolutionRun;
+    this.evolutionActive = true;
     this.dispatch({ type: "evolutionStep", step: "notice", line: NOTICE_STEP.line, voice: "sage", last: false });
     if (!(await this.sleep(NOTICE_STEP.ms, run))) return;
     if (this.state.phase !== "annonce" || this.state.celebration?.kind !== "evolution") { // a command took over: offered again later
-      this.evolutionRun = 0;
+      this.evolutionActive = false;
       return;
     }
     this.dispatch({ type: "evolutionAsk" });
@@ -994,7 +996,7 @@ export class Orchestrator {
     if (!this.growthData) return;
     const now = new Date(this.now()).toISOString();
     if (!ok) {
-      this.evolutionRun = 0;
+      this.evolutionActive = false;
       this.growthData = postponeEvolution(this.growthData, now);
       this.save(this.growthData);
       this.announce(EVOLUTION_POSTPONED);
@@ -1006,19 +1008,20 @@ export class Orchestrator {
     const g = this.opts.growth;
     if (g) safely(() => this.growth.apply(settleNow(evolved, g.objectif, now))); // Ultimes and the Origine waited for Raphael (spec §3)
     this.note({ type: "evolution", texte: "智慧之王 · Raphael" });
+    this.evolutionActive = true;
     void this.playEvolution(this.evolutionRun);
   }
 
   private async playEvolution(run: number): Promise<void> {
     const steps = this.opts.animations === "reduit" ? REDUCED_STEPS : EVOLUTION_STEPS;
     for (let i = 0; i < steps.length; i++) {
-      if (this.evolutionRun !== run) return;
+      if (!this.evolutionActive || this.evolutionRun !== run) return;
       const s = steps[i];
       const last = i === steps.length - 1;
       if (last) this.reveal();
       if (!s.line) this.subtitle = null; // a silent step shows no old line
       this.dispatch({ type: "evolutionStep", step: s.name, line: s.line, voice: s.voice, last });
-      if (last) { this.evolutionRun = 0; return; }
+      if (last) { this.evolutionActive = false; return; }
       if (!(await this.sleep(s.ms, run))) return;
     }
   }
@@ -1028,7 +1031,7 @@ export class Orchestrator {
     const final = EVOLUTION_STEPS.at(-1)!;
     this.reveal();
     this.dispatch({ type: "evolutionStep", step: final.name, line: final.line, voice: final.voice, last: true });
-    this.evolutionRun = 0;
+    this.evolutionActive = false;
   }
 
   /** The gold theme appears with the emblem. */
@@ -1188,7 +1191,7 @@ export class Orchestrator {
         return;
       case "withdrawEvolution": // a command took over the offer: offered again at the next rest, not postponed
         clearTimeout(this.evolutionTimer);
-        this.evolutionRun = 0;
+        this.evolutionActive = false;
         return;
       case "answer": {
         if (e.id === "evolution") {
