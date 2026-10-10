@@ -203,6 +203,8 @@ Les plans et spécifications sont dans `docs/` (`docs/superpowers/plans/`, `docs
 
 graphify est un outil facultatif de navigation du code (`graphify-out/`) : il n'est pas nécessaire pour utiliser ou construire le projet.
 
+Les prototypes de `prototypes/sage-screens/` ne livrent aucun audio : `npm run dev`, `check` et `render` le génèrent d'abord à partir de ta propre configuration de voix (`gen_voice.py` ; les couches indisponibles sont ignorées avec un message).
+
 ## 9. Licence et avertissement
 
 **MIT** — voir [LICENSE](LICENSE). La licence MIT ne couvre que le code source original de ce projet ; elle n'accorde aucun droit sur une marque, une illustration, une voix, un modèle ou des données tierces.

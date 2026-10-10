@@ -203,6 +203,8 @@ Plans and specifications are in `docs/` (`docs/superpowers/plans/`, `docs/amelio
 
 graphify is an optional code-navigation tool (`graphify-out/`): it is not needed to use or build the project.
 
+The prototypes in `prototypes/sage-screens/` ship no audio: `npm run dev`, `check` and `render` generate it first from your own voice setup (`gen_voice.py`; layers that are not available are skipped with a message).
+
 ## 9. License & disclaimer
 
 **MIT** — see [LICENSE](LICENSE). The MIT license covers this project's original source code only; it grants no rights to any third-party trademark, artwork, voice, model or data.
