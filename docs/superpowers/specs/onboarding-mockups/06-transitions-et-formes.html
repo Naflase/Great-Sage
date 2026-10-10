@@ -1,0 +1,276 @@
+<h2>Transitions entre la carte et l'explication, et formes de cadre par famille</h2>
+<p class="subtitle"><b>1.</b> Cinq transitions possibles entre la présentation d'une compétence et son explication : clique pour les rejouer. <b>2.</b> Tu as raison : le cadran à graduations de l'Horloge est devenu le cadre de toutes les cartes. En dessous, une proposition de <b>cadres différents par famille de compétences</b>, le cadran ne restant que pour la durée.</p>
+<style>
+  .lab { font-family: -apple-system, Helvetica, Arial, sans-serif; }
+  .lab .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+  .lab .row button { font: 700 12px Menlo, monospace; padding: 8px 12px; border-radius: 6px; border: 1px solid #1d3a5c; background: #fff; color: #1d3a5c; cursor: pointer; }
+  .lab .row button.on { background: #1d3a5c; color: #fff; }
+  .lab .stage { position: relative; height: 300px; background: #02060f; border-radius: 6px; overflow: hidden; color: #fff; font-family: "Hiragino Mincho ProN", Georgia, serif; }
+  .lab .scene { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 30px; }
+  /* scène A : carte */
+  .lab .A .ring { position: relative; width: 150px; height: 150px; flex: none; border-radius: 50%; border: 1px solid rgba(127,240,228,.6); }
+  .lab .A .ring svg, .lab .B .demo svg { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); }
+  .lab .A .tx b { display: block; font-size: 70px; font-weight: 900; line-height: 1; text-shadow: -3px 0 rgba(255,90,120,.7), 3px 0 rgba(77,216,255,.7); }
+  .lab .A .tx small { display: block; font: 600 13px -apple-system, Helvetica, sans-serif; letter-spacing: 6px; margin-top: 6px; color: #dff0f6; }
+  /* scène B : explication */
+  .lab .B .demo { position: relative; width: 210px; height: 150px; flex: none; border: 1px solid rgba(127,240,228,.6); background: #04101c; overflow: hidden; }
+  .lab .B .demo i { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; border: 2px solid #6f7c8a; background: #000; }
+  .lab .B .txt .tag { font: 600 10px Menlo, monospace; letter-spacing: 4px; color: #7ff0e4; }
+  .lab .B .txt h3 { margin: 6px 0 4px; font: 800 30px Georgia, serif; }
+  .lab .B .txt p { margin: 0; font: 14px/1.5 -apple-system, Helvetica, sans-serif; color: #d6e6f1; max-width: 360px; }
+  .lab .B { visibility: hidden; }
+  .lab .stage.done .A { visibility: hidden; } .lab .stage.done .B { visibility: visible; }
+  .lab .ov { position: absolute; inset: 0; pointer-events: none; }
+  /* 1 : barre */
+  .lab .t-bar .ov { background: linear-gradient(90deg, transparent 0 20%, rgba(127,240,228,.0) 20%); }
+  .lab .t-bar .bar { position: absolute; top: 0; bottom: 0; left: -30%; width: 30%; background: linear-gradient(90deg, transparent, rgba(127,240,228,.25) 80%, #fff); opacity: 0; animation: lBar .9s cubic-bezier(.5,.05,.2,1) both; }
+  .lab .t-bar .A { animation: lLeave .45s ease-in both; } .lab .t-bar .B { visibility: visible; animation: lRev .6s cubic-bezier(.2,.8,.2,1) .4s both; }
+  @keyframes lBar { 0% { left: -30%; opacity: 0 } 12% { opacity: 1 } 88% { opacity: 1 } 100% { left: 100%; opacity: 0 } }
+  @keyframes lLeave { to { opacity: 0; transform: translateX(-26px) scale(.96); filter: blur(4px) } }
+  @keyframes lRev { from { clip-path: inset(0 100% 0 0); opacity: 0 } to { clip-path: inset(0); opacity: 1 } }
+  /* 2 : volets */
+  .lab .sh { position: absolute; left: 0; right: 0; height: 12.5%; background: #0a2a30; border-top: 1px solid rgba(127,240,228,.5); transform: scaleX(0); animation: lSh .85s ease-in-out both; }
+  .lab .t-shutter .B { visibility: visible; opacity: 0; animation: lShB .01s linear .42s both; } .lab .t-shutter .A { animation: lShA .01s linear .42s both; }
+  @keyframes lSh { 0% { transform: scaleX(0) } 45% { transform: scaleX(1) } 55% { transform: scaleX(1) } 100% { transform: scaleX(0) } }
+  @keyframes lShA { to { opacity: 0 } } @keyframes lShB { to { opacity: 1 } }
+  /* 3 : fusion (l'anneau devient le cadre de démonstration) */
+  .lab .t-merge .ring { animation: lMerge .8s cubic-bezier(.6,0,.2,1) both; }
+  .lab .t-merge .A .tx { animation: lLeave .35s ease-in both; }
+  .lab .t-merge .B { visibility: visible; } .lab .t-merge .B .demo { opacity: 0; animation: lShB .01s linear .78s both; } .lab .t-merge .B .txt > * { opacity: 0; animation: lLine .45s ease-out both; }
+  .lab .t-merge .B .txt > *:nth-child(1) { animation-delay: .5s; } .lab .t-merge .B .txt > *:nth-child(2) { animation-delay: .62s; } .lab .t-merge .B .txt > *:nth-child(3) { animation-delay: .74s; }
+  @keyframes lMerge { to { width: 210px; height: 150px; border-radius: 0; transform: translateX(-66px); border-color: #7ff0e4; background: #04101c; } }
+  @keyframes lLine { from { opacity: 0; transform: translateX(-14px) } to { opacity: 1; transform: none } }
+  /* 4 : glitch */
+  .lab .t-glitch .A { animation: lGl .5s steps(1) both; }
+  .lab .t-glitch .B { visibility: visible; opacity: 0; animation: lGlB .5s steps(1) .5s both; }
+  @keyframes lGl { 0% { transform: translateX(0) } 15% { transform: translateX(-14px); filter: drop-shadow(6px 0 #ff4d6d) drop-shadow(-6px 0 #4dd8ff) } 30% { transform: translateX(12px); clip-path: inset(0 0 55% 0) } 45% { transform: translateX(-8px); clip-path: inset(40% 0 0 0); filter: drop-shadow(-8px 0 #ff4d6d) } 60% { transform: translateX(16px); clip-path: inset(0 0 30% 0) } 75% { transform: translateX(-20px); clip-path: inset(60% 0 0 0) } 100% { opacity: 0; transform: translateX(0) } }
+  @keyframes lGlB { 0% { opacity: 1; transform: translateX(18px); clip-path: inset(0 0 60% 0); filter: drop-shadow(6px 0 #ff4d6d) drop-shadow(-6px 0 #4dd8ff) } 25% { transform: translateX(-10px); clip-path: inset(45% 0 0 0) } 50% { transform: translateX(6px); clip-path: inset(0 0 20% 0) } 75% { transform: translateX(-3px); clip-path: inset(0); filter: drop-shadow(3px 0 #ff4d6d) drop-shadow(-3px 0 #4dd8ff) } 100% { opacity: 1; transform: none; clip-path: inset(0); filter: none } }
+  /* 5 : zoom à travers le cadre */
+  .lab .t-zoom .A { animation: lZoomA .55s cubic-bezier(.6,0,.9,.4) both; }
+  .lab .t-zoom .B { visibility: visible; animation: lZoomB .6s cubic-bezier(.1,.7,.2,1) .5s both; }
+  .lab .t-zoom .fl { position: absolute; inset: 0; background: #fff; opacity: 0; animation: lFl .35s ease-out .42s both; }
+  @keyframes lZoomA { to { transform: scale(2.4); opacity: 0; filter: blur(10px) } }
+  @keyframes lZoomB { from { transform: scale(.6); opacity: 0; filter: blur(8px) } to { transform: scale(1); opacity: 1; filter: none } }
+  @keyframes lFl { 0% { opacity: 0 } 35% { opacity: .75 } 100% { opacity: 0 } }
+  /* formes de cadre par famille */
+  .lab .shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+  .lab .shape { background: #02060f; border-radius: 6px; padding: 14px 8px 10px; text-align: center; color: #cfe3f2; font: 11px Menlo, monospace; letter-spacing: 1px; }
+  .lab .shape .fr { position: relative; width: 150px; height: 150px; margin: 4px auto 8px; }
+  .lab .shape .fr svg.f { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .lab .shape .fr svg.f path, .lab .shape .fr svg.f circle, .lab .shape .fr svg.f rect, .lab .shape .fr svg.f polygon { fill: none; stroke: #7ff0e4; stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: 1; animation: shDraw 4s ease-in-out infinite; }
+  .lab .shape .fr svg.s { position: absolute; inset: 22px; width: calc(100% - 44px); height: calc(100% - 44px); }
+  @keyframes shDraw { 0%,6% { stroke-dashoffset: 1 } 40%,90% { stroke-dashoffset: 0 } 100% { stroke-dashoffset: 1 } }
+  .lab .shape b { display: block; color: #fff; font: 700 13px Georgia, serif; letter-spacing: 0; }
+  @media (prefers-reduced-motion: reduce) { .lab * { animation-duration: .01s !important; } }
+</style>
+<div class="lab">
+  <div class="row" id="trs">
+    <button data-t="bar" class="on">1 · BARRE LUMINEUSE</button><button data-t="shutter">2 · VOLETS</button><button data-t="merge">3 · FUSION DE L'ANNEAU</button><button data-t="glitch">4 · GLITCH</button><button data-t="zoom">5 · ZOOM À TRAVERS</button><button id="rep" style="margin-left:auto">REJOUER</button>
+  </div>
+  <div class="stage" id="stg">
+    <div class="scene A" id="sA"><div class="ring"><svg viewBox="0 0 400 400"><g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><style>
+[class*=m-nuit-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out;transform-box:view-box;transform-origin:200px 200px}
+.m-nuit-moon{animation-name:nuit-glow;animation-duration:calc(var(--d,6s)*.8)}
+.m-nuit-star{animation-name:nuit-twinkle;transform-box:fill-box;transform-origin:50% 50%}
+.m-nuit-dot{animation-name:nuit-orbit;animation-direction:alternate;animation-duration:calc(var(--d,6s)*.8)}
+@keyframes nuit-glow{0%,100%{stroke-opacity:1}50%{stroke-opacity:.45}}
+@keyframes nuit-twinkle{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.3}}
+@keyframes nuit-orbit{0%{transform:rotate(0)}100%{transform:rotate(-106deg)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g class="m m-nuit-moon" stroke="#ffffff">
+<path class="ln" pathLength="1" d="M240 132 A70 70 0 1 0 240 268"/>
+<path class="ln" pathLength="1" d="M240 268 A90 90 0 0 1 240 132"/>
+</g>
+<g stroke-opacity=".55">
+<g class="m m-nuit-star" style="animation-delay:calc(var(--d,6s)*.5)"><path class="ln" pathLength="1" d="M282 135 H302 M292 125 V145"/></g>
+<g class="m m-nuit-star" style="animation-delay:calc(var(--d,6s)*.65)"><path class="ln" pathLength="1" d="M304 213 H320 M312 205 V221"/></g>
+<g class="m m-nuit-star" style="animation-delay:calc(var(--d,6s)*.8)"><path class="ln" pathLength="1" d="M259 282 H275 M267 274 V290"/></g>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<path class="ln ann" pathLength="1" d="M125 100 A125 125 0 0 0 125 300"/>
+</g>
+<g class="m m-nuit-dot"><circle class="ln" pathLength="1" cx="125" cy="100" r="5" fill="#7ff0e4" stroke="#7ff0e4"/></g>
+</g></g></svg></div><div class="tx"><b>夜生</b><small>NÉ DE LA NUIT</small></div></div>
+    <div class="scene B" id="sB"><div class="demo"><i></i></div><div class="txt"><div class="tag">EFFET DÉBLOQUÉ</div><h3>Thème Nuit débloqué</h3><p>Un fond noir profond, des lueurs réduites qui reposent les yeux. Il s'active tout seul après 21 h.</p></div></div>
+    <div class="ov" id="ov"></div>
+  </div>
+  <p style="font-size:12px;color:#6a7380;margin:6px 0 0">Les transitions durent environ une seconde. Clique sur une pastille pour la jouer, « Rejouer » la relance.</p>
+  <h3 style="margin:22px 0 4px">Cadres proposés par famille (le cadran n'est gardé que pour la durée)</h3>
+  <div class="shapes">
+    <div class="shape"><div class="fr"><svg class="f" viewBox="0 0 150 150"><circle pathLength="1" cx="75" cy="75" r="72"/><circle pathLength="1" cx="75" cy="75" r="62" style="stroke-opacity:.5;stroke-width:1"/></svg><svg class="s" viewBox="0 0 400 400"><g fill="none" stroke="#bff7f0" stroke-width="3"><style>
+[class*=m-eveil-patient-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;transform-box:view-box}
+.m-eveil-patient-flow{animation-name:eveil-patient-flow;animation-timing-function:linear;animation-duration:calc(var(--d,6s)*.25)}
+.m-eveil-patient-pile{animation-name:eveil-patient-rise;animation-timing-function:ease-in-out;transform-origin:200px 328px;animation-duration:calc(var(--d,6s)*1.2)}
+@keyframes eveil-patient-flow{0%{transform:translateY(0)}100%{transform:translateY(30px)}}
+@keyframes eveil-patient-rise{0%{transform:scaleY(1)}.1%{transform:scaleY(.2)}100%{transform:scaleY(1)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff">
+<line class="ln" pathLength="1" x1="140" y1="70" x2="260" y2="70"/>
+<line class="ln" pathLength="1" x1="140" y1="330" x2="260" y2="330"/>
+</g>
+<path class="ln" pathLength="1" d="M150 70 L150 105 L194 200 L150 295 L150 330"/>
+<path class="ln" pathLength="1" d="M250 70 L250 105 L206 200 L250 295 L250 330"/>
+<g class="m m-eveil-patient-flow" stroke-opacity=".55">
+<line class="ln" pathLength="1" x1="200" y1="205" x2="200" y2="219"/>
+<line class="ln" pathLength="1" x1="200" y1="235" x2="200" y2="249"/>
+<line class="ln" pathLength="1" x1="200" y1="265" x2="200" y2="279"/>
+</g>
+<g class="m m-eveil-patient-pile">
+<path class="ln" pathLength="1" d="M168 328 L232 328 L200 284 Z" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="112" y1="140" x2="124" y2="140"/>
+<line class="ln ann" pathLength="1" x1="104" y1="200" x2="124" y2="200"/>
+<line class="ln ann" pathLength="1" x1="112" y1="260" x2="124" y2="260"/>
+<line class="ln ann" pathLength="1" x1="276" y1="140" x2="288" y2="140"/>
+<line class="ln ann" pathLength="1" x1="276" y1="200" x2="296" y2="200"/>
+<line class="ln ann" pathLength="1" x1="276" y1="260" x2="288" y2="260"/>
+</g>
+</g></g></svg></div><b>Cadran</b>DURÉE · ÉVEILS</div>
+    <div class="shape"><div class="fr"><svg class="f" viewBox="0 0 150 150"><path pathLength="1" d="M8 112 A67 67 0 0 1 142 112 Z"/><path pathLength="1" d="M28 112 A47 47 0 0 1 122 112" style="stroke-opacity:.5;stroke-width:1"/></svg><svg class="s" viewBox="0 0 400 400" style="top:14px"><g fill="none" stroke="#bff7f0" stroke-width="3"><defs><clipPath id="aube-clip"><rect x="0" y="0" width="400" height="215"/></clipPath></defs>
+<style>
+[class*=m-aube-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+.m-aube-sun{animation-name:aube-rise;animation-duration:calc(var(--d,6s)*1)}
+.m-aube-ray{animation-name:aube-ray;animation-duration:calc(var(--d,6s)*1)}
+@keyframes aube-rise{0%{transform:translateY(0)}.1%{transform:translateY(74px)}40%,80%{transform:translateY(0)}100%{transform:translateY(74px)}}
+@keyframes aube-ray{0%{opacity:1}.1%{opacity:0}25%{opacity:0}45%,85%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff"><line class="ln" pathLength="1" x1="70" y1="215" x2="330" y2="215"/></g>
+<g clip-path="url(#aube-clip)">
+<g class="m m-aube-sun">
+<path class="ln" pathLength="1" d="M130 215 A70 70 0 0 1 270 215"/>
+<circle class="ln" pathLength="1" cx="200" cy="190" r="6" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</g>
+<g stroke-opacity=".55">
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.5)"><line class="ln" pathLength="1" x1="115" y1="192" x2="92" y2="186"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.58)"><line class="ln" pathLength="1" x1="133" y1="158" x2="114" y2="143"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.66)"><line class="ln" pathLength="1" x1="163" y1="135" x2="153" y2="114"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.74)"><line class="ln" pathLength="1" x1="200" y1="127" x2="200" y2="91"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.82)"><line class="ln" pathLength="1" x1="237" y1="135" x2="247" y2="114"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.9)"><line class="ln" pathLength="1" x1="267" y1="158" x2="286" y2="143"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.98)"><line class="ln" pathLength="1" x1="285" y1="192" x2="308" y2="186"/></g>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="150" y1="240" x2="250" y2="240"/>
+<line class="ln ann" pathLength="1" x1="165" y1="258" x2="235" y2="258"/>
+<line class="ln ann" pathLength="1" x1="180" y1="276" x2="220" y2="276"/>
+</g>
+</g></g></svg></div><b>Arche d'horizon</b>MOMENT · AUBE, JOUR, SOIR, NUIT</div>
+    <div class="shape"><div class="fr"><svg class="f" viewBox="0 0 150 150"><rect pathLength="1" x="6" y="30" width="138" height="90" rx="45"/><path pathLength="1" d="M20 22 v-8 M40 22 v-12 M60 22 v-6 M80 22 v-14 M100 22 v-8 M120 22 v-12 M20 128 v8 M60 128 v12 M100 128 v8" style="stroke-opacity:.6;stroke-width:1.5"/></svg><svg class="s" viewBox="0 0 400 400" style="inset:36px 24px;width:calc(100% - 48px);height:calc(100% - 72px)"><g fill="none" stroke="#bff7f0" stroke-width="4"><style>
+[class*=m-voix-brute-]{animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;transform-box:view-box;transform-origin:200px 200px}
+.m-voix-brute-wave{animation-name:voix-brute-jit;animation-duration:calc(var(--d,6s)*.9);animation-timing-function:steps(1,end)}
+.m-voix-brute-cur{animation-name:voix-brute-sweep;animation-duration:calc(var(--d,6s)*.7);animation-timing-function:ease-in-out;animation-direction:alternate}
+@keyframes voix-brute-jit{0%{transform:scaleY(1)}13%{transform:scaleY(.55)}29%{transform:scaleY(.9)}41%{transform:scaleY(.35)}58%{transform:scaleY(.8)}77%{transform:scaleY(.5)}89%{transform:scaleY(1)}}
+@keyframes voix-brute-sweep{0%{transform:translateX(-120px)}100%{transform:translateX(120px)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke-opacity=".55"><line class="ln" pathLength="1" x1="60" y1="200" x2="340" y2="200"/></g>
+<g class="m m-voix-brute-wave" stroke="#ffffff">
+<path class="ln" pathLength="1" d="M70 200 L86 200 L96 172 L108 226 L120 150 L134 256 L148 128 L162 270 L176 160 L190 228 L200 108 L210 250 L224 140 L238 272 L252 130 L266 252 L280 150 L292 226 L304 172 L314 200 L330 200"/>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="140" y1="100" x2="260" y2="100"/>
+<line class="ln ann" pathLength="1" x1="140" y1="300" x2="260" y2="300"/>
+</g>
+<g class="m m-voix-brute-cur">
+<circle class="ln" pathLength="1" cx="200" cy="200" r="12"/>
+<path class="ln" pathLength="1" d="M200 178 V186 M200 214 V222 M178 200 H186 M214 200 H222"/>
+<circle class="ln" pathLength="1" cx="200" cy="200" r="3" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</g></g></svg></div><b>Capsule</b>VOIX · RÉGLAGES</div>
+    <div class="shape"><div class="fr"><svg class="f" viewBox="0 0 150 150"><polygon pathLength="1" points="14,24 112,24 136,48 136,126 14,126"/><path pathLength="1" d="M22 36 h60" style="stroke-opacity:.5;stroke-width:1"/></svg><svg class="s" viewBox="0 0 400 400"><g fill="none" stroke="#bff7f0" stroke-width="3"><style>
+[class*=m-nom-recu-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out;transform-box:view-box}
+.m-nom-recu-tag{animation-name:nom-recu-swing;transform-origin:200px 75px;animation-duration:calc(var(--d,6s)*.8)}
+.m-nom-recu-line{animation-name:nom-recu-slide;animation-duration:calc(var(--d,6s)*.9)}
+@keyframes nom-recu-swing{0%,100%{transform:rotate(6deg)}50%{transform:rotate(-6deg)}}
+@keyframes nom-recu-slide{0%{opacity:1;transform:translateX(0)}.1%{opacity:0;transform:translateX(-18px)}25%{opacity:1;transform:translateX(0)}85%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<circle class="ln" pathLength="1" cx="200" cy="75" r="5"/>
+<g class="m m-nom-recu-tag">
+<line class="ln" pathLength="1" x1="200" y1="80" x2="200" y2="148" stroke-opacity=".55"/>
+<g stroke="#ffffff"><rect class="ln" pathLength="1" x="145" y="135" width="110" height="180" rx="10"/></g>
+<circle class="ln" pathLength="1" cx="200" cy="155" r="7"/>
+<g class="m m-nom-recu-line" style="animation-delay:calc(var(--d,6s)*.5)"><line class="ln" pathLength="1" x1="165" y1="205" x2="235" y2="205"/></g>
+<g class="m m-nom-recu-line" style="animation-delay:calc(var(--d,6s)*.65)"><line class="ln" pathLength="1" x1="165" y1="235" x2="225" y2="235"/></g>
+<g class="m m-nom-recu-line" style="animation-delay:calc(var(--d,6s)*.8)"><line class="ln" pathLength="1" x1="165" y1="265" x2="215" y2="265"/></g>
+<circle class="ln" pathLength="1" cx="232" cy="293" r="8" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</g></g></svg></div><b>Carte à coin coupé</b>NOM · IDENTITÉ</div>
+    <div class="shape"><div class="fr"><svg class="f" viewBox="0 0 150 150"><polygon pathLength="1" points="75,4 142,40 142,110 75,146 8,110 8,40"/><polygon pathLength="1" points="75,18 130,48 130,102 75,132 20,102 20,48" style="stroke-opacity:.5;stroke-width:1"/></svg><svg class="s" viewBox="0 0 400 400"><g fill="none" stroke="#bff7f0" stroke-width="3"><style>
+[class*=m-perseverance-]{animation-duration:calc(var(--d,6s)*1.2);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+.m-perseverance-mark{animation-name:perseverance-climb}
+.m-perseverance-flag{animation-name:perseverance-raise;transform-box:view-box;transform-origin:270px 135px}
+@keyframes perseverance-climb{0%{transform:translate(0,0);opacity:1}.1%{transform:translate(0,0);opacity:0}5%{transform:translate(0,0);opacity:1}18%{transform:translate(0,0)}30%{transform:translate(50px,-40px)}42%{transform:translate(100px,-80px)}54%{transform:translate(150px,-120px)}90%{transform:translate(150px,-120px);opacity:1}100%{transform:translate(150px,-120px);opacity:0}}
+@keyframes perseverance-raise{0%{transform:scaleY(1)}.1%{transform:scaleY(0)}54%{transform:scaleY(0)}70%,90%{transform:scaleY(1)}100%{transform:scaleY(0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff"><path class="ln" pathLength="1" d="M100 295 V255 H150 V215 H200 V175 H250 V135 H300 V295 Z"/></g>
+<line class="ln" pathLength="1" x1="270" y1="135" x2="270" y2="90"/>
+<g class="m m-perseverance-flag"><path class="ln" pathLength="1" d="M270 90 L300 102 L270 114"/></g>
+<g class="m m-perseverance-mark"><circle class="ln" pathLength="1" cx="125" cy="248" r="7" fill="#7ff0e4" stroke="#7ff0e4"/></g>
+</g></g></svg></div><b>Hexagone</b>PERSÉVÉRANCE · EFFORT</div>
+    <div class="shape"><div class="fr"><svg class="f" viewBox="0 0 150 150"><polygon pathLength="1" points="75,4 146,75 75,146 4,75"/><polygon pathLength="1" points="75,22 128,75 75,128 22,75" style="stroke-opacity:.5;stroke-width:1"/></svg><svg class="s" viewBox="0 0 400 400" style="inset:30px;width:calc(100% - 60px);height:calc(100% - 60px)"><g fill="none" stroke="#bff7f0" stroke-width="4"><style>
+[class*=m-grand-sage-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out;transform-box:view-box;transform-origin:200px 200px}
+.m-grand-sage-fig{animation-name:grand-sage-spin;animation-direction:alternate}
+.m-grand-sage-o1{animation-name:grand-sage-cw;animation-duration:calc(var(--d,6s)*2);animation-timing-function:linear}
+.m-grand-sage-o2{animation-name:grand-sage-ccw;animation-duration:calc(var(--d,6s)*2.6);animation-timing-function:linear}
+@keyframes grand-sage-spin{0%{transform:scaleX(1)}100%{transform:scaleX(.72)}}
+@keyframes grand-sage-cw{to{transform:rotate(360deg)}}
+@keyframes grand-sage-ccw{to{transform:rotate(-360deg)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke-width="1.25" stroke-opacity=".55">
+<circle class="ln ann" pathLength="1" cx="200" cy="200" r="148"/>
+</g>
+<g stroke-opacity=".55">
+<g transform="rotate(-22 200 200)"><g class="m m-grand-sage-o1"><ellipse class="ln" pathLength="1" cx="200" cy="200" rx="140" ry="34"/></g></g>
+<g transform="rotate(22 200 200)"><g class="m m-grand-sage-o2"><ellipse class="ln" pathLength="1" cx="200" cy="200" rx="140" ry="34"/></g></g>
+</g>
+<g class="m m-grand-sage-fig">
+<path class="ln" pathLength="1" d="M200 60 L140 200 L200 340 L260 200 Z"/>
+<g stroke="#ffffff">
+<path class="ln" pathLength="1" d="M140 200 L212 228 L260 200"/>
+<path class="ln" pathLength="1" d="M200 60 L212 228 L200 340"/>
+</g>
+<g stroke-opacity=".55">
+<path class="ln" pathLength="1" d="M200 60 L188 172 L200 340"/>
+<path class="ln" pathLength="1" d="M140 200 L188 172 L260 200"/>
+</g>
+</g>
+<circle class="ln" pathLength="1" cx="200" cy="200" r="5" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g></g></svg></div><b>Losange</b>GRAND SAGE · COMPÉTENCE UNIQUE</div>
+  </div>
+</div>
+<script>
+(function () {
+  var stg = document.getElementById("stg"), ov = document.getElementById("ov"), cur = "bar";
+  var btns = document.querySelectorAll("#trs button[data-t]");
+  function play() {
+    stg.className = "stage"; ov.innerHTML = ""; void stg.offsetWidth;
+    var A = document.getElementById("sA"), B = document.getElementById("sB");
+    A.style.animation = "none"; B.style.animation = "none"; void A.offsetWidth; A.style.animation = ""; B.style.animation = "";
+    setTimeout(function () {
+      stg.className = "stage t-" + cur;
+      if (cur === "bar") ov.innerHTML = '<div class="bar"></div>';
+      if (cur === "shutter") { var h = ""; for (var i = 0; i < 8; i++) h += '<div class="sh" style="top:' + (i * 12.5) + '%;transform-origin:' + (i % 2 ? "right" : "left") + ';animation-delay:' + (i * 0.045) + 's"></div>'; ov.innerHTML = h; }
+      if (cur === "zoom") ov.innerHTML = '<div class="fl"></div>';
+      setTimeout(function () { stg.classList.add("done"); }, 1350);
+    }, 500);
+  }
+  btns.forEach(function (b) { b.onclick = function () { cur = b.dataset.t; btns.forEach(function (x) { x.classList.remove("on"); }); b.classList.add("on"); play(); }; });
+  document.getElementById("rep").onclick = play;
+  setTimeout(play, 700);
+})();
+</script>

@@ -58,7 +58,8 @@ Statut : proposé, en attente de validation par l'utilisateur.
 ### T6 : fenêtre d'onboarding (UI) · [Feature] · sonnet medium, puis revue opus
 - Fenêtre dédiée (comme Mémoire) : étapes `intro`, `voix`, `nom`, `fin` ; état piloté par un réducteur pur (testable) ; navigation clavier, Échap pour passer, libellés accessibles.
 - Intro : reprendre `01-intro-naissance.html`, orbe via `miniMarkup("sage")`. Voix : trois temps de `02-verification-voix.html`, Rafraîchir appelle `rescan` ; « Continuer » quand le modèle est trouvé. Nom : `03-nom.html` (police à chasse fixe, départ fixe). Fin : `05-simulation-parcours.html` (Réussite encadrée, carte puis **bloc « effet débloqué »** avec démonstration animée, révélation du Grand Sage, initialisation, carte « Terminé » encadrée de la même façon).
-- Mode « Réduire les animations » : état final fixe avec les mêmes textes.
+- Transition **glitch** entre phases (0,5 s de sortie par sauts, 0,5 s d'entrée) : classes CSS `gl-out` / `gl-in` à partir de `05-simulation-parcours.html` ; cadres par famille de `06-transitions-et-formes.html` (détail par compétence à fournir par l'utilisateur).
+- Mode « Réduire les animations » : état final fixe avec les mêmes textes, transitions remplacées par un simple fondu.
 - Tests : réducteur, rendu de chaque étape, Échap, mode réduit.
 
 ### T7 : sécurité IPC et nom · [Sec] · opus high
