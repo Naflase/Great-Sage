@@ -1,0 +1,36 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Éveil patient</title>
+<desc>Schéma technique : sablier en lignes droites, filet de sable qui coule sans cesse, tas qui monte dans le bulbe inférieur, graduations de chaque côté.</desc>
+<style>
+[class*=m-eveil-patient-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;transform-box:view-box}
+.m-eveil-patient-flow{animation-name:eveil-patient-flow;animation-timing-function:linear;animation-duration:calc(var(--d,6s)*.25)}
+.m-eveil-patient-pile{animation-name:eveil-patient-rise;animation-timing-function:ease-in-out;transform-origin:200px 328px;animation-duration:calc(var(--d,6s)*1.2)}
+@keyframes eveil-patient-flow{0%{transform:translateY(0)}100%{transform:translateY(30px)}}
+@keyframes eveil-patient-rise{0%{transform:scaleY(1)}.1%{transform:scaleY(.2)}100%{transform:scaleY(1)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff">
+<line class="ln" pathLength="1" x1="140" y1="70" x2="260" y2="70"/>
+<line class="ln" pathLength="1" x1="140" y1="330" x2="260" y2="330"/>
+</g>
+<path class="ln" pathLength="1" d="M150 70 L150 105 L194 200 L150 295 L150 330"/>
+<path class="ln" pathLength="1" d="M250 70 L250 105 L206 200 L250 295 L250 330"/>
+<g class="m m-eveil-patient-flow" stroke-opacity=".55">
+<line class="ln" pathLength="1" x1="200" y1="205" x2="200" y2="219"/>
+<line class="ln" pathLength="1" x1="200" y1="235" x2="200" y2="249"/>
+<line class="ln" pathLength="1" x1="200" y1="265" x2="200" y2="279"/>
+</g>
+<g class="m m-eveil-patient-pile">
+<path class="ln" pathLength="1" d="M168 328 L232 328 L200 284 Z" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="112" y1="140" x2="124" y2="140"/>
+<line class="ln ann" pathLength="1" x1="104" y1="200" x2="124" y2="200"/>
+<line class="ln ann" pathLength="1" x1="112" y1="260" x2="124" y2="260"/>
+<line class="ln ann" pathLength="1" x1="276" y1="140" x2="288" y2="140"/>
+<line class="ln ann" pathLength="1" x1="276" y1="200" x2="296" y2="200"/>
+<line class="ln ann" pathLength="1" x1="276" y1="260" x2="288" y2="260"/>
+</g>
+</g>
+</svg>

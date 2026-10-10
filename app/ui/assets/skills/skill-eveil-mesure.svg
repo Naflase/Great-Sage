@@ -1,0 +1,31 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Éveil mesuré</title>
+<desc>Schéma technique : balance à fléau sur son pied, deux plateaux suspendus, fléau oscillant comme un pendule amorti jusqu'à l'équilibre, graduations à la base.</desc>
+<style>
+.m-eveil-mesure-beam{animation-name:eveil-mesure-swing;animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:1;animation-timing-function:ease-in-out;transform-box:view-box;transform-origin:200px 140px}
+@keyframes eveil-mesure-swing{0%{transform:rotate(0)}.1%{transform:rotate(-9deg)}20%{transform:rotate(7deg)}40%{transform:rotate(-4.5deg)}60%{transform:rotate(2.5deg)}80%{transform:rotate(-1deg)}100%{transform:rotate(0)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff">
+<line class="ln" pathLength="1" x1="200" y1="146" x2="200" y2="270"/>
+<line class="ln" pathLength="1" x1="150" y1="270" x2="250" y2="270"/>
+</g>
+<g class="m m-eveil-mesure-beam">
+<g stroke="#ffffff"><line class="ln" pathLength="1" x1="70" y1="140" x2="330" y2="140"/></g>
+<g stroke-opacity=".55">
+<path class="ln" pathLength="1" d="M80 140 L56 212 M80 140 L104 212"/>
+<path class="ln" pathLength="1" d="M320 140 L296 212 M320 140 L344 212"/>
+</g>
+<path class="ln" pathLength="1" d="M52 212 Q80 238 108 212 Z"/>
+<path class="ln" pathLength="1" d="M292 212 Q320 238 348 212 Z"/>
+</g>
+<circle class="ln" pathLength="1" cx="200" cy="140" r="7" fill="#7ff0e4" stroke="#7ff0e4"/>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="170" y1="262" x2="170" y2="270"/>
+<line class="ln ann" pathLength="1" x1="185" y1="258" x2="185" y2="270"/>
+<line class="ln ann" pathLength="1" x1="215" y1="258" x2="215" y2="270"/>
+<line class="ln ann" pathLength="1" x1="230" y1="262" x2="230" y2="270"/>
+</g>
+</g>
+</svg>

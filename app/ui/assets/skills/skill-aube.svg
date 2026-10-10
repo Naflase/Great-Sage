@@ -1,0 +1,36 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Né de l'aube</title>
+<desc>Schéma technique : demi-soleil qui se lève sur l'horizon, sept rayons hachurés qui s'allument tour à tour et reflets sous la ligne.</desc>
+<defs><clipPath id="aube-clip"><rect x="0" y="0" width="400" height="215"/></clipPath></defs>
+<style>
+[class*=m-aube-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+.m-aube-sun{animation-name:aube-rise;animation-duration:calc(var(--d,6s)*1)}
+.m-aube-ray{animation-name:aube-ray;animation-duration:calc(var(--d,6s)*1)}
+@keyframes aube-rise{0%{transform:translateY(0)}.1%{transform:translateY(74px)}40%,80%{transform:translateY(0)}100%{transform:translateY(74px)}}
+@keyframes aube-ray{0%{opacity:1}.1%{opacity:0}25%{opacity:0}45%,85%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff"><line class="ln" pathLength="1" x1="70" y1="215" x2="330" y2="215"/></g>
+<g clip-path="url(#aube-clip)">
+<g class="m m-aube-sun">
+<path class="ln" pathLength="1" d="M130 215 A70 70 0 0 1 270 215"/>
+<circle class="ln" pathLength="1" cx="200" cy="190" r="6" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</g>
+<g stroke-opacity=".55">
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.5)"><line class="ln" pathLength="1" x1="115" y1="192" x2="92" y2="186"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.58)"><line class="ln" pathLength="1" x1="133" y1="158" x2="114" y2="143"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.66)"><line class="ln" pathLength="1" x1="163" y1="135" x2="153" y2="114"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.74)"><line class="ln" pathLength="1" x1="200" y1="127" x2="200" y2="91"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.82)"><line class="ln" pathLength="1" x1="237" y1="135" x2="247" y2="114"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.9)"><line class="ln" pathLength="1" x1="267" y1="158" x2="286" y2="143"/></g>
+<g class="m m-aube-ray" style="animation-delay:calc(var(--d,6s)*.98)"><line class="ln" pathLength="1" x1="285" y1="192" x2="308" y2="186"/></g>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="150" y1="240" x2="250" y2="240"/>
+<line class="ln ann" pathLength="1" x1="165" y1="258" x2="235" y2="258"/>
+<line class="ln ann" pathLength="1" x1="180" y1="276" x2="220" y2="276"/>
+</g>
+</g>
+</svg>

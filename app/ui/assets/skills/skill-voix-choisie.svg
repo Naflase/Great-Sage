@@ -1,0 +1,25 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Voix choisie</title>
+<desc>Schéma technique : noyau central d'où partent des arcs concentriques qui s'élargissent vers l'extérieur et s'estompent, de part et d'autre.</desc>
+<style>
+[class*=m-voix-choisie-]{animation-duration:calc(var(--d,6s)*.9);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-out;transform-box:view-box;transform-origin:200px 200px;animation-name:voix-choisie-wave}
+@keyframes voix-choisie-wave{0%{transform:scale(1);opacity:1}.1%{transform:scale(.3);opacity:0}20%{opacity:1}100%{transform:scale(1.1);opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff"><circle class="ln" pathLength="1" cx="200" cy="200" r="24"/></g>
+<g class="m m-voix-choisie-a" style="animation-delay:calc(var(--d,6s)*.5)">
+<path class="ln" pathLength="1" d="M232 162 A50 50 0 0 1 232 238"/>
+<path class="ln" pathLength="1" d="M168 162 A50 50 0 0 0 168 238"/>
+</g>
+<g class="m m-voix-choisie-b" style="animation-delay:calc(var(--d,6s)*.8)" stroke-opacity=".8">
+<path class="ln" pathLength="1" d="M258 131 A90 90 0 0 1 258 269"/>
+<path class="ln" pathLength="1" d="M142 131 A90 90 0 0 0 142 269"/>
+</g>
+<g class="m m-voix-choisie-c" style="animation-delay:calc(var(--d,6s)*1.1)" stroke-opacity=".55">
+<path class="ln" pathLength="1" d="M284 100 A130 130 0 0 1 284 300"/>
+<path class="ln" pathLength="1" d="M116 100 A130 130 0 0 0 116 300"/>
+</g>
+<circle class="ln" pathLength="1" cx="200" cy="200" r="10" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</svg>

@@ -1,0 +1,29 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Né de la nuit</title>
+<desc>Schéma technique : croissant de lune qui rayonne doucement, trois étoiles à quatre branches scintillant en séquence, arc d'orbite parcouru par un point.</desc>
+<style>
+[class*=m-nuit-]{animation-duration:calc(var(--d,6s)*.5);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out;transform-box:view-box;transform-origin:200px 200px}
+.m-nuit-moon{animation-name:nuit-glow;animation-duration:calc(var(--d,6s)*.8)}
+.m-nuit-star{animation-name:nuit-twinkle;transform-box:fill-box;transform-origin:50% 50%}
+.m-nuit-dot{animation-name:nuit-orbit;animation-direction:alternate;animation-duration:calc(var(--d,6s)*.8)}
+@keyframes nuit-glow{0%,100%{stroke-opacity:1}50%{stroke-opacity:.45}}
+@keyframes nuit-twinkle{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.3}}
+@keyframes nuit-orbit{0%{transform:rotate(0)}100%{transform:rotate(-106deg)}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g class="m m-nuit-moon" stroke="#ffffff">
+<path class="ln" pathLength="1" d="M240 132 A70 70 0 1 0 240 268"/>
+<path class="ln" pathLength="1" d="M240 268 A90 90 0 0 1 240 132"/>
+</g>
+<g stroke-opacity=".55">
+<g class="m m-nuit-star" style="animation-delay:calc(var(--d,6s)*.5)"><path class="ln" pathLength="1" d="M282 135 H302 M292 125 V145"/></g>
+<g class="m m-nuit-star" style="animation-delay:calc(var(--d,6s)*.65)"><path class="ln" pathLength="1" d="M304 213 H320 M312 205 V221"/></g>
+<g class="m m-nuit-star" style="animation-delay:calc(var(--d,6s)*.8)"><path class="ln" pathLength="1" d="M259 282 H275 M267 274 V290"/></g>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<path class="ln ann" pathLength="1" d="M125 100 A125 125 0 0 0 125 300"/>
+</g>
+<g class="m m-nuit-dot"><circle class="ln" pathLength="1" cx="125" cy="100" r="5" fill="#7ff0e4" stroke="#7ff0e4"/></g>
+</g>
+</svg>

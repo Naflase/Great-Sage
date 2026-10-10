@@ -1,0 +1,32 @@
+<svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+<title>Contemplation</title>
+<desc>Schéma technique : œil ouvert formé de deux arcs qui cligne périodiquement, iris et pupille qui se dilatent lentement, petits rayons vacillants au-dessus.</desc>
+<style>
+[class*=m-contemplation-]{animation-duration:calc(var(--d,6s)*.6);animation-delay:calc(var(--d,6s)*.5);animation-fill-mode:both;animation-iteration-count:infinite;animation-timing-function:ease-in-out;transform-box:view-box;transform-origin:200px 212px}
+.m-contemplation-blink{animation-name:contemplation-blink;animation-duration:calc(var(--d,6s)*.8)}
+.m-contemplation-iris{animation-name:contemplation-dil;animation-direction:alternate;animation-duration:calc(var(--d,6s)*.9)}
+.m-contemplation-pupil{animation-name:contemplation-dil2;animation-direction:alternate;animation-duration:calc(var(--d,6s)*.9)}
+.m-contemplation-ray{animation-name:contemplation-flick;animation-duration:calc(var(--d,6s)*.4)}
+@keyframes contemplation-blink{0%,85%{transform:scaleY(1)}92%{transform:scaleY(.06)}100%{transform:scaleY(1)}}
+@keyframes contemplation-dil{0%{transform:scale(.9)}100%{transform:scale(1.12)}}
+@keyframes contemplation-dil2{0%{transform:scale(1)}100%{transform:scale(1.5)}}
+@keyframes contemplation-flick{0%,100%{opacity:1}50%{opacity:.2}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g class="m m-contemplation-blink" stroke="#ffffff"><path class="ln" pathLength="1" d="M80 212 Q200 102 320 212"/></g>
+<g stroke="#ffffff"><path class="ln" pathLength="1" d="M80 212 Q200 322 320 212"/></g>
+<g class="m m-contemplation-blink">
+<g class="m m-contemplation-iris"><circle class="ln" pathLength="1" cx="200" cy="212" r="38"/></g>
+<g class="m m-contemplation-pupil"><circle class="ln" pathLength="1" cx="200" cy="212" r="14" fill="#7ff0e4" stroke="#7ff0e4"/></g>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<g class="m m-contemplation-ray" style="animation-delay:calc(var(--d,6s)*.5)"><line class="ln ann" pathLength="1" x1="200" y1="137" x2="200" y2="112"/></g>
+<g class="m m-contemplation-ray" style="animation-delay:calc(var(--d,6s)*.6)"><line class="ln ann" pathLength="1" x1="160" y1="146" x2="148" y2="122"/></g>
+<g class="m m-contemplation-ray" style="animation-delay:calc(var(--d,6s)*.7)"><line class="ln ann" pathLength="1" x1="240" y1="146" x2="252" y2="122"/></g>
+<g class="m m-contemplation-ray" style="animation-delay:calc(var(--d,6s)*.8)"><line class="ln ann" pathLength="1" x1="122" y1="169" x2="106" y2="150"/></g>
+<g class="m m-contemplation-ray" style="animation-delay:calc(var(--d,6s)*.9)"><line class="ln ann" pathLength="1" x1="278" y1="169" x2="294" y2="150"/></g>
+<path class="ln ann" pathLength="1" d="M200 282 V292 M165 276 L161 286 M235 276 L239 286"/>
+</g>
+</g>
+</svg>
