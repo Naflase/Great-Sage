@@ -344,10 +344,12 @@ async function main(): Promise<void> {
     warning: loadedSuggestions.warning };
   // Editor heartbeats (plan 12): kept in data/travail.json, saved at most 30 s after a change and on quit.
   const workFile = FAKE ? process.env.SAGE_WORK_FILE ?? join(tmpdir(), "sage-fake-travail.json") : join(ROOT, "data", "travail.json");
+  let orchRef: Orchestrator | undefined;
   const work = new WorkHolder(workFile, {
-    onError: (e) => log(`[battements] enregistrement impossible : ${e instanceof Error ? e.message : String(e)}\n`),
+    onChanged: () => orchRef?.workChanged(),
+    onError: () => log("[battements] enregistrement impossible\n"),
   });
-  if (work.warning) log(`[battements] ${work.warning}\n`); // announced from plan 13 on (F10)
+  if (work.warning) log("[battements] données indisponibles ou mises de côté\n"); // announced from plan 13 on (F10)
   // The token file lives outside data/: it never goes into the backup. Fake mode starts the server only when asked.
   const beatTokenFile = FAKE ? process.env.SAGE_BEAT_TOKEN_FILE ?? join(tmpdir(), "sage-fake-battements.json") : TOKEN_PATH;
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
@@ -373,7 +375,7 @@ async function main(): Promise<void> {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
-    growth, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
+    growth, work, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, onMemoryChanged: () => sendMemory(),
     journal, narrate: FAKE ? fakeNarrate : (j, p, t) => narrate(j, p, t),
     nameSkill: FAKE ? fakeNameSkill : (req) => nameSkill(req.lignes, req.consigne),
@@ -385,6 +387,7 @@ async function main(): Promise<void> {
     openMemoire, openImprovements: openSuggestions,
   });
 
+  orchRef = orch;
   memorySource = { snapshot: () => orch.memorySnapshot() };
   suggestionsSource = { snapshot: () => orch.suggestionsSnapshot() };
   orch.detectAll(); // suggestions from what was observed before this start

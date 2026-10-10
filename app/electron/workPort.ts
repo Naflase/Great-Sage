@@ -101,8 +101,8 @@ export class WorkHolder implements WorkPort {
 export async function startBeatsSafely(start: () => Promise<BeatServer>, log: (line: string) => void): Promise<BeatServer | null> {
   try {
     return await start();
-  } catch (e) {
-    log(`[battements] serveur impossible : ${e instanceof Error ? e.message : String(e)}\n`);
+  } catch {
+    log("[battements] serveur impossible\n");
     return null;
   }
 }

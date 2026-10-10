@@ -1,10 +1,13 @@
+import { EMPTY_WORK, type WorkData } from "../work.js";
+import type { WorkPort } from "../../electron/workPort.js";
+type NamingRequest = { lignes: string[]; consigne: string };
 import { describe, expect, it, vi } from "vitest";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
 import { networkRetryPrompt } from "../retry.js";
 import { type Counters, EMPTY_COUNTERS, type EmergentSkill } from "../skillTypes.js";
-import { type NamingRequest, PHRASE_ASK } from "../emergent.js";
+import { PHRASE_ASK } from "../emergent.js";
 import type { Rank } from "../ranks.js";
 import { type BrainPort, type ConversationContext, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort,
   type MemoryPort, Orchestrator, type RunExtra, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
@@ -68,7 +71,7 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
   onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number; retryFallbackMs?: number;
   openMemoire?: () => void; openImprovements?: () => void; menuTimeoutMs?: number; heraldScale?: number;
-  nameSkill?: (r: NamingRequest) => Promise<unknown> } = {}) {
+  work?: WorkPort; nameSkill?: (r: NamingRequest) => Promise<unknown> } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -1833,5 +1836,61 @@ describe("compétences — ce que le Sage sait selon son niveau", () => {
     expect(l.jp).toBe("解。獲得に近いスキルを示します。");
     expect(l.fr?.split(" ; ")).toHaveLength(3);
     expect(t.task.runs).toBe(0);
+  });
+});
+
+
+describe("editor growth integration",()=>{
+  const now=new Date(2026,8,28,15).getTime();
+  const w: WorkData={...EMPTY_WORK,battements:Array.from({length:64},(_,i)=>({time:now-3600000-(63-i)*300000,project:"/p",file:i%2?"src/ui/a.tsx":"src/ui/b.tsx",language:"typescript",branch:null,isWrite:false,editor:"vscode"}))};
+  const work: WorkPort={data:()=>w,warning:null};
+  it("shows code time and passes language memory only to user tasks",async()=>{
+    const growth=growthPort({langages:[{id:"langage:typescript",sujet:"langage",cle:"typescript",rang:"courante",niveau:1,kanji:"熟練",nom:"Types",description:"",date:new Date(now).toISOString()}]});
+    const t=setup({growth,work,memory:emptyMemory(),now:()=>now});
+    await say(t,"analyse ce projet");
+    expect(t.task.memory?.langages?.[0]).toContain("Langage TypeScript");
+    await finishTask(t);await endSpeech(t);
+    await say(t,"montre ta croissance");
+    expect(t.views.at(-1)?.growth?.code?.langages[0]).toMatchObject({label:"TypeScript",niveau:1});
+  });
+  it("resumes heartbeat naming after an improvement and keeps its memory empty", async () => {
+    let clock = now;
+    const growth = growthPort();
+    const t = setup({ growth, work, memory: emptyMemory(), now: () => clock, nameSkill: async () => null });
+    t.orch.dispatch({ type: "run", command: "Amélioration : x", prompt: "p", workdir: "/copies/k1" });
+    expect(t.task.memory?.langages).toBeUndefined();
+    expect(t.task.memory?.verifications).toBeUndefined();
+    clock += 180000;
+    t.orch.workChanged();
+    expect(growth.data.langages).toEqual([]);
+    await finishTask(t, "execution");
+    await endSpeech(t);
+    t.orch.workChanged();
+    await tick();
+    expect(growth.data.langages[0]).toMatchObject({ id: "langage:typescript", niveau: 1 });
+  });
+  it("announces a skill from an idle heartbeat without any task", async () => {
+    const growth = growthPort(); let clock = now;
+    const t = setup({ growth, work, memory: emptyMemory(), now: () => clock, nameSkill: async () => null });
+    clock += 180000;
+    t.orch.workChanged(); await tick();
+    expect(t.task.runs).toBe(0);
+    expect(growth.data.langages[0]).toMatchObject({ id: "langage:typescript", niveau: 1 });
+    expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill", nom: "熟練 · Pratique de TypeScript" });
+  });
+  it("heartbeats during a task wait until its report before announcing the skill",async()=>{
+    const growth=growthPort();let clock=now;
+    const t=setup({growth,work,memory:emptyMemory(),now:()=>clock,nameSkill:async()=>null});
+    await say(t,"analyse ce projet");clock+=180000;t.orch.workChanged();await tick();
+    expect(growth.data.langages).toEqual([]);
+    expect(growth.data.pointsCode).toBeGreaterThan(0);
+    const views = t.views.length;
+    clock += 10000; t.orch.workChanged();
+    expect(t.views).toHaveLength(views);
+    await finishTask(t);
+    expect(growth.data.langages[0]).toMatchObject({id:"langage:typescript",niveau:1});
+    expect(t.views.at(-1)?.celebration?.kind).not.toBe("skill");
+    await endSpeech(t);
+    expect(t.views.at(-1)?.celebration).toMatchObject({kind:"skill",nom:"熟練 · Pratique de TypeScript"});
   });
 });

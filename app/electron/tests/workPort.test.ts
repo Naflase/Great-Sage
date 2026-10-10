@@ -118,7 +118,13 @@ describe("startBeatsSafely", () => {
     const lines: string[] = [];
     const server = await startBeatsSafely(() => Promise.reject(new Error("EISDIR: illegal operation on a directory")), (l) => lines.push(l));
     expect(server).toBeNull();
-    expect(lines).toEqual(["[battements] serveur impossible : EISDIR: illegal operation on a directory\n"]);
+    expect(lines).toEqual(["[battements] serveur impossible\n"]);
+  });
+
+  it("never logs heartbeat paths or tokens from a startup error", async () => {
+    const lines: string[] = [];
+    await startBeatsSafely(() => Promise.reject(new Error("EACCES /private/projet/travail.json jeton=secret")), line => lines.push(line));
+    expect(lines).toEqual(["[battements] serveur impossible\n"]);
   });
 
   it("a real start failure (the token file is a folder) is caught too", async () => {
@@ -130,7 +136,7 @@ describe("startBeatsSafely", () => {
       (l) => lines.push(l));
     expect(server).toBeNull();
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[battements\] serveur impossible : /);
+    expect(lines[0]).toBe("[battements] serveur impossible\n");
   });
 
   it("a server that starts is returned", async () => {

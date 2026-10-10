@@ -99,7 +99,8 @@ export async function fakeNarrate(journal: string[], periode: string): Promise<{
 }
 
 /** Fake naming for demos and the end-to-end tests: the same name every time; a phrase only when one is asked. */
-export async function fakeNameSkill(req: { consigne: string }): Promise<{ kanji: string; nom: string; description: string; phrase: string | null }> {
+export async function fakeNameSkill(req: { consigne: string; lignes?: string[] }): Promise<{ kanji: string; nom: string; description: string; phrase: string | null }> {
+  if (req.lignes?.includes("type : compétence de langage")) return { kanji: "言語", nom: "Plume du code", description: "Écrit ton langage de tous les jours.", phrase: null };
   return { kanji: "開拓", nom: "Éclaireur du projet", description: "Relance ton analyse habituelle.",
     phrase: req.consigne.startsWith("phrase : 2") ? "nouvelle route" : null };
 }

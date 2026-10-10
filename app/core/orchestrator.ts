@@ -1,3 +1,6 @@
+import type { WorkPort } from "../electron/workPort.js";
+import { timeSummary } from "./workTime.js";
+import { languageMemory, codeReminders } from "./languageSkills.js";
 import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
 import type { Answer, Confirmer } from "../brain/confirm.js";
 import type { Confirmation } from "../brain/settings.js";
@@ -15,7 +18,7 @@ import {
   SUGGESTION_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
   projectLine, conseilLine,
 } from "./growthLines.js";
-import { type NamingRequest, markConseil, nextConseil, phrasesOf, reminders, targetedMemory } from "./emergent.js";
+import { markConseil, nextConseil, phrasesOf, reminders, targetedMemory } from "./emergent.js";
 import { GrowthTracker, safely } from "./growthTracker.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
@@ -154,6 +157,7 @@ export interface OrchestratorOptions {
   shortcuts?: Record<string, string>;
   open?: (target: string) => void;
   growth?: GrowthPort;
+  work?: WorkPort;
   onEvolved?: () => void;
   now?: () => number;
   /** Debug ▸ Log voix: every heard phrase, what was understood and what the Sage did. */
@@ -191,7 +195,7 @@ export interface OrchestratorOptions {
   /** The ring menu closes by itself after this delay without an answer (20 s by default). */
   menuTimeoutMs?: number;
   /** Names an emergent skill (isolated Claude call without tools); null, a failure or a refused name → local name. */
-  nameSkill?: (req: NamingRequest) => Promise<unknown>;
+  nameSkill?: (req: { lignes: string[]; consigne: string }) => Promise<unknown>;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -276,6 +280,7 @@ export class Orchestrator {
       nameSkill: opts.nameSkill,
       now: () => this.now(),
       data: () => this.growthData,
+      work: () => this.opts.work?.data() ?? null,
       keep: (d) => {
         this.growthData = d;
         this.save(d);
@@ -342,7 +347,7 @@ export class Orchestrator {
 
   private get growthViewNow() {
     if (!this.growthData || !this.opts.growth) return null;
-    const v = growthView(this.growthData, this.opts.growth.objectif);
+    const v = growthView(this.growthData, this.opts.growth.objectif, this.workSummary());
     return v.evolved && !this.evolutionShown ? { ...v, evolved: false, stage: 3 as const } : v;
   }
 
@@ -681,6 +686,17 @@ export class Orchestrator {
       ...(r.record.projet ? ["projet mis à jour"] : [])].join(" ; ") });
   }
 
+  private workSummary() {
+    const work = this.opts.work?.data();
+    return work ? timeSummary(work.anciens, work.battements, new Date(this.now()), work.dependances) : undefined;
+  }
+
+  workChanged(): void {
+    if (!this.growth.observeWork(this.state.phase === "veille")) return;
+    this.refresh();
+    if (this.state.phase === "veille") this.flushAnnouncements();
+  }
+
   /** Menu ◇ → Mémoire… */
   memorySnapshot(): MemoryView | null {
     return this.memoryData && this.growthData
@@ -814,10 +830,10 @@ export class Orchestrator {
       case "obtenables":
         return this.announce(reachableLine(d));
       case "croissance":
-        return this.announce(progressLine(growthView(d, g.objectif)), { kind: "croissance" });
+        return this.announce(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
       case "evolution": { // asked by voice: offered now, even within the 24 h after a « non »
         if (d.evolution) return this.announce({ jp: "解。すでに進化しています。", fr: "J'ai déjà évolué en Raphael." });
-        if (d.points < g.objectif) return this.announce(progressLine(growthView(d, g.objectif)), { kind: "croissance" });
+        if (d.points < g.objectif) return this.announce(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
         if (d.evolutionReportee) {
           this.growthData = { ...d, evolutionReportee: null };
           this.save(this.growthData);
@@ -870,7 +886,7 @@ export class Orchestrator {
       return { page: m.page, items: [...(["toujours", "risque", "auto"] as const).map((key) => ({ key, k: KANJI[key], fr: CONFIRMATION_LABELS[key],
         ...(current === key ? { v: "✓", sel: true } : {}) })), { key: "retour" as const, k: "戻る", fr: "Retour" }] };
     }
-    const g = this.opts.growth && this.growthData ? growthView(this.growthData, this.opts.growth.objectif) : null;
+    const g = this.opts.growth && this.growthData ? growthView(this.growthData, this.opts.growth.objectif, this.workSummary()) : null;
     const open = [...(this.opts.self?.readBacklog() ?? "").matchAll(/^- \[ \] /gm)].length;
     return { page: m.page, items: [
       { key: "croissance", k: "成長", fr: "Croissance", ...(g ? { v: g.evolved ? "Raphael" : `${Math.floor(g.ratio * 100)} %` } : {}) },
@@ -1019,6 +1035,7 @@ export class Orchestrator {
     const e = a.e;
     const mine = e.workdir === undefined; // an improvement of the Sage's own code is not one of the user's tasks
     if (!mine) {
+      this.growth.endTask();
       // no conversation to continue, no points, no journal entry: only its own result
     } else if (event.type === "done" || event.type === "stopped") {
       this.conversation = a.sessionId ? { sessionId: a.sessionId, previous: e.command, at: this.now() } : null;
@@ -1063,8 +1080,10 @@ export class Orchestrator {
     const projet = this.opts.memory?.projectDir;
     const mine = e.workdir === undefined && projet !== undefined && this.growthData ? this.growthData : null; // never for an improvement
     const notes = mine && projet !== undefined ? targetedMemory(mine, projet, e.command) : [];
-    const checks = mine && projet !== undefined ? reminders(mine, projet) : [];
-    const skills = { ...(notes.length ? { competences: notes } : {}), ...(checks.length ? { verifications: checks } : {}) };
+    const work = this.opts.work?.data();
+    const languages = mine && work && projet !== undefined ? languageMemory(mine, work, projet, e.command, new Date(this.now())) : [];
+    const checks = mine && projet !== undefined ? [...new Set([...reminders(mine, projet), ...(work ? codeReminders(mine, work, projet, new Date(this.now())) : [])])].slice(0,3) : [];
+    const skills = { ...(languages.length ? { langages: languages } : {}), ...(notes.length ? { competences: notes } : {}), ...(checks.length ? { verifications: checks } : {}) };
     this.task = this.brain.run(prompt, confirmer, (event) => {
       if (this.attempt !== a) return; // a stopped task's late events
       if (event.type === "session" && event.sessionId) a.sessionId = event.sessionId;
