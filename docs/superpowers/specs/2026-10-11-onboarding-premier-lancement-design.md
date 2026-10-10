@@ -58,14 +58,22 @@ Les compétences acquises sont **déterministes** : mêmes paramètres, mêmes c
 
 Paramètres mesurés localement pendant le parcours (aucun n'est envoyé à Claude) :
 
-| Paramètre | Valeurs → compétence (réservoir d'exemples, noms à finaliser) |
-|---|---|
-| Durée de configuration | moins de 90 s → *Éveil éclair* ; 90 s à 4 min → *Éveil mesuré* ; plus de 4 min → *Éveil patient* |
-| Moment de la journée (type `Tranche` existant : nuit, matin, après-midi, soir) | matin → *Né de l'aube* ; après-midi → *Né du plein jour* ; soir → *Né du crépuscule* ; nuit → *Né de la nuit* |
-| Voix | modèle posé → *Voix choisie* ; passée → *Voix brute* |
-| Nom | donné → *Nom reçu* ; passé → *Sans nom* |
-| Rafraîchissements | 2 ou plus → *Persévérance* |
-| Intro | passée → *Hâte* ; vue en entier → *Contemplation* |
+| Paramètre | Valeur | Compétence (kanji · nom) | Sens |
+|---|---|---|---|
+| Durée de configuration | moins de 90 s | 電光覚醒 · Éveil éclair | éveillé d'un trait |
+| | 90 s à 4 min | 平静覚醒 · Éveil mesuré | éveil calme |
+| | plus de 4 min | 忍耐覚醒 · Éveil patient | éveil lent et soigné |
+| Moment (type `Tranche`) | matin | 暁生 · Né de l'aube | né au premier jour |
+| | après-midi | 昼生 · Né du plein jour | né en pleine lumière |
+| | soir | 夕生 · Né du crépuscule | né entre chien et loup |
+| | nuit | 夜生 · Né de la nuit | né dans le silence |
+| Voix | modèle posé | 選声 · Voix choisie | une voix à soi |
+| | passée | 原声 · Voix brute | la voix telle quelle |
+| Nom | donné | 命名 · Nom reçu | un nom lui est donné |
+| | passé | 無名 · Sans nom | il reste sans nom |
+| Rafraîchissements | 2 ou plus | 不屈 · Persévérance | n'a pas lâché |
+| Intro | passée | 性急 · Hâte | pressé d'agir |
+| | vue en entier | 観照 · Contemplation | a pris le temps de regarder |
 
 Règle de sélection : durée et moment donnent toujours deux compétences ; on ajoute voix, nom, rafraîchissements, intro dans cet ordre jusqu'à avoir au moins **trois** (maximum cinq). Au départ, ce sont des **titres** (effet cosmétique) : aucun bonus de jeu, pour ne pas déséquilibrer le catalogue de 100 compétences.
 
@@ -74,10 +82,10 @@ Nommage : « origine » est un rang réservé de l'après-Raphael (`起源`) ; o
 ## 6. Architecture
 
 - **Fonction pure** `core/onboarding.ts` : `awardBirthSkills(params): SkillId[]`, testable sans interface. Les paramètres sont un objet simple (`durationMs`, `tranche`, `voiceFound`, `nameGiven`, `refreshes`, `introSkipped`).
-- **État** : `data/onboarding.json` (`done: boolean`, date, compétences remises). Les utilisateurs existants (qui ont déjà `data/`) sont marqués `done` à la première lecture : pas d'intro forcée. Une entrée « Rejouer l'intro » du menu la relance sans effacer les données.
+- **État** : `data/onboarding.json` (`done: boolean`, date, compétences remises). **Utilisateurs existants (décision)** : si des sauvegardes sont présentes (`data/*.json`), l'onboarding est marqué `done` à la première lecture et l'intro n'est jamais rejouée d'office. Une entrée « Rejouer l'intro » du menu la relance, sans effacer les données.
 - **Fenêtre dédiée** `onboarding.html` / `onboarding.ts` (comme Mémoire et Suggestions) : la fenêtre du Sage laisse passer les clics et ne convient pas à la saisie. L'orbe du bureau apparaît à la fin.
 - **Voix** : le message `ready` du service (`voicevox`, `rvc`) fournit l'état. **Rafraîchir** envoie une demande de re-détection ; le service recharge déjà le modèle quand le dossier change. Le dossier est `voices/rvc/` (`rvc_dir` de `voice/config.py`). Le repli système (Kyoko) reste dans le service mais n'est pas affiché.
-- **Nom** : stocké localement dans la mémoire du Sage avec le réglage `sayName`. Jamais envoyé à Claude, sauf si l'utilisateur le demande explicitement ailleurs (à confirmer au plan).
+- **Nom** : stocké localement dans la mémoire du Sage avec le réglage `sayName`. **Reste local (décision)** : jamais envoyé à Claude.
 - **Canaux IPC** : `onboarding:state`, `onboarding:refreshVoice`, `onboarding:setName`, `onboarding:finish`. Charges utiles validées (chaîne, longueur 40, caractères de contrôle et bidi retirés, comme pour la saisie au clic sur l'orbe).
 - **Annonce** : l'obtention passe par le héraut existant (`heraldOf`) pour le texte de rang ; la séquence de fin est un composant propre à l'onboarding.
 
@@ -107,7 +115,7 @@ L'interface et les phrases du Sage sont en français (voix japonaise). Les chaî
 
 ## 11. Décisions ouvertes (non bloquantes)
 
-1. Noms définitifs des compétences acquises et leurs kanji (réservoir d'exemples ci-dessus).
+1. Noms et kanji des compétences acquises : proposés au §5, à valider.
 2. Détection automatique du dossier de modèle (surveillance de fichiers) en plus du bouton Rafraîchir.
 3. Emplacement du dossier de voix dans une application empaquetée (aujourd'hui `voices/rvc/` à la racine du projet, comme `data/`).
 4. Si les compétences de naissance doivent un jour avoir un effet de jeu.
