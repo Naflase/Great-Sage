@@ -43,7 +43,6 @@ function sage(): string {
   return `<div class="orb sage">
     <svg class="layer" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">${defs("#021018",
       '<stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#e8fffb"/><stop offset=".7" stop-color="#5ff5e6" stop-opacity=".6"/><stop offset="1" stop-color="#3fd88a" stop-opacity="0"/>')}
-      <circle cx="60" cy="60" r="56" fill="#041a1f" opacity=".55"/>
       <polygon points="${poly(6, 30, Math.PI / 6, 1.2)}" fill="none" stroke="#6dffa0" stroke-width="3" opacity=".75" transform="rotate(-15 60 60)" filter="url(#mini-shadow)"/></svg>
     ${ripples("#5ff5e6")}
     ${layer("spin", `<g filter="url(#mini-shadow)">${rays}</g>`, "--t: 24s")}
