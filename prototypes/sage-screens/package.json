@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "python3 gen_voice.py || true",
     "dev": "npx --yes hyperframes@0.8.77 preview",
+    "precheck": "python3 gen_voice.py || true",
     "check": "npx --yes hyperframes@0.8.77 check",
+    "prerender": "python3 gen_voice.py || true",
     "render": "npx --yes hyperframes@0.8.77 render",
     "publish": "npx --yes hyperframes@0.8.77 publish"
   }
