@@ -62,3 +62,6 @@ chaque ligne cochée `- [x]` est faite.
 - [x] évolution : reconnaître aussi « tu peux évoluer », « demande l'évolution », « évolue maintenant »
 - [x] tests : vérifier que la conversation n'est pas gardée après une amélioration ; « évolue » avec la proposition déjà à l'écran ; TZ du test de changement d'heure dans la config
 - [ ] amélioration : une tâche d'amélioration compte encore dans la statistique « coupures » (délai de silence)
+
+## Publication (dépôt public)
+- [ ] Plusieurs langues : l'interface et les phrases du Sage sont en français, voix japonaise ; prévoir au moins l'anglais (textes d'interface, phrases fixes, mots-clés d'écoute, README)
