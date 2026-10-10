@@ -5,6 +5,8 @@ export interface OnboardingBridge {
   openFolder(): Promise<void>;
   setName(name: string, say: boolean): Promise<{ ok: boolean; name: string | null }>;
   finish(info: { introSkipped: boolean }): Promise<{ skills: string[] }>;
+  /** The end animation is over: main closes the window. */
+  done(): Promise<boolean>;
 }
 
 declare global {

@@ -70,9 +70,13 @@ async function repo(o: BackupOptions) {
   return git;
 }
 
+/** Files that stay on this Mac: onboarding.json holds the user's name, which never leaves (onboarding spec §6). */
+const LOCAL_ONLY = new Set(["onboarding.json"]);
+const kept = (n: string) => n.endsWith(".json") && !LOCAL_ONLY.has(n);
+
 /** The files the Sage keeps (spec: data/*.json, never versioned in the project). */
 function dataFiles(dir: string): Record<string, string> {
-  return Object.fromEntries(readdirSync(dir).filter((n) => n.endsWith(".json")).sort().map((n) => [n, readFileSync(join(dir, n), "utf8")]));
+  return Object.fromEntries(readdirSync(dir).filter(kept).sort().map((n) => [n, readFileSync(join(dir, n), "utf8")]));
 }
 
 export async function backup(o: BackupOptions): Promise<BackupResult> {
@@ -105,13 +109,13 @@ export async function restore(o: BackupOptions): Promise<BackupResult> {
     const blob = await git("show", `FETCH_HEAD:${FILE}`);
     if (blob.code !== 0) return { ok: false, reason: "aucune sauvegarde trouvée" };
     const files = unpack(blob.buf, await o.key()); // a wrong key throws here, before anything is touched
-    const current = readdirSync(o.dataDir).filter((n) => n.endsWith(".json"));
+    const current = readdirSync(o.dataDir).filter(kept);
     if (current.length) {
       const aside = join(o.dataDir, `avant-restauration-${new Date().toISOString().replace(/[:.]/g, "-")}`);
       mkdirSync(aside);
       for (const n of current) renameSync(join(o.dataDir, n), join(aside, n));
     }
-    const names = Object.keys(files).filter((n) => /^[\w.-]+\.json$/.test(n)).sort(); // never a path outside data/
+    const names = Object.keys(files).filter((n) => /^[\w.-]+\.json$/.test(n) && kept(n)).sort(); // never a path outside data/
     for (const n of names) writeFileSync(join(o.dataDir, n), files[n]);
     return { ok: true, files: names };
   } catch (e) {

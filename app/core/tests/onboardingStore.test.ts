@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { finishOnboarding, loadOnboarding, replayOnboarding } from "../onboardingStore.js";
+import { finishOnboarding, loadOnboarding, replayOnboarding, saveName } from "../onboardingStore.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "onboarding-"));
 const NOW = new Date("2026-10-11T10:00:00.000Z");
@@ -83,5 +83,19 @@ describe("onboarding store", () => {
     expect(again.skills).toEqual(["horloge"]);
     expect(again.finishedAt).toBe(NOW.toISOString());
     expect(again.done).toBe(true);
+  });
+  it("name and sayName: optional, validated on load, kept by finish", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const named = saveName(p, loadOnboarding(p, NOW).data, "Aki", true);
+    expect(named).toMatchObject({ done: false, name: "Aki", sayName: true });
+    expect(loadOnboarding(p, NOW).data).toEqual(named);
+    expect(finishOnboarding(p, named, null, ["x"], NOW)).toMatchObject({ name: "Aki", sayName: true, done: true });
+    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: null, name: "\u202e" + "b".repeat(80), sayName: "yes" }));
+    const r = loadOnboarding(p, NOW).data;
+    expect(r.name).toBe("b".repeat(40));
+    expect(r.sayName).toBe(false);
+    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: null, name: 42 }));
+    expect(loadOnboarding(p, NOW).data).toMatchObject({ name: null, sayName: false });
   });
 });

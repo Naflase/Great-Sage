@@ -70,6 +70,15 @@ describe("backup to GitHub (a local bare repo here)", () => {
     expect(readFileSync(join(data2, aside, "memoire.json"), "utf8")).toContain("ancien");
   });
 
+  it("the onboarding file (the user's name) never travels and is never moved by a restore", async () => {
+    const { data, opts } = world();
+    writeFileSync(join(data, "onboarding.json"), JSON.stringify({ version: 1, done: true, name: "Zéphyrine" }));
+    expect(await backup(opts)).toMatchObject({ ok: true, files: ["journal.json", "memoire.json"] });
+    const r = await restore(opts);
+    expect(r).toMatchObject({ ok: true, files: ["journal.json", "memoire.json"] });
+    expect(readFileSync(join(data, "onboarding.json"), "utf8")).toContain("Zéphyrine");
+  });
+
   it("the heartbeat token never travels: it lives outside data/", async () => {
     const { root, opts } = world();
     writeFileSync(join(root, "battements.json"), JSON.stringify({ version: 1, port: 0, jeton: "a".repeat(64) }));

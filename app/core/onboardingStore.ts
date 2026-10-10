@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { cleanName } from "./onboarding.js";
 
 export type OnboardingParams = Record<string, string | number | boolean | null>;
 export interface OnboardingData {
@@ -8,6 +9,13 @@ export interface OnboardingData {
   finishedAt: string | null;
   params: OnboardingParams | null;
   skills: string[];
+  /**
+   * The name the user gave and whether the Sage may say it. Stored ONLY here (never in a prompt, the memory,
+   * the journal, a log or the backup: backup.ts skips this file). T8 may use it only for local subtitles
+   * when sayName is true. Absent in files written before the name step.
+   */
+  name?: string | null;
+  sayName?: boolean;
 }
 
 const MAX_SKILLS = 20;
@@ -29,7 +37,12 @@ function paramsOf(v: unknown): OnboardingParams | null {
 function coerce(raw: unknown): OnboardingData | null {
   if (!isObject(raw) || raw.version !== 1 || typeof raw.done !== "boolean") return null;
   const finishedAt = typeof raw.finishedAt === "string" && Number.isFinite(Date.parse(raw.finishedAt)) ? raw.finishedAt : null;
-  return { version: 1, done: raw.done, finishedAt, params: paramsOf(raw.params), skills: skillIds(raw.skills) };
+  return { version: 1, done: raw.done, finishedAt, params: paramsOf(raw.params), skills: skillIds(raw.skills), ...nameOf(raw) };
+}
+
+/** Old files have neither key and stay as they were; otherwise both are present and validated. */
+function nameOf(o: { name?: unknown; sayName?: unknown }): Pick<OnboardingData, "name" | "sayName"> {
+  return "name" in o || "sayName" in o ? { name: cleanName(o.name), sayName: o.sayName === true } : {};
 }
 
 /** Temporary file then rename, so an interruption never leaves a half-written state. */
@@ -77,8 +90,15 @@ export function loadOnboarding(path: string, now: Date = new Date()): { data: On
 export function finishOnboarding(path: string, current: OnboardingData, params: unknown, skills: unknown, now: Date = new Date()): OnboardingData {
   const data: OnboardingData = current.finishedAt !== null
     ? { ...current, done: true }
-    : { version: 1, done: true, finishedAt: now.toISOString(), params: paramsOf(params), skills: skillIds(skills) };
+    : { version: 1, done: true, finishedAt: now.toISOString(), params: paramsOf(params), skills: skillIds(skills), ...nameOf(current) };
   if (current.finishedAt !== null && current.done && existsSync(path)) return data;
+  write(path, data);
+  return data;
+}
+
+/** Records the cleaned name (null if nothing remains) and sayName; done and the awards are untouched. */
+export function saveName(path: string, current: OnboardingData, name: unknown, sayName: boolean): OnboardingData {
+  const data: OnboardingData = { ...current, name: cleanName(name), sayName: sayName === true };
   write(path, data);
   return data;
 }
