@@ -1,0 +1,216 @@
+**English** · [Français](README.fr.md)
+
+# Grand Sage
+
+Grand Sage is a voice assistant for macOS that drives Claude Code. It listens for the wake word "Grand Sage", carries out the request, answers with a voice and an animated screen, gains skills as you work and keeps a learned memory of your habits. A VS Code extension sends it work-time beats, and clicking the orb lets you type a request instead of speaking it.
+
+It is an unofficial fan project, not affiliated with the work that inspires the character.
+
+This repository contains no voice. Everyone must supply their own: follow section 4.
+
+> **Project status.** Early, personal project, French-first. The interface and the Sage's phrases are currently in French (Japanese voice). An English interface is planned.
+>
+> **Third-party content.** The repository ships no voice, no model and no third-party audio: you supply your own and must respect each tool's terms. Unofficial fan project, not affiliated with the work that inspires the character.
+
+## 1. Requirements
+
+- macOS on Apple Silicon (the runtime uses `mlx-whisper` and the `mps` GPU).
+- A recent Node.js (the project was developed with Node 25) and npm.
+- Python 3.10: this is the version of `runtime/rvc-venv` (Python 3.10.19, created with `uv`).
+- `ffmpeg` in the PATH (voice effect, Kyoko fallback).
+- Claude Code installed and signed in to your account (the brain uses the Claude Agent SDK with your login).
+- Microphone permission for the app (macOS asks on first launch).
+- Optional: Visual Studio Code (or Cursor, VSCodium) for the beats.
+
+## 2. Installing the app
+
+All commands start from the repository root.
+
+```sh
+cd app
+npm ci
+npm test            # quick check, optional
+```
+
+Run the app from source (builds, then opens Electron):
+
+```sh
+npm run app
+```
+
+Demo variant without a real voice or brain:
+
+```sh
+npm run app:fake
+```
+
+Install "Grand Sage.app" in `/Applications`:
+
+```sh
+npm run package
+```
+
+The package contains only the interface and the brain. The voice runtime, `settings.json` and `data/` stay in the project folder.
+
+## 3. Other scripts
+
+`npm run build`, `npm run typecheck`, `npm run brain` (command-line brain).
+
+## 4. The voice, step by step
+
+### 4.a The three voice layers
+
+The Sage speaks Japanese. Three layers exist, tried in this order:
+
+1. VOICEVOX + RVC: the base VOICEVOX voice is converted with your RVC model. Reply `voicevox+rvc`.
+2. VOICEVOX alone: if no RVC model is present, if `use_rvc` is `false`, or if the conversion fails. Reply `voicevox`.
+3. Kyoko: the built-in Japanese macOS voice (`say -v Kyoko`), used only if VOICEVOX is unavailable. Reply `kyoko`.
+
+The service also tries to restart the VOICEVOX engine once before falling back to Kyoko.
+
+### 4.b Installing the VOICEVOX engine and choosing the voice
+
+The code looks for the engine here: `runtime/voicevox_engine/run` (`voicevox_engine` in `voice/config.py`). It starts it itself on `http://127.0.0.1:50021`. Development used VOICEVOX engine 0.25.2.
+
+1. Download the VOICEVOX engine for macOS (releases page of the official `VOICEVOX/voicevox_engine` repository). Exact archive name: to be verified.
+2. Unpack it so that the executable is `runtime/voicevox_engine/run`, next to `engine_internal/`, `model/` and `resources/`.
+3. If macOS blocks the binary (unverified developer), allow it in System Settings > Privacy & Security. Unblocking command: to be verified.
+4. Choose your speaker in `settings.json`, key `voice_service.voice.speaker`. It is the identifier of a VOICEVOX speaker (integer). The original value is `30`. Everyone picks their own; the list of identifiers is provided by the engine (`GET http://127.0.0.1:50021/speakers` while it is running).
+5. Neighbouring settings in the same block: `speed`, `intonation`, `pitch`, `effect` ("inner voice" effect, `1` by default), `use_rvc`.
+6. The "world voice" (announcements) uses another speaker, `voice_service.world_speaker` (14 by default), without RVC conversion.
+
+Credit: VOICEVOX voices require displaying "VOICEVOX:<speaker name>". The menu bar menu does this. Read the terms of use of the voice you choose.
+
+### 4.c Providing an RVC model (optional)
+
+1. Obtain an RVC v2 model that you have the right to use.
+2. Put a `.pth` file and, preferably, an `.index` file in `voices/rvc/`.
+3. One model at a time: the first `.pth` file in alphabetical order is loaded, with the first `.index`.
+4. Keep `use_rvc` set to `true` in `settings.json`. The model is reloaded automatically when the files change.
+5. On first use, `rvc-python` downloads its base models (`hubert_base.pt`, `rmvpe.pt`, `rmvpe.onnx`) from Hugging Face. A connection is therefore needed once.
+
+Legal reminder: only use a model you have the right to use. Never reproduce the voice of a real person without their consent. The `.pth` and `.index` files are ignored by git and must not be published.
+
+### 4.d Checking which voice is active
+
+The service reply contains the `voice` field:
+
+- `voicevox+rvc`: full voice.
+- `voicevox`: base voice, no conversion.
+- `kyoko`: macOS fallback, VOICEVOX is unavailable.
+
+The `warnings` array explains each fallback (for example "rvc: aucun modèle dans voices/rvc" (rvc: no model in voices/rvc)). The menu bar menu (Sage icon) contains Debug > Log voix (voice log) to follow what is heard and said.
+
+### 4.e Listening: Whisper and language
+
+In `settings.json`, block `voice_service.listen`:
+
+- `model`: MLX Whisper model, `mlx-community/whisper-large-v3-turbo` by default. It is downloaded from Hugging Face on first use (to be verified: exact cache folder).
+- `language`: the language you speak, `fr` by default.
+- `silence_ms`: silence that ends a sentence (700).
+- `threshold`: voice detection threshold (0.5).
+- `wake_variants`: list of mishearings of "Grand Sage" to accept (optional).
+
+### 4.f Testing the voice and troubleshooting
+
+Create the Python environment (to be verified: the creation command is not in the repository, only the dependency installation):
+
+```sh
+uv venv --python 3.10 runtime/rvc-venv
+VIRTUAL_ENV=$PWD/runtime/rvc-venv uv pip install -r voice/requirements.txt
+```
+
+Test a sentence (prints the JSON then plays it with `afplay`):
+
+```sh
+runtime/rvc-venv/bin/python -m voice --say "告。成功しました。"
+```
+
+Run the service alone:
+
+```sh
+runtime/rvc-venv/bin/python -m voice             # microphone + voice
+runtime/rvc-venv/bin/python -m voice --no-listen # voice only
+```
+
+Troubleshooting:
+
+1. Nothing is heard: run `--say`; read `voice` and `warnings` in the output; check the output volume.
+2. `voice` is `kyoko`: the engine is missing or does not start. Check that `runtime/voicevox_engine/run` exists and is executable.
+3. `voice` is `voicevox` while you expect RVC: check that a `.pth` is in `voices/rvc/`, that `use_rvc` is `true`, and read `warnings`.
+4. The Sage does not hear you: allow the microphone for the app (System Settings > Privacy > Microphone). The service writes "micro indisponible" (microphone unavailable) on stderr; the keyboard shortcut remains usable.
+5. Crash when loading RVC: the project sets `KMP_DUPLICATE_LIB_OK=TRUE` and `OMP_NUM_THREADS=1`; do not remove them.
+6. Another interpreter: the `app.python` key in `settings.json` gives the Python used by the app (`runtime/rvc-venv/bin/python`).
+
+## 5. First launch and basic commands
+
+1. Launch the app (`npm run app` or "Grand Sage.app"). An icon appears in the menu bar.
+2. Allow the microphone when macOS asks.
+3. Say "Grand Sage" then your request, or "Grand Sage" alone then the request. The shortcut `Ctrl/Cmd+Shift+Space` (`app.hotkey`) also wakes the Sage without speaking.
+4. To type: click the orb, write the request, confirm.
+5. Confirmations: answer "oui" (yes), "non" (no), or "oui pour tout" (yes to everything; accepts the rest of the task).
+6. Stop: say "Grand Sage, stop" (or "arrête" (stop), "halte" (halt)), or press Esc during a task.
+7. Menu: "Grand Sage, menu", then "croissance" (growth), "confirmations", "mémoire" (memory), "amélioration" (improvement), "recharge" (reload) or "mets à jour" (update).
+8. Named shortcuts: `app.raccourcis` in `settings.json` (name to `https://…` or `app:<Name>`).
+9. Confirmation mode: Always ask, Only risky actions, Automatic; chosen in the menu bar menu.
+
+## 6. VS Code extension (beats)
+
+The extension sends the Sage work-time beats, used for growth and language skills.
+
+1. With the app running, build the package:
+
+```sh
+cd editors/vscode
+npm install && npm run package
+```
+
+2. Install it:
+
+```sh
+code --install-extension grand-sage-battements-0.1.0.vsix
+```
+
+(`cursor` and `codium` work the same way.)
+
+3. On the first file of a project, the extension asks "Autoriser Grand Sage à observer ce projet ?" (Allow Grand Sage to observe this project?). Without "Oui" (Yes), nothing is sent. The choice can be changed with the command "Grand Sage : autoriser ou refuser l'observation de ce projet" (allow or deny observation of this project).
+4. "Grand Sage : pause / reprise de l'observation" (pause / resume observation) stops everything.
+5. "Grand Sage : lecture des dépendances de ce projet" (reading this project's dependencies) is a separate, per-project option.
+
+What is sent (to `127.0.0.1` only, with a local token): per beat, the time, the project, the relative file path, the language, the git branch, whether it was a write, and the editor. And, if you enable the option, the names of dependencies (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`). Never the contents of files. Files ignored by git, secrets or protected files are excluded.
+
+## 7. Privacy and security
+
+1. Memory, growth, journal and work time stay local, in `data/` (ignored by git).
+2. The Sage's only outgoing traffic is your requests to Claude, through your Claude Code login.
+3. The voice service listens only on `127.0.0.1:8765`, and beats arrive on a local port protected by a token (file in mode 0600).
+4. One-off downloads: Whisper and base RVC models from Hugging Face, on first use.
+5. Backup: disabled until you configure it. If you enable it, `data/*.json` is sent encrypted (AES-256-GCM, key in the macOS Keychain) to a private GitHub repository that you provide.
+6. Confirmation mode: see 5.9; the Sage asks before acting according to this setting.
+7. Never publish your `data/`, your `.pth`/`.index` models or your backup.
+
+## 8. Development
+
+```sh
+cd app && npm test && npm run typecheck           # TypeScript (vitest)
+runtime/rvc-venv/bin/python -m pytest             # voice service, mocked components
+KMP_DUPLICATE_LIB_OK=TRUE OMP_NUM_THREADS=1 \
+  runtime/rvc-venv/bin/python -m pytest -m integration   # real VOICEVOX / RVC / Whisper
+cd editors/vscode && npm test
+```
+
+Plans and specifications are in `docs/` (`docs/superpowers/plans/`, `docs/ameliorations.md`). The service protocol is detailed in `voice/README.md`.
+
+graphify is an optional code-navigation tool (`graphify-out/`): it is not needed to use or build the project.
+
+## 9. License & disclaimer
+
+**MIT** — see [LICENSE](LICENSE). The MIT license covers this project's original source code only; it grants no rights to any third-party trademark, artwork, voice, model or data.
+
+Grand Sage is an **unofficial, non-commercial fan project**. It is **not affiliated with, endorsed, sponsored, or approved by** the owners of the work that inspires the character.
+
+- **The repository ships no voice, no voice model and no third-party audio.** Each user supplies their own (see section 4) and must respect the terms of the tools and voices they choose.
+- Any reference to a third-party work is made solely to describe the character and the idea of the project.
+- If you are a rights holder with a concern about this project, please open an issue and it will be handled promptly.
+
+*Provided "as is", without warranty of any kind. This notice is not legal advice.*
