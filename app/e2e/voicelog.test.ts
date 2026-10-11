@@ -12,10 +12,10 @@ describe.skipIf(!process.env.RUN_E2E)("Debug ▸ Log voix (fake mode)", () => {
     mkdirSync(OUT, { recursive: true });
     const app = await resources.launch({ args: [APP, `--user-data-dir=${resources.tempDir("sage-e2e-")}`], env: fakeEnv(resources.tempDir("sage-voicelog-"), { SAGE_VOICELOG: "1", SAGE_DEMO: "analyse ce projet" }) });
     await app.firstWindow();
-    let log = app.windows().find((w) => w.url().endsWith("voicelog.html"));
+    let log = app.windows().find((w) => w.url().split("?")[0]!.endsWith("voicelog.html"));
     for (let i = 0; !log && i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      log = app.windows().find((w) => w.url().endsWith("voicelog.html"));
+      log = app.windows().find((w) => w.url().split("?")[0]!.endsWith("voicelog.html"));
     }
     expect(log).toBeDefined();
     await log!.waitForSelector("#log li", { timeout: 20_000 });

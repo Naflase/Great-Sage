@@ -14,7 +14,7 @@ export const readDataFile = (path: string): string => readData(path, { codec: ma
 export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record<string, string> {
   const inherited = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
   return {
-    ...inherited, SAGE_FAKE: "1", SAGE_DATA_KEY_HEX: TEST_DATA_KEY_HEX,
+    ...inherited, SAGE_FAKE: "1", SAGE_E2E_QUIET: "1", SAGE_DATA_KEY_HEX: TEST_DATA_KEY_HEX,
     SAGE_GROWTH_FILE: join(dir, "croissance.json"), SAGE_MEMORY_FILE: join(dir, "memoire.json"),
     SAGE_JOURNAL_FILE: join(dir, "journal.json"), SAGE_SUGGESTIONS_FILE: join(dir, "suggestions.json"),
     SAGE_WORK_FILE: join(dir, "travail.json"), SAGE_BEAT_TOKEN_FILE: join(dir, "battements.json"),
@@ -41,7 +41,9 @@ export async function withResources(use: (resources: Resources) => Promise<void>
         return dir;
       },
       async launch(options) {
-        const app = await electron.launch(options);
+        // Tests run in French unless a test sets app.language itself: pin the Chromium locale so the machine's own language never leaks in.
+        const args = options?.args ?? [];
+        const app = await electron.launch(args.some((a) => a.startsWith("--lang=")) ? options! : { ...options!, args: [...args, "--lang=fr"] });
         apps.add(app);
         return app;
       },

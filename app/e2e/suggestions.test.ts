@@ -18,10 +18,10 @@ describe.skipIf(!process.env.RUN_E2E)("Suggestions window (fake mode)", () => {
         action: { type: "confirmation" } }] }));
     const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_SUGGESTIONS: "1" }) });
     await app.firstWindow();
-    let win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
+    let win = app.windows().find((w) => w.url().split("?")[0]!.endsWith("suggestions.html"));
     for (let i = 0; !win && i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
+      win = app.windows().find((w) => w.url().split("?")[0]!.endsWith("suggestions.html"));
     }
     expect(win).toBeDefined();
     await win!.waitForSelector("#liste li button.refuser", { timeout: 20_000 });
@@ -45,10 +45,10 @@ describe.skipIf(!process.env.RUN_E2E)("Suggestions window (fake mode)", () => {
         detail: "d", etat: "nouvelle", date: new Date().toISOString(), maj: new Date().toISOString(), action: { type: "confirmation" } }] }));
     const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_SUGGESTIONS: "1", SAGE_SETTINGS_FILE: copy }) });
     await app.firstWindow();
-    let win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
+    let win = app.windows().find((w) => w.url().split("?")[0]!.endsWith("suggestions.html"));
     for (let i = 0; !win && i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      win = app.windows().find((w) => w.url().endsWith("suggestions.html"));
+      win = app.windows().find((w) => w.url().split("?")[0]!.endsWith("suggestions.html"));
     }
     await win!.waitForSelector("#liste li button.accepter", { timeout: 20_000 });
     await win!.click("#liste li button.accepter");

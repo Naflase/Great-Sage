@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
 import { effectiveAnimations, loadAppSettings, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { installQuietMode } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
   type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
@@ -398,6 +399,7 @@ async function main(): Promise<void> {
     return;
   }
   await app.whenReady();
+  installQuietMode();
   app.dock?.hide();
   // Fake mode reads and writes its temporary settings; real mode uses the existing atomic settings path.
   const settingsFile = FAKE ? process.env.SAGE_SETTINGS_FILE ?? join(tmpdir(), "sage-fake-settings.json") : undefined;

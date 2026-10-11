@@ -13,10 +13,10 @@ describe.skipIf(!process.env.RUN_E2E)("Mémoire window (fake mode)", () => {
     const dir = resources.tempDir("sage-mem-e2e-");
     const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_MEMOIRE: "1", SAGE_DEMO: "analyse ce projet" }) });
     await app.firstWindow();
-    let win = app.windows().find((w) => w.url().endsWith("memoire.html"));
+    let win = app.windows().find((w) => w.url().split("?")[0]!.endsWith("memoire.html"));
     for (let i = 0; !win && i < 150; i++) {
       await new Promise((r) => setTimeout(r, 100));
-      win = app.windows().find((w) => w.url().endsWith("memoire.html"));
+      win = app.windows().find((w) => w.url().split("?")[0]!.endsWith("memoire.html"));
     }
     expect(win).toBeDefined();
     await win!.waitForSelector("#faits li.auto", { timeout: 30_000 });
