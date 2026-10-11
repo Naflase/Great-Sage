@@ -52,7 +52,7 @@ describe("validateBeat", () => {
     for (const project of ["proj", "/", "/Users/u/../x", "/Users/u/./x", "C:\\x", "/Users/u/x\u0000", "/" + "x".repeat(300)]) {
       expect(validateBeat({ ...ok, project }, now), project).toBeNull();
     }
-    const project = "/Users/naflase/Desktop/Projects2026/MyApp/src";
+    const project = "/Users/alice/Desktop/Projects2026/MyApp/src";
     expect(validateBeat({ ...ok, project }, now)).toEqual({ ...ok, project });
   });
 

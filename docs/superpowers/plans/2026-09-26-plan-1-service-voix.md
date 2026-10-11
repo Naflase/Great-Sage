@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Interpréteur : `runtime/rvc-venv/bin/python` (Python 3.10.19). Toutes les commandes s'exécutent depuis la racine du dépôt `/Users/naflase/Desktop/assistance-great-sage`.
+- Interpréteur : `runtime/rvc-venv/bin/python` (Python 3.10.19). Toutes les commandes s'exécutent depuis la racine du dépôt (le répertoire du clone).
 - Avant tout import de torch/faiss : `KMP_DUPLICATE_LIB_OK=TRUE` et `OMP_NUM_THREADS=1` (conflit OpenMP faiss/torch — plantage code 139 sinon).
 - Avant de charger RVC : `torch.serialization.add_safe_globals([fairseq.data.dictionary.Dictionary])` (sinon `hubert_base.pt` est refusé par torch ≥ 2.6). Ne jamais passer `weights_only=False` globalement.
 - Versions figées : `scipy==1.14.1` (1.15.3 ne se charge pas sur ce macOS), `setuptools<81` (pkg_resources pour pyworld).

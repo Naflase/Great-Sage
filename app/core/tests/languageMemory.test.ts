@@ -108,8 +108,8 @@ it("handles an unknown language id that matches an object prototype property", (
 
 it("drops absolute and traversing folders from both note sections", () => {
   const w = work();
-  w.battements.slice(0, 40).forEach(b => { b.file = "/Users/naflase/clients/acme/a.ts"; });
-  w.battements.slice(59).forEach(b => { b.file = "/Users/naflase/clients/acme/tests/a.test.ts"; });
+  w.battements.slice(0, 40).forEach(b => { b.file = "/Users/alice/clients/acme/a.ts"; });
+  w.battements.slice(59).forEach(b => { b.file = "/Users/alice/clients/acme/tests/a.test.ts"; });
   const notes = languageMemory(data, w, "/p", "typescript", now).join(" ");
   expect(notes).not.toContain("/Users");
   expect(notes).toContain("dossiers : src/core");
