@@ -1,3 +1,4 @@
+import { isLanguage, type Language } from "./i18n.js";
 import type { Heard } from "./types.js";
 
 export interface SocketLike {
@@ -46,6 +47,7 @@ export class VoiceClient {
   private statusCbs: Array<(s: VoiceStatus) => void> = [];
   private retry: ReturnType<typeof setTimeout> | undefined;
   private stopped = true;
+  private listeningLanguage: Language | undefined;
 
   constructor(private readonly url: string, private readonly opts: VoiceClientOptions = {}) {}
 
@@ -114,6 +116,13 @@ export class VoiceClient {
     if (this.online && (msg.speed !== undefined || msg.intonation !== undefined)) this.send(msg);
   }
 
+  /** Keep the resolved UI language for this connection and subsequent service restarts. */
+  setListeningLanguage(language: Language): void {
+    if (!isLanguage(language)) return;
+    this.listeningLanguage = language;
+    if (this.online) this.send({ type: "settings", language });
+  }
+
   rescan(): Promise<VoiceStatus> {
     if (!this.socket || !this.online) return Promise.reject(new Error("Voice service offline"));
     const socket = this.socket;
@@ -178,6 +187,7 @@ export class VoiceClient {
     }
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") {
+      if (this.listeningLanguage) this.send({ type: "settings", language: this.listeningLanguage });
       this.setStatus({ connected: true, voicevox: m.voicevox === true, rvc: m.rvc === true, listening: m.listening === true });
       for (const finish of [...this.rescans]) finish(this.status);
       const world = this.opts.prepareWorld ?? [];

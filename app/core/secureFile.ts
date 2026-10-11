@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as nodeFs from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -39,18 +40,18 @@ export function isEncrypted(stored: string): boolean {
 export const PLAIN_CODEC: DataCodec = {
   encode: (_name, plain) => plain,
   decode: (name, stored) => {
-    if (isEncrypted(stored)) throw new SecureFileError(`${name} est chiffré, mais la clé des données n'est pas disponible`);
+    if (isEncrypted(stored)) throw new SecureFileError(t("secureFile.missingKey", { name: name }));
     return stored;
   },
 };
 
 function checkName(name: string): Buffer {
-  if (!name) throw new SecureFileError("nom de fichier manquant pour le chiffrement");
+  if (!name) throw new SecureFileError(t("secureFile.nameMissing"));
   return Buffer.from(name, "utf8");
 }
 
 export function makeCodec(key: Buffer): DataCodec {
-  if (key.length !== 32) throw new SecureFileError("la clé des données doit faire 32 octets");
+  if (key.length !== 32) throw new SecureFileError(t("secureFile.keyLength"));
   const k = Buffer.from(key); // own copy: the caller may zero its buffer
   return {
     encode(name, plain) {
@@ -64,7 +65,7 @@ export function makeCodec(key: Buffer): DataCodec {
     decode(name, stored) {
       if (!isEncrypted(stored)) return stored; // legacy plaintext, read as is
       const aad = checkName(name);
-      const refused = () => new SecureFileError(`${name} ne peut pas être déchiffré : clé incorrecte ou fichier modifié`);
+      const refused = () => new SecureFileError(t("secureFile.refused", { name: name }));
       const b64 = stored.slice(MAGIC.length).trim();
       if (!BASE64.test(b64)) throw refused();
       const blob = Buffer.from(b64, "base64");
@@ -275,8 +276,8 @@ export function encryptAtRest(paths: readonly string[], deps: DataDeps = {}): Mi
     try {
       writeData(tmp, raw, { fs: deps.fs, codec: bound });
       const stored = fs.readFileSync(tmp, "utf8");
-      if (!isEncrypted(stored) || codec.decode(name, stored) !== raw) throw new SecureFileError("vérification du chiffrement impossible");
-      if (fs.readFileSync(path, "utf8") !== raw) throw new SecureFileError("fichier modifié pendant le chiffrement");
+      if (!isEncrypted(stored) || codec.decode(name, stored) !== raw) throw new SecureFileError(t("secureFile.verificationFailed"));
+      if (fs.readFileSync(path, "utf8") !== raw) throw new SecureFileError(t("secureFile.modified"));
       fs.renameSync(tmp, path);
       report.encrypted++;
     } catch {

@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
 import { EMPTY_SUGGESTIONS, type SuggestionsData } from "./suggestions.js";
@@ -32,7 +33,7 @@ export function loadSuggestions(path: string, now: Date = new Date()): { data: S
   const read = readProtected(path);
   if (read.kind === "absent") return { data: structuredClone(EMPTY_SUGGESTIONS), warning: null };
   if (read.kind === "locked") return { data: structuredClone(EMPTY_SUGGESTIONS), locked: true,
-    warning: `Suggestions verrouillées : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
+    warning: t("suggestionsStore.locked", { file: basename(path) }) };
   try {
     const data = read.kind === "text" ? coerce(JSON.parse(read.text)) : null;
     if (data) return { data, warning: null };
@@ -43,9 +44,9 @@ export function loadSuggestions(path: string, now: Date = new Date()): { data: S
   try {
     renameSync(path, aside);
   } catch { // read-only data folder: start empty, the damaged file is left as it is
-    return { data: structuredClone(EMPTY_SUGGESTIONS), warning: `Suggestions illisibles ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+    return { data: structuredClone(EMPTY_SUGGESTIONS), warning: t("suggestionsStore.cannotSetAside", { file: basename(path) }) };
   }
-  return { data: structuredClone(EMPTY_SUGGESTIONS), warning: `Suggestions illisibles, mises de côté dans ${basename(aside)}.` };
+  return { data: structuredClone(EMPTY_SUGGESTIONS), warning: t("suggestionsStore.setAside", { file: basename(aside) }) };
 }
 
 /** Encrypted at rest (secureFile); a no-op while the file is locked (returns false: nothing written). */

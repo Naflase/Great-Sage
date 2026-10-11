@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { type GrowthData, POINTS, addPoints } from "./growth.js";
 import { displayName } from "./catalogue.js";
 import { BARE_ANSWERS } from "./habits.js";
@@ -39,8 +40,8 @@ export function trancheOf(d: Date): Tranche {
   const h = d.getHours();
   return h < 5 ? "nuit" : h < 12 ? "matin" : h < 18 ? "apresmidi" : "soir";
 }
-export const TRANCHE_LABELS: Record<Tranche, string> = { nuit: "la nuit", matin: "le matin", apresmidi: "l'après-midi", soir: "le soir" };
-const RITUALS: Record<Tranche, string> = { nuit: "Rituel de la nuit", matin: "Rituel du matin", apresmidi: "Rituel de l'après-midi", soir: "Rituel du soir" };
+export const TRANCHE_LABELS: Record<Tranche, string> = { get nuit() { return t("emergent.night"); }, get matin() { return t("emergent.morning"); }, get apresmidi() { return t("emergent.afternoon"); }, get soir() { return t("emergent.evening"); } };
+const RITUALS: Record<Tranche, string> = { get nuit() { return t("emergent.ritualNight"); }, get matin() { return t("emergent.ritualMorning"); }, get apresmidi() { return t("emergent.ritualAfternoon"); }, get soir() { return t("emergent.ritualEvening"); } };
 const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
 
 const FILE_TOOLS = new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -99,7 +100,7 @@ export function signaturesOf(o: TaskObservation): Signed[] {
       motsCles: [...new Set([...kw, base, ...(ext ? [ext.slice(1).toLowerCase()] : [])])].filter(Boolean) } });
   }
   const outil = o.echecAvant ? checkOf(o.echecAvant) : null;
-  if (outil) out.push({ key: `resistance:${o.projet}:${outil}`, data: { type: "resistance", projet: o.projet, libelle: `erreurs ${outil}`, outil } });
+  if (outil) out.push({ key: `resistance:${o.projet}:${outil}`, data: { type: "resistance", projet: o.projet, libelle: t("emergent.errors", { outil: outil }), outil } });
   return out;
 }
 
@@ -130,11 +131,11 @@ const clean = isClean;
 export function zoneNote(s: SignatureData, max: number): string {
   const files = (s.fichiers ?? []).filter(clean).slice(0, max);
   const cmds = (s.commandes ?? []).filter(clean).slice(0, 5);
-  return clip(`Zone ${s.libelle} — fichiers souvent touchés : ${files.join(", ") || "aucun"}${cmds.length ? ` ; commandes vues : ${cmds.join(", ")}` : ""}.`, 600);
+  return clip(t("emergent.zoneNote", { zone: s.libelle, files: files.join(", ") || t("emergent.noFiles"), commands: cmds.length ? t("emergent.commandsSeen", { commands: cmds.join(", ") }) : "" }), 600);
 }
 
 /** A Résistance's spoken advice: a fixed template around a check of CHECK_TOOLS. */
-export const resistanceConseil = (outil: CheckTool) => `Les erreurs ${outil} reviennent ici : je vérifie avec ${outil} avant de dire terminé.`;
+export const resistanceConseil = (outil: CheckTool) => t("emergent.resistanceAdvice", { tool: outil });
 
 /** A task matched a skill it owns: one more use; a zone's note follows what is touched now, an action keeps its latest wording. */
 function refresh(e: EmergentSkill, s: SignatureData, at: Date): EmergentSkill {
@@ -260,16 +261,16 @@ export function fallbackNaming(s: SignatureData): Naming {
   const first = s.motsCles?.[0] ?? "";
   switch (s.type) {
     case "zone":
-      return { kanji: "熟練", nom: clip(`Spécialiste de ${folderOf(s.libelle)}`, 32), description: clip(`Travail répété dans ${s.libelle}.`, 140), phrase: null };
+      return { kanji: "熟練", nom: clip(t("emergent.zoneName", { folder: folderOf(s.libelle) }), 32), description: clip(t("emergent.zoneDescription", { zone: s.libelle }), 140), phrase: null };
     case "action":
-      return { kanji: "熟練", nom: clip(`Habitué : ${first || "routine"}`, 32), description: clip(`Demande répétée : ${s.libelle}.`, 140),
+      return { kanji: "熟練", nom: clip(t("emergent.actionName", { action: first || "routine" }), 32), description: clip(t("emergent.actionDescription", { request: s.libelle }), 140),
         phrase: first ? `routine ${first}` : null };
     case "moment":
-      return { kanji: "習慣", nom: RITUALS[s.tranche ?? "matin"], description: clip(`Demande récurrente : ${s.libelle}.`, 140), phrase: null };
+      return { kanji: "習慣", nom: RITUALS[s.tranche ?? "matin"], description: clip(t("emergent.momentDescription", { request: s.libelle }), 140), phrase: null };
     case "alternance":
-      return { kanji: "往復", nom: clip(`Code et tests : ${folderOf(s.dossier ?? s.libelle)}`, 32), description: clip(`Tu alternes code et tests dans ${s.libelle}.`, 140), phrase: null };
+      return { kanji: "往復", nom: clip(t("emergent.alternanceName", { folder: folderOf(s.dossier ?? s.libelle) }), 32), description: clip(t("emergent.alternanceDescription", { zone: s.libelle }), 140), phrase: null };
     case "resistance":
-      return { kanji: "耐性", nom: clip(`Résistance ${s.outil ?? "aux erreurs"}`, 32), description: clip(`Des erreurs ${s.outil ?? ""} surmontées plusieurs fois.`, 140), phrase: null };
+      return { kanji: "耐性", nom: clip(t("emergent.resistanceName", { tool: s.outil ?? t("emergent.toErrors") }), 32), description: clip(t("emergent.resistanceDescription", { tool: s.outil ?? "" }), 140), phrase: null };
   }
 }
 
@@ -308,7 +309,7 @@ export function acquire(d: GrowthData, e: EmergentSkill, motif: Motif, now: Date
 export function alternanceNote(s: SignatureData): string {
   if (!s.dossier || !clean(s.dossier)) return "";
   const tests = (s.testsDans ?? []).filter(clean).slice(0, 3);
-  return clip(`Dans ${s.dossier}/, tu alternes code et tests${tests.length ? ` ; tests dans ${tests.join(", ")}` : ""}.`, 600);
+  return clip(t("emergent.alternanceNote", { folder: s.dossier, tests: tests.length ? t("emergent.testsIn", { folders: tests.join(", ") }) : "" }), 600);
 }
 
 /** The effect follows the signature type (spec §5): Claude never chooses it. */
@@ -324,9 +325,9 @@ function withEffects(e: EmergentSkill, s: SignatureData, phrase: string | null):
     }
     case "moment":
       if (!s.commande && s.dossier && clean(s.dossier)) return { ...e, effets: ["conseil"], tranche: s.tranche ?? "matin", weekend: s.weekend === true,
-        conseil: clip(`C'est souvent ${TRANCHE_LABELS[s.tranche ?? "matin"]} que tu travailles dans ${s.dossier}/.`, 200) };
+        conseil: clip(t("emergent.momentWorkAdvice", { period: TRANCHE_LABELS[s.tranche ?? "matin"], folder: s.dossier }), 200) };
       return s.commande ? { ...e, effets: ["conseil"], commande: s.commande, tranche: s.tranche ?? "matin", weekend: s.weekend === true,
-        conseil: clip(`C'est souvent ${TRANCHE_LABELS[s.tranche ?? "matin"]} que tu demandes « ${s.commande} ».`, 200) } : e;
+        conseil: clip(t("emergent.momentRequestAdvice", { period: TRANCHE_LABELS[s.tranche ?? "matin"], command: s.commande }), 200) } : e;
     case "resistance": // advice spoken at rest + a reminder the prompt writes itself (brain/prompt.ts), never a note of the data block
       return isCheckTool(s.outil) ? { ...e, effets: ["conseil", "rappel"], outil: s.outil, conseil: resistanceConseil(s.outil) } : e;
   }
@@ -348,7 +349,7 @@ export function createEmergent(d: GrowthData, key: string, naming: Naming | null
 export function evolveEmergent(d: GrowthData, id: string, naming: Naming | null, now: Date): Made {
   const old = activeEmergents(d).find((e) => e.id === id);
   if (!old || !firstLevel(old)) return null;
-  const n = naming ?? { kanji: "達人", nom: clip(`Maître ${old.nom}`, 32), description: old.description, phrase: null };
+  const n = naming ?? { kanji: "達人", nom: clip(t("emergent.master", { name: old.nom }), 32), description: old.description, phrase: null };
   const sig = old.signatures.map((k) => own(d.signatures, k)).find((s) => s !== undefined);
   const e: EmergentSkill = { ...old, id: nextId(d), rang: old.rang === "resistance" ? "resistance" : "extraordinaire", kanji: n.kanji, nom: n.nom,
     description: n.description || old.description, date: now.toISOString(), fois: 0, sources: [old.id],
@@ -363,8 +364,8 @@ export function evolveEmergent(d: GrowthData, id: string, naming: Naming | null,
 export function fuseEmergents(d: GrowthData, ids: [string, string], naming: Naming | null, taken: (key: string) => boolean, now: Date): Made {
   const [a, b] = ids.map((id) => activeEmergents(d).find((e) => e.id === id));
   if (!a || !b || a.id === b.id || a.rang !== "extraordinaire" || b.rang !== "extraordinaire" || a.projet !== b.projet) return null;
-  const n = naming ?? { kanji: "統合", nom: clip(`${a.nom} et ${b.nom}`, 32), description: clip(`Fusion de ${a.nom} et ${b.nom}.`, 140), phrase: null };
-  const commande = a.commande && b.commande ? clip(`${a.commande}, puis ${b.commande}`, 200) : a.commande ?? b.commande;
+  const n = naming ?? { kanji: "統合", nom: clip(t("emergent.fusionName", { first: a.nom, second: b.nom }), 32), description: clip(t("emergent.fusionDescription", { first: a.nom, second: b.nom }), 140), phrase: null };
+  const commande = a.commande && b.commande ? clip(t("emergent.fusionCommand", { first: a.commande, second: b.commande }), 200) : a.commande ?? b.commande;
   const theirs = [a.phrase, b.phrase].filter((p): p is string => p !== undefined).map(norm);
   const phrase = phraseOk(n.phrase, isTaken(d, taken, theirs)) ?? a.phrase ?? b.phrase ?? null; // their phrases are free again
   const memoire = [a.memoire, b.memoire].filter(Boolean).join(" ");

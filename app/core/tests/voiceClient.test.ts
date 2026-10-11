@@ -176,3 +176,19 @@ describe("prepared phrases", () => {
     expect(sockets[0].sent.at(-1)).toEqual({ type: "speak", id: "s1", text: "了。", voice: "world" });
   });
 });
+
+it("sends and retains the listening language across reconnects, rejecting invalid values", async () => {
+  const { client, sockets, ready } = setup({ retryMs: 1 });
+  client.setListeningLanguage("en");
+  expect(sockets[0].sent).toEqual([]);
+  ready();
+  expect(sockets[0].sent).toContainEqual({ type: "settings", language: "en" });
+  client.setListeningLanguage("fr");
+  client.setListeningLanguage("auto" as "en");
+  expect(sockets[0].sent.at(-1)).toEqual({ type: "settings", language: "fr" });
+  sockets[0].close();
+  await tick(20);
+  ready();
+  expect(sockets.at(-1)!.sent).toContainEqual({ type: "settings", language: "fr" });
+  client.stop();
+});

@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
@@ -36,7 +37,7 @@ const FIELDS = ["file_path", "path", "notebook_path"] as const;
  * (path, glob, pattern), Bash (any token naming the file) and a Grep rooted above the file with no narrowing glob or type.
  */
 export function privateAccessReason(tool: string, input: Record<string, unknown>, projectDir: string): string | null {
-  const refuse = "fichier privé de l'application : le Sage ne le lit ni ne l'écrit";
+  const refuse = t("privateFiles.refuse");
   const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
   for (const f of FIELDS) {
     const v = str(input[f]);
@@ -57,7 +58,7 @@ export function privateAccessReason(tool: string, input: Record<string, unknown>
     const file = join(resolve(projectDir), PRIVATE_FILE);
     const above = !relative(root, file).startsWith("..");
     if (above && existsSync(file) && !str(input.type) && !(g !== null && !globSelectsPrivate(g))) {
-      return "cette recherche parcourrait un fichier privé de l'application : limite-la à un sous-dossier ou à un type de fichier";
+      return t("privateFiles.narrowSearch");
     }
   }
   return null;

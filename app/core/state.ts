@@ -1,3 +1,4 @@
+import { t, translate } from "./i18n.js";
 import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
 import { CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, languageQuestion,
@@ -13,7 +14,8 @@ import { EMPTY_SCENE, sceneAdd, sceneDeny } from "./scene.js";
 import type { Effect, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
 
 export const MAX_TOOLS = 12;
-export const API_KEY_WARNING = "Attention : Claude Code utilise une clé API (facturée), pas ton abonnement.";
+/** French reference retained for existing callers; rendered warnings follow the active language. */
+export const API_KEY_WARNING = translate("fr", "state.apiKeyWarning");
 
 export const INITIAL: SageState = {
   phase: "veille", command: "", mode: null, tools: [], scene: EMPTY_SCENE, confirms: [], outcome: null, announceId: null, askedId: null,
@@ -111,7 +113,7 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "recharger":
     case "majour": { // both restart the Sage: asked first
       const c = { id: `menu:${key}`, kind: "action" as const, detail: "",
-        reason: key === "recharger" ? "Recharger le Grand Sage" : "Mettre à jour le Grand Sage" };
+        reason: key === "recharger" ? t("state.reloadReason", { name: t("app.name") }) : t("state.updateReason", { name: t("app.name") }) };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
     }
@@ -157,7 +159,7 @@ function onBrain(s: SageState, e: BrainEvent): Result {
   const same: Result = { state: s, effects: [] };
   switch (e.type) {
     case "session":
-      return { state: { ...s, warning: e.apiKeySource === "none" ? null : API_KEY_WARNING }, effects: [] };
+      return { state: { ...s, warning: e.apiKeySource === "none" ? null : t("state.apiKeyWarning") }, effects: [] };
     case "mode": {
       if (s.phase !== "reflexion") return same;
       const [state, eff] = say({ ...s, phase: "travail", mode: e.mode }, ackLine(e.mode));
@@ -264,7 +266,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
     }
     case "suggest": {
       if (s.phase !== "veille") return same;
-      const c = { id: `sugg:${input.id}`, kind: "suggestion" as const, detail: input.titre, reason: "Suggestion" };
+      const c = { id: `sugg:${input.id}`, kind: "suggestion" as const, detail: input.titre, reason: t("state.suggestion") };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
     }
@@ -279,7 +281,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       return s.phase === "menu" ? { state: rest(s), effects: [] } : same;
     case "evolutionAsk": {
       if (s.phase !== "veille" && s.phase !== "annonce") return same;
-      const c = { id: "evolution", kind: "evolution" as const, detail: "", reason: "Évolution" };
+      const c = { id: "evolution", kind: "evolution" as const, detail: "", reason: t("state.evolution") };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
     }
@@ -334,6 +336,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
 export const toView = (s: SageState, subtitle: Line | null, voiceOnline: boolean, micOnline: boolean,
   growth: GrowthView | null = null): View => ({
   phase: s.phase, mode: s.mode, command: s.command, tools: s.tools, confirm: s.confirms[0] ?? null, outcome: s.outcome,
-  subtitle, warning: s.warning, voiceOnline, micOnline, celebration: s.celebration, growth, scene: s.scene,
+  subtitle, warning: s.warning === API_KEY_WARNING || s.warning === translate("en", "state.apiKeyWarning")
+    ? t("state.apiKeyWarning") : s.warning, voiceOnline, micOnline, celebration: s.celebration, growth, scene: s.scene,
   retry: s.retry ? { attempt: s.retry.attempt, max: s.retry.max, stage: s.retry.stage } : null,
 });

@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { EMPTY_GROWTH, type GrowthData } from "./growth.js";
@@ -158,9 +159,9 @@ export function loadGrowth(path: string, now: Date = new Date()): { data: Growth
   try {
     renameSync(path, aside);
   } catch { // read-only data folder: start empty, the damaged file is left as it is
-    return { data: structuredClone(EMPTY_GROWTH), warning: `Progression illisible ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+    return { data: structuredClone(EMPTY_GROWTH), warning: t("growthStore.cannotSetAside", { file: basename(path) }) };
   }
-  return { data: structuredClone(EMPTY_GROWTH), warning: `Progression illisible, mise de côté dans ${basename(aside)}.` };
+  return { data: structuredClone(EMPTY_GROWTH), warning: t("growthStore.setAside", { file: basename(aside) }) };
 }
 
 /** Temporary file then rename, so an interruption never leaves a half-written progression. */

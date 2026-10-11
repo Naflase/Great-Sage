@@ -1,3 +1,4 @@
+import { t, formatCount } from "./i18n.js";
 import type { TaskOutcome } from "../brain/events.js";
 import type { Line } from "./lines.js";
 
@@ -45,5 +46,5 @@ export function networkRetryPrompt(attempt: number, max = MAX_ATTEMPTS): string 
 }
 
 export function retryLine(attempt: number, max = MAX_ATTEMPTS): Line {
-  return { jp: "失敗。再度実行します。", fr: `Échec — nouvelle tentative (${attempt}/${max})` };
+  return { jp: "失敗。再度実行します。", fr: t("retry.line", { attempt: formatCount(attempt), max: formatCount(max) }) };
 }

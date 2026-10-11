@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import type { Beat } from "./beats.js";
 import type { GrowthData } from "./growth.js";
 import { isClean, observeSigned, trancheOf, TRANCHE_LABELS, type Signed } from "./emergent.js";
@@ -51,7 +52,7 @@ export function signalsOf(s: Session): Signed[] {
     const ext=most(files.map(extOf)) ?? ""; const base=norm(zone.slice(zone.lastIndexOf("/")+1));
     out.push({key:`zone:${s.projet}:${zone}:${ext}`,data:{type:"zone",projet:s.projet,libelle:`${zone}/${ext?` (*${ext})`:""}`,fichiers:files.slice(0,20),commandes:[],motsCles:[base,...(ext?[ext.slice(1).toLowerCase()]:[])].filter(Boolean)}});
     const date=new Date(s.debut),tranche=trancheOf(date),weekend=[0,6].includes(date.getDay());
-    out.push({key:`moment:${s.projet}:${weekend?"weekend":"semaine"}:${tranche}:zone ${zone}`,data:{type:"moment",projet:s.projet,libelle:`travail dans ${zone}/ ${TRANCHE_LABELS[tranche]}`,dossier:zone,tranche,weekend,motsCles:[base]}});
+    out.push({key:`moment:${s.projet}:${weekend?"weekend":"semaine"}:${tranche}:zone ${zone}`,data:{type:"moment",projet:s.projet,libelle:t("beatSignals.work", { folder: zone, period: TRANCHE_LABELS[tranche] }),dossier:zone,tranche,weekend,motsCles:[base]}});
   }
   let changes=0;
   for(let i=1;i<safe.length;i++) if(TEST_FILE.test(safe[i].file)!==TEST_FILE.test(safe[i-1].file)) changes++;

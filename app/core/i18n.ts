@@ -34,8 +34,12 @@ export const getLanguage = (): Language => current;
 export const localeOf = (lang: Language = current): string => LOCALES[lang];
 
 /** French groups digits with narrow / non-breaking spaces: plain ones read and compare better in subtitles and tests. */
-export const formatNumber = (n: number, lang: Language = current): string =>
-  n.toLocaleString(localeOf(lang)).replace(/[  ]/g, " ");
+export const formatNumber = (n: number, lang: Language = current, options: Intl.NumberFormatOptions = {}): string =>
+  n.toLocaleString(localeOf(lang), options).replace(/[  ]/g, " ");
+
+/** Counts previously displayed without grouping keep that exact French spelling; English uses US separators. */
+export const formatCount = (n: number, lang: Language = current): string =>
+  formatNumber(n, lang, { useGrouping: lang !== "fr", maximumSignificantDigits: 21 });
 
 /** Replaces {name} with its param (numbers formatted for `lang`); an unknown {name} stays visible rather than vanishing. */
 export function interpolate(template: string, params: Params = {}, lang: Language = current): string {
@@ -85,3 +89,14 @@ export function formatDuration(ms: number, lang: Language = current): string {
 
 export const formatDate = (d: Date, options: Intl.DateTimeFormatOptions, lang: Language = current): string =>
   new Intl.DateTimeFormat(localeOf(lang), options).format(d).replace(/[  ]/g, " ");
+
+/** Code-time cards historically omit “min” after hours in French, and round to hours from 10 h onward. */
+export function formatCodeDuration(seconds: number, lang: Language = current): string {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  const hours = Math.floor(minutes / 60);
+  if (lang !== "fr") return formatDuration(minutes * 60_000, lang);
+  if (!hours) return unit(minutes, "minute", lang);
+  return hours < 10 && minutes % 60
+    ? `${unit(hours, "hour", lang)} ${formatCount(minutes % 60, lang)}`
+    : unit(hours, "hour", lang);
+}

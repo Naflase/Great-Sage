@@ -2,10 +2,10 @@ import type { Heard, Phase } from "./types.js";
 import { norm } from "./quick.js";
 
 // voice/keywords.py: same normalized vocabulary, restricted to complete answers.
-const STOP = /^(?:stop|arrete(?: toi)?|halte|tais toi)$/;
-const NO = /^(?:non|annule|annuler|refuse|pas|ne|n|jamais|attends|attend|stop|arrete)$/;
-const YES = /^(?:oui|vas y|ok|okay|d accord|confirme|fais le|go|valide)$/;
-const ALL = /^(?:tout|(?:oui|ok|d accord) (?:pour|a) tout|tout accepter|accepte tout|accepter tout)$/;
+const STOP = /^(?:cancel|stop|arrete(?: toi)?|halte|tais toi)$/;
+const NO = /^(?:no|nope|cancel|non|annule|annuler|refuse|pas|ne|n|jamais|attends|attend|stop|arrete)$/;
+const YES = /^(?:yes|yeah|oui|vas y|ok|okay|d accord|confirme|fais le|go|valide)$/;
+const ALL = /^(?:all|yes to all|allow all|tout|(?:oui|ok|d accord) (?:pour|a) tout|tout accepter|accepte tout|accepter tout)$/;
 
 /** Untrusted IPC text becomes a voice-shaped request; the renderer supplies no flags. */
 export function typedHeard(payload: unknown, phase: Phase = "veille"): Heard | null {

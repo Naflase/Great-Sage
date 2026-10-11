@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { looksSecret } from "./learning.js";
 import { norm } from "./quick.js";
 
@@ -46,7 +47,7 @@ export function recordHabit(h: Habits, key: string, libelle: string, now: Date):
 }
 
 function part(hour: number): string {
-  return hour >= 5 && hour < 12 ? "le matin" : hour >= 12 && hour < 18 ? "l'après-midi" : hour >= 18 && hour < 23 ? "le soir" : "la nuit";
+  return hour >= 5 && hour < 12 ? t("habits.morning") : hour >= 12 && hour < 18 ? t("habits.afternoon") : hour >= 18 && hour < 23 ? t("habits.evening") : t("habits.night");
 }
 
 /** « le matin · en semaine » when a moment clearly dominates, otherwise nothing. */
@@ -57,8 +58,8 @@ function moment(dates: Date[]): string {
   const weekdays = dates.filter((d) => d.getDay() >= 1 && d.getDay() <= 5).length;
   const out: string[] = [];
   if (count / dates.length >= 0.6) out.push(best);
-  if (weekdays / dates.length >= 0.8) out.push("en semaine");
-  else if (weekdays / dates.length <= 0.2) out.push("le week-end");
+  if (weekdays / dates.length >= 0.8) out.push(t("habits.weekdays"));
+  else if (weekdays / dates.length <= 0.2) out.push(t("habits.weekend"));
   return out.join(" · ");
 }
 

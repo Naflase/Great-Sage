@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
 import { cleanName, cleanReading } from "./onboarding.js";
@@ -32,8 +33,8 @@ export function loadIdentity(path: string, now: Date = new Date()): { identity: 
   const read = readProtected(path);
   if (read.kind === "absent") return { identity: NOBODY(), warning: null };
   if (read.kind === "locked") return { identity: NOBODY(), locked: true,
-    warning: `Identité verrouillée : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
-  if (read.kind === "unreadable") return { identity: NOBODY(), warning: `Identité illisible : ${basename(path)} est laissé tel quel.` };
+    warning: t("identityStore.locked", { file: basename(path) }) };
+  if (read.kind === "unreadable") return { identity: NOBODY(), warning: t("identityStore.unreadable", { file: basename(path) }) };
   try {
     const identity = coerce(JSON.parse(read.text));
     if (identity) return { identity, warning: null };
@@ -43,9 +44,9 @@ export function loadIdentity(path: string, now: Date = new Date()): { identity: 
   const aside = `${path}.corrompu-${now.toISOString().replace(/[:.]/g, "-")}`;
   try {
     renameSync(path, aside);
-    return { identity: NOBODY(), warning: `Identité illisible, mise de côté dans ${basename(aside)}.` };
+    return { identity: NOBODY(), warning: t("identityStore.setAside", { file: basename(aside) }) };
   } catch {
-    return { identity: NOBODY(), warning: `Identité illisible ; impossible de la mettre de côté : ${basename(path)} est laissé tel quel.` };
+    return { identity: NOBODY(), warning: t("identityStore.cannotSetAside", { file: basename(path) }) };
   }
 }
 

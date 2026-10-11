@@ -1,6 +1,6 @@
 import type { CheckTool } from "./skillTypes.js";
 import type { Rank } from "./ranks.js";
-import { fmt } from "./numbers.js";
+import { formatCodeDuration } from "./i18n.js";
 
 export interface LanguageDef { label: string; exts: string[]; aliases: string[]; tests: CheckTool[] }
 const language = (label: string, exts: string[], aliases: string[], tests: CheckTool[] = []): LanguageDef => ({ label, exts, aliases, tests });
@@ -48,4 +48,4 @@ export function levelOf(seconds: number): number {
   return n;
 }
 export function rankOfLevel(n: number): Extract<Rank,"courante"|"extraordinaire"> { return n >= EVOLUTION_LEVEL ? "extraordinaire" : "courante"; }
-export function duree(seconds: number): string { const minutes = Math.floor(Math.max(0,seconds)/60); const hours = Math.floor(minutes/60); return hours ? `${fmt(hours)} h${hours < 10 && minutes%60 ? ` ${minutes%60}` : ""}` : `${minutes} min`; }
+export function duree(seconds: number): string { return formatCodeDuration(seconds); }

@@ -94,6 +94,7 @@ it.each([
   ["dé vansage", "de vansage"], ["Dé-Vansage", "de vansage"],
   ["DEVANSAGE", "devansage"], ["  Dé -- Vansage  ", "de vansage"],
   ["De\u0301 Vansage", "de vansage"],
+  ["Gréat-Sâge", "great sage"], ["Gre\u0301at Sage", "great sage"],
 ])("normalizes the shared voice sample %s", (variant, expected) => {
   expect(variantFrom(`${variant}, crée ÉTÉ — déjà !`, "crée ÉTÉ — déjà !")).toBe(expected);
 });

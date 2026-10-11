@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { abilities } from "./themes.js";
 
 /** What the Sage knows of the user's name for this one use; the caller reads it from the protected identity store. */
@@ -18,5 +19,5 @@ export const NAME_CALL_GAP_MS = 5 * 60_000;
  */
 export function wakeLine(c: NameCall, owned: ReadonlySet<string>): { fr: string; jp: string | null } | null {
   if (!c.name || c.sayName !== true || !abilities(owned).has("nom-dit")) return null;
-  return { fr: `Je t'écoute, ${c.name}.`, jp: c.reading ? `${c.reading}、聞いています。` : null };
+  return { fr: t("nameCall.wake", { name: c.name }), jp: c.reading ? `${c.reading}、聞いています。` : null };
 }

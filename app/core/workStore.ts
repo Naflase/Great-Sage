@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
 import { FUTURE_MS, LANGUAGE_ID, safeProject } from "./beatRules.js";
@@ -63,7 +64,7 @@ export function loadWork(path: string, now: Date = new Date()): { data: WorkData
   const read = readProtected(path);
   if (read.kind === "absent") return { data: structuredClone(EMPTY_WORK), warning: null };
   if (read.kind === "locked") return { data: structuredClone(EMPTY_WORK), locked: true,
-    warning: `Temps de travail verrouillé : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
+    warning: t("workStore.locked", { file: basename(path) }) };
   try {
     const data = read.kind === "text" ? coerce(JSON.parse(read.text), now) : null;
     if (data) return { data, warning: null };
@@ -74,9 +75,9 @@ export function loadWork(path: string, now: Date = new Date()): { data: WorkData
   try {
     renameSync(path, aside);
   } catch {
-    return { data: structuredClone(EMPTY_WORK), warning: `Temps de travail illisible ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+    return { data: structuredClone(EMPTY_WORK), warning: t("workStore.cannotSetAside", { file: basename(path) }) };
   }
-  return { data: structuredClone(EMPTY_WORK), warning: `Temps de travail illisible, mis de côté dans ${basename(aside)}.` };
+  return { data: structuredClone(EMPTY_WORK), warning: t("workStore.setAside", { file: basename(aside) }) };
 }
 
 /** Encrypted at rest (secureFile); a no-op while the file is locked. */

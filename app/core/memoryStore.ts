@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
 import { BASE_BONUSES } from "./bonuses.js";
@@ -42,7 +43,7 @@ export function loadMemory(path: string, now: Date = new Date(), limits = { leco
   const read = readProtected(path);
   if (read.kind === "absent") return { data: structuredClone(EMPTY_MEMORY), warning: null };
   if (read.kind === "locked") return { data: structuredClone(EMPTY_MEMORY), locked: true,
-    warning: `Mémoire verrouillée : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
+    warning: t("memoryStore.locked", { file: basename(path) }) };
   try {
     const data = read.kind === "text" ? coerce(JSON.parse(read.text)) : null;
     if (data) return { data: { ...data, lecons: data.lecons.slice(-limits.lecons) }, warning: null };
@@ -53,9 +54,9 @@ export function loadMemory(path: string, now: Date = new Date(), limits = { leco
   try {
     renameSync(path, aside);
   } catch { // read-only data folder: start empty, the damaged file is left as it is
-    return { data: structuredClone(EMPTY_MEMORY), warning: `Mémoire illisible ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+    return { data: structuredClone(EMPTY_MEMORY), warning: t("memoryStore.cannotSetAside", { file: basename(path) }) };
   }
-  return { data: structuredClone(EMPTY_MEMORY), warning: `Mémoire illisible, mise de côté dans ${basename(aside)}.` };
+  return { data: structuredClone(EMPTY_MEMORY), warning: t("memoryStore.setAside", { file: basename(aside) }) };
 }
 
 /** Encrypted at rest (secureFile); a no-op while the file is locked (returns false: nothing written). */

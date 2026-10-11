@@ -10,10 +10,10 @@ export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration
   | "toujours" | "risque" | "auto" | "retour" | "theme" | "voix" | "vitesse" | "intonation"
   | "langue" | "langAuto" | "francais" | "english";
 
-export const MENU_QUESTION: Line = { jp: "問。どれを開きますか？", fr: "Que veux-tu ouvrir ?" };
-export const CONFIRMATION_QUESTION: Line = { jp: "問。確認の方法は？", fr: "Quel mode de confirmation ?" };
+export const MENU_QUESTION: Line = { jp: "問。どれを開きますか？", get fr() { return t("menu.question"); } };
+export const CONFIRMATION_QUESTION: Line = { jp: "問。確認の方法は？", get fr() { return t("menu.confirmationQuestion"); } };
 
-export const VOIX_QUESTION: Line = { jp: "問。声のどの設定ですか？", fr: "Quel réglage de la voix ?" };
+export const VOIX_QUESTION: Line = { jp: "問。声のどの設定ですか？", get fr() { return t("menu.voiceQuestion"); } };
 
 /** The « Langue / Language » page question; the subtitle follows the active language (read when asked). */
 export const languageQuestion = (): Line => ({ jp: "問。言語は？", fr: t("menu.language.question") });
@@ -23,10 +23,10 @@ export const NEEDS: Partial<Record<MenuKey, Ability>> = { voix: "reglages-voix",
 
 const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
   main: [
-    ["croissance", /\bcroissance\b/], ["confirmations", /\bconfirmations?\b/], ["memoire", /\bmemoire\b/],
-    ["amelioration", /\bameliorations?\b/], ["intro", /\bintro\b/], ["export", /\bexport(?:er)?\b/], ["recharger", /\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\b(?:mettre|mets|mise) a jour\b/],
+    ["croissance", /\b(?:croissance|growth|progress)\b/], ["confirmations", /\bconfirmations?\b/], ["memoire", /\b(?:memoire|memory)\b/],
+    ["amelioration", /\b(?:ameliorations?|improvements?|self improve)\b/], ["intro", /\bintro\b/], ["export", /\bexport(?:er)?\b/], ["recharger", /\breload\b|\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\bupdate\b|\b(?:mettre|mets|mise) a jour\b/],
     ["theme", /\btheme\b/],
-    ["voix", /\bvoix\b|\breglages? de la voix\b|\bvitesse\b/],
+    ["voix", /\b(?:voix|voice)\b|\breglages? de la voix\b|\b(?:vitesse|speed)\b/],
     ["langue", /\blangues?\b|\blanguages?\b/],
   ],
   // both languages always parse here, whatever is shown, so a wrong choice can be undone by voice
@@ -35,14 +35,14 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["english", /\banglais\b|\benglish\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
   voix: [
-    ["vitesse", /\bvitesse\b/], ["intonation", /\bintonation\b/], ["retour", /\bretour\b|\brevenir\b/],
+    ["vitesse", /\b(?:vitesse|speed)\b/], ["intonation", /\bintonation\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
   confirmations: [
-    ["toujours", /\btoujours\b/], ["risque", /\brisquee?s?\b/], ["auto", /\bauto(?:matique)?\b/], ["retour", /\bretour\b|\brevenir\b/],
+    ["toujours", /\b(?:toujours|always)\b/], ["risque", /\brisquee?s?\b|\brisky\b/], ["auto", /\bauto(?:matique|matic)?\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
 };
 
-export const MENU_CLOSE = /^(?:stop|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;
+export const MENU_CLOSE = /^(?:stop|cancel|close|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;
 
 /** The option a phrase names on this page, or null; an entry that needs an ability only counts when `can` has it. */
 export function menuKey(page: MenuPage, text: string, can: ReadonlySet<Ability> = new Set()): MenuKey | null {
@@ -52,6 +52,6 @@ export function menuKey(page: MenuPage, text: string, can: ReadonlySet<Ability> 
 
 export const CONFIRMATION_OF: Partial<Record<MenuKey, Confirmation>> = { toujours: "toujours", risque: "risque", auto: "auto" };
 
-export const CONFIRMATION_LABELS: Record<Confirmation, string> = { toujours: "Toujours demander", risque: "Actions risquées", auto: "Automatique" };
+export const CONFIRMATION_LABELS: Record<Confirmation, string> = { get toujours() { return t("menu.confirmAlways"); }, get risque() { return t("menu.confirmRisk"); }, get auto() { return t("menu.confirmAuto"); } };
 
 export const LANGUAGE_OF: Partial<Record<MenuKey, LanguageSetting>> = { langAuto: "auto", francais: "fr", english: "en" };

@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { execFile } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -52,7 +53,7 @@ export const defaultRunner: Runner = (cmd, args) =>
 
 /** 20 bytes → 32 Crockford base32 characters, as 8 groups of 4 joined by « - ». */
 export function encodeRecoveryPhrase(bytes: Buffer): string {
-  if (bytes.length !== PHRASE_BYTES) throw new Error("phrase de secours : 20 octets attendus");
+  if (bytes.length !== PHRASE_BYTES) throw new Error(t("dataKey.phraseLength"));
   let bits = 0;
   let acc = 0;
   let out = "";
@@ -73,17 +74,17 @@ export function normaliseRecoveryPhrase(phrase: string): string {
   return phrase.toUpperCase().replace(/[\s-]+/g, "").replace(/[IL]/g, "1").replace(/O/g, "0");
 }
 
-const WRONG_PHRASE = "phrase de secours incorrecte";
+const WRONG_PHRASE = () => t("dataKey.wrongPhrase");
 
 function canonicalPhrase(phrase: string): string {
   const n = normaliseRecoveryPhrase(phrase);
-  if (n.length !== 32 || [...n].some((c) => !CROCKFORD.includes(c))) throw new Error(`${WRONG_PHRASE} : 32 caractères attendus`);
+  if (n.length !== 32 || [...n].some((c) => !CROCKFORD.includes(c))) throw new Error(t("dataKey.wrongPhraseLength", { reason: WRONG_PHRASE() }));
   return n;
 }
 
 function kek(canonical: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scrypt(canonical, salt, 32, SCRYPT, (err, k) => (err ? reject(new Error("dérivation de la phrase de secours impossible")) : resolve(k)));
+    scrypt(canonical, salt, 32, SCRYPT, (err, k) => (err ? reject(new Error(t("dataKey.derivationFailed"))) : resolve(k)));
   });
 }
 
@@ -100,12 +101,12 @@ function writePrivate(path: string, text: string): void {
     } catch {
       // ignore
     }
-    throw new Error("fichier de secours impossible à écrire");
+    throw new Error(t("dataKey.writeFailed"));
   }
 }
 
 function checkKey(key: Buffer): void {
-  if (key.length !== 32) throw new Error("la clé des données doit faire 32 octets");
+  if (key.length !== 32) throw new Error(t("dataKey.keyLength"));
 }
 
 /** Wraps the key with a fresh phrase into deps.recoveryFile; returns the phrase, to be shown once. */
@@ -136,7 +137,7 @@ function loadRecovery(path: string): RecoveryFile {
   try {
     parsed = JSON.parse(readFileSync(path, "utf8"));
   } catch {
-    throw new Error("fichier de secours absent ou illisible");
+    throw new Error(t("dataKey.recoveryMissing"));
   }
   const o = parsed as Record<string, unknown>;
   const b = (v: unknown, len: number): Buffer | null => {
@@ -148,7 +149,7 @@ function loadRecovery(path: string): RecoveryFile {
   const iv = b(o?.iv, 12);
   const tag = b(o?.tag, 16);
   const wrapped = b(o?.wrapped, 32);
-  if (o?.v !== 1 || !salt || !iv || !tag || !wrapped) throw new Error("fichier de secours illisible");
+  if (o?.v !== 1 || !salt || !iv || !tag || !wrapped) throw new Error(t("dataKey.recoveryUnreadable"));
   return { v: 1, salt, iv, tag, wrapped };
 }
 
@@ -163,19 +164,19 @@ export async function recoverKey(phrase: string, deps: DataKeyDeps): Promise<Buf
     decipher.setAuthTag(f.tag);
     return Buffer.concat([decipher.update(f.wrapped), decipher.final()]);
   } catch {
-    throw new Error(WRONG_PHRASE);
+    throw new Error(WRONG_PHRASE());
   } finally {
     k.fill(0);
   }
 }
 
-const KEYCHAIN = (what: string) => new Error(`Trousseau macOS : ${what} (le Grand Sage ne chiffre pas avec une clé de remplacement)`);
+const KEYCHAIN = (what: string) => new Error(t("dataKey.keychain", { what: what, name: t("app.name") }));
 
 async function call(deps: DataKeyDeps, args: string[]): Promise<{ code: number; out: string }> {
   try {
     return await deps.run("security", args);
   } catch {
-    throw KEYCHAIN("commande « security » indisponible");
+    throw KEYCHAIN(t("dataKey.securityUnavailable"));
   }
 }
 
@@ -183,7 +184,7 @@ async function call(deps: DataKeyDeps, args: string[]): Promise<{ code: number; 
 export async function restoreKeyToKeychain(key: Buffer, deps: DataKeyDeps): Promise<void> {
   checkKey(key);
   const r = await call(deps, ["add-generic-password", "-U", "-s", DATA_KEY_SERVICE, "-a", DATA_KEY_ACCOUNT, "-w", key.toString("hex")]);
-  if (r.code !== 0) throw KEYCHAIN("clé des données impossible à enregistrer");
+  if (r.code !== 0) throw KEYCHAIN(t("dataKey.keySaveFailed"));
 }
 
 /**
@@ -194,22 +195,22 @@ export async function getDataKey(deps: DataKeyDeps): Promise<{ key: Buffer; phra
   const found = await call(deps, ["find-generic-password", "-s", DATA_KEY_SERVICE, "-a", DATA_KEY_ACCOUNT, "-w"]);
   if (found.code === 0) {
     const hex = found.out.trim();
-    if (!/^[0-9a-f]{64}$/.test(hex)) throw KEYCHAIN("la clé des données enregistrée est abîmée");
+    if (!/^[0-9a-f]{64}$/.test(hex)) throw KEYCHAIN(t("dataKey.keyDamaged"));
     return { key: Buffer.from(hex, "hex"), phrase: null };
   }
-  if (found.code !== NOT_FOUND) throw KEYCHAIN("clé des données inaccessible (Trousseau verrouillé ou accès refusé)");
+  if (found.code !== NOT_FOUND) throw KEYCHAIN(t("dataKey.keyInaccessible"));
   if (existsSync(deps.recoveryFile)) {
-    throw new DataKeyLostError(true, KEYCHAIN("la clé des données a disparu ; saisis ta phrase de secours pour la retrouver").message);
+    throw new DataKeyLostError(true, KEYCHAIN(t("dataKey.keyLostRecoverable")).message);
   }
   if (deps.encryptedDataExists?.()) {
-    throw new DataKeyLostError(false, KEYCHAIN("la clé des données a disparu et le fichier de secours est absent ; les données chiffrées restent illisibles").message);
+    throw new DataKeyLostError(false, KEYCHAIN(t("dataKey.keyLost")).message);
   }
   const key = randomBytes(32);
   const { phrase } = await createRecovery(key, deps); // written first: a key is never in use without its recovery copy
   const add = await call(deps, ["add-generic-password", "-s", DATA_KEY_SERVICE, "-a", DATA_KEY_ACCOUNT, "-w", key.toString("hex")]);
   if (add.code !== 0) {
     rmSync(deps.recoveryFile, { force: true }); // that key was never stored: its recovery copy would block the next attempt
-    throw KEYCHAIN("clé des données impossible à créer");
+    throw KEYCHAIN(t("dataKey.keyCreateFailed"));
   }
   return { key, phrase };
 }
@@ -241,7 +242,7 @@ export async function prepareDataKey(deps: Omit<DataKeyDeps, "encryptedDataExist
   if (check === "refused") {
     got.key.fill(0);
     if (existsSync(deps.recoveryFile)) return { kind: "recover", reason: "differente" };
-    throw KEYCHAIN("la clé du Trousseau ne correspond pas aux données chiffrées et le fichier de secours est absent ; rien n'a été modifié");
+    throw KEYCHAIN(t("dataKey.keyMismatch"));
   }
   const fileThere = existsSync(deps.recoveryFile);
   const noted = existsSync(deps.notedMarker);

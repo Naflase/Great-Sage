@@ -1,3 +1,4 @@
+import { t, plural, formatCount, formatDate } from "./i18n.js";
 import { clip, looksSecret } from "./learning.js";
 import type { Line } from "./lines.js";
 
@@ -28,8 +29,12 @@ const DAY = 24 * 60 * 60 * 1000;
 export const dayKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+/** Persisted redaction markers are protocol values; translate only their displayed representation. */
+export const MASKED_COMMAND = "(commande masquée)";
+const FORGOTTEN = "(oublié)";
+
 export function commandText(command: string): string {
-  return looksSecret(command) ? "(commande masquée)" : clip(command, 80);
+  return looksSecret(command) ? MASKED_COMMAND : clip(command, 80);
 }
 
 export function addEntry(j: JournalData, e: Omit<JournalEntry, "date">, now: Date): JournalData {
@@ -52,35 +57,45 @@ export function entriesFor(j: JournalData, period: Period, now: Date): JournalEn
 }
 
 const LABELS: Record<EntryType, string> = {
-  tache: "tâche", appris: "appris", oubli: "oublié", competence: "compétence", evolution: "évolution", projet: "nouveau projet", remarque: "remarque",
+  get tache() { return t("journal.task"); }, get appris() { return t("journal.learned"); },
+  get oubli() { return t("journal.forgotten"); }, get competence() { return t("journal.skill"); },
+  get evolution() { return t("journal.evolution"); }, get projet() { return t("journal.project"); },
+  get remarque() { return t("journal.remark"); },
 };
-const ISSUES = { reussie: "réussie", echouee: "échouée", arretee: "arrêtée" };
+const ISSUES = {
+  get reussie() { return t("journal.success"); }, get echouee() { return t("journal.failure"); },
+  get arretee() { return t("journal.stopped"); },
+};
 
 /** « 09:05 tâche échouée : « analyse ce projet » » — a line of data for the narration. */
 export function describeEntry(e: JournalEntry): string {
   const d = new Date(e.date);
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const time = formatDate(d, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const what = e.type === "tache" && e.issue ? `${LABELS.tache} ${ISSUES[e.issue]}` : LABELS[e.type];
-  return `${time} ${what} : « ${e.texte} »`;
+  const text = e.texte.split(" ; ").map(part => part === MASKED_COMMAND ? t("journal.maskedCommand") : part === FORGOTTEN ? t("journal.forgottenMarker") : part).join(" ; ");
+  return t("journal.describe", { time, what, text });
 }
 
 const KANJI = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 const jpCount = (n: number) => (n <= 10 ? KANJI[n] : String(n));
-const WHEN_FR: Record<Period, string> = { aujourdhui: "aujourd'hui", hier: "hier", semaine: "cette semaine" };
+const WHEN_FR: Record<Period, string> = {
+  get aujourdhui() { return t("journal.today"); }, get hier() { return t("journal.yesterday"); },
+  get semaine() { return t("journal.week"); },
+};
 const WHEN_JP: Record<Period, string> = { aujourdhui: "今日", hier: "昨日", semaine: "今週" };
-const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
 
 /** Fallback when Claude cannot narrate: counts only. */
 export function localSummary(entries: JournalEntry[], period: Period): Line {
   const tasks = entries.filter((e) => e.type === "tache");
   const failed = tasks.filter((e) => e.issue === "echouee").length;
   const learned = entries.filter((e) => e.type === "appris").length;
-  if (!tasks.length && !learned) return { jp: "告。特筆すべき出来事はありません。", fr: `Je n'ai rien vécu de notable ${WHEN_FR[period]}.` };
+  if (!tasks.length && !learned) return { jp: "告。特筆すべき出来事はありません。", fr: t("journal.nothingNotable", { period: WHEN_FR[period] }) };
   const head = WHEN_FR[period].charAt(0).toUpperCase() + WHEN_FR[period].slice(1);
-  const fails = failed ? ` (${plural(failed, "échec", "échecs")})` : "";
+  const fails = failed ? ` (${plural(failed, { one: t("journal.failuresOne", { n: formatCount(failed) }), other: t("journal.failuresOther", { n: formatCount(failed) }) })})` : "";
   return {
     jp: `告。${WHEN_JP[period]}は${jpCount(tasks.length)}件のタスクを行いました。`,
-    fr: `${head} : ${plural(tasks.length, "tâche", "tâches")}${fails}, j'ai appris ${plural(learned, "chose", "choses")}.`,
+    fr: t("journal.summary", { period: head, tasks: plural(tasks.length, { one: t("journal.tasksOne", { n: formatCount(tasks.length) }), other: t("journal.tasksOther", { n: formatCount(tasks.length) }) }), failures: fails, learned: plural(learned, { one: t("journal.thingsOne", { n: formatCount(learned) }), other: t("journal.thingsOther", { n: formatCount(learned) }) }) }),
   };
 }
 
@@ -88,8 +103,8 @@ export function localSummary(entries: JournalEntry[], period: Period): Line {
 export function forgetInJournal(j: JournalData, texts: string[] | "tout"): JournalData {
   const entries = j.entries.map((e) => {
     if (e.type !== "appris") return e;
-    if (texts === "tout") return { ...e, texte: "(oublié)" };
-    const parts = e.texte.split(" ; ").map((p) => (texts.some((t) => t && (p === t || p.includes(t))) ? "(oublié)" : p));
+    if (texts === "tout") return { ...e, texte: FORGOTTEN };
+    const parts = e.texte.split(" ; ").map((p) => (texts.some((t) => t && (p === t || p.includes(t))) ? FORGOTTEN : p));
     return { ...e, texte: parts.join(" ; ") };
   });
   return { ...j, entries };

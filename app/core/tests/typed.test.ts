@@ -15,19 +15,19 @@ describe("typed requests", () => {
     expect(typedHeard("a".repeat(501))?.text).toHaveLength(500);
     expect(typedHeard("a".repeat(499) + " " + "x")?.text).toBe("a".repeat(499));
   });
-  it.each(["oui", "vas-y", "ok", "okay", "d’accord", "confirme", "fais-le", "go", "valide"])("translates yes: %s", (text) => {
+  it.each(["yes", "yeah", "oui", "vas-y", "ok", "okay", "d’accord", "confirme", "fais-le", "go", "valide"])("translates yes: %s", (text) => {
     expect(typedHeard(text)?.confirm).toBe("yes");
   });
-  it.each(["non", "annule", "annuler", "refuse", "pas", "ne", "n", "jamais", "attends", "attend", "stop", "arrête"])("translates no: %s", (text) => {
+  it.each(["no", "nope", "cancel", "non", "annule", "annuler", "refuse", "pas", "ne", "n", "jamais", "attends", "attend", "stop", "arrête"])("translates no: %s", (text) => {
     expect(typedHeard(text)?.confirm).toBe("no");
   });
-  it.each(["tout", "oui à tout", "oui pour tout", "ok à tout", "ok pour tout", "d’accord à tout", "d’accord pour tout", "tout accepter", "accepte tout", "accepter tout"])("translates all: %s", (text) => {
+  it.each(["all", "yes to all", "allow all", "tout", "oui à tout", "oui pour tout", "ok à tout", "ok pour tout", "d’accord à tout", "d’accord pour tout", "tout accepter", "accepte tout", "accepter tout"])("translates all: %s", (text) => {
     expect(typedHeard(text)?.confirm).toBe("all");
   });
-  it.each(["STOP", "arrête", "arrête-toi", "halte", "tais-toi"])("translates stop: %s", (text) => {
+  it.each(["cancel", "STOP", "arrête", "arrête-toi", "halte", "tais-toi"])("translates stop: %s", (text) => {
     expect(typedHeard(text)?.stop).toBe(true);
   });
-  it.each(["ne modifie pas ce fichier", "valide ce projet", "stop le service", "tout expliquer", "yes", "<b>analyse</b>"])("keeps other text as a command: %s", (text) => {
+  it.each(["ne modifie pas ce fichier", "valide ce projet", "stop le service", "tout expliquer", "yesterday", "<b>analyse</b>"])("keeps other text as a command: %s", (text) => {
     expect(typedHeard(text)).toEqual({ text, command: text, wake: true, stop: false, confirm: null });
   });
 });

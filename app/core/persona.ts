@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import type { JournalData } from "./journal.js";
 
 /** The Sage's tone matures with growth (spec conscience §4); facts, rules and permissions never change. */
@@ -18,7 +19,7 @@ export const toneLine = (s: Stage) => `Ton : ${TONES[s]} (cela ne change ni les 
 
 /** Inner state shown on the orb only (spec conscience §5); Claude never receives it. */
 export type Mood = "preoccupe" | "curieux" | "satisfait" | "repos";
-export const MOOD_LABELS: Record<Mood, string> = { preoccupe: "préoccupé", curieux: "curieux", satisfait: "satisfait", repos: "au repos" };
+export const MOOD_LABELS: Record<Mood, string> = { get preoccupe() { return t("persona.concerned"); }, get curieux() { return t("persona.curious"); }, get satisfait() { return t("persona.satisfied"); }, get repos() { return t("persona.rest"); } };
 const WINDOW = 2 * 60 * 60 * 1000;
 
 export function moodOf(j: JournalData, growthJournal: Array<{ date: string; source: string; points: number }>, now: Date): Mood {

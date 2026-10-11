@@ -1,3 +1,4 @@
+import { t, formatCount, type MessageKey } from "./i18n.js";
 import { familyOf, labelOf } from "./languages.js";
 import type { TimeSummary } from "./workTime.js";
 import type { CodeSkill } from "./skillTypes.js";
@@ -301,7 +302,7 @@ export interface GrowthView {
   journal: JournalEntry[];
 }
 
-const EMERGENT_EFFECTS: Record<EmergentEffect, string> = { raccourci: "raccourci vocal", memoire: "mémoire ciblée", conseil: "conseil", rappel: "rappel à Claude" };
+const EMERGENT_EFFECTS: Record<EmergentEffect, string> = { get raccourci() { return t("growth.voiceShortcut"); }, get memoire() { return t("growth.targetedMemory"); }, get conseil() { return t("growth.advice"); }, get rappel() { return t("growth.claudeReminder"); } };
 
 function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
   const has = owned(d);
@@ -311,21 +312,21 @@ function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
     if (!has.has(s.id) || stored.get(s.id)?.remplacee) continue;
     if (s.id === "grand-sage" && d.evolution) continue; // the Grand Sage became Raphael
     const aVenir = effectToCome(s.effet);
-    const texte = s.effet.texte || "Titre";
-    out.push({ id: s.id, kanji: s.kanji, nom: s.nom, rang: s.rang, date: stored.get(s.id)?.date || (s.id === "raphael" ? d.evolution : null),
-      emergente: false, aVenir, effet: aVenir ? `${texte} — effet à venir` : texte });
+    const texte = s.effet.texte || t("growth.title");
+    out.push({ id: s.id, kanji: s.kanji, nom: s.id === "grand-sage" ? t("app.name") : s.nom, rang: s.rang, date: stored.get(s.id)?.date || (s.id === "raphael" ? d.evolution : null),
+      emergente: false, aVenir, effet: aVenir ? t("growth.futureEffect", { text: texte }) : texte });
   }
   for (const c of d.competences.filter((x) => x.id.startsWith("portail:") && !x.remplacee)) {
     const name = c.id.slice("portail:".length);
-    out.push({ id: c.id, kanji: "開門", nom: name, rang: "courante", date: c.date || null, emergente: false, aVenir: false, effet: `raccourci « ${name} »` });
+    out.push({ id: c.id, kanji: "開門", nom: name, rang: "courante", date: c.date || null, emergente: false, aVenir: false, effet: t("growth.shortcut", { name: name }) });
   }
   for (const e of d.emergentes.filter((x) => !x.remplacee)) {
-    const effet = e.effets.map((k) => (k === "raccourci" && e.phrase ? `raccourci vocal « ${e.phrase} »` : EMERGENT_EFFECTS[k])).join(", ") || "Titre";
+    const effet = e.effets.map((k) => (k === "raccourci" && e.phrase ? t("growth.spokenShortcut", { phrase: e.phrase }) : EMERGENT_EFFECTS[k])).join(", ") || t("growth.title");
     out.push({ id: e.id, kanji: e.kanji, nom: e.nom, rang: e.rang, date: e.date || null, emergente: true, aVenir: false, effet });
   }
   for (const s of d.langages.filter(x => !x.remplacee)) {
-    out.push({ id: s.id, kanji: s.kanji, nom: s.nom, rang: s.rang, date: s.date || null, emergente: false, aVenir: false,
-      niveau: s.niveau, effet: `mémoire ciblée${s.outil ? ", rappel à Claude" : ""} · niveau ${s.niveau}` });
+    out.push({ id: s.id, kanji: s.kanji, nom: s.id === "grand-sage" ? t("app.name") : s.nom, rang: s.rang, date: s.date || null, emergente: false, aVenir: false,
+      niveau: s.niveau, effet: t("growth.codeEffect", { reminder: s.outil ? t("growth.codeReminder") : "", level: formatCount(s.niveau) }) });
   }
   return out;
 }
@@ -349,7 +350,13 @@ function codeView(d: GrowthData, code?: TimeSummary): CodeView | null {
 const readable = (d: GrowthData) => (j: JournalEntry): JournalEntry => {
   const id = /^compétence (.+)$/.exec(j.source)?.[1];
   const label = id === undefined ? undefined : skillLabel(d, id);
-  return label ? { ...j, source: `compétence ${label}` } : j;
+  if (id !== undefined) return { ...j, source: t("growth.skillSource", { name: label ?? id }) };
+  const sources: Record<string, MessageKey> = {
+    fichiers: "growth.source.files", analyse: "growth.source.analysis", execution: "growth.source.execution",
+    "préférence": "growth.source.preference", apprentissage: "growth.source.learning",
+    "leçon": "growth.source.lesson", "temps de code": "growth.source.codeTime",
+  };
+  return Object.hasOwn(sources, j.source) ? { ...j, source: t(sources[j.source]) } : j;
 };
 
 export function growthView(d: GrowthData, objectif: number, code?: TimeSummary): GrowthView {

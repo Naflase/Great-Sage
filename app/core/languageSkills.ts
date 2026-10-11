@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { LANGUAGE_ID, safeRelPath } from "./beatRules.js";
 import { addPoints, POINTS, type GrowthData } from "./growth.js";
 import type { WorkData } from "./work.js";
@@ -87,7 +88,7 @@ export type CodeNamingRequest =
   | { kind: "code-fusion"; id: string; partenaire: string; lignes: string[]; consigne: string };
 const safeName = (s: { kanji: string; nom: string }) => {
   const n = displayName(s);
-  return isClean(n) && !/[\/\\\r\n]/.test(n) ? n : "compétence associée";
+  return isClean(n) && !/[\/\\\r\n]/.test(n) ? n : t("languageSkills.partner");
 };
 const lines = (
   sujet: string,
@@ -161,18 +162,18 @@ export function nextCodeNaming(d: GrowthData, i: CodeInput, now: Date): CodeNami
 }
 export function codeFallback(req: CodeNamingRequest, d: GrowthData): Naming {
   const s = req.kind === "code-creation" ? req : d.langages.find((s) => s.id === req.id);
-  const l = s ? label("sujet" in s ? s.sujet : "langage", s.cle) : "langage";
+  const l = s ? label("sujet" in s ? s.sujet : "langage", s.cle) : t("languageSkills.language");
   return {
     kanji: req.kind === "code-creation" ? "熟練" : req.kind === "code-evolution" ? "達人" : "統合",
     nom: clip(
       req.kind === "code-creation"
-        ? `Pratique de ${l}`
+        ? t("languageSkills.practice", { language: l })
         : req.kind === "code-evolution"
-          ? `Maître en ${l}`
-          : `${l} et ${partnerOf(d, req.partenaire)?.nom ?? "compétence associée"}`,
+          ? t("languageSkills.master", { language: l })
+          : t("languageSkills.fusionName", { language: l, partner: partnerOf(d, req.partenaire)?.nom ?? t("languageSkills.partner") }),
       32,
     ),
-    description: clip(`Pratique de ${l}.`, 140),
+    description: clip(t("languageSkills.practiceDescription", { language: l }), 140),
     phrase: null,
   };
 }

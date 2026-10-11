@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { type Ability, CATALOGUE, type ThemeId } from "./catalogue.js";
 
 /** The look every Sage has; the birth themes add to it, they never replace it. */
@@ -25,7 +26,7 @@ export const captionMs = (fr: string, factor = 1): number => Math.round(Math.max
 
 /** Names of the looks, as the menu shows them. */
 export const THEME_LABELS: Record<ThemeSetting, string> = {
-  defaut: "Défaut", aube: "Aube", "plein-jour": "Plein jour", crepuscule: "Crépuscule", nuit: "Nuit",
+  get defaut() { return t("themes.default"); }, get aube() { return t("themes.dawn"); }, get "plein-jour"() { return t("themes.day"); }, get crepuscule() { return t("themes.dusk"); }, get nuit() { return t("themes.night"); },
 };
 
 /** Colours of each birth theme (mirrored by `#sage[data-theme-skin]` in ui/sage.css): accent, panel background, subtitle text. */

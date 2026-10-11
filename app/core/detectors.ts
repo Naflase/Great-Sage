@@ -1,4 +1,5 @@
-import { commandText, dayKey, type JournalData } from "./journal.js";
+import { t, formatCount } from "./i18n.js";
+import { MASKED_COMMAND, commandText, dayKey, type JournalData } from "./journal.js";
 import { norm } from "./quick.js";
 import type { Observations, Suggestion } from "./suggestions.js";
 
@@ -28,20 +29,20 @@ export function detectSelf(o: Observations, now: Date,
   for (const [variante, dates] of Object.entries(o.variantes)) {
     const n = dates.filter((d) => within(d, now, 14)).length;
     if (n >= (current.seuilVariante ?? 3) && !current.variants.includes(variante)) {
-      found.push({ cle: `variante:${variante}`, famille: "reglage", titre: `Ajouter « ${variante} » comme variante de mon nom`,
-        detail: `Entendu ${n} fois juste avant que tu répètes « Grand Sage ».`, action: { type: "variante", texte: variante } });
+      found.push({ cle: `variante:${variante}`, famille: "reglage", titre: t("detectors.variantTitle", { variante: variante }),
+        detail: t("detectors.variantDetail", { n: formatCount(n), name: t("app.name") }), action: { type: "variante", texte: variante } });
     }
   }
   const cuts = o.coupures.filter((d) => within(d, now, 7)).length;
   if (cuts >= 3 && current.silenceMs < 1200) {
     const ms = Math.min(1200, current.silenceMs + 150);
-    found.push({ cle: `silence:${ms}`, famille: "reglage", titre: `Attendre un peu plus avant de considérer ta phrase finie (${ms} ms)`,
-      detail: `Je t'ai coupé ${cuts} fois cette semaine.`, action: { type: "silence", ms } });
+    found.push({ cle: `silence:${ms}`, famille: "reglage", titre: t("detectors.silenceTitle", { ms: formatCount(ms) }),
+      detail: t("detectors.silenceDetail", { cuts: formatCount(cuts) }), action: { type: "silence", ms } });
   }
   const recent = o.confirmations.filter((c) => within(c.date, now, 14));
   if (current.confirmation === "toujours" && recent.filter((c) => c.ok).length >= 20 && !recent.some((c) => !c.ok)) {
-    found.push({ cle: "confirmation:risque", famille: "reglage", titre: "Ne demander confirmation que pour les actions risquées",
-      detail: `Tu as accepté ${recent.length} modifications de fichiers sans en refuser aucune.`, action: { type: "confirmation" } });
+    found.push({ cle: "confirmation:risque", famille: "reglage", titre: t("detectors.confirmationTitle"),
+      detail: t("detectors.confirmationDetail", { count: formatCount(recent.length) }), action: { type: "confirmation" } });
   }
   return found;
 }
@@ -51,7 +52,7 @@ export function detectFailures(j: JournalData, now: Date): Detected[] {
   for (const e of j.entries) {
     if (e.type !== "tache" || e.issue !== "echouee" || !within(e.date, now, 14)) continue;
     const texte = commandText(e.texte);
-    if (texte === "(commande masquée)") continue;
+    if (texte === MASKED_COMMAND) continue;
     const k = norm(texte);
     const v = byCommand.get(k) ?? { texte, days: new Set<string>(), n: 0 };
     v.n++;
@@ -59,8 +60,8 @@ export function detectFailures(j: JournalData, now: Date): Detected[] {
     byCommand.set(k, v);
   }
   return [...byCommand].filter(([, v]) => v.n >= 3 && v.days.size >= 2).map(([k, v]) => ({
-    cle: `cause:${k}`, famille: "projet" as const, titre: `Chercher pourquoi « ${v.texte} » échoue`,
-    detail: `Échec ${v.n} fois sur ${v.days.size} jours.`, action: { type: "cause" as const, commande: v.texte },
+    cle: `cause:${k}`, famille: "projet" as const, titre: t("detectors.failureTitle", { command: v.texte }),
+    detail: t("detectors.failures", { count: formatCount(v.n), days: formatCount(v.days.size) }), action: { type: "cause" as const, commande: v.texte },
   }));
 }
 
@@ -69,8 +70,8 @@ export function detectCode(backlog: string | null, log: string | null): Detected
   const found: Detected[] = [];
   for (const m of (backlog ?? "").matchAll(/^- \[ \] (.+)$/gm)) {
     const ligne = m[1].trim();
-    found.push({ cle: `code:backlog:${norm(ligne)}`, famille: "code", titre: `Améliorer mon code : ${ligne}`,
-      detail: "Point laissé pour plus tard par une revue.", action: { type: "code", source: "backlog", ligne } });
+    found.push({ cle: `code:backlog:${norm(ligne)}`, famille: "code", titre: t("detectors.improve", { ligne: ligne }),
+      detail: t("detectors.reviewPoint"), action: { type: "code", source: "backlog", ligne } });
   }
   const counts = new Map<string, { ligne: string; n: number }>();
   for (const raw of (log ?? "").split("\n").slice(-2000)) {
@@ -80,8 +81,8 @@ export function detectCode(backlog: string | null, log: string | null): Detected
     counts.set(k, { ligne: l.slice(0, 160), n: (counts.get(k)?.n ?? 0) + 1 });
   }
   for (const [k, v] of counts) {
-    if (v.n >= 3) found.push({ cle: `code:log:${k}`, famille: "code", titre: `Corriger une erreur répétée : ${v.ligne}`,
-      detail: `Vue ${v.n} fois dans mon journal technique.`, action: { type: "code", source: "log", ligne: v.ligne } });
+    if (v.n >= 3) found.push({ cle: `code:log:${k}`, famille: "code", titre: t("detectors.repeatedError", { line: v.ligne }),
+      detail: t("detectors.technicalLog", { count: formatCount(v.n) }), action: { type: "code", source: "log", ligne: v.ligne } });
   }
   return found;
 }

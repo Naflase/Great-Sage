@@ -29,7 +29,7 @@ import type { Celebration, Effect, Input, Phase, SageState, View } from "./types
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS } from "./menu.js";
-import { getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
+import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
 import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
@@ -480,7 +480,7 @@ export class Orchestrator {
     const a = s.action;
     try {
       if (a.type === "variante" || a.type === "silence" || a.type === "confirmation") {
-        if (!self) throw new Error("réglages indisponibles");
+        if (!self) throw new Error(t("orchestrator.settingsUnavailable"));
         if (a.type === "variante") self.addWakeVariant(a.texte);
         else if (a.type === "silence") self.setSilenceMs(a.ms);
         else self.setConfirmation("risque");
@@ -491,13 +491,13 @@ export class Orchestrator {
         return;
       }
       if (a.type === "cause") {
-        const command = `Cherche pourquoi « ${a.commande} » échoue et explique la cause probable.`;
+        const command = t("orchestrator.investigate", { command: a.commande });
         done("acceptee");
         this.causeRuns.set(command, id);
         this.startRun({ command });
         return;
       }
-      if (!this.opts.improve || this.improving) throw new Error(this.improving ? "une amélioration est déjà en cours" : "amélioration indisponible");
+      if (!this.opts.improve || this.improving) throw new Error(this.improving ? t("orchestrator.alreadyImproving") : t("orchestrator.improvementUnavailable"));
       done("acceptee");
       const ligne = a.source === "backlog" ? a.ligne : null;
       const improving = { id, dir: "", ligne, titre: s.titre, resume: "" };
@@ -508,7 +508,7 @@ export class Orchestrator {
       void this.opts.improve.prepare(id).then((dir) => {
         if (this.improving !== improving) return;
         this.improving = { ...improving, dir };
-        this.startRun({ command: `Amélioration : ${a.ligne}`, prompt: improvementPrompt(a.ligne), workdir: dir });
+        this.startRun({ command: t("orchestrator.improvementTask", { line: a.ligne }), prompt: improvementPrompt(a.ligne), workdir: dir });
       }).catch((e: unknown) => {
         if (this.improving === improving) this.improving = null;
         this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
@@ -524,9 +524,9 @@ export class Orchestrator {
   improveNext(): void {
     const self = this.opts.self, d = this.suggestionsData;
     const line = self ? [...(self.readBacklog() ?? "").matchAll(/^- \[ \] (.+)$/gm)][0]?.[1].trim() : undefined;
-    if (!d || !line) return this.announce({ jp: "解。改善する項目はありません。", fr: "Rien à améliorer : toutes les lignes sont cochées." });
-    const r = requestSuggestion(d, { cle: `code:backlog:${norm(line)}`, famille: "code", titre: `Améliorer mon code : ${line}`,
-      detail: "Demandé à la voix.", action: { type: "code", source: "backlog", ligne: line } }, new Date(this.now()));
+    if (!d || !line) return this.announce({ jp: "解。改善する項目はありません。", fr: t("orchestrator.noImprovement") });
+    const r = requestSuggestion(d, { cle: `code:backlog:${norm(line)}`, famille: "code", titre: t("orchestrator.improveTitle", { line: line }),
+      detail: t("orchestrator.voiceRequested"), action: { type: "code", source: "backlog", ligne: line } }, new Date(this.now()));
     this.saveSuggestions(r.data);
     this.acceptSuggestion(r.id, false); // « améliore-toi » is asked, not a proposal accepted
   }
@@ -547,7 +547,7 @@ export class Orchestrator {
       this.announcements.push({ line: IMPROVE_FAILED(reason), celebration: null });
       this.flushAnnouncements();
     };
-    if (!success) return fail("la tâche n'a pas abouti");
+    if (!success) return fail(t("orchestrator.taskUnfinished"));
     const v = await port.verify(imp.dir);
     if (!v.ok) return fail(v.reason);
     const diff = await port.diff(imp.dir);
@@ -560,7 +560,7 @@ export class Orchestrator {
   /** Merges the verified copy. The update waits for « Terminer » so that « Publier » stays reachable. */
   async acceptImprovement(id: string): Promise<{ ok: boolean; reason: string }> {
     const imp = this.improving, port = this.opts.improve;
-    if (!imp || imp.id !== id || !imp.ready || !port) return { ok: false, reason: "aucune amélioration prête" };
+    if (!imp || imp.id !== id || !imp.ready || !port) return { ok: false, reason: t("orchestrator.noneReady") };
     const r = await port.accept(imp.dir, imp.ligne);
     this.improving = null;
     if (!r.ok) {
@@ -597,14 +597,14 @@ export class Orchestrator {
 
   /** git push of main: only on a click, right after this improvement was merged. */
   async publishImprovement(): Promise<{ ok: boolean; reason: string }> {
-    if (!this.opts.improve || !this.publishable) return { ok: false, reason: "rien à publier" };
+    if (!this.opts.improve || !this.publishable) return { ok: false, reason: t("orchestrator.nothingToPublish") };
     this.publishable = false;
     const r = await this.opts.improve.publish();
     if (!r.ok) this.publishable = true; // nothing left: it can be tried again
     return r;
   }
 
-  /** Menu entry "Croissance". */
+  /** Menu entry t("menu.growth"). */
   showGrowth(): void {
     if (this.evolving) return;
     if (this.state.phase === "veille" || this.state.phase === "annonce") this.growthCommand({ kind: "croissance" });
@@ -666,7 +666,7 @@ export class Orchestrator {
     } catch {
       if (!this.journalWarned) {
         this.journalWarned = true;
-        this.announcements.push({ line: { jp: "告。日誌を保存できませんでした。", fr: "Impossible d'enregistrer le journal (data/journal.json)." }, celebration: null });
+        this.announcements.push({ line: { jp: "告。日誌を保存できませんでした。", fr: t("orchestrator.journalSaveFailed") }, celebration: null });
       }
     }
     return true; // a failed write is not a lock
@@ -722,7 +722,7 @@ export class Orchestrator {
     this.lastLearned = { record: r.record, at: this.now() };
     this.announcements.push({ line: learnedLine(r.record), celebration: null });
     this.note({ type: "appris", texte: [...r.record.faits, ...(r.record.lecon ? [r.record.lecon] : []),
-      ...(r.record.projet ? ["projet mis à jour"] : [])].join(" ; ") });
+      ...(r.record.projet ? [t("orchestrator.projectUpdated")] : [])].join(" ; ") });
   }
 
   private workSummary() {
@@ -755,7 +755,7 @@ export class Orchestrator {
     if (!["fait", "projet", "lecon", "habitude"].includes(kind) || typeof id !== "string" || !id) return;
     const r = forgetItem(this.memoryData, this.growthData, kind, id);
     if (r.memory !== this.memoryData || r.growth !== this.growthData) {
-      const kinds = { fait: "un fait", projet: "un projet", lecon: "une leçon", habitude: "une habitude" };
+      const kinds = { fait: t("orchestrator.fact"), projet: t("orchestrator.project"), lecon: t("orchestrator.lesson"), habitude: t("orchestrator.habit") };
       this.forgetInJournal(kind === "fait" || kind === "lecon" ? [id] : [], kinds[kind]);
     }
     if (r.growth !== this.growthData) {
@@ -778,9 +778,9 @@ export class Orchestrator {
     this.lastLearned = null;
     this.conversation = null; // Claude's session still holds what was said: the next request starts afresh
     const memoryOk = this.saveMemory(r.memory);
-    const locked = [...(memoryOk ? [] : ["la mémoire (memoire.json)"]), ...(journalOk ? [] : ["le journal (journal.json)"])];
+    const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")])];
     if (!locked.length) return null;
-    const warning = `Tout oublier : ${locked.join(" et ")} ${locked.length > 1 ? "sont verrouillés" : "est verrouillé"} (clé incorrecte ou fichier modifié) ; rien n'a été effacé sur le disque. Redémarre le Grand Sage avec la bonne clé, puis recommence.`;
+    const warning = t("orchestrator.forgetLocked", { files: locked.join(t("orchestrator.and")), locked: plural(locked.length, { one: t("orchestrator.lockedOne"), other: t("orchestrator.lockedOther") }), name: t("app.name") });
     this.announce({ jp: "告。記憶を消去できませんでした。", fr: warning });
     return warning;
   }
@@ -824,7 +824,7 @@ export class Orchestrator {
       this.growthData = back.growth;
       this.save(back.growth);
       this.saveMemory(back.memory);
-      this.forgetInJournal([...last.record.faits, ...(last.record.lecon ? [last.record.lecon] : [])], "ce que je venais d'apprendre");
+      this.forgetInJournal([...last.record.faits, ...(last.record.lecon ? [last.record.lecon] : [])], t("orchestrator.forgotRecent"));
       this.growth.bump("oublis");
       return this.announce(FORGOT_LAST);
     }
@@ -832,7 +832,7 @@ export class Orchestrator {
       this.growth.bump("recits");
       const j = this.journalData;
       const entries = j ? entriesFor(j, cmd.periode, new Date(this.now())) : [];
-      const periode = cmd.periode === "aujourdhui" ? "aujourd'hui" : cmd.periode === "hier" ? "hier" : "cette semaine";
+      const periode = cmd.periode === "aujourdhui" ? t("journal.today") : cmd.periode === "hier" ? t("journal.yesterday") : t("journal.week");
       if (!entries.length || !this.opts.narrate) return this.announce(localSummary(entries, cmd.periode));
       const token = ++this.narrationSeq;
       this.narration = token;
@@ -872,7 +872,7 @@ export class Orchestrator {
           this.save(r.growth);
         }
         this.saveMemory(r.memory);
-        this.forgetInJournal([r.removed], r.growth !== d ? "un fait" : "une leçon");
+        this.forgetInJournal([r.removed], r.growth !== d ? t("orchestrator.fact") : t("orchestrator.lesson"));
         this.growth.bump("oublis");
         return this.announce(forgotLine(r.removed));
       }
@@ -887,7 +887,7 @@ export class Orchestrator {
       case "croissance":
         return this.announce(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
       case "evolution": { // asked by voice: offered now, even within the 24 h after a « non »
-        if (d.evolution) return this.announce({ jp: "解。すでに進化しています。", fr: "J'ai déjà évolué en Raphael." });
+        if (d.evolution) return this.announce({ jp: "解。すでに進化しています。", fr: t("orchestrator.alreadyEvolved") });
         if (d.points < g.objectif) return this.announce(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
         if (d.evolutionReportee) {
           this.growthData = { ...d, evolutionReportee: null };
@@ -965,31 +965,31 @@ export class Orchestrator {
     if (m.page === "confirmations") {
       const KANJI = { toujours: "毎回", risque: "危険", auto: "自動" } as const;
       return { page: m.page, items: [...(["toujours", "risque", "auto"] as const).map((key) => ({ key, k: KANJI[key], fr: CONFIRMATION_LABELS[key],
-        ...(current === key ? { v: "✓", sel: true } : {}) })), { key: "retour" as const, k: "戻る", fr: "Retour" }] };
+        ...(current === key ? { v: "✓", sel: true } : {}) })), { key: "retour" as const, k: "戻る", fr: t("menu.back") }] };
     }
     const feel = this.opts.self?.voiceFeel?.() ?? DEFAULT_FEEL;
     if (m.page === "voix") {
       return { page: m.page, items: [
-        { key: "vitesse", k: "速", fr: "Vitesse", v: feelLabel(SPEED_CHOICES, feel.speed) },
-        { key: "intonation", k: "抑", fr: "Intonation", v: feelLabel(INTONATION_CHOICES, feel.intonation) },
-        { key: "retour", k: "戻る", fr: "Retour" },
+        { key: "vitesse", k: "速", fr: t("menu.speed"), v: feelLabel(SPEED_CHOICES, feel.speed) },
+        { key: "intonation", k: "抑", fr: t("menu.intonation"), v: feelLabel(INTONATION_CHOICES, feel.intonation) },
+        { key: "retour", k: "戻る", fr: t("menu.back") },
       ] };
     }
     const g = this.opts.growth && this.growthData ? growthView(this.growthData, this.opts.growth.objectif, this.workSummary()) : null;
     const open = [...(this.opts.self?.readBacklog() ?? "").matchAll(/^- \[ \] /gm)].length;
     return { page: m.page, items: [
-      { key: "croissance", k: "成長", fr: "Croissance", ...(g ? { v: g.evolved ? "Raphael" : `${Math.floor(g.ratio * 100)} %` } : {}) },
-      { key: "confirmations", k: "確認", fr: "Confirmations", ...(current ? { v: CONFIRMATION_LABELS[current] } : {}) },
-      { key: "memoire", k: "記憶", fr: "Mémoire", ...(this.growthData ? { v: `${this.growthData.preferences.length} faits` } : {}) },
-      { key: "amelioration", k: "改善", fr: "Amélioration", ...(this.opts.self ? { v: `${open} en attente` } : {}) },
-      { key: "intro", k: "序", fr: "Rejouer l'intro" },
-      { key: "export", k: "出", fr: "Exporter mes données" },
+      { key: "croissance", k: "成長", fr: t("menu.growth"), ...(g ? { v: g.evolved ? "Raphael" : t("orchestrator.percent", { percent: Math.floor(g.ratio * 100) }) } : {}) },
+      { key: "confirmations", k: "確認", fr: t("menu.confirmations"), ...(current ? { v: CONFIRMATION_LABELS[current] } : {}) },
+      { key: "memoire", k: "記憶", fr: t("menu.memory"), ...(this.growthData ? { v: plural(this.growthData.preferences.length, { one: t("orchestrator.factsOne", { n: formatCount(this.growthData.preferences.length) }), other: t("orchestrator.facts", { n: formatCount(this.growthData.preferences.length) }) }) } : {}) },
+      { key: "amelioration", k: "改善", fr: t("menu.improvement"), ...(this.opts.self ? { v: t("orchestrator.pending", { open: formatCount(open) }) } : {}) },
+      { key: "intro", k: "序", fr: t("menu.intro") },
+      { key: "export", k: "出", fr: t("menu.export") },
       ...(this.opts.self?.setLanguage ? [{ key: "langue" as const, k: "言語", fr: t("menu.language"), v: languageLabel(language) }] : []),
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
-        ? [{ key: "theme" as const, k: "色", fr: "Thème", v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
-      ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: "Voix", v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
-      { key: "recharger", k: "再起動", fr: "Recharger" },
-      { key: "majour", k: "更新", fr: "Mettre à jour" },
+        ? [{ key: "theme" as const, k: "色", fr: t("menu.theme"), v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
+      ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: t("menu.voice"), v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
+      { key: "recharger", k: "再起動", fr: t("menu.reload") },
+      { key: "majour", k: "更新", fr: t("menu.update") },
     ] };
   }
 
@@ -1291,11 +1291,11 @@ export class Orchestrator {
         if (e.id.startsWith("sugg:")) {
           const id = e.id.slice(5);
           clearTimeout(this.suggestTimer);
-          if (this.dismissed.delete(e.id)) this.announce({ jp: "了。", fr: "Plus tard." });
+          if (this.dismissed.delete(e.id)) this.announce({ jp: "了。", fr: t("orchestrator.later") });
           else if (e.ok) this.acceptSuggestion(id);
           else {
             this.refuseSuggestion(id);
-            this.announce({ jp: "了。", fr: "Compris." });
+            this.announce({ jp: "了。", fr: t("orchestrator.understood") });
           }
           return;
         }
@@ -1359,7 +1359,7 @@ export class Orchestrator {
           safely(() => self.setTheme!(next));
           if (next === DEFAULT_THEME) safely(() => self.setThemeAuto?.(false));
           this.opts.onSettingsChanged?.();
-          this.announce({ jp: "了。テーマを変更しました。", fr: `Thème : ${THEME_LABELS[next]}.` });
+          this.announce({ jp: "了。テーマを変更しました。", fr: t("orchestrator.themeChanged", { theme: THEME_LABELS[next] }) });
         } else if ((e.action === "vitesse" || e.action === "intonation") && this.voiceFeelOwned) {
           const self = this.opts.self!;
           const feel = self.voiceFeel?.() ?? DEFAULT_FEEL;
@@ -1374,7 +1374,7 @@ export class Orchestrator {
           const value = e.value;
           safely(() => this.opts.self!.setConfirmation(value));
           this.opts.onSettingsChanged?.();
-          this.announce({ jp: "了。確認方法を変更しました。", fr: `Confirmation : ${CONFIRMATION_LABELS[value]}.` });
+          this.announce({ jp: "了。確認方法を変更しました。", fr: t("orchestrator.confirmationChanged", { mode: CONFIRMATION_LABELS[value] }) });
         }
         return;
     }

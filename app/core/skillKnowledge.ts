@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { CATALOGUE, type Obtention, type SkillDef, conditionText, obtentionText, skillById } from "./catalogue.js";
 import type { GrowthData } from "./growth.js";
 import type { Line } from "./lines.js";
@@ -16,8 +17,8 @@ export const REACH_JP = "解。獲得に近いスキルを示します。";
 export const NONE_JP = "解。獲得に近いスキルはありません。";
 export const KNOWLEDGE_PHRASES = [HOW_JP, HINT_JP, CANNOT_JP, OWNED_JP, UNKNOWN_JP, REACH_JP, NONE_JP];
 
-export const UNKNOWN_SKILL: Line = { jp: UNKNOWN_JP, fr: "Je ne connais aucune compétence de ce nom." };
-export const CANNOT: Line = { jp: CANNOT_JP, fr: "Analyse impossible — mon niveau est insuffisant." };
+export const UNKNOWN_SKILL: Line = { jp: UNKNOWN_JP, get fr() { return t("skillKnowledge.unknown"); } };
+export const CANNOT: Line = { jp: CANNOT_JP, get fr() { return t("skillKnowledge.cannot"); } };
 
 /** How much the Sage may tell of a skill (spec §3 bis). */
 export type Insight = "complet" | "indice" | "aucun";
@@ -41,27 +42,29 @@ export function findSkill(said: string): SkillDef | null {
 
 function progress(o: Obtention, d: GrowthData, has: Set<string>): string {
   if (o.type === "usage" || o.type === "resistance" || o.type === "evolution") {
-    return ` (${fmt(Math.min(measure(d, o.mesure), o.seuil))} / ${fmt(o.seuil)})`;
+    return t("skillKnowledge.progress", { count: fmt(Math.min(measure(d, o.mesure), o.seuil)), target: fmt(o.seuil) });
   }
-  return o.type === "fusion" ? ` (${o.sources.filter((id) => has.has(id)).length} / ${o.sources.length} possédées)` : "";
+  return o.type === "fusion" ? t("skillKnowledge.fusionProgress", { count: o.sources.filter((id) => has.has(id)).length, target: o.sources.length }) : "";
 }
 
 /** A Unique seen by the Grand Sage: the skills it comes from, nothing more. */
 function hint(s: SkillDef): string {
   const o = s.obtention;
-  return o.type === "fusion" ? `naît de ${o.sources.map((id) => skillById.get(id)?.nom ?? id).join(" et ")}` : "existe";
+  return o.type === "fusion" ? t("skillKnowledge.bornFrom", { sources: o.sources.map((id) => skillById.get(id)?.nom ?? id).join(t("skillKnowledge.and")) }) : t("skillKnowledge.exists");
 }
+
+const nameOf = (s: SkillDef) => s.id === "grand-sage" ? t("app.name") : s.nom;
 
 /** « comment obtenir <compétence> ? » — what the Sage can see at his level. */
 export function howToObtain(s: SkillDef, d: GrowthData): Line {
   const has = owned(d), evolved = d.evolution !== null;
-  if (has.has(s.id)) return { jp: OWNED_JP, fr: `Je possède déjà ${s.nom}.` };
+  if (has.has(s.id)) return { jp: OWNED_JP, fr: t("skillKnowledge.owned", { name: nameOf(s) }) };
   switch (insightOf(s, evolved)) {
     case "aucun": return CANNOT;
-    case "indice": return { jp: HINT_JP, fr: `${s.nom} : je perçois seulement qu'elle ${hint(s)}. Le reste m'échappe.` };
+    case "indice": return { jp: HINT_JP, fr: t("skillKnowledge.hint", { name: nameOf(s), hint: hint(s) }) };
     case "complet": {
-      const alt = evolved && s.raphael ? ` Ou, depuis que je suis Raphael : ${obtentionText(s.raphael)}${progress(s.raphael, d, has)}.` : "";
-      return { jp: HOW_JP, fr: `${s.nom} : ${conditionText(s)}${progress(s.obtention, d, has)}.${alt}` };
+      const alt = evolved && s.raphael ? t("skillKnowledge.raphaelAlternative", { condition: obtentionText(s.raphael), progress: progress(s.raphael, d, has) }) : "";
+      return { jp: HOW_JP, fr: t("skillKnowledge.condition", { name: nameOf(s), condition: conditionText(s), progress: progress(s.obtention, d, has), alternative: alt }) };
     }
   }
 }
@@ -94,9 +97,9 @@ export function closest(d: GrowthData, max = 3): Array<{ s: SkillDef; way: Obten
 /** « quelles compétences puis-je obtenir ? » — at most 3, closest first, in the Sage's words. */
 export function reachableLine(d: GrowthData): Line {
   const near = closest(d);
-  if (!near.length) return { jp: NONE_JP, fr: "Aucune compétence n'est à ma portée pour l'instant." };
+  if (!near.length) return { jp: NONE_JP, get fr() { return t("skillKnowledge.noneReachable"); } };
   const has = owned(d), evolved = d.evolution !== null;
   const parts = near.map(({ s, way }) => (insightOf(s, evolved) === "complet"
-    ? `${s.nom} — ${obtentionText(way)}${progress(way, d, has)}` : `${s.nom} — ${hint(s)}`));
-  return { jp: REACH_JP, fr: `Les plus proches : ${parts.join(" ; ")}.` };
+    ? `${nameOf(s)} — ${obtentionText(way)}${progress(way, d, has)}` : `${nameOf(s)} — ${hint(s)}`));
+  return { jp: REACH_JP, fr: t("skillKnowledge.nearest", { skills: parts.join(" ; ") }) };
 }

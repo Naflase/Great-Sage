@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import type { Tranche } from "./skillTypes.js";
 
 export interface OnboardingParams {
@@ -15,17 +16,17 @@ export type BirthSkillId =
   | "voix-choisie" | "nom-recu" | "perseverance" | "contemplation";
 
 export const BIRTH_SKILLS: Record<BirthSkillId, { kanji: string; nom: string; parametre: string }> = {
-  "eveil-eclair": { kanji: "電光覚醒", nom: "Éveil éclair", parametre: "configuration en moins de 90 s" },
-  "eveil-mesure": { kanji: "平静覚醒", nom: "Éveil mesuré", parametre: "configuration de 90 s à 4 min" },
-  "eveil-patient": { kanji: "忍耐覚醒", nom: "Éveil patient", parametre: "configuration en plus de 4 min" },
-  aube: { kanji: "暁生", nom: "Né de l'aube", parametre: "premier lancement le matin" },
-  "plein-jour": { kanji: "昼生", nom: "Né du plein jour", parametre: "premier lancement l'après-midi" },
-  crepuscule: { kanji: "夕生", nom: "Né du crépuscule", parametre: "premier lancement le soir" },
-  nuit: { kanji: "夜生", nom: "Né de la nuit", parametre: "premier lancement la nuit" },
-  "voix-choisie": { kanji: "選声", nom: "Voix choisie", parametre: "modèle de voix posé" },
-  "nom-recu": { kanji: "命名", nom: "Nom reçu", parametre: "nom donné" },
-  perseverance: { kanji: "再試", nom: "Nouvel essai", parametre: "2 rafraîchissements ou plus" },
-  contemplation: { kanji: "観照", nom: "Contemplation", parametre: "intro vue en entier" },
+  "eveil-eclair": { kanji: "電光覚醒", get nom() { return t("onboarding.birth.flashName"); }, get parametre() { return t("onboarding.birth.flashParameter"); } },
+  "eveil-mesure": { kanji: "平静覚醒", get nom() { return t("onboarding.birth.measuredName"); }, get parametre() { return t("onboarding.birth.measuredParameter"); } },
+  "eveil-patient": { kanji: "忍耐覚醒", get nom() { return t("onboarding.birth.patientName"); }, get parametre() { return t("onboarding.birth.patientParameter"); } },
+  aube: { kanji: "暁生", get nom() { return t("onboarding.birth.dawnName"); }, get parametre() { return t("onboarding.birth.dawnParameter"); } },
+  "plein-jour": { kanji: "昼生", get nom() { return t("onboarding.birth.dayName"); }, get parametre() { return t("onboarding.birth.dayParameter"); } },
+  crepuscule: { kanji: "夕生", get nom() { return t("onboarding.birth.duskName"); }, get parametre() { return t("onboarding.birth.duskParameter"); } },
+  nuit: { kanji: "夜生", get nom() { return t("onboarding.birth.nightName"); }, get parametre() { return t("onboarding.birth.nightParameter"); } },
+  "voix-choisie": { kanji: "選声", get nom() { return t("onboarding.birth.voiceName"); }, get parametre() { return t("onboarding.birth.voiceParameter"); } },
+  "nom-recu": { kanji: "命名", get nom() { return t("onboarding.birth.nameName"); }, get parametre() { return t("onboarding.birth.nameParameter"); } },
+  perseverance: { kanji: "再試", get nom() { return t("onboarding.birth.retryName"); }, get parametre() { return t("onboarding.birth.retryParameter"); } },
+  contemplation: { kanji: "観照", get nom() { return t("onboarding.birth.contemplationName"); }, get parametre() { return t("onboarding.birth.contemplationParameter"); } },
 };
 
 const MOMENT: Record<Tranche, BirthSkillId> = {

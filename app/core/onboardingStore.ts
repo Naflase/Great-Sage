@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { cleanName } from "./onboarding.js";
@@ -81,9 +82,9 @@ export function loadOnboarding(path: string, now: Date = new Date(), migrate?: M
     const aside = `${path}.corrompu-${now.toISOString().replace(/[:.]/g, "-")}`;
     try {
       renameSync(path, aside);
-      warning = `Intro illisible, mise de côté dans ${basename(aside)}.`;
+      warning = t("onboardingStore.setAside", { file: basename(aside) });
     } catch { // read-only data folder: the damaged file is left as it is
-      warning = `Intro illisible ; impossible de la mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.`;
+      warning = t("onboardingStore.cannotSetAside", { file: basename(path) });
     }
   }
   const folder = dirname(path);

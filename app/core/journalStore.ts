@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
 import { EMPTY_JOURNAL, ENTRY_TYPES, MAX_ENTRIES, commandText, type JournalData, type JournalEntry } from "./journal.js";
@@ -38,7 +39,7 @@ export function loadJournal(path: string, now: Date = new Date()): { data: Journ
   const read = readProtected(path);
   if (read.kind === "absent") return { data: structuredClone(EMPTY_JOURNAL), warning: null };
   if (read.kind === "locked") return { data: structuredClone(EMPTY_JOURNAL), locked: true,
-    warning: `Journal verrouillé : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
+    warning: t("journalStore.locked", { file: basename(path) }) };
   try {
     const data = read.kind === "text" ? coerce(JSON.parse(read.text)) : null;
     if (data) return { data, warning: null };
@@ -49,9 +50,9 @@ export function loadJournal(path: string, now: Date = new Date()): { data: Journ
   try {
     renameSync(path, aside);
   } catch { // read-only data folder: start empty, the damaged file is left as it is
-    return { data: structuredClone(EMPTY_JOURNAL), warning: `Journal illisible ; impossible de le mettre de côté (dossier en lecture seule) : ${basename(path)} est laissé tel quel.` };
+    return { data: structuredClone(EMPTY_JOURNAL), warning: t("journalStore.cannotSetAside", { file: basename(path) }) };
   }
-  return { data: structuredClone(EMPTY_JOURNAL), warning: `Journal illisible, mis de côté dans ${basename(aside)}.` };
+  return { data: structuredClone(EMPTY_JOURNAL), warning: t("journalStore.setAside", { file: basename(aside) }) };
 }
 
 /** Encrypted at rest (secureFile); a no-op while the file is locked (returns false: nothing written). */

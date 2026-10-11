@@ -442,6 +442,7 @@ async function main(): Promise<void> {
   });
   const fakeVoice = FAKE ? new FakeVoice() : null;
   const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, { prepare: PREPARED_PHRASES, prepareWorld: WORLD_PHRASES });
+  realVoice?.setListeningLanguage(getLanguage());
   const voice = fakeVoice ?? realVoice!;
 
   let confirmationPending = false;
@@ -518,7 +519,7 @@ async function main(): Promise<void> {
   let languageNow = settings.language;
   const self: SelfPort = {
     language: () => languageNow,
-    setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); },
+    setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); realVoice?.setListeningLanguage(getLanguage()); },
     theme: () => themeNow,
     setTheme: (v) => { saveTheme(v, settingsFile); themeNow = { ...themeNow, theme: v }; },
     setThemeAuto: (on) => { saveThemeAuto(on, settingsFile); themeNow = { ...themeNow, themeAuto: on }; },

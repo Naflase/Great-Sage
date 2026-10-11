@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import type { Line } from "./lines.js";
 
 /** Lowercase, no accents, punctuation (hyphens, apostrophes) as spaces. */
@@ -19,4 +20,4 @@ export function matchQuick(command: string, shortcuts: Record<string, string>): 
   return null;
 }
 
-export const quickLine = (name: string): Line => ({ jp: `了。${name}を開きます。`, fr: `Compris. J'ouvre ${name}.` });
+export const quickLine = (name: string): Line => ({ jp: `了。${name}を開きます。`, fr: t("quick.open", { name: name }) });

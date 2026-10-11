@@ -1,4 +1,5 @@
-import { type JournalData, dayKey, commandText } from "./journal.js";
+import { t, formatCount } from "./i18n.js";
+import { type JournalData, dayKey, MASKED_COMMAND, commandText } from "./journal.js";
 import type { Line } from "./lines.js";
 import type { Stage } from "./persona.js";
 import { norm } from "./quick.js";
@@ -23,34 +24,34 @@ const PER_DAY = 4;
 type Variants = Record<Stage, (n: number) => Line>;
 const LINES: Record<RemarkType, Variants> = {
   serie: {
-    froid: () => ({ jp: "告。三日連続でこのプロジェクトです。", fr: "Troisième jour d'affilée sur ce projet." }),
-    attentif: () => ({ jp: "告。三日続けてこのプロジェクトに取り組んでいますね。", fr: "Trois jours d'affilée sur ce projet : il te tient à cœur." }),
-    raphael: () => ({ jp: "解。三日間、この仕事を共に続けてきました。", fr: "Trois jours que nous avançons ensemble sur ce projet." }),
+    froid: () => ({ jp: "告。三日連続でこのプロジェクトです。", fr: t("remarks.streakCold") }),
+    attentif: () => ({ jp: "告。三日続けてこのプロジェクトに取り組んでいますね。", fr: t("remarks.streakAttentive") }),
+    raphael: () => ({ jp: "解。三日間、この仕事を共に続けてきました。", fr: t("remarks.streakRaphael") }),
   },
   echecs: {
-    froid: (n) => ({ jp: `告。この依頼は${n}回失敗しています。`, fr: `Cette demande a échoué ${n} fois.` }),
-    attentif: (n) => ({ jp: `告。同じ依頼が${n}回失敗しました。別の方法を試しますか。`, fr: `La même demande a échoué ${n} fois. Une autre approche, peut-être ?` }),
-    raphael: (n) => ({ jp: `解。${n}度の失敗は、道を変える合図かもしれません。`, fr: `${n} échecs : c'est peut-être le signe qu'il faut changer d'approche.` }),
+    froid: (n) => ({ jp: `告。この依頼は${n}回失敗しています。`, fr: t("remarks.failuresCold", { n: formatCount(n) }) }),
+    attentif: (n) => ({ jp: `告。同じ依頼が${n}回失敗しました。別の方法を試しますか。`, fr: t("remarks.failuresAttentive", { n: formatCount(n) }) }),
+    raphael: (n) => ({ jp: `解。${n}度の失敗は、道を変える合図かもしれません。`, fr: t("remarks.failuresRaphael", { n: formatCount(n) }) }),
   },
   nuit: {
-    froid: (h) => ({ jp: `告。午前${h}時です。`, fr: `Il est ${h} h du matin.` }),
-    attentif: (h) => ({ jp: `告。午前${h}時です。休息も大切です。`, fr: `Il est ${h} h du matin. Le repos compte aussi.` }),
-    raphael: (h) => ({ jp: "解。夜更けです。無理をなさらずに。", fr: `Il est ${h} h du matin. Ménage-toi.` }),
+    froid: (h) => ({ jp: `告。午前${h}時です。`, fr: t("remarks.nightCold", { h: formatCount(h) }) }),
+    attentif: (h) => ({ jp: `告。午前${h}時です。休息も大切です。`, fr: t("remarks.nightAttentive", { h: formatCount(h) }) }),
+    raphael: (h) => ({ jp: "解。夜更けです。無理をなさらずに。", fr: t("remarks.nightRaphael", { h: formatCount(h) }) }),
   },
   retour: {
-    froid: (n) => ({ jp: `告。${n}日ぶりのタスクです。`, fr: `Première tâche depuis ${n} jours.` }),
-    attentif: (n) => ({ jp: `告。${n}日ぶりですね。おかえりなさい。`, fr: `${n} jours sans tâche. Bon retour.` }),
-    raphael: (n) => ({ jp: `解。${n}日ぶりの再会です。お待ちしていました。`, fr: `${n} jours d'absence. Je t'attendais.` }),
+    froid: (n) => ({ jp: `告。${n}日ぶりのタスクです。`, fr: t("remarks.returnCold", { n: formatCount(n) }) }),
+    attentif: (n) => ({ jp: `告。${n}日ぶりですね。おかえりなさい。`, fr: t("remarks.returnAttentive", { n: formatCount(n) }) }),
+    raphael: (n) => ({ jp: `解。${n}日ぶりの再会です。お待ちしていました。`, fr: t("remarks.returnRaphael", { n: formatCount(n) }) }),
   },
   cap: {
-    froid: (n) => ({ jp: `告。${n}件目のタスクを完了しました。`, fr: `${n}ᵉ tâche accomplie.` }),
-    attentif: (n) => ({ jp: `告。${n}件のタスクを共に達成しました。`, fr: `${n} tâches accomplies ensemble.` }),
-    raphael: (n) => ({ jp: `解。${n}の成果。確かな歩みです。`, fr: `${n} tâches : un chemin solide.` }),
+    froid: (n) => ({ jp: `告。${n}件目のタスクを完了しました。`, fr: t("remarks.milestoneCold", { n: formatCount(n) }) }),
+    attentif: (n) => ({ jp: `告。${n}件のタスクを共に達成しました。`, fr: t("remarks.milestoneAttentive", { n: formatCount(n) }) }),
+    raphael: (n) => ({ jp: `解。${n}の成果。確かな歩みです。`, fr: t("remarks.milestoneRaphael", { n: formatCount(n) }) }),
   },
   session: {
-    froid: () => ({ jp: "告。二時間、休憩なしで作業中です。", fr: "Deux heures de travail sans pause." }),
-    attentif: () => ({ jp: "告。二時間続けて作業しています。少し休みませんか。", fr: "Deux heures d'affilée. Une pause ?" }),
-    raphael: () => ({ jp: "解。二時間の集中。一息つくのも知恵です。", fr: "Deux heures de concentration. Souffler aussi est une sagesse." }),
+    froid: () => ({ jp: "告。二時間、休憩なしで作業中です。", fr: t("remarks.sessionCold") }),
+    attentif: () => ({ jp: "告。二時間続けて作業しています。少し休みませんか。", fr: t("remarks.sessionAttentive") }),
+    raphael: () => ({ jp: "解。二時間の集中。一息つくのも知恵です。", fr: t("remarks.sessionRaphael") }),
   },
 };
 
@@ -85,7 +86,7 @@ export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { 
     ["echecs", () => {
       if (ctx.success) return null;
       const texte = commandText(ctx.command);
-      if (texte === "(commande masquée)") return null;
+      if (texte === MASKED_COMMAND) return null;
       const key = norm(texte);
       const n = tasks.filter((e) => e.issue === "echouee" && dayKey(e.t) === dayKey(now) && norm(commandText(e.texte)) === key).length;
       return n >= 3 ? n : null;
