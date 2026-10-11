@@ -1,5 +1,4 @@
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { type CanUseTool, type SDKResultMessage, query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, withTimeout } from "./confirm.js";
@@ -89,22 +88,6 @@ export interface RunTaskOptions {
 
 // Improvement tasks run in a scratch copy linked to the project's real node_modules and git repository.
 const RESTRICTED_BASH = /\b(npm|pnpm|yarn|bun)\s+(install|i|ci|add|remove|uninstall|rm|update|link)\b|\bnpx\b|\bpip3?\s|\bbrew\s|\buv\s|\bgit\b.*\b(push|pull|fetch|merge|reset|rebase|remote|checkout|switch|worktree|branch|tag|config|clean|restore|stash)\b/;
-
-/** brain/shims in sources, dist/brain/shims once built (the build copies them). */
-export const shimsDir = join(dirname(fileURLToPath(import.meta.url)), "shims");
-
-/**
- * Environment of the Claude child process: grep and rg shims first in PATH so recursive searches skip
- * private files (the private data file) and build folders. Defence in depth, not a security boundary:
- * cat, find or python can still read those files. The real guarantee is brain/policy.ts and keeping
- * the file out of the project root.
- */
-export function taskEnv(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(base)) if (v !== undefined) env[k] = v;
-  env.PATH = env.PATH ? `${shimsDir}:${env.PATH}` : shimsDir;
-  return env;
-}
 
 export interface TaskHandle {
   done: Promise<TaskOutcome>;
@@ -196,7 +179,6 @@ export function runTask(o: RunTaskOptions): TaskHandle {
         prompt: o.command,
         options: {
           cwd: o.settings.projectDir,
-          env: taskEnv(),
           ...(o.settings.model ? { model: o.settings.model } : {}),
           maxTurns: o.settings.maxTurns,
           ...(o.resume ? { resume: o.resume.sessionId } : {}),
