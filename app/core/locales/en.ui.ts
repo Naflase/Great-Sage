@@ -212,4 +212,8 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.recovery.busy": "Verification in progress…",
   "ui.recovery.refused": "Request refused.",
   "ui.recovery.checking": "Verifying…",
+  "growth.trackerNamingFailed": "Skill tracking failed after naming.",
+  "backup.commitMessage": "Encrypted backup of {date}",
+  "improve.commitMessage": "Great Sage improvement",
+  "improve.docsCommitMessage": "docs: improvement done — {line}",
 };

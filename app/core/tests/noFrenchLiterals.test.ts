@@ -1,11 +1,96 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { it } from "vitest";
+import { expect, it } from "vitest";
 
-/** Report-only inventory. Candidates include protocol/parser strings: review them before translating. */
-it("reports French-looking literals outside core/locales without failing", () => {
+/**
+ * Blocking guard: a French-looking string literal outside core/locales must be translated with t(), or listed here with a reason.
+ * Entries are `file` -> exact literal text (without quotes). An entry applies to every occurrence of that text in that file.
+ */
+const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> }> = {
+  internalIds: {
+    reason: "Internal identifiers (MenuKey, skill/effect ids, storage file names): never displayed, only compared or used as keys.",
+    files: {
+      "core/menu.ts": ["voix", "langue", "croissance", "toujours", "retour", "reglages-voix"],
+      "core/orchestrator.ts": ["croissance", "reglages-voix", "langue", "retour", "toujours", "voix"],
+      "core/state.ts": ["voix", "langue", "croissance", "retour"],
+      "core/types.ts": ["croissance", "langue"],
+      "core/memory.ts": ["croissance"],
+      "core/remarks.ts": ["retour"],
+      "core/onboarding.ts": ["voix-choisie"],
+      "core/onboardingStore.ts": ["croissance.json"],
+      "core/skillText.ts": ["naissance-voix-choisie"],
+      "core/catalogue.ts": ["reglages-voix", "voix-choisie", "voix-familiere"],
+      "ui/onboardingFinText.ts": ["voix-choisie"],
+      "ui/render.ts": ["croissance"],
+      "ui/assets/skills/index.ts": ["./skill-voix-brute.svg?raw", "./skill-voix-choisie.svg?raw", "voix-brute", "voix-choisie"],
+      "electron/main.ts": ["toujours", "sage-fake-croissance.json", "croissance.json"],
+      "brain/policy.ts": ["toujours"],
+      "brain/settings.ts": ["toujours"],
+      "brain/task.ts": ["toujours"],
+    },
+  },
+  persistedValues: {
+    reason: "Persisted values and counter keys (growth/journal/memory data on disk, Keychain service name): changing them would break existing data; they are translated on display.",
+    files: {
+      "core/growth.ts": ["voix", "préférence", "leçon", "compétence ${skillLabel(d, id) ?? id}", "compétence ${skillLabel(d, id) ?? id}"],
+      "core/growthStore.ts": ["voix"],
+      "core/emergent.ts": ["compétence ${displayName(e)}"],
+      "core/languageSkills.ts": ["compétence ${displayName(s)}"],
+      "core/knowledge.ts": ["leçon"],
+      "core/journal.ts": ["(commande masquée)", "(oublié)"],
+      "core/dataKey.ts": ["Grand Sage — données"],
+    },
+  },
+  protocolLines: {
+    reason: "Protocol line matched by the fake namer (electron/fake.ts) and the developer-only CLI prompt (brain/cli.ts, answers 'o').",
+    files: {
+      "electron/fake.ts": ["type : compétence de langage"],
+      "brain/cli.ts": ["Continuer la tâche ?"],
+    },
+  },
+  developerDiagnostics: {
+    reason: "stderr diagnostics of electron/*.ts for developers (not shown in the UI); kept stable so logs can be searched and shared in one language.",
+    files: {
+      "electron/main.ts": [
+        "[update] échec, version actuelle conservée\\n",
+        "[chiffrement] SAGE_DATA_KEY_HEX invalide (64 caractères hexadécimaux attendus)\\n",
+        "[chiffrement] la clé du Trousseau n'ouvre pas les données présentes : phrase de secours demandée\\n",
+        "[chiffrement] clé des données retrouvée\\n",
+        "[battements] données indisponibles ou mises de côté\\n",
+        "[export] échec\\n",
+        "[chiffrement] ${migration.encrypted} chiffré(s), ${migration.failed} échec(s) (laissés intacts), ${migration.left} illisible(s) laissé(s) tels quels\\n",
+        "[export] ok : ${r.count} éléments, ${r.unreadable.length} illisible(s)\\n",
+      ],
+      "electron/beatServer.ts": ["[battements] port 0 non écrit à l'arrêt (${typeof code === \"string\" ? code : \"erreur\"})\\n"],
+    },
+  },
+  catalogueSource: {
+    reason: "core/catalogue.ts is the French source of the skill catalogue; its English text lives in core/locales (skillText.ts localizes at display time).",
+    files: {},
+  },
+  speechParsers: {
+    reason: "Words the user says (French or Japanese speech) that detectors match; they are input vocabulary, not output.",
+    files: {
+      "core/detectors.ts": ["voilà", "écoute", "plaît", "toujours"],
+    },
+  },
+  japaneseOutput: {
+    reason: "Template of the Japanese announcement; `voix` is the property name of the herald object.",
+    files: {
+      "core/growthLines.ts": ["${heraldOf(a.rang, a.motif).voix}。${jpOf(a.nom)}。"],
+    },
+  },
+};
+
+it("has no French-looking literal outside core/locales and the explicit allow-list", () => {
   const root = join(import.meta.dirname, "../..");
-  const literals: Array<{ file: string; line: number; text: string }> = [];
+  const allowed = new Map<string, Set<string>>();
+  for (const group of Object.values(ALLOWED)) {
+    for (const [file, texts] of Object.entries(group.files)) {
+      allowed.set(file, new Set([...(allowed.get(file) ?? []), ...texts]));
+    }
+  }
+  const offenders: string[] = [];
   const french = /[àâçéèêëîïôùûüÿœ]|\b(?:bonjour|français|langue|croissance|mémoire|voix|retour|toujours|demander|réussite|compétence)\b/i;
   const visitDir = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -13,21 +98,20 @@ it("reports French-looking literals outside core/locales without failing", () =>
       if (entry.isDirectory()) {
         if (entry.name !== "tests" && relative(root, path) !== "core/locales") visitDir(path);
       } else if (/\.(?:ts|cts)$/.test(entry.name)) {
+        const file = relative(root, path);
         const source = readFileSync(path, "utf8");
         // Skip comments and regex literals (including quotes/backticks in character classes).
-        // Still heuristic: candidates include identifiers and internal model prompts.
         const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/(?!\s)(?:\\[\s\S]|\[(?:\\[\s\S]|[^\]\\])*\]|[^/\\\n])+\/[dgimsuvy]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
         for (const match of source.matchAll(tokens)) {
           if (match[0].startsWith("/") || !french.test(match[0])) continue;
-          literals.push({ file: relative(root, path), line: source.slice(0, match.index).split("\n").length,
-            text: match[0].slice(1, -1) });
+          const text = match[0].slice(1, -1);
+          if (file === "core/catalogue.ts" || allowed.get(file)?.has(text)) continue;
+          const line = source.slice(0, match.index).split("\n").length;
+          offenders.push(`${file}:${line}: ${JSON.stringify(text.slice(0, 120))} — utilise t() ou ajoute à la liste blanche avec raison`);
         }
       }
     }
   };
   for (const dir of ["brain", "core", "electron", "ui"]) visitDir(join(root, dir));
-  console.info(`[i18n report-only] French-looking literals outside core/locales: ${literals.length}`);
-  const core = literals.filter(({ file }) => file.startsWith("core/"));
-  console.info(`[i18n report-only] core candidates: ${core.length}; excluding catalogue: ${core.filter(({ file }) => file !== "core/catalogue.ts").length}`);
-  for (const { file, line, text } of core) console.info(`${file}:${line}: ${JSON.stringify(text.slice(0, 180))}`);
+  expect(offenders).toEqual([]);
 });

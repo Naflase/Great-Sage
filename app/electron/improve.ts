@@ -73,7 +73,7 @@ export function makeImprover(o: {
       verified.delete(dir);
       if ((await dirty(dir)).length) {
         const c = await git(dir, ...IDENT, "add", "-A", "--", ".", ":!app/node_modules");
-        if (c.code === 0) await git(dir, ...IDENT, "commit", "-qm", "Amélioration du Grand Sage");
+        if (c.code === 0) await git(dir, ...IDENT, "commit", "-qm", t("improve.commitMessage"));
       }
       if ((await dirty(dir)).length) return { ok: false, reason: t("improve.reason.cannotSave") };
       const files = await changed(dir);
@@ -113,7 +113,7 @@ export function makeImprover(o: {
           const done = text.replace(`- [ ] ${ligne}`, `- [x] ${ligne}`);
           if (done !== text) {
             writeFileSync(md, done);
-            await git(dir, ...IDENT, "commit", "-q", "-m", `docs: amélioration faite — ${ligne.slice(0, 60)}`, "--", "docs/ameliorations.md");
+            await git(dir, ...IDENT, "commit", "-q", "-m", t("improve.docsCommitMessage", { line: ligne.slice(0, 60) }), "--", "docs/ameliorations.md");
           }
         }
       }

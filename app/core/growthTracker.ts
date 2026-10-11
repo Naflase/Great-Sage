@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import type { WorkData } from "./work.js";
 import { timeSummary } from "./workTime.js";
 import { observeBeats } from "./beatSignals.js";
@@ -227,7 +228,7 @@ export class GrowthTracker {
       this.nameNext(); // an evolution or a fusion may follow
     }).catch(() => {
       this.naming = false;
-      console.error("Échec du suivi des compétences après le nommage.");
+      console.error(t("growth.trackerNamingFailed"));
     });
   }
 }

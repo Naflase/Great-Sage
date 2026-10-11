@@ -210,4 +210,8 @@ export const fr_ui = {
   "ui.recovery.busy": "Vérification en cours…",
   "ui.recovery.refused": "Demande refusée.",
   "ui.recovery.checking": "Vérification…",
+  "growth.trackerNamingFailed": "Échec du suivi des compétences après le nommage.",
+  "backup.commitMessage": "Sauvegarde chiffrée du {date}",
+  "improve.commitMessage": "Amélioration du Grand Sage",
+  "improve.docsCommitMessage": "docs: amélioration faite — {line}",
 };

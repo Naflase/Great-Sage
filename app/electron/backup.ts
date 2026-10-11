@@ -103,7 +103,7 @@ export async function backup(o: BackupOptions): Promise<BackupResult> {
     writeFileSync(join(o.workDir, FILE), pack(files, await o.key()));
     await git("add", FILE);
     const hasHead = (await git("rev-parse", "--verify", "-q", "HEAD")).code === 0;
-    const msg = `Sauvegarde chiffrée du ${new Date().toISOString().slice(0, 10)}`;
+    const msg = t("backup.commitMessage", { date: new Date().toISOString().slice(0, 10) });
     const c = await git("commit", "-q", ...(hasHead ? ["--amend"] : []), "-m", msg);
     if (c.code !== 0) return { ok: false, reason: t("backup.reason.commit", { out: c.out.slice(0, 200) }) };
     await git("reflog", "expire", "--expire=now", "--all");
