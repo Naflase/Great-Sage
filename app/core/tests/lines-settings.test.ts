@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, rootFrom } from "../../brain/settings.js";
-import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, saveTheme, setSilenceMs, voiceCredit } from "../appSettings.js";
+import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, saveTheme, saveThemeAuto, setSilenceMs, voiceCredit } from "../appSettings.js";
 import { REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "app-"));
@@ -86,6 +86,14 @@ describe("app settings", () => {
     expect(loadAppSettings(p)).toMatchObject({ theme: "nuit", themeAuto: true });
     saveTheme("defaut", p);
     expect(loadAppSettings(p)).toMatchObject({ theme: "defaut", themeAuto: true });
+  });
+
+  it("saveThemeAuto persists the switch and keeps the rest", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ app: { theme: "nuit", themeAuto: true }, brain: { confirmation: "auto" } }));
+    saveThemeAuto(false, p);
+    expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ app: { theme: "nuit", themeAuto: false }, brain: { confirmation: "auto" } });
+    expect(loadAppSettings(p)).toMatchObject({ theme: "nuit", themeAuto: false });
   });
 
   it("saveTheme refuses to overwrite a malformed file", () => {

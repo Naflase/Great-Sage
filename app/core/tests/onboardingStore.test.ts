@@ -113,9 +113,44 @@ describe("onboarding store", () => {
   it("startOnboarding: real mode follows the stored decision and the existing-user rule", () => {
     const d = dir();
     const p = join(d, "onboarding.json");
-    expect(shouldOpenOnboarding(startOnboarding(p, { fake: false, force: false }, NOW))).toBe(true);
     writeFileSync(join(d, "memoire.json"), "{}");
     expect(shouldOpenOnboarding(startOnboarding(p, { fake: false, force: false }, NOW))).toBe(false);
     expect(shouldOpenOnboarding(replayOnboarding(startOnboarding(p, { fake: false, force: false }, NOW)))).toBe(true);
+    expect(shouldOpenOnboarding(startOnboarding(join(dir(), "onboarding.json"), { fake: false, force: false }, NOW))).toBe(true);
+  });
+
+  it("a new user is written as not done with startedAt at once, and stays new after the window is closed", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const first = startOnboarding(p, { fake: false, force: false }, NOW);
+    expect(first).toMatchObject({ done: false, finishedAt: null, startedAt: NOW.toISOString() });
+    expect(JSON.parse(readFileSync(p, "utf8"))).toMatchObject({ version: 1, done: false, startedAt: NOW.toISOString() });
+    // the window is closed with X, then a task writes a save next to the file
+    writeFileSync(join(d, "croissance.json"), "{}");
+    writeFileSync(join(d, "journal.json"), "[]");
+    const next = startOnboarding(p, { fake: false, force: false }, LATER);
+    expect(shouldOpenOnboarding(next)).toBe(true);
+    expect(next.finishedAt).toBeNull();
+    expect(next.startedAt).toBe(NOW.toISOString());
+  });
+
+  it("an existing user is never given a startedAt file as a new one", () => {
+    const d = dir();
+    writeFileSync(join(d, "croissance.json"), "{}");
+    const p = join(d, "onboarding.json");
+    const r = startOnboarding(p, { fake: false, force: false }, NOW);
+    expect(r.done).toBe(true);
+    expect(r.startedAt).toBeUndefined();
+  });
+
+  it("saveName during a replay never persists done:false", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const done = finishOnboarding(p, loadOnboarding(p, NOW).data, null, ["aube"], NOW);
+    const replay = replayOnboarding(done);
+    const after = saveName(p, replay, "Aki", true);
+    expect(JSON.parse(readFileSync(p, "utf8"))).toMatchObject({ done: true, finishedAt: NOW.toISOString(), name: "Aki", sayName: true });
+    expect(after.done).toBe(false); // the replay itself goes on in memory
+    expect(loadOnboarding(p, LATER).data.done).toBe(true);
   });
 });

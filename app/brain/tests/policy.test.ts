@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -161,5 +161,64 @@ describe("automatic confirmation", () => {
 
   it("never lets Analyse write", () => {
     expect(decide("Edit", { file_path: `${P}/a.ts` }, "analyse", "auto", P).action).toBe("deny");
+  });
+});
+
+describe("the app's private state file is out of the brain's reach", () => {
+  const project = () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "proj-")));
+    mkdirSync(join(dir, "data"));
+    writeFileSync(join(dir, "data", "onboarding.json"), '{"name":"Zéphyrine"}');
+    mkdirSync(join(dir, "app"));
+    return dir;
+  };
+  const denied = (tool: string, input: Record<string, unknown>, dir: string, mode: "analyse" | "execution" = "execution") =>
+    decide(tool, input, mode, "auto", dir).action === "deny";
+
+  it.each([
+    ["Read", (d: string) => ({ file_path: join(d, "data/onboarding.json") })],
+    ["Read", () => ({ file_path: "data/onboarding.json" })],
+    ["Read", () => ({ file_path: "./data/onboarding.json.corrompu-2026-10-11T10-00-00-000Z" })],
+    ["Grep", () => ({ pattern: "Zéphyrine", path: "data/onboarding.json" })],
+    ["Grep", () => ({ pattern: "x", glob: "**/onboarding.json" })],
+    ["Glob", () => ({ pattern: "data/onboarding.json" })],
+    ["Write", () => ({ file_path: "data/onboarding.json", content: "{}" })],
+    ["Edit", () => ({ file_path: "data/onboarding.json", old_string: "a", new_string: "b" })],
+    ["Bash", () => ({ command: "cat data/onboarding.json" })],
+    ["Bash", () => ({ command: 'head -c 80 "./data/onboarding.json"' })],
+    ["Bash", () => ({ command: "grep -n nom data/onboarding.json.tmp" })],
+    ["Bash", () => ({ command: "cp data/onboarding.json /tmp/x" })],
+  ])("%s is denied (case %#), in both modes", (tool, input) => {
+    const dir = project();
+    for (const mode of ["analyse", "execution"] as const) {
+      expect(denied(tool, input(dir), dir, mode), `${tool} ${mode}`).toBe(true);
+    }
+    // not even « oui pour tout » (auto) nor the safe-command shortcut lets it through
+    expect(decide(tool, input(dir), "execution", "risque", dir).action).toBe("deny");
+  });
+
+  it("a Grep over the project root, or over data/, is refused while the file exists, unless it is narrowed", () => {
+    const dir = project();
+    expect(denied("Grep", { pattern: "Zéphyrine" }, dir)).toBe(true);
+    expect(denied("Grep", { pattern: "Zéphyrine", path: "." }, dir)).toBe(true);
+    expect(denied("Grep", { pattern: "Zéphyrine", path: "data" }, dir)).toBe(true);
+    expect(denied("Grep", { pattern: "x", glob: "*.json" }, dir)).toBe(true);
+    expect(denied("Grep", { pattern: "x", glob: "*.ts" }, dir)).toBe(false);
+    expect(denied("Grep", { pattern: "x", type: "ts" }, dir)).toBe(false);
+    expect(denied("Grep", { pattern: "x", path: "app" }, dir)).toBe(false);
+    expect(denied("Grep", { pattern: "x" }, project().replace(/proj-.*/, "no-such"))).toBe(false);
+  });
+
+  it("source files that talk about it, and other data files, stay readable", () => {
+    const dir = project();
+    expect(decide("Read", { file_path: join(dir, "app/core/onboardingStore.ts") }, "analyse", "toujours", dir)).toEqual({ action: "allow" });
+    expect(decide("Grep", { pattern: "onboarding.json", path: "app" }, "analyse", "toujours", dir)).toEqual({ action: "allow" });
+    expect(decide("Read", { file_path: join(dir, "package.json") }, "analyse", "toujours", dir)).toEqual({ action: "allow" });
+    expect(decide("Glob", { pattern: "**/*.json" }, "analyse", "toujours", dir)).toEqual({ action: "allow" });
+  });
+
+  it("without the file, a project-wide Grep is allowed", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "proj-")));
+    expect(decide("Grep", { pattern: "x" }, "analyse", "toujours", dir)).toEqual({ action: "allow" });
   });
 });

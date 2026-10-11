@@ -11,7 +11,7 @@ type Event = { sender: unknown; senderFrame: unknown };
 const CHANNELS = ["onboarding:state", "onboarding:rescan", "onboarding:openFolder", "onboarding:setName", "onboarding:finish", "onboarding:done"];
 const NAME = "Zéphyrine-Secrète";
 
-function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean } = {}) {
+function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; reduced?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-onb-")));
   const storePath = join(root, "data", "onboarding.json");
   const handlers = new Map<string, (event: Event, ...args: unknown[]) => unknown>();
@@ -35,6 +35,7 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean } =
     grant: (ids, now) => { grants.push([[...ids], now]); },
     openPath: async (p) => { opened.push(p); return ""; },
     onDone: done,
+    reduced: opts.reduced === undefined ? undefined : () => opts.reduced === true,
     now: () => new Date(clock),
   });
   const event: Event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
@@ -48,6 +49,20 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean } =
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+describe("onboarding IPC: reduced motion", () => {
+  it("state() carries reduced from the main-side setting, false by default", async () => {
+    expect(await setup({ reduced: true }).call("onboarding:state")).toMatchObject({ reduced: true });
+    expect(await setup({ reduced: false }).call("onboarding:state")).toMatchObject({ reduced: false });
+    expect(await setup().call("onboarding:state")).toMatchObject({ reduced: false });
+  });
+
+  it("a foreign sender learns nothing about it", async () => {
+    const s = setup({ reduced: true });
+    const r = await s.callFrom({ ...s.event, sender: {} }, "onboarding:state");
+    expect(r).toMatchObject({ reduced: false });
+  });
+});
 
 describe("onboarding IPC: sender checks", () => {
   it("registers exactly the six channels with handle", () => {
@@ -99,7 +114,7 @@ describe("onboarding IPC: sender checks", () => {
 describe("onboarding IPC: state and rescan", () => {
   it("state gives the voice status and a folder relative to the project, never an absolute path", async () => {
     const s = setup();
-    expect(await s.call("onboarding:state")).toEqual({ voice: { voicevox: true, rvc: false }, folder: "voices/rvc" });
+    expect(await s.call("onboarding:state")).toEqual({ voice: { voicevox: true, rvc: false }, folder: "voices/rvc", reduced: false });
   });
 
   it("rescan returns the service status; one in flight, at least 500 ms apart", async () => {

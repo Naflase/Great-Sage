@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { privateAccessReason } from "../core/privateFiles.js";
 import type { Confirmation } from "./settings.js";
 
 export type Mode = "analyse" | "execution";
@@ -105,6 +106,9 @@ function readTargets(tool: string, input: Record<string, unknown>): string[] {
 
 export function decide(tool: string, input: Record<string, unknown>, mode: Mode, confirmation: Confirmation,
   projectDir: string): Decision {
+  // The app's own private state (core/privateFiles.ts) is refused in every mode and at every confirmation level.
+  const priv = privateAccessReason(tool, input, projectDir);
+  if (priv) return { action: "deny", reason: priv };
   if (READ_ONLY.has(tool)) {
     if (readTargets(tool, input).some((t) => !isInside(projectDir, t))) {
       return { action: "ask", reason: "lecture hors du dossier du projet" };

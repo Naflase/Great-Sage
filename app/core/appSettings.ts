@@ -78,6 +78,11 @@ export function saveTheme(value: string, path: string = SETTINGS): void {
   update(path, (data) => { data.app = { ...(data.app ?? {}), theme: value }; });
 }
 
+/** The night theme switching on by itself (app.themeAuto); chosen « défaut » turns it off so the look really changes. */
+export function saveThemeAuto(value: boolean, path: string = SETTINGS): void {
+  update(path, (data) => { data.app = { ...(data.app ?? {}), themeAuto: value === true }; });
+}
+
 /** Read, change and write settings.json atomically; throws (and writes nothing) on invalid JSON. */
 function update(path: string, change: (data: Record<string, any>) => void): void {
   const data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};

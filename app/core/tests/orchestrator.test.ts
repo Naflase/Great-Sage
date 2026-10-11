@@ -1442,9 +1442,11 @@ describe("compétences — bonus", () => {
   describe("themes (spec onboarding §5)", () => {
     const withTheme = (ids: string[], saved: { theme: string; themeAuto: boolean }, hour = 12) => {
       const writes: string[] = [];
-      const self = selfPort({ theme: () => saved, setTheme: (v) => { writes.push(v); saved.theme = v; } });
+      const autos: boolean[] = [];
+      const self = selfPort({ theme: () => saved, setTheme: (v) => { writes.push(v); saved.theme = v; },
+        setThemeAuto: (on) => { autos.push(on); saved.themeAuto = on; } });
       const t = withOwned(ids, { self, now: () => new Date(2026, 9, 11, hour, 30).getTime() });
-      return { ...t, writes };
+      return { ...t, writes, autos };
     };
     const menu = (t: ReturnType<typeof withTheme>) => { t.hear({ wake: true, command: "menu" }); return t.views.at(-1)?.menu?.items ?? []; };
 
@@ -1482,6 +1484,22 @@ describe("compétences — bonus", () => {
       expect(t.writes).toEqual(["aube", "nuit", "defaut", "aube"]);
       expect(seen).not.toContain("crepuscule");
       expect(t.views.at(-1)?.subtitle?.fr).toContain("Thème : Aube.");
+    });
+
+    it("choosing « défaut » switches themeAuto off at night, so the screen really leaves Nuit; a theme leaves it as is", async () => {
+      const saved = { theme: "nuit", themeAuto: true };
+      const t = withTheme(["naissance-aube", "naissance-nuit"], saved, 22);
+      t.hear({ wake: true, command: "menu" });
+      t.orch.dispatch({ type: "menuPick", key: "theme" }); // nuit → défaut (cycle: défaut, aube, nuit)
+      await tick();
+      expect(t.writes).toEqual(["defaut"]);
+      expect(t.autos).toEqual([false]);
+      expect(saved.themeAuto).toBe(false);
+      t.hear({ wake: true, command: "menu" });
+      t.orch.dispatch({ type: "menuPick", key: "theme" }); // défaut → aube
+      await tick();
+      expect(t.writes).toEqual(["defaut", "aube"]);
+      expect(t.autos).toEqual([false]); // unchanged by a theme
     });
 
     it("a saved locked theme counts as défaut when cycling", async () => {

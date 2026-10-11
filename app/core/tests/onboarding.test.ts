@@ -20,8 +20,8 @@ describe("awardBirthSkills", () => {
     ["one refresh gives nothing", { refreshes: 1 }, ["eveil-mesure", "aube"]],
     ["two refreshes give perseverance", { refreshes: 2 }, ["eveil-mesure", "aube", "perseverance"]],
     ["intro watched gives contemplation", { introSkipped: false }, ["eveil-mesure", "aube", "contemplation"]],
-    ["cap of 5 drops the lowest priority (intro)", { voiceFound: true, nameGiven: true, refreshes: 3, introSkipped: false }, ["eveil-mesure", "aube", "voix-choisie", "nom-recu", "perseverance"]],
-    ["max with everything stays at 5, in priority order", { durationMs: 1000, tranche: "nuit", voiceFound: true, nameGiven: true, refreshes: 5, introSkipped: false }, ["eveil-eclair", "nuit", "voix-choisie", "nom-recu", "perseverance"]],
+    ["every earned skill is returned, none truncated (6)", { voiceFound: true, nameGiven: true, refreshes: 3, introSkipped: false }, ["eveil-mesure", "aube", "voix-choisie", "nom-recu", "perseverance", "contemplation"]],
+    ["max with everything stays in priority order", { durationMs: 1000, tranche: "nuit", voiceFound: true, nameGiven: true, refreshes: 5, introSkipped: false }, ["eveil-eclair", "nuit", "voix-choisie", "nom-recu", "perseverance", "contemplation"]],
   ];
   it.each(cases)("%s", (_n, o, expected) => {
     expect(awardBirthSkills(p(o))).toEqual(expected);
@@ -30,11 +30,11 @@ describe("awardBirthSkills", () => {
     const params = p({ voiceFound: true, refreshes: 2 });
     expect(awardBirthSkills(params)).toEqual(awardBirthSkills({ ...params }));
   });
-  it("always returns 2 to 5 skills known to the table", () => {
+  it("always returns 2 to 6 skills known to the table", () => {
     for (const d of [0, 90000, 300000]) for (const t of ["nuit", "matin", "apresmidi", "soir"] as const) for (const b of [false, true]) {
       const r = awardBirthSkills({ durationMs: d, tranche: t, voiceFound: b, nameGiven: b, refreshes: b ? 2 : 0, introSkipped: !b });
       expect(r.length).toBeGreaterThanOrEqual(2);
-      expect(r.length).toBeLessThanOrEqual(5);
+      expect(r.length).toBeLessThanOrEqual(6);
       for (const id of r) expect(BIRTH_SKILLS[id].kanji).toBeTruthy();
     }
   });

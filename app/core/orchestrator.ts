@@ -112,6 +112,8 @@ export interface SelfPort {
   /** settings.json app.theme and app.themeAuto; absent in tests that do not use themes. */
   theme?(): { theme: string; themeAuto: boolean };
   setTheme?(v: string): void;
+  /** Persists app.themeAuto; « défaut » chosen explicitly turns it off (otherwise the night theme would win again). */
+  setThemeAuto?(on: boolean): void;
   readBacklog(): string | null;
   readLog(): string | null;
 }
@@ -1295,6 +1297,7 @@ export class Orchestrator {
           const current = checkTheme(self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME; // a locked saved value counts as « défaut »
           const next = nextTheme(current, this.ownedNow);
           safely(() => self.setTheme!(next));
+          if (next === DEFAULT_THEME) safely(() => self.setThemeAuto?.(false));
           this.opts.onSettingsChanged?.();
           this.announce({ jp: "了。テーマを変更しました。", fr: `Thème : ${THEME_LABELS[next]}.` });
         } else if (e.action === "confirmation" && e.value && this.opts.self) {

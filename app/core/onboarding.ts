@@ -40,7 +40,7 @@ export function awardBirthSkills(p: OnboardingParams): BirthSkillId[] {
   if (p.nameGiven) out.push("nom-recu");
   if (p.refreshes >= 2) out.push("perseverance");
   if (!p.introSkipped) out.push("contemplation");
-  return out.slice(0, 5);
+  return out; // every earned skill; the final sequence shows at most 5 cards (spec §5)
 }
 
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { effectiveAnimations, loadAppSettings, saveConfirmation, saveTheme, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveConfirmation, saveTheme, saveThemeAuto, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
   type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
@@ -401,6 +401,7 @@ async function main(): Promise<void> {
   const self: SelfPort = {
     theme: () => themeNow,
     setTheme: (v) => { saveTheme(v, settingsFile); themeNow = { ...themeNow, theme: v }; },
+    setThemeAuto: (on) => { saveThemeAuto(on, settingsFile); themeNow = { ...themeNow, themeAuto: on }; },
     readListen: () => readListen(settingsFile),
     confirmation: () => loadBrainSettings(settingsFile).confirmation,
     addWakeVariant: (v) => addWakeVariant(v, settingsFile),
@@ -429,12 +430,14 @@ async function main(): Promise<void> {
 
   orchRef = orch;
   // Onboarding window (first launch and « Rejouer l'intro »): real parts behind installOnboardingIpc, fake voice status in fake mode.
+  // The microphone as it was when the window opened (first launch: on). A replay closed while the Sage speaks must not reopen it.
+  let micBeforeOnboarding = true;
   const release = () => { // the intro is over (or its window is gone): the desktop orb appears and listening resumes
     if (!onboardingActive) return;
     onboardingActive = false;
     overlayHeld = false;
     if (!win.isDestroyed() && !win.isVisible()) win.showInactive();
-    voice.setListening(true);
+    if (micBeforeOnboarding) voice.setListening(true);
   };
   const ONBOARDING_CHANNELS = ["state", "rescan", "openFolder", "setName", "finish", "done"].map((c) => `onboarding:${c}`);
   let fakeRvc = FAKE && process.env.SAGE_FAKE_RVC === "1";
@@ -453,6 +456,7 @@ async function main(): Promise<void> {
   };
   startOnboardingWindow = () => {
     onboarding = replayOnboarding(onboarding); // in memory only: nothing deleted, skills never granted twice
+    if (!onboardingActive) micBeforeOnboarding = !realVoice?.status.connected || realVoice.status.listening;
     onboardingActive = true;
     const w = new BrowserWindow({
       width: 1100, height: 760, title: "Grand Sage", backgroundColor: "#000000",
@@ -466,6 +470,7 @@ async function main(): Promise<void> {
       grant: (ids, now) => orch.grantBirth(ids, now),
       openPath: (p) => (FAKE ? Promise.resolve("") : shell.openPath(p)),
       onDone: () => { if (!w.isDestroyed()) w.close(); },
+      reduced: () => effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion) === "reduit",
     });
     w.on("closed", () => {
       for (const c of ONBOARDING_CHANNELS) ipcMain.removeHandler(c);

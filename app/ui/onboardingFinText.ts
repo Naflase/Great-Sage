@@ -4,7 +4,11 @@ export type Demo = 'speed' | 'timer25' | 'timer50' | 'theme-aube' | 'theme-jour'
   | 'theme-nuit' | 'sliders' | 'name' | 'retry' | 'caption';
 export type Frame = 'dial' | 'horizon' | 'capsule' | 'badge' | 'hex' | 'diamond';
 
-export interface FinEntry { effet: string; description: string; demo: Demo; frame: Frame; moment: string }
+export interface FinEntry {
+  effet: string; description: string; demo: Demo; frame: Frame; moment: string;
+  /** The effect is announced but nothing in the app uses it yet: labelled « à venir », never counted as unlocked. */
+  avenir?: true;
+}
 
 /** Typed French table for the final sequence. Kanji and names come from BIRTH_SKILLS. */
 export const FIN_ENTRIES: Record<BirthSkillId, FinEntry> = {
@@ -15,8 +19,8 @@ export const FIN_ENTRIES: Record<BirthSkillId, FinEntry> = {
   'plein-jour': { effet: 'Thème Plein jour débloqué', description: 'Un contraste plus fort et un turquoise vif, lisibles en pleine lumière.', demo: 'theme-jour', frame: 'horizon', moment: 'MOMENT · APRÈS-MIDI' },
   crepuscule: { effet: 'Thème Crépuscule débloqué', description: 'Des violets et des orangés chauds pour la fin de journée, avec des lueurs adoucies.', demo: 'theme-crepuscule', frame: 'horizon', moment: 'MOMENT · SOIR' },
   nuit: { effet: 'Thème Nuit débloqué', description: "Un fond noir profond, des lueurs réduites qui reposent les yeux. Il s'active tout seul après 21 h.", demo: 'theme-nuit', frame: 'horizon', moment: 'MOMENT · NUIT' },
-  'voix-choisie': { effet: 'Réglages de voix', description: 'La vitesse et l\'intonation de la voix se règlent depuis le menu, pour que le Sage parle comme tu veux.', demo: 'sliders', frame: 'capsule', moment: 'VOIX · MODÈLE POSÉ' },
-  'nom-recu': { effet: 'Il te nomme', description: 'Le Sage t\'appelle par ton nom aux annonces importantes (tu peux le désactiver dans le menu).', demo: 'name', frame: 'badge', moment: 'NOM · DONNÉ' },
+  'voix-choisie': { effet: 'Réglages de voix', description: 'La vitesse et l\'intonation de la voix se régleront depuis le menu, pour que le Sage parle comme tu veux.', demo: 'sliders', frame: 'capsule', moment: 'VOIX · MODÈLE POSÉ', avenir: true },
+  'nom-recu': { effet: 'Il te nomme', description: 'Le Sage t\'appellera par ton nom aux annonces importantes (tu pourras le désactiver dans le menu).', demo: 'name', frame: 'badge', moment: 'NOM · DONNÉ', avenir: true },
   perseverance: { effet: 'Une tentative de plus', description: 'Après un échec, le Sage essaie une quatrième fois au lieu de trois avant d\'abandonner.', demo: 'retry', frame: 'hex', moment: 'RAFRAÎCHISSEMENTS · 2 OU PLUS' },
   contemplation: { effet: 'Sous-titres posés', description: 'Les sous-titres restent 30 % plus longtemps à l\'écran, pour mieux les lire.', demo: 'caption', frame: 'badge', moment: 'INTRO · VUE EN ENTIER' },
 };
@@ -24,7 +28,7 @@ export const FIN_ENTRIES: Record<BirthSkillId, FinEntry> = {
 export const FIN_LABELS = {
   reussiteKanji: ['成功', 'しました'], reussite: 'RÉUSSITE', reussiteMicro: 'CONFIGURATION TERMINÉE',
   termineKanji: ['了'], termine: 'TERMINÉ',
-  effetTag: 'EFFET DÉBLOQUÉ', grandSage: 'Grand Sage', grandSageKanji: '大賢者',
+  effetTag: 'EFFET DÉBLOQUÉ', effetTagAvenir: 'EFFET À VENIR', grandSage: 'Grand Sage', grandSageKanji: '大賢者',
   initKanji: '大賢者 初期化中', init: 'INITIALISATION DU GRAND SAGE',
   demoName: 'Bonjour, Naflase.',
   demoLabels: {
@@ -34,10 +38,15 @@ export const FIN_LABELS = {
     retry: 'TENTATIVES · 3 → 4', caption: 'SOUS-TITRE · +30 %',
   } as Record<Demo, string>,
   summary: {
-    reussite: 'Configuration réussie', acquise: 'Compétence acquise : ', effet: 'Effet débloqué : ',
+    reussite: 'Configuration réussie', acquise: 'Compétence acquise : ', effet: 'Effet débloqué : ', effetAvenir: 'Effet à venir : ',
     grandSage: 'Le Grand Sage s\'éveille', init: 'Initialisation du Grand Sage', termine: 'Terminé',
   },
 };
 
 export const countLabel = (n: number): string => `${n} COMPÉTENCE${n > 1 ? 'S' : ''}`;
 export const effectsLabel = (n: number): string => `${n} EFFET${n > 1 ? 'S' : ''} DÉBLOQUÉ${n > 1 ? 'S' : ''}`;
+
+/** Skills whose effect really works now (the others are « à venir » and not counted). */
+export const realEffects = (ids: readonly BirthSkillId[]): number => ids.filter((id) => !FIN_ENTRIES[id].avenir).length;
+/** The final cards show at most this many skills; the count still includes every earned one (spec §5). */
+export const MAX_CARDS = 5;

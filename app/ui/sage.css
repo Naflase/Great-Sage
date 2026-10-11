@@ -257,21 +257,22 @@ button { pointer-events: auto; }
 #sage[data-theme="raphael"] #result[data-status="success"] #result-title { text-shadow: -3px 0 #ff9d2a, 3px 0 #ffe9a8; }
 #sage[data-theme="raphael"] #stage .speaker, #sage[data-theme="raphael"] #sub-fr { color: #ffe3a8; }
 
-/* ---- failure: the whole announcement turns red ---- */
+/* ---- failure: the whole announcement turns red. The halo, ring and subtitle rules repeat the attribute so they
+   are at least as specific as the four skins' rules above (a failure stays red under every skin; tested in themes.test.ts) ---- */
 #sage[data-result="failure"] #stage .nebula { background:
   radial-gradient(ellipse 45% 50% at 30% 60%, rgba(200,30,50,.45), transparent 70%),
   radial-gradient(ellipse 35% 40% at 72% 38%, rgba(140,20,60,.4), transparent 70%),
   radial-gradient(ellipse 25% 25% at 62% 72%, rgba(255,90,60,.18), transparent 70%), rgba(20,3,6,.92); }
-#sage[data-result="failure"] .core .halo {
+#sage[data-result="failure"][data-result="failure"] .core .halo {
   background: radial-gradient(circle, rgba(255,235,235,.95) 0%, rgba(255,120,120,.55) 12%, rgba(220,40,60,.25) 30%, transparent 58%); }
-#sage[data-result="failure"] .core .ring { border-color: rgba(255,170,170,.85); outline-color: rgba(255,90,100,.6); }
+#sage[data-result="failure"][data-result="failure"] .core .ring { border-color: rgba(255,170,170,.85); outline-color: rgba(255,90,100,.6); }
 #sage[data-result="failure"] .core .gem { background: linear-gradient(135deg, #fff 0%, #ffb3b3 45%, #d62839 100%);
   filter: drop-shadow(0 0 14px #ff3048); }
 #sage[data-result="failure"] #result-title { color: #ff4d5e; text-shadow: 0 0 24px #ff1f3a, 0 0 4px #000; }
 #sage[data-result="failure"] #result-sub { color: #ff8a95; }
 #sage[data-result="failure"] #chips span { background: #2a0a0f; color: #ffd6da; border: 1px solid #ff4d5e; }
 #sage[data-result="failure"] #stage .speaker { color: rgba(255,170,175,.85); } /* as specific as the gold rule, declared later */
-#sage[data-result="failure"] #sub-fr { color: #ffc2c8; }
+#sage[data-result="failure"][data-result="failure"] #sub-fr { color: #ffc2c8; }
 
 /* ---- retry panels ---- */
 #retry { z-index: 30; }

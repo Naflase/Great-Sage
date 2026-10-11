@@ -112,6 +112,14 @@ describe("validateDependencies", () => {
 });
 
 describe("beatRules", () => {
+  it("keeps the first-launch store (the user's name) out of the beats, aside copies included", () => {
+    for (const p of ["data/onboarding.json", "onboarding.json.corrompu-2026-10-11T10-00-00-000Z", "data/onboarding.json.tmp"]) {
+      expect(isSensitivePath(p), p).toBe(true);
+      expect(safeRelPath(p), p).toBe(false);
+    }
+    expect(isSensitivePath("app/core/onboardingStore.ts")).toBe(false);
+  });
+
   it("agrees with brain/policy.ts on its protected paths", () => {
     for (const p of [".git/HEAD", ".claude/x", ".husky/pre-commit", ".mcp.json", ".env", ".env.production"]) {
       expect(isSensitivePath(p), p).toBe(true);

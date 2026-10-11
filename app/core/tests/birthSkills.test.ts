@@ -65,6 +65,14 @@ describe("grantBirthSkills", () => {
     expect(grantBirthSkills(EMPTY_GROWTH, "aube" as never, NOW)).toBe(EMPTY_GROWTH);
   });
 
+  it("accepts the 11 birth ids (a sixth earned skill is never lost), one per duration and moment group", () => {
+    const all = Object.keys(BIRTH_SKILLS) as BirthSkillId[];
+    expect(all).toHaveLength(11);
+    const d = grantBirthSkills(EMPTY_GROWTH, all, NOW);
+    expect(d.competences.map((c) => c.id)).toEqual(
+      ["eveil-eclair", "aube", "voix-choisie", "nom-recu", "perseverance", "contemplation"].map((id) => `naissance-${id}`));
+  });
+
   it("keeps one duration and one moment at most, the first one owned", () => {
     const d = grantBirthSkills(EMPTY_GROWTH, ["eveil-eclair", "eveil-patient", "aube", "nuit", "nom-recu"], NOW);
     expect(d.competences.map((c) => c.id)).toEqual(["naissance-eveil-eclair", "naissance-aube", "naissance-nom-recu"]);

@@ -61,3 +61,48 @@ describe("theme palettes", () => {
     }
   });
 });
+
+/** Specificity [ids, classes+attributes+pseudo-classes, elements] of one selector; :not()/:is() count their most specific argument. */
+function specificity(sel: string): [number, number, number] {
+  let ids = 0, cls = 0, el = 0;
+  const pseudo = /:(not|is)\(((?:[^()]|\([^()]*\))*)\)/g;
+  let rest = sel;
+  for (let m = pseudo.exec(sel); m; m = pseudo.exec(sel)) {
+    const best = m[2]!.split(",").map((a) => specificity(a.trim())).sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0]!;
+    ids += best[0]; cls += best[1]; el += best[2];
+    rest = rest.replace(m[0], "");
+  }
+  ids += (rest.match(/#[\w-]+/g) ?? []).length;
+  cls += (rest.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) ?? []).length;
+  el += (rest.replace(/#[\w-]+|\.[\w-]+|\[[^\]]*\]|::?[\w-]+/g, " ").match(/[a-z][\w-]*/gi) ?? []).length;
+  return [ids, cls, el];
+}
+const atLeast = (a: number[], b: number[]): boolean => {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
+  return true;
+};
+
+describe("a failure stays red under every skin", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../ui/sage.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m, order) =>
+    m[1]!.split(/,(?![^(]*\))/).map((sel) => ({ sel: sel.trim(), body: m[2]!, order })));
+  // the failure rules that restyle what the skins also restyle
+  const targets = [
+    { tail: ".core .halo", prop: "background" },
+    { tail: ".core .ring", prop: "border-color" },
+    { tail: "#sub-fr", prop: "color" },
+  ];
+  for (const { tail, prop } of targets) {
+    it(`${tail}: the failure rule is at least as specific as the skin rule and declared after it`, () => {
+      const skins = rules.filter((r) => r.sel.includes("data-theme-skin") && r.sel.endsWith(tail) && r.body.includes(prop));
+      const fails = rules.filter((r) => r.sel.includes('[data-result="failure"]') && r.sel.endsWith(tail) && r.body.includes(prop));
+      expect(skins.length, "skin rule").toBeGreaterThan(0);
+      expect(fails.length, "failure rule").toBeGreaterThan(0);
+      for (const sk of skins) {
+        const wins = fails.some((f) => atLeast(specificity(f.sel), specificity(sk.sel)) && f.order > sk.order);
+        expect(wins, `${tail} under ${sk.sel.slice(0, 60)}`).toBe(true);
+      }
+    });
+  }
+});
+

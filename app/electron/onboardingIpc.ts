@@ -23,6 +23,8 @@ export interface OnboardingDeps {
   openPath(path: string): Promise<string>;
   /** The end animation is over: close the window. */
   onDone(): void;
+  /** Reduced motion asked for in settings.json (app.animations « reduit ») or by the system, decided in main. */
+  reduced?(): boolean;
   now?: () => Date;
 }
 
@@ -103,12 +105,12 @@ export function installOnboardingIpc(ipc: OnboardingIpcMain, win: OnboardingWind
   let closed = false;
   const noVoice = () => ({ voicevox: false, rvc: false });
 
-  ipc.handle("onboarding:state", guard(() => ({ voice: noVoice(), folder: "" }), () => {
+  ipc.handle("onboarding:state", guard(() => ({ voice: noVoice(), folder: "", reduced: false }), () => {
     session.start();
     session.voice(deps.voice.status);
     last = voiceOf(deps.voice.status);
     const rel = inside(resolve(deps.root), rvcFolder(deps.root, deps.rvcDir));
-    return { voice: last, folder: rel ? rel.split(sep).join("/") : "" };
+    return { voice: last, folder: rel ? rel.split(sep).join("/") : "", reduced: deps.reduced?.() === true };
   }));
 
   ipc.handle("onboarding:rescan", async (event: SenderEvent) => {

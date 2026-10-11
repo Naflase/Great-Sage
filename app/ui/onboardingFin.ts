@@ -2,7 +2,7 @@ import { BIRTH_SKILLS, type BirthSkillId } from '../core/onboarding.js';
 import { SKILL_SCHEMAS } from './assets/skills/index.js';
 import { skillCardSvg } from './skillCard.js';
 import { FIN_CSS } from './onboardingFinCss.js';
-import { FIN_ENTRIES, FIN_LABELS, countLabel, effectsLabel, type Demo } from './onboardingFinText.js';
+import { FIN_ENTRIES, FIN_LABELS, MAX_CARDS, countLabel, effectsLabel, realEffects, type Demo } from './onboardingFinText.js';
 
 export interface FinOptions {
   skills: string[];
@@ -130,7 +130,7 @@ function effectBlock(doc: Document, id: BirthSkillId): HTMLElement {
   const d = h(doc, 'div', 'demo'); d.append(demo(doc, e.demo));
   const txt = h(doc, 'div', 'txt');
   txt.append(
-    h(doc, 'div', 'tag', FIN_LABELS.effetTag), h(doc, 'h3', undefined, e.effet), h(doc, 'p', undefined, e.description),
+    h(doc, 'div', 'tag', e.avenir ? FIN_LABELS.effetTagAvenir : FIN_LABELS.effetTag), h(doc, 'h3', undefined, e.effet), h(doc, 'p', undefined, e.description),
     h(doc, 'div', 'src', `${sk.kanji} · ${sk.nom.toUpperCase()}`),
   );
   root.append(d, txt);
@@ -195,17 +195,17 @@ export function playFin(host: HTMLElement, opts: FinOptions): FinHandle {
   const phases: Phase[] = [];
   phases.push({ name: 'reussite', summary: S.reussite, ms: dur(T.reussite),
     build: () => frameCard(doc, FIN_LABELS.reussiteKanji, FIN_LABELS.reussite, [FIN_LABELS.reussiteMicro]) });
-  ids.forEach((id, i) => {
+  ids.slice(0, MAX_CARDS).forEach((id, i) => {
     const nom = BIRTH_SKILLS[id].nom;
     phases.push({ name: 'competence', skill: id, summary: `${S.acquise}${nom}`, ms: dur(T.carte), build: () => skillCard(doc, id, i) });
-    phases.push({ name: 'effet', skill: id, summary: `${S.effet}${FIN_ENTRIES[id].effet}`, ms: dur(T.effet), build: () => effectBlock(doc, id) });
+    phases.push({ name: 'effet', skill: id, summary: `${FIN_ENTRIES[id].avenir ? S.effetAvenir : S.effet}${FIN_ENTRIES[id].effet}`, ms: dur(T.effet), build: () => effectBlock(doc, id) });
   });
   phases.push({ name: 'grand-sage', summary: S.grandSage, ms: dur(T.grandSage), build: () => grandSage(doc, reduced) });
   phases.push({ name: 'init', summary: S.init, ms: dur(T.init), build: () => initBlock(doc) });
   const fin: Phase = { name: 'termine', summary: S.termine, ms: dur(T.termine),
     build: () => {
       const w = h(doc, 'div', 'fin');
-      w.append(frameCard(doc, FIN_LABELS.termineKanji, FIN_LABELS.termine, [countLabel(ids.length + 1), effectsLabel(ids.length)]));
+      w.append(frameCard(doc, FIN_LABELS.termineKanji, FIN_LABELS.termine, [countLabel(ids.length + 1), effectsLabel(realEffects(ids))]));
       return w;
     } };
   phases.push(fin);

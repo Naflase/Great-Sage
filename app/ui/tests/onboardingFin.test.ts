@@ -43,7 +43,7 @@ describe('playFin', () => {
     expect(host.dataset.phase).toBe('termine');
     const text = host.textContent!;
     expect(text).toContain('6 COMPÉTENCES');
-    expect(text).toContain('5 EFFETS DÉBLOQUÉS');
+    expect(text).toContain('3 EFFETS DÉBLOQUÉS'); // voix-choisie and nom-recu have no real effect yet
     expect(text).toContain('TERMINÉ');
     expect(onDone).toHaveBeenCalledTimes(1);
   });
@@ -60,6 +60,28 @@ describe('playFin', () => {
     expect(host.textContent).toContain('Une tentative de plus');
   });
 
+  it('labels the effect of Voix choisie and Nom reçu « À VENIR », never « DÉBLOQUÉ »', async () => {
+    for (const id of ['voix-choisie', 'nom-recu']) {
+      document.body.innerHTML = '<div id="h"></div>'; host = document.getElementById('h')!;
+      const m = manual();
+      playFin(host, { skills: [id], reduced: true, onDone: () => {}, waitMs: m.waitMs });
+      await m.release(); await m.release(); // card, then effect
+      expect(host.dataset.phase).toBe('effet');
+      expect(host.querySelector('.tag')!.textContent).toBe('EFFET À VENIR');
+      expect(host.textContent).not.toContain('EFFET DÉBLOQUÉ');
+      expect(host.querySelector('.dm')).not.toBeNull(); // same demo
+    }
+  });
+
+  it('shows at most 5 cards for 6 earned skills but counts all of them', async () => {
+    const t = instant();
+    playFin(host, { skills: ['eveil-eclair', 'nuit', 'voix-choisie', 'nom-recu', 'perseverance', 'contemplation'], reduced: false, onDone: () => {}, waitMs: t.waitMs });
+    await flush(300);
+    expect(t.phases.filter(p => p === 'competence')).toHaveLength(5);
+    expect(host.textContent).toContain('7 COMPÉTENCES');
+    expect(host.textContent).toContain('4 EFFETS DÉBLOQUÉS');
+  });
+
   it('skip jumps straight to Terminé and still calls onDone once', async () => {
     const m = manual(); const onDone = vi.fn();
     const h = playFin(host, { skills: ['aube', 'nom-recu'], reduced: false, onDone, waitMs: m.waitMs });
@@ -68,7 +90,7 @@ describe('playFin', () => {
     h.skip();
     expect(host.dataset.phase).toBe('termine');
     expect(host.textContent).toContain('3 COMPÉTENCES');
-    expect(host.textContent).toContain('2 EFFETS DÉBLOQUÉS');
+    expect(host.textContent).toContain('1 EFFET DÉBLOQUÉ'); // nom-recu is still « à venir »
     await m.release(); await m.release();
     expect(host.dataset.phase).toBe('termine');
     expect(onDone).toHaveBeenCalledTimes(1);

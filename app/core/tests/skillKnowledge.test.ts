@@ -98,13 +98,13 @@ describe("what is within reach (said only when asked)", () => {
 });
 
 
-// The birth skill 不屈 « Persévérance » (n° 110, plan 14 T2, names from onboarding.ts BIRTH_SKILLS) shares its name with n° 29 and its
-// kanji with Constance (n° 50): both keep resolving to the older skill, never to the birth one.
+// The birth skill 再試 « Nouvel essai » (id naissance-perseverance, plan 14 T2, names from onboarding.ts BIRTH_SKILLS) has its own
+// name and kanji: « Persévérance » stays the catalogue's n° 29 and each name resolves to its own entry.
 it("resolves every catalogue name to its own entry without normalized collisions", () => {
-  for (const skill of CATALOGUE) {
-    if (skill.id === "naissance-perseverance") continue;
-    expect(findSkill(skill.nom), skill.nom).toBe(skill);
-  }
+  for (const skill of CATALOGUE) expect(findSkill(skill.nom), skill.nom).toBe(skill);
+  expect(findSkill("Persévérance")?.n).toBe(29);
   expect(findSkill("Persévérance")?.id).toBe("perseverance");
+  expect(findSkill("Nouvel essai")?.id).toBe("naissance-perseverance");
+  expect(findSkill("再試")?.id).toBe("naissance-perseverance");
   expect(findSkill("不屈")?.id).toBe("constance");
 });

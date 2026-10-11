@@ -5,7 +5,9 @@ import { render, type OnboardingActions } from "./onboardingView.js";
 
 const INTRO_AUTO_MS = 11_000;
 
-const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const mediaReduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** The media query, or app.animations « reduit » told by main with the first state() answer (read before anything animates). */
+let reduced = mediaReduced;
 let state: OnboardingState = initialState();
 let introTimer: ReturnType<typeof setTimeout> | undefined;
 let finHandle: { skip(): void; stop(): void } | null = null;
@@ -72,6 +74,11 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && state.step === "fin") finHandle?.skip();
 });
 
-render(document, state, actions, { reduced });
-onStep();
-void window.onboarding.state().then((s) => dispatch({ type: "voiceStatus", voice: s.voice }), () => {});
+void window.onboarding.state().then(
+  (s) => { reduced = mediaReduced || s.reduced === true; return s; },
+  () => null,
+).then((s) => {
+  render(document, state, actions, { reduced });
+  onStep();
+  if (s) dispatch({ type: "voiceStatus", voice: s.voice });
+});

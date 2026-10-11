@@ -7,6 +7,8 @@ export interface OnboardingData {
   version: 1;
   done: boolean;
   finishedAt: string | null;
+  /** When a new user's window was first opened: marks the file as « a new user's », so a save written later does not make them look existing. */
+  startedAt?: string;
   params: OnboardingParams | null;
   skills: string[];
   /**
@@ -37,7 +39,8 @@ function paramsOf(v: unknown): OnboardingParams | null {
 function coerce(raw: unknown): OnboardingData | null {
   if (!isObject(raw) || raw.version !== 1 || typeof raw.done !== "boolean") return null;
   const finishedAt = typeof raw.finishedAt === "string" && Number.isFinite(Date.parse(raw.finishedAt)) ? raw.finishedAt : null;
-  return { version: 1, done: raw.done, finishedAt, params: paramsOf(raw.params), skills: skillIds(raw.skills), ...nameOf(raw) };
+  const startedAt = typeof raw.startedAt === "string" && Number.isFinite(Date.parse(raw.startedAt)) ? { startedAt: raw.startedAt } : {};
+  return { version: 1, done: raw.done, finishedAt, ...startedAt, params: paramsOf(raw.params), skills: skillIds(raw.skills), ...nameOf(raw) };
 }
 
 /** Old files have neither key and stay as they were; otherwise both are present and validated. */
@@ -55,7 +58,7 @@ function write(path: string, data: OnboardingData): void {
 
 /**
  * First read decides: an existing user (a save sits next to the file) is marked done and written at once;
- * a new user stays `done: false` and nothing is written until finishOnboarding. A damaged file is set aside.
+ * a new user stays `done: false` and nothing is written here (startOnboarding writes `startedAt` when the window opens). A damaged file is set aside.
  */
 export function loadOnboarding(path: string, now: Date = new Date()): { data: OnboardingData; warning: string | null } {
   let warning: string | null = null;
@@ -90,16 +93,20 @@ export function loadOnboarding(path: string, now: Date = new Date()): { data: On
 export function finishOnboarding(path: string, current: OnboardingData, params: unknown, skills: unknown, now: Date = new Date()): OnboardingData {
   const data: OnboardingData = current.finishedAt !== null
     ? { ...current, done: true }
-    : { version: 1, done: true, finishedAt: now.toISOString(), params: paramsOf(params), skills: skillIds(skills), ...nameOf(current) };
+    : { version: 1, done: true, finishedAt: now.toISOString(), ...(current.startedAt ? { startedAt: current.startedAt } : {}),
+      params: paramsOf(params), skills: skillIds(skills), ...nameOf(current) };
   if (current.finishedAt !== null && current.done && existsSync(path)) return data;
   write(path, data);
   return data;
 }
 
-/** Records the cleaned name (null if nothing remains) and sayName; done and the awards are untouched. */
+/**
+ * Records the cleaned name (null if nothing remains) and sayName; the awards are untouched. During a replay the in-memory
+ * `done` is false but the user has finished before (finishedAt): the disk keeps done:true, only memory stays on the replay.
+ */
 export function saveName(path: string, current: OnboardingData, name: unknown, sayName: boolean): OnboardingData {
   const data: OnboardingData = { ...current, name: cleanName(name), sayName: sayName === true };
-  write(path, data);
+  write(path, current.finishedAt !== null ? { ...data, done: true } : data);
   return data;
 }
 
@@ -118,8 +125,16 @@ export function replayOnboarding(current: OnboardingData): OnboardingData {
  */
 export function startOnboarding(path: string, env: { fake: boolean; force: boolean }, now: Date = new Date()): OnboardingData {
   if (env.fake && !env.force) return { ...fresh(), done: true, finishedAt: now.toISOString() };
-  if (env.fake && !existsSync(path)) return fresh();
-  return loadOnboarding(path, now).data;
+  const data = env.fake && !existsSync(path) ? fresh() : loadOnboarding(path, now).data;
+  if (!data.done && !existsSync(path)) { // a new user whose window opens: remember it, so closing it early is not « an existing user »
+    const started: OnboardingData = { ...data, startedAt: now.toISOString() };
+    try {
+      write(path, started);
+    } catch { // not writable: the intro still opens for this session
+    }
+    return started;
+  }
+  return data;
 }
 
 export const shouldOpenOnboarding = (data: OnboardingData): boolean => !data.done;
