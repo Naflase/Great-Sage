@@ -189,6 +189,8 @@ What is sent (to `127.0.0.1` only, with a local token): per beat, the time, the 
 6. Confirmation mode: see 5.9; the Sage asks before acting according to this setting.
 7. Never publish your `data/`, your `.pth`/`.index` models or your backup.
 
+Full details (data inventory, retention, GDPR rights): [docs/PRIVACY.md](docs/PRIVACY.md).
+
 ## 8. Development
 
 ```sh

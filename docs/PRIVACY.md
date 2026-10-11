@@ -1,0 +1,81 @@
+# Privacy and data protection
+
+This document describes what the Grand Sage keeps, where, for how long, and what leaves your Mac. It describes the behaviour of the code in this repository. French version: [PRIVACY.fr.md](PRIVACY.fr.md).
+
+## 1. Scope and summary
+
+The Grand Sage is a local macOS application with an optional VS Code extension. There is no project server: the author receives nothing.
+
+- Everything the Sage learns stays on your Mac.
+- Nothing is sent to the project author.
+- There are no analytics and no telemetry.
+- The only outgoing traffic is listed in section 3.
+
+## 2. Data inventory
+
+| File | What it holds | Purpose | Where stored | Retention | Encrypted at rest? |
+|---|---|---|---|---|---|
+| `memoire.json` | per-project summary, lessons, habits | the Sage remembers your work | `data/` | lessons: the 50 most recent by default (limit tied to earned bonuses); until « Forget everything » | encrypted (AES-256-GCM) |
+| `journal.json` | requested tasks, outcomes, remarks | history and the Sage's remarks | `data/` | 2,000 most recent entries | encrypted (AES-256-GCM) |
+| `travail.json` | beats (time, project, relative path, language, git branch, write or not, editor), dependency names if the option is on | work time, languages, frameworks | `data/` | detailed beats: 14 days (at most 30,000), then reduced to per-day totals (languages, projects, frameworks) kept with no time limit | encrypted (AES-256-GCM) |
+| `suggestions.json` | the Sage's suggestions | offer and follow them | `data/` | 100 most recent suggestions | encrypted (AES-256-GCM) |
+| `identite.json` | your first name, and whether the Sage may say it | address you by name | the app's user data folder (`userData`), outside the project; file mode 0600 | until deleted or changed | encrypted (AES-256-GCM) |
+| `croissance.json` | points, rank, skills, preferences, growth journal | the Sage's progression | `data/` | growth journal: 500 entries | not encrypted |
+| `onboarding.json` | whether first launch is done, skills awarded | do not replay the intro | `data/` | until deleted | not encrypted |
+| `settings.json` | settings (voice, confirmation, animations…) | configure the app | project root | until changed | not encrypted |
+| `battements.json` | local port and access token for beats | the VS Code extension finds the Sage | `~/Library/Application Support/Grand Sage/`, mode 0600 | regenerated when needed | not encrypted (holds a token, not your data) |
+| `memoire.gsm` (backup repository) | encrypted copy of the `data/*.json` files | optional backup | private GitHub repository you provide | a single commit, rewritten at each backup (24 h); no history kept | encrypted (AES-256-GCM) |
+
+Notes:
+
+- `data/` is ignored by git. Your name is neither in `data/` nor in the backup (`identite.json` and `onboarding.json` are excluded from backups).
+- An unreadable file is set aside (suffix `.corrompu-<date>`), not deleted.
+- Encryption at rest of `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` and `identite.json` is introduced by this version. Files created before it may stay in clear text until their next write (migration to be verified).
+- Beats never record file contents, only names and relative paths.
+
+## 3. What leaves your machine, and to whom
+
+| Destination | What | When |
+|---|---|---|
+| Anthropic, through Claude Code | your requests and the context a task needs (memory excerpts, project names, files the task reads) | on every request; governed by your login and Anthropic's terms |
+| Private GitHub repository you configure | an encrypted backup (`memoire.gsm`) | only if you enable it; at most once every 24 h |
+| Hugging Face | model downloads (Whisper, base RVC) | on first use |
+| VOICEVOX | voice engine download | when the engine is installed |
+
+What does not leave: the voice and speech recognition run locally; the voice service listens only on `127.0.0.1:8765`; beats arrive only on `127.0.0.1`. Your name is not sent to Claude.
+
+## 4. Your rights (GDPR) and where to exercise them
+
+| Right | How |
+|---|---|
+| Access and portability (art. 15, 20) | « Export my data » (menu, planned in this version). Meanwhile the files in `data/` are yours. |
+| Erasure (art. 17) | « Forget everything » in the Memory window; deleting the data folders (`data/`, `~/Library/Application Support/Grand Sage/`); deleting the backup repository on GitHub. |
+| Rectification (art. 16) | the name is editable; memory items can be forgotten one by one. |
+| Restriction and objection (art. 18, 21) | turn off heartbeats per project; pause observation; uninstall the extension. |
+| Withdraw consent (art. 7) | per-project consent for heartbeats, withdrawable at any time (command « allow or refuse observation of this project »). |
+
+These rights matter mostly where someone else is the controller. On your own Mac you already control your files.
+
+## 5. Security measures
+
+- Encryption at rest of the files listed in section 2, with a key held in the macOS Keychain and a recovery phrase.
+- Encrypted backups (AES-256-GCM, key in the Keychain); GitHub only sees an unreadable file; a wrong key or a modified file is rejected on read.
+- Strict IPC checks: payloads validated (type, length, control characters removed).
+- Sensitive-file filters: git-ignored files, secrets and protected files are excluded from beats.
+- Beats carry names only (project, relative path, language, dependencies), never file contents.
+- The token file is mode 0600 and the port listens only on `127.0.0.1`.
+
+## 6. Legal notes
+
+This is not legal advice. These are plain-language pointers.
+
+- Personal use: the GDPR household exemption (art. 2(2)(c)) generally applies to purely personal or household use.
+- If you deploy it for other people or an organisation, you may become a controller (art. 4, 24), with a record of processing (art. 30), security measures (art. 32) and, for systematic monitoring of employees, a DPIA (art. 35).
+- VS Code extensions that observe activity: do not use them to monitor employees without a legal basis, prior information and, depending on the country, consultation of staff representatives.
+- Other regimes (UK GDPR, CCPA/CPRA, LGPD, PIPEDA, APPI) are broadly aligned on notice, access and deletion; details vary.
+- Voice cloning: use only voices you have the right to use (personality and image rights, the person's consent). If synthetic audio is published, article 50 of the EU AI Act requires disclosing it.
+- Children: the Sage is not designed for children, and there is no account or age check.
+
+## 7. Reporting a problem
+
+Use the repository's issue tracker. Do not post personal data, tokens or backup contents there. There is no personal contact e-mail.

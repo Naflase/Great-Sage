@@ -189,6 +189,8 @@ Ce qui part (vers `127.0.0.1` uniquement, avec un jeton local) : par battement, 
 6. Mode de confirmation : voir 5.9 ; le Sage demande avant d'agir selon ce réglage.
 7. Ne publie jamais ton `data/`, tes modèles `.pth`/`.index` ni ta sauvegarde.
 
+Détail complet (inventaire des données, conservation, droits RGPD) : [docs/PRIVACY.fr.md](docs/PRIVACY.fr.md).
+
 ## 8. Développement
 
 ```sh

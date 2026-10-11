@@ -1,0 +1,81 @@
+# Confidentialité et protection des données
+
+Ce document décrit ce que le Grand Sage garde, où, combien de temps, et ce qui sort de ton Mac. Il décrit le comportement du code de ce dépôt. Version anglaise : [PRIVACY.md](PRIVACY.md).
+
+## 1. Portée et résumé
+
+Le Grand Sage est une application locale pour macOS, avec une extension VS Code facultative. Il n'y a pas de serveur du projet : l'auteur ne reçoit rien.
+
+- Tout ce que le Sage apprend reste sur ton Mac.
+- Rien n'est envoyé à l'auteur du projet.
+- Il n'y a ni analyse d'usage ni télémétrie.
+- Les seules sorties sont listées en section 3.
+
+## 2. Inventaire des données
+
+| Fichier | Contenu | Finalité | Emplacement | Conservation | Chiffré au repos ? |
+|---|---|---|---|---|---|
+| `memoire.json` | résumé par projet, leçons, habitudes | que le Sage se souvienne de ton travail | `data/` | leçons : les 50 dernières par défaut (limite liée aux bonus acquis) ; jusqu'à « Tout oublier » | chiffré (AES-256-GCM) |
+| `journal.json` | tâches demandées, issues, remarques | historique et remarques du Sage | `data/` | 2 000 entrées les plus récentes | chiffré (AES-256-GCM) |
+| `travail.json` | battements (heure, projet, chemin relatif, langage, branche, écriture ou non, éditeur), noms de dépendances si l'option est active | temps de travail, langages, frameworks | `data/` | battements détaillés : 14 jours (au plus 30 000), puis réduits à des totaux par jour (langages, projets, frameworks) conservés sans limite de durée | chiffré (AES-256-GCM) |
+| `suggestions.json` | suggestions du Sage | les proposer et les suivre | `data/` | 100 suggestions les plus récentes | chiffré (AES-256-GCM) |
+| `identite.json` | ton prénom, et si le Sage peut le dire | l'appeler par son nom | dossier utilisateur de l'application (`userData`), hors du projet ; fichier en mode 0600 | jusqu'à suppression ou modification | chiffré (AES-256-GCM) |
+| `croissance.json` | points, rang, compétences, préférences, journal de croissance | progression du Sage | `data/` | journal de croissance : 500 entrées | non chiffré |
+| `onboarding.json` | première utilisation terminée ou non, compétences remises | ne pas rejouer l'intro | `data/` | jusqu'à suppression | non chiffré |
+| `settings.json` | réglages (voix, confirmation, animations…) | configurer l'application | racine du projet | jusqu'à modification | non chiffré |
+| `battements.json` | port local et jeton d'accès des battements | l'extension VS Code trouve le Sage | `~/Library/Application Support/Grand Sage/`, mode 0600 | régénéré si nécessaire | non chiffré (contient un jeton, pas tes données) |
+| `memoire.gsm` (dépôt de sauvegarde) | copie chiffrée des fichiers `data/*.json` | sauvegarde facultative | dépôt GitHub privé que tu fournis | un seul commit, réécrit à chaque sauvegarde (24 h) ; l'historique n'est pas conservé | chiffré (AES-256-GCM) |
+
+Notes :
+
+- Le dossier `data/` est ignoré par git. Le prénom n'est ni dans `data/` ni dans la sauvegarde (`identite.json` et `onboarding.json` sont exclus de la sauvegarde).
+- Un fichier illisible est mis de côté (suffixe `.corrompu-<date>`), pas supprimé.
+- Le chiffrement au repos de `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` et `identite.json` est introduit par cette version. Les fichiers créés avant cette version peuvent encore être en clair jusqu'à leur prochaine écriture (migration à vérifier).
+- Le contenu des fichiers de code n'est jamais enregistré par les battements, seulement des noms et des chemins relatifs.
+
+## 3. Ce qui sort de ta machine, et vers qui
+
+| Destination | Quoi | Quand |
+|---|---|---|
+| Anthropic, via Claude Code | tes demandes et le contexte nécessaire à la tâche (extraits de ta mémoire, noms de projets, fichiers que la tâche lit) | à chaque demande ; régi par ta connexion et les conditions d'Anthropic |
+| Dépôt GitHub privé que tu configures | une sauvegarde chiffrée (`memoire.gsm`) | seulement si tu l'actives ; au plus une fois par 24 h |
+| Hugging Face | téléchargement de modèles (Whisper, RVC de base) | au premier usage |
+| VOICEVOX | téléchargement du moteur de voix | à l'installation du moteur |
+
+Ce qui ne sort pas : la voix et la reconnaissance vocale tournent en local ; le service voix n'écoute que `127.0.0.1:8765` ; les battements n'arrivent que sur `127.0.0.1`. Ton prénom n'est pas envoyé à Claude.
+
+## 4. Tes droits (RGPD) et où les exercer
+
+| Droit | Comment |
+|---|---|
+| Accès et portabilité (art. 15, 20) | « Exporter mes données » (menu, prévu dans cette version). En attendant, les fichiers de `data/` sont à toi. |
+| Effacement (art. 17) | « Tout oublier » dans la fenêtre Mémoire ; suppression des dossiers de données (`data/`, `~/Library/Application Support/Grand Sage/`) ; suppression du dépôt de sauvegarde sur GitHub. |
+| Rectification (art. 16) | le prénom est modifiable ; les éléments de mémoire peuvent être oubliés un par un. |
+| Limitation et opposition (art. 18, 21) | désactiver les battements par projet ; mettre l'observation en pause ; désinstaller l'extension. |
+| Retrait du consentement (art. 7) | consentement par projet pour les battements, retirable à tout moment (commande « autoriser ou refuser l'observation de ce projet »). |
+
+Ces droits visent surtout des situations où quelqu'un d'autre est responsable du traitement. Sur ton propre Mac, tu es déjà maître de tes fichiers.
+
+## 5. Mesures de sécurité
+
+- Chiffrement au repos des fichiers listés en section 2, avec une clé conservée dans le Trousseau macOS et une phrase de récupération.
+- Sauvegardes chiffrées (AES-256-GCM, clé dans le Trousseau) ; GitHub ne voit qu'un fichier illisible ; une mauvaise clé ou un fichier modifié est refusé à la lecture.
+- Contrôles stricts des messages IPC : charges utiles validées (type, longueur, caractères de contrôle retirés).
+- Filtres de fichiers sensibles : les fichiers ignorés par git, les secrets et les fichiers protégés sont écartés des battements.
+- Les battements ne portent que des noms (projet, chemin relatif, langage, dépendances), jamais le contenu des fichiers.
+- Le fichier de jeton est en mode 0600 et le port n'écoute que sur `127.0.0.1`.
+
+## 6. Notes juridiques
+
+Ceci n'est pas un avis juridique. Ce sont des repères en langage simple.
+
+- Usage personnel : l'exemption domestique du RGPD (art. 2(2)(c)) s'applique en général à un usage purement personnel ou domestique.
+- Si tu le déploies pour d'autres personnes ou pour une organisation, tu peux devenir responsable du traitement (art. 4, 24), avec un registre des traitements (art. 30), des mesures de sécurité (art. 32) et, en cas de suivi systématique de salariés, une analyse d'impact (art. 35).
+- Les extensions VS Code qui observent l'activité : ne les utilise pas pour surveiller des salariés sans base légale, information préalable et, selon le pays, consultation des représentants du personnel.
+- Autres régimes (UK GDPR, CCPA/CPRA, LGPD, PIPEDA, APPI) : globalement alignés sur l'information, l'accès et la suppression ; les détails varient.
+- Clonage de voix : n'utilise que des voix que tu as le droit d'utiliser (droits de la personnalité et à l'image, consentement de la personne). Si l'audio synthétique est publié, l'article 50 du règlement européen sur l'IA impose de l'indiquer.
+- Enfants : le Sage n'est pas conçu pour des enfants, et il n'y a ni compte ni vérification d'âge.
+
+## 7. Signaler un problème
+
+Utilise le suivi des tickets (issues) du dépôt du projet. N'y publie pas de données personnelles, de jetons ni de contenu de sauvegarde. Il n'y a pas d'adresse e-mail de contact personnelle.
