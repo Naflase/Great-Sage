@@ -133,3 +133,12 @@ def test_english_cancel_requires_wake():
     assert classify("Great Sage, cancel").stop
     assert not classify("cancel").stop
     assert not classify("Great Sage, analyse cancel button").stop
+
+
+def test_english_refusals_never_read_as_accept_all():
+
+    for spoken in ["Yes, but not all", "Don't allow all", "Yeah don't", "wait", "never"]:
+        assert parse_confirmation(spoken) == "no", spoken
+    assert parse_confirmation("All right") != "all"
+    assert parse_confirmation("yes to all") == "all"
+    assert parse_confirmation("all") == "all"

@@ -8,10 +8,10 @@ from typing import Sequence
 _WAKE = re.compile(r"\b(?:gr(?:and|an|ant|eat)s?|bons?)[\s,\-]*sages?\b", re.IGNORECASE)
 _STOP = re.compile(r"^(?:stop|cancel|arrete(?: toi)?|halte|tais toi)\b")
 # Any negation or hesitation counts as a refusal: "ne valide pas" must never read as "valide".
-_NO = re.compile(r"\b(?:no|nope|cancel|non|annule|annuler|refuse|pas|ne|n|jamais|attends|attend|stop|arrete)\b")
+_NO = re.compile(r"\b(?:no|nope|cancel|non|annule|annuler|refuse|pas|ne|n|jamais|attends|attend|stop|arrete|not|don t|do not|doesn t|never|wait|hold on|hang on|negative)\b")
 _YES = re.compile(r"\b(?:yes|yeah|oui|vas y|ok|okay|d accord|confirme|fais le|go|valide)\b")
 # « oui pour tout », « tout accepter », « accepte tout », « oui à tout »: yes for the rest of the task.
-_ALL = re.compile(r"\b(?:all|yes to all|allow all|(?:oui|ok|d accord) (?:pour|a) tout|tout accepter|accepte tout|accepter tout)\b")
+_ALL = re.compile(r"^all$|\b(?:yes to all|allow all|(?:oui|ok|d accord) (?:pour|a) tout|tout accepter|accepte tout|accepter tout)\b")
 
 
 @dataclass
