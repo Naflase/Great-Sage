@@ -43,7 +43,7 @@ describe('playFin', () => {
     expect(host.dataset.phase).toBe('termine');
     const text = host.textContent!;
     expect(text).toContain('6 COMPÉTENCES');
-    expect(text).toContain('4 EFFETS DÉBLOQUÉS'); // only voix-choisie has no real effect yet
+    expect(text).toContain('5 EFFETS DÉBLOQUÉS'); // every birth skill has a real effect now
     expect(text).toContain('TERMINÉ');
     expect(onDone).toHaveBeenCalledTimes(1);
   });
@@ -60,15 +60,16 @@ describe('playFin', () => {
     expect(host.textContent).toContain('Une tentative de plus');
   });
 
-  it('labels the effect of Voix choisie « À VENIR », never « DÉBLOQUÉ »; Nom reçu is a real effect', async () => {
+  it('Voix choisie is announced as an unlocked, real effect (the « Voix » menu entry), never « À VENIR »', async () => {
     for (const id of ['voix-choisie']) {
       document.body.innerHTML = '<div id="h"></div>'; host = document.getElementById('h')!;
       const m = manual();
       playFin(host, { skills: [id], reduced: true, onDone: () => {}, waitMs: m.waitMs });
       await m.release(); await m.release(); // card, then effect
       expect(host.dataset.phase).toBe('effet');
-      expect(host.querySelector('.tag')!.textContent).toBe('EFFET À VENIR');
-      expect(host.textContent).not.toContain('EFFET DÉBLOQUÉ');
+      expect(host.querySelector('.tag')!.textContent).toBe('EFFET DÉBLOQUÉ');
+      expect(host.textContent).not.toContain('À VENIR');
+      expect(host.textContent).toContain('« Voix »');
       expect(host.querySelector('.dm')).not.toBeNull(); // same demo
     }
   });
@@ -88,7 +89,7 @@ describe('playFin', () => {
     await flush(300);
     expect(t.phases.filter(p => p === 'competence')).toHaveLength(5);
     expect(host.textContent).toContain('7 COMPÉTENCES');
-    expect(host.textContent).toContain('5 EFFETS DÉBLOQUÉS');
+    expect(host.textContent).toContain('6 EFFETS DÉBLOQUÉS');
   });
 
   it('skip jumps straight to Terminé and still calls onDone once', async () => {

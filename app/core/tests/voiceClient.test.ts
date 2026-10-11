@@ -127,6 +127,22 @@ describe("VoiceClient", () => {
     expect(sockets[0].sent).toEqual([{ type: "listen", enabled: false }]);
   });
 
+  it("sends the voice feel live, only when connected and only valid values", () => {
+    const { client, sockets, ready } = setup();
+    client.setFeel({ speed: 1.1 });
+    expect(sockets[0].sent).toEqual([]);
+    ready();
+    client.setFeel({ speed: 1.1, intonation: 1.0 });
+    client.setFeel({ intonation: 0.6 });
+    client.setFeel({ speed: 2, intonation: -1 }); // out of range: nothing to send
+    client.setFeel({ speed: 1.6, intonation: 0.8 }); // the bad one is dropped, the good one goes
+    expect(sockets[0].sent).toEqual([
+      { type: "settings", speed: 1.1, intonation: 1.0 },
+      { type: "settings", intonation: 0.6 },
+      { type: "settings", intonation: 0.8 },
+    ]);
+  });
+
   it("reconnects after the service restarts, and stop() ends it", async () => {
     const { client, sockets } = setup({ retryMs: 10 });
     sockets[0].close();

@@ -1,5 +1,6 @@
+import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
-import { CONFIRMATION_OF, CONFIRMATION_QUESTION, MENU_CLOSE, MENU_QUESTION, type MenuKey, menuKey } from "./menu.js";
+import { CONFIRMATION_OF, CONFIRMATION_QUESTION, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, menuKey } from "./menu.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
 import { retryLine } from "./retry.js";
@@ -25,6 +26,8 @@ export interface ReduceContext {
   shortcuts?: Record<string, string>;
   /** Voice shortcuts of emergent skills (spec compétences §5): normalized phrase → the usual request. */
   phrases?: Record<string, string>;
+  /** Aptitudes and activations owned (themes.ts abilities()): the menu entries that need one are hidden without it. */
+  abilities?: ReadonlySet<Ability>;
 }
 
 const ACTIVE = new Set(["reflexion", "travail", "confirmation"]);
@@ -73,8 +76,17 @@ function ask(s: SageState, c: PendingConfirm): [SageState, Effect] {
 }
 
 /** An option of the ring menu (spec: « Grand Sage, menu »). */
-function menuPick(s: SageState, key: MenuKey): Result {
+function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
+  const needed = NEEDS[key];
+  if (needed && !ctx.abilities?.has(needed)) return { state: s, effects: [] };
   switch (key) {
+    case "voix": {
+      const [state, eff] = say({ ...s, menu: { page: "voix" } }, VOIX_QUESTION);
+      return { state, effects: [eff] };
+    }
+    case "vitesse":
+    case "intonation": // cycles and stays on the page: the new value shows in the node
+      return { state: s, effects: [{ type: "menuAction", action: key }] };
     case "croissance": // the growth announcement, as « montre ta croissance »
       return { state: { ...rest(s), phase: "reflexion", command: "croissance" }, effects: [{ type: "growth", command: { kind: "croissance" } }] };
     case "confirmations": {
@@ -253,7 +265,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       return { state, effects: [eff] };
     }
     case "menuPick":
-      return s.phase === "menu" && s.menu ? menuPick(s, input.key) : same;
+      return s.phase === "menu" && s.menu ? menuPick(s, input.key, ctx) : same;
     case "menuClose":
       return s.phase === "menu" ? { state: rest(s), effects: [] } : same;
     case "evolutionAsk": {
@@ -288,8 +300,8 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (s.phase === "menu" && s.menu) { // the menu listens without the wake word
         if ((h.wake && h.stop) || MENU_CLOSE.test(norm(h.wake ? h.command : h.text))) return { state: rest(s), effects: [] };
         if (h.wake && h.command.trim()) return start(rest(s), h.command.trim(), ctx);
-        const key = menuKey(s.menu.page, h.wake ? h.command : h.text);
-        return key ? menuPick(s, key) : same;
+        const key = menuKey(s.menu.page, h.wake ? h.command : h.text, ctx.abilities);
+        return key ? menuPick(s, key, ctx) : same;
       }
       if (ACTIVE.has(s.phase)) {
         if (h.wake && h.stop) return { state: s, effects: [{ type: "stopTask" }] };

@@ -432,6 +432,37 @@ describe("ring menu", () => {
     expect(say(c, "retour").state.menu).toEqual({ page: "main" });
   });
 
+  describe("« Voix » page (Voix choisie)", () => {
+    const can = { abilities: new Set(["reglages-voix"] as const) };
+    const sayCan = (s: SageState, text: string) => reduce({ ...s, asked: true }, { type: "heard", heard: { text, wake: false, command: "", stop: false, confirm: null } }, can);
+
+    it("the words open the page only when the ability is owned; otherwise they parse to nothing", () => {
+      for (const text of ["voix", "réglages de la voix", "la vitesse"]) {
+        const r = sayCan(open(), text);
+        expect(r.state.menu).toEqual({ page: "voix" });
+        expect(r.effects[0]).toMatchObject({ type: "say", fr: "Quel réglage de la voix ?" });
+        const locked = say(open(), text); // no abilities in the context
+        expect(locked.state).toEqual({ ...open(), asked: true });
+        expect(locked.effects).toEqual([]);
+      }
+      expect(reduce(open(), { type: "menuPick", key: "voix" }).effects).toEqual([]); // a click on a hidden entry changes nothing
+      expect(reduce(open(), { type: "menuPick", key: "voix" }, can).state.menu).toEqual({ page: "voix" });
+    });
+
+    it("vitesse and intonation cycle by word or click and stay on the page; retour goes back", () => {
+      const v = sayCan(open(), "voix").state;
+      for (const key of ["vitesse", "intonation"] as const) {
+        const w = sayCan(v, key);
+        expect(w.effects).toEqual([{ type: "menuAction", action: key }]);
+        expect(w.state.menu).toEqual({ page: "voix" });
+        expect(w.state.phase).toBe("menu");
+        expect(reduce(v, { type: "menuPick", key }, can).effects).toEqual([{ type: "menuAction", action: key }]);
+        expect(reduce(v, { type: "menuPick", key }).effects).toEqual([]); // not owned: nothing
+      }
+      expect(sayCan(v, "retour").state.menu).toEqual({ page: "main" });
+    });
+  });
+
   it("Recharger and Mettre à jour ask before acting", () => {
     const r = say(open(), "recharger");
     expect(r.state.phase).toBe("confirmation");

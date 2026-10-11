@@ -68,7 +68,7 @@ chaque ligne cochée `- [x]` est faite.
 
 ## Premier lancement (onboarding)
 - [x] « Nom reçu » : effet réel — à l'entrée en écoute, sous-titre « Je t'écoute, <nom>. » et phrase japonaise si une prononciation en katakana est donnée (au plus une fois toutes les 5 minutes, seulement si le Sage peut dire le nom)
-- [ ] « Voix choisie » : entrée de menu pour les réglages de voix (vitesse, intonation) à créer ; effet encore « à venir »
+- [x] « Voix choisie » : entrée de menu « Voix » (vitesse lente/normale/rapide, intonation douce/normale/expressive), enregistrée dans `settings.json` et appliquée à chaud par le service voix (message `settings`)
 - [ ] Le thème Nuit n'est pas appliqué à l'orbe du bureau (couleurs en dur dans le SVG de `mini.ts`)
 - [ ] Le thème automatique change au prochain rafraîchissement de la vue, pas à 21 h pile
 - [ ] Entrée « Thème » seulement dans le menu en anneau, pas dans le menu du tray

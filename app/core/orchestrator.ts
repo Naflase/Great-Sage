@@ -30,7 +30,8 @@ import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS } from "./menu.js";
 import { heraldMs } from "./ranks.js";
-import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
+import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
+import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
 import { owned } from "./obtention.js";
 import { NAME_CALL_GAP_MS, type NameCall, wakeLine } from "./nameCall.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
@@ -117,6 +118,10 @@ export interface SelfPort {
   setTheme?(v: string): void;
   /** Persists app.themeAuto; « défaut » chosen explicitly turns it off (otherwise the night theme would win again). */
   setThemeAuto?(on: boolean): void;
+  /** voice_service.voice.speed / intonation (« Voix choisie »); absent in tests that do not use them. */
+  voiceFeel?(): VoiceFeel;
+  /** Persists and applies a new feel; may throw (the menu keeps the old value then). */
+  setVoiceFeel?(feel: Partial<VoiceFeel>): void;
   readBacklog(): string | null;
   readLog(): string | null;
 }
@@ -928,6 +933,11 @@ export class Orchestrator {
     return this.growthData ? owned(this.growthData) : new Set<string>();
   }
 
+  /** « Voix choisie » is owned and the app can change the voice: the menu entry exists. */
+  private get voiceFeelOwned(): boolean {
+    return !!this.opts.self?.setVoiceFeel && abilities(this.ownedNow).has("reglages-voix");
+  }
+
   /** The look to show now (spec onboarding §5 « Effets réels »). */
   private get skin(): ThemeSetting {
     const t = this.opts.self?.theme?.();
@@ -944,6 +954,14 @@ export class Orchestrator {
       return { page: m.page, items: [...(["toujours", "risque", "auto"] as const).map((key) => ({ key, k: KANJI[key], fr: CONFIRMATION_LABELS[key],
         ...(current === key ? { v: "✓", sel: true } : {}) })), { key: "retour" as const, k: "戻る", fr: "Retour" }] };
     }
+    const feel = this.opts.self?.voiceFeel?.() ?? DEFAULT_FEEL;
+    if (m.page === "voix") {
+      return { page: m.page, items: [
+        { key: "vitesse", k: "速", fr: "Vitesse", v: feelLabel(SPEED_CHOICES, feel.speed) },
+        { key: "intonation", k: "抑", fr: "Intonation", v: feelLabel(INTONATION_CHOICES, feel.intonation) },
+        { key: "retour", k: "戻る", fr: "Retour" },
+      ] };
+    }
     const g = this.opts.growth && this.growthData ? growthView(this.growthData, this.opts.growth.objectif, this.workSummary()) : null;
     const open = [...(this.opts.self?.readBacklog() ?? "").matchAll(/^- \[ \] /gm)].length;
     return { page: m.page, items: [
@@ -955,6 +973,7 @@ export class Orchestrator {
       { key: "export", k: "出", fr: "Exporter mes données" },
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
         ? [{ key: "theme" as const, k: "色", fr: "Thème", v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
+      ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: "Voix", v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
       { key: "recharger", k: "再起動", fr: "Recharger" },
       { key: "majour", k: "更新", fr: "Mettre à jour" },
     ] };
@@ -978,7 +997,8 @@ export class Orchestrator {
     }
     this.inputType = input.type;
     this.growth.input(input);
-    const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined });
+    const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined,
+      abilities: this.voiceFeelOwned ? abilities(this.ownedNow) : new Set() });
     this.state = state;
     if (state.phase === "menu" && before !== "menu") this.growth.bump("menu");
     if (input.type === "listenTimeout" && before === "ecoute") this.growth.bump("repetitions");
@@ -1326,6 +1346,13 @@ export class Orchestrator {
           if (next === DEFAULT_THEME) safely(() => self.setThemeAuto?.(false));
           this.opts.onSettingsChanged?.();
           this.announce({ jp: "了。テーマを変更しました。", fr: `Thème : ${THEME_LABELS[next]}.` });
+        } else if ((e.action === "vitesse" || e.action === "intonation") && this.voiceFeelOwned) {
+          const self = this.opts.self!;
+          const feel = self.voiceFeel?.() ?? DEFAULT_FEEL;
+          const next = e.action === "vitesse"
+            ? { speed: nextFeel(SPEED_CHOICES, feel.speed) } : { intonation: nextFeel(INTONATION_CHOICES, feel.intonation) };
+          safely(() => self.setVoiceFeel!(next)); // no announcement: the node shows the new value and the next phrase uses it
+          this.opts.onSettingsChanged?.();
         } else if (e.action === "confirmation" && e.value && this.opts.self) {
           const value = e.value;
           safely(() => this.opts.self!.setConfirmation(value));

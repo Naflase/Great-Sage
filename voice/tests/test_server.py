@@ -382,3 +382,53 @@ async def test_world_phrases_do_not_count_as_the_sage_warm_up(tmp_path):
         await recv(ws)
     assert server._warm is False
     ws_server.close()
+
+
+class FeelSpeaker(CountingSpeaker):
+    """A speaker whose signature follows its speed and intonation, like the real one."""
+
+    def __init__(self):
+        super().__init__()
+        self.speed, self.intonation = 0.95, 0.8
+
+    def set_feel(self, speed=None, intonation=None):
+        self.speed = self.speed if speed is None else speed
+        self.intonation = self.intonation if intonation is None else intonation
+        self.sig = f"{self.speed}/{self.intonation}"
+
+
+async def settings(ws, **values):
+    await ws.send(json.dumps({"type": "settings", **values}))
+    return await recv(ws)
+
+
+async def test_settings_message_changes_the_voice_live_and_prepares_the_phrases_again(tmp_path):
+    sage, world = FeelSpeaker(), FeelSpeaker()
+    sage.sig = world.sig = "0.95/0.8"
+    _, ws_server, url = await started_world(tmp_path, sage, world)
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+        assert await settings(ws, speed=1.1, intonation=1.0) == {"type": "settings", "speed": 1.1, "intonation": 1.0}
+        assert await recv(ws) == {"type": "prepared", "count": 1}  # redone with the new voice, at once
+        assert (sage.speed, sage.intonation, world.speed) == (1.1, 1.0, 1.1)
+        assert sage.texts == ["一。", "一。"]
+        msg = await speak(ws, "s1", "一。")
+        assert "/phrases/" in msg["path"] and sage.texts == ["一。", "一。"]  # served from the new cache
+        assert len(list((tmp_path / "phrases").glob("*.wav"))) == 1  # the old one is gone
+    ws_server.close()
+
+
+async def test_settings_message_rejects_out_of_range_or_non_numeric_values_and_applies_nothing(tmp_path):
+    sage = FeelSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=sage)
+    async with connect(url) as ws:
+        await recv(ws)
+        for bad in ({"speed": 1.6}, {"speed": 0.4}, {"intonation": 2.1}, {"intonation": -0.1}, {"speed": "1"},
+                    {"speed": True}, {"speed": 1.0, "intonation": 5}, {}):
+            reply = await settings(ws, **bad)
+            assert reply["type"] == "error", bad
+        assert (sage.speed, sage.intonation) == (0.95, 0.8)
+        assert await settings(ws, speed=0.5) == {"type": "settings", "speed": 0.5}
+        assert await settings(ws, intonation=0) == {"type": "settings", "intonation": 0.0}
+    ws_server.close()

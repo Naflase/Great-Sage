@@ -105,6 +105,15 @@ export class VoiceClient {
     if (this.online) this.send({ type: "listen", enabled: on });
   }
 
+  /** Live voice feel (voice/README.md « settings »); the service refuses values out of range, which are not sent here either. */
+  setFeel(feel: { speed?: number; intonation?: number }): void {
+    const ok = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+    const msg: { type: "settings"; speed?: number; intonation?: number } = { type: "settings" };
+    if (ok(feel.speed, 0.5, 1.5)) msg.speed = feel.speed;
+    if (ok(feel.intonation, 0, 2)) msg.intonation = feel.intonation;
+    if (this.online && (msg.speed !== undefined || msg.intonation !== undefined)) this.send(msg);
+  }
+
   rescan(): Promise<VoiceStatus> {
     if (!this.socket || !this.online) return Promise.reject(new Error("Voice service offline"));
     const socket = this.socket;

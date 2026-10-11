@@ -98,7 +98,7 @@ Chaque compétence débloque un effet **expliqué et illustré** par une mini-an
 | 昼生 Né du plein jour | **Thème Plein jour** : contraste plus fort, turquoise vif | nouvel effet `thème` |
 | 夕生 Né du crépuscule | **Thème Crépuscule** : violets et orangés, lueurs adoucies | nouvel effet `thème` |
 | 夜生 Né de la nuit | **Thème Nuit (noir)** : fond noir profond, lueurs réduites, activé tout seul après 21 h | nouvel effet `thème` |
-| 選声 Voix choisie | Réglages de voix : vitesse et intonation depuis le menu | activation d'une entrée de menu |
+| 選声 Voix choisie | Réglages de voix : vitesse et intonation depuis le menu | activation d'une entrée de menu — **réelle** : entrée « Voix » du menu en anneau (mots « voix », « réglages de la voix », « vitesse »), absente sans la compétence ; page à deux choix cycliques Vitesse (lente 0,85 / normale 0,95 / rapide 1,1) et Intonation (douce 0,6 / normale 0,8 / expressive 1,0), écrits dans `voice_service.voice` et appliqués à chaud (message `settings` du service voix, plages 0,5–1,5 et 0–2) |
 | 命名 Nom reçu | Quand le Sage se met à t'écouter, il te répond « Je t'écoute, <nom>. » en sous-titre, et le dit en japonais si une prononciation en katakana a été donnée (champ facultatif de l'étape du nom) ; seulement si `sayName` est vrai, au plus une fois toutes les 5 minutes ; effet réel | `wakeLine` (`core/nameCall.ts`) appelé par l'orchestrateur à l'entrée en écoute ; le nom est lu dans le fichier d'identité protégé, jamais par la persona ni le cerveau |
 | 再試 Nouvel essai | Une tentative de plus : 4 essais au lieu de 3 après un échec | bonus existant `tentatives: 4` |
 | 観照 Contemplation | Sous-titres posés : +30 % de durée d'affichage | nouveau bonus `sousTitres` |

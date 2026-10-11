@@ -2,7 +2,7 @@ import json
 import re
 import shutil
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -57,6 +57,13 @@ class Speaker:
     def __init__(self, voice: VoiceSettings, client, engine=None, rvc=None,
                  kyoko: Callable[[str, Path], None] = say_kyoko):
         self.voice, self.client, self.engine, self.rvc, self.kyoko = voice, client, engine, rvc, kyoko
+
+    def set_feel(self, speed: float | None = None, intonation: float | None = None) -> None:
+        """Speed and intonation take effect on the next synthesis (and change the signature)."""
+        changes = {k: v for k, v in (("speed", speed), ("intonation", intonation)) if v is not None}
+        self.voice = replace(self.voice, **changes)
+        for key, value in changes.items():
+            setattr(self.client, key, value)
 
     def signature(self) -> str:
         """Everything that changes how a phrase sounds: voice settings and the RVC model."""

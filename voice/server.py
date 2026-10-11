@@ -19,6 +19,17 @@ def _safe_id(raw) -> str:
     return cleaned or uuid.uuid4().hex[:12]
 
 
+SPEED_RANGE = (0.5, 1.5)
+INTONATION_RANGE = (0.0, 2.0)
+
+
+def _in_range(value, low: float, high: float) -> float | None:
+    """A real number inside [low, high] (booleans and NaN are not), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if low <= value <= high else None
+
+
 class VoiceServer:
     """WebSocket front of the voice service. Protocol: voice/README.md."""
 
@@ -35,6 +46,7 @@ class VoiceServer:
         self._speak_lock = asyncio.Lock()
         self.phrases_dir = cache_dir / "phrases"
         self._warm = False  # a full synthesis has run: the RVC model is loaded
+        self._last_prepare: dict | None = None  # redone when the voice settings change
 
     async def _send(self, ws, message: dict) -> None:
         try:
@@ -69,7 +81,30 @@ class VoiceServer:
             return None
         return {"path": str(wav), "duration": meta["duration"], "voice": meta["voice"], "warnings": []} if wav.exists() else None
 
+    async def _settings(self, ws, msg: dict) -> None:
+        """Live voice feel: speed and/or intonation. Nothing is applied unless every given value is valid."""
+        values: dict[str, float] = {}
+        for key, (low, high) in (("speed", SPEED_RANGE), ("intonation", INTONATION_RANGE)):
+            if key not in msg:
+                continue
+            value = _in_range(msg[key], low, high)
+            if value is None:
+                await self._send(ws, {"type": "error", "id": None, "message": f"réglage invalide: {key} doit être entre {low} et {high}"})
+                return
+            values[key] = value
+        if not values:
+            await self._send(ws, {"type": "error", "id": None, "message": "réglage invalide: vitesse ou intonation attendue"})
+            return
+        for voice in (self.speaker, self.world):
+            apply = getattr(voice, "set_feel", None)
+            if apply is not None:
+                apply(**values)
+        await self._send(ws, {"type": "settings", **values})
+        if self._last_prepare is not None:  # the phrases were made with the old voice (their cache key changed)
+            await self._prepare(ws, self._last_prepare)
+
     async def _prepare(self, ws, msg: dict) -> None:
+        self._last_prepare = msg
         def clean(key):
             return list(dict.fromkeys(t.strip() for t in msg.get(key) or [] if isinstance(t, str) and t.strip()))
         texts = clean("texts")
@@ -150,6 +185,8 @@ class VoiceServer:
                     tasks.append(asyncio.create_task(self._speak(ws, msg)))
                 elif kind == "prepare":
                     tasks.append(asyncio.create_task(self._prepare(ws, msg)))
+                elif kind == "settings":
+                    tasks.append(asyncio.create_task(self._settings(ws, msg)))
                 elif kind == "listen":
                     if self.listener is not None:
                         (self.listener.resume if msg.get("enabled") else self.listener.pause)()

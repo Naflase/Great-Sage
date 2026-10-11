@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Confirmation, ROOT } from "../brain/settings.js";
+import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voiceFeel.js";
 
 export interface AppSettings {
   hotkey: string;
@@ -8,6 +9,9 @@ export interface AppSettings {
   python: string;
   voicePort: number;
   speaker: number;
+  /** settings.json voice_service.voice.speed / intonation (the « Voix choisie » menu changes them). */
+  speed: number;
+  intonation: number;
   /** Quick commands: display name → "https://…" or "app:<Name>" (settings.json app.raccourcis). */
   shortcuts: Record<string, string>;
   /** Points needed to evolve into Raphael (settings.json croissance.objectif). */
@@ -26,6 +30,8 @@ export const APP_DEFAULTS: AppSettings = {
   python: resolve(ROOT, "runtime/rvc-venv/bin/python"),
   voicePort: 8765,
   speaker: 30,
+  speed: DEFAULT_FEEL.speed,
+  intonation: DEFAULT_FEEL.intonation,
   shortcuts: { YouTube: "https://www.youtube.com", Discord: "app:Discord" },
   objectif: 100_000,
   animations: "complet",
@@ -56,6 +62,8 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
   if (typeof a.python === "string" && a.python) s.python = resolve(ROOT, a.python);
   if (typeof vs.port === "number") s.voicePort = vs.port;
   if (typeof vs.voice?.speaker === "number") s.speaker = vs.voice.speaker;
+  if (validSpeed(vs.voice?.speed)) s.speed = vs.voice.speed;
+  if (validIntonation(vs.voice?.intonation)) s.intonation = vs.voice.intonation;
   if (a.raccourcis && typeof a.raccourcis === "object") {
     s.shortcuts = Object.fromEntries(Object.entries(a.raccourcis as Record<string, unknown>)
       .filter((e): e is [string, string] => typeof e[1] === "string" && VALID_TARGET.test(e[1])));
@@ -76,6 +84,23 @@ export function saveConfirmation(value: Confirmation, path: string = SETTINGS): 
 /** Changes only app.theme (a theme the caller has checked with checkTheme); atomic, writes nothing on invalid JSON. */
 export function saveTheme(value: string, path: string = SETTINGS): void {
   update(path, (data) => { data.app = { ...(data.app ?? {}), theme: value }; });
+}
+
+/**
+ * Changes only voice_service.voice.speed and/or intonation (other keys of voice and of the file stay as they are).
+ * Throws RangeError, and writes nothing, for a value outside speed 0.5..1.5 / intonation 0..2 or when nothing is given.
+ */
+export function saveVoiceFeel(feel: Partial<VoiceFeel>, path: string = SETTINGS): void {
+  if (feel.speed === undefined && feel.intonation === undefined) throw new RangeError("voice feel: nothing to save");
+  if (feel.speed !== undefined && !validSpeed(feel.speed)) throw new RangeError("voice feel: speed must be within 0.5..1.5");
+  if (feel.intonation !== undefined && !validIntonation(feel.intonation)) throw new RangeError("voice feel: intonation must be within 0..2");
+  update(path, (data) => {
+    const service = { ...(data.voice_service ?? {}) };
+    const voice = { ...(service.voice ?? {}) };
+    if (feel.speed !== undefined) voice.speed = feel.speed;
+    if (feel.intonation !== undefined) voice.intonation = feel.intonation;
+    data.voice_service = { ...service, voice };
+  });
 }
 
 /** The night theme switching on by itself (app.themeAuto); chosen « défaut » turns it off so the look really changes. */

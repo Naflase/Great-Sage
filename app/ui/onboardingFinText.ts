@@ -6,7 +6,7 @@ export type Frame = 'dial' | 'horizon' | 'capsule' | 'badge' | 'hex' | 'diamond'
 
 export interface FinEntry {
   effet: string; description: string; demo: Demo; frame: Frame; moment: string;
-  /** The effect is announced but nothing in the app uses it yet: labelled « à venir », never counted as unlocked. */
+  /** The effect is announced but nothing in the app uses it yet: labelled « à venir », never counted as unlocked (none today). */
   avenir?: true;
 }
 
@@ -19,7 +19,7 @@ export const FIN_ENTRIES: Record<BirthSkillId, FinEntry> = {
   'plein-jour': { effet: 'Thème Plein jour débloqué', description: 'Un contraste plus fort et un turquoise vif, lisibles en pleine lumière.', demo: 'theme-jour', frame: 'horizon', moment: 'MOMENT · APRÈS-MIDI' },
   crepuscule: { effet: 'Thème Crépuscule débloqué', description: 'Des violets et des orangés chauds pour la fin de journée, avec des lueurs adoucies.', demo: 'theme-crepuscule', frame: 'horizon', moment: 'MOMENT · SOIR' },
   nuit: { effet: 'Thème Nuit débloqué', description: "Un fond noir profond, des lueurs réduites qui reposent les yeux. Il s'active tout seul après 21 h.", demo: 'theme-nuit', frame: 'horizon', moment: 'MOMENT · NUIT' },
-  'voix-choisie': { effet: 'Réglages de voix', description: 'La vitesse et l\'intonation de la voix se régleront depuis le menu, pour que le Sage parle comme tu veux.', demo: 'sliders', frame: 'capsule', moment: 'VOIX · MODÈLE POSÉ', avenir: true },
+  'voix-choisie': { effet: 'Réglages de voix', description: 'Une entrée « Voix » apparaît dans le menu : la vitesse et l\'intonation du Sage se règlent d\'un clic ou à la voix, et s\'appliquent tout de suite.', demo: 'sliders', frame: 'capsule', moment: 'VOIX · MODÈLE POSÉ' },
   'nom-recu': { effet: 'Il te nomme', description: 'Quand le Sage se met à t\'écouter, il te répond par ton nom (« Je t\'écoute, … »), et le dit en japonais si tu as écrit sa prononciation. Seulement si tu l\'as autorisé, au plus une fois toutes les 5 minutes.', demo: 'name', frame: 'badge', moment: 'NOM · DONNÉ' },
   perseverance: { effet: 'Une tentative de plus', description: 'Après un échec, le Sage essaie une quatrième fois au lieu de trois avant d\'abandonner.', demo: 'retry', frame: 'hex', moment: 'RAFRAÎCHISSEMENTS · 2 OU PLUS' },
   contemplation: { effet: 'Sous-titres posés', description: 'Les sous-titres restent 30 % plus longtemps à l\'écran, pour mieux les lire.', demo: 'caption', frame: 'badge', moment: 'INTRO · VUE EN ENTIER' },

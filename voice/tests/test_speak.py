@@ -142,3 +142,18 @@ def test_rvc_signature_follows_the_model_files(tmp_path):
     one = conv.signature()
     (tmp_path / "voix.pth").write_bytes(b"ab")
     assert one and conv.signature() != one
+
+
+def test_set_feel_changes_the_next_synthesis_and_the_signature(tmp_path):
+    class Client(FakeClient):
+        speed, intonation = 0.95, 0.8
+
+    client = Client(tmp_path)
+    speaker = Speaker(VoiceSettings(use_rvc=False), client)
+    before = speaker.signature()
+    speaker.set_feel(speed=1.1)
+    assert (client.speed, client.intonation) == (1.1, 0.8)
+    assert speaker.voice.speed == 1.1 and speaker.voice.intonation == 0.8
+    assert speaker.signature() != before
+    speaker.set_feel(intonation=1.0)
+    assert (client.speed, client.intonation) == (1.1, 1.0)

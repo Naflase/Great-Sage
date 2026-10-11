@@ -1465,6 +1465,69 @@ describe("compétences — bonus", () => {
     expect(await herald([])).toBe("annonce");
   });
 
+  describe("« Voix choisie » (spec onboarding §5)", () => {
+    const withFeel = (ids: string[], feel = { speed: 0.95, intonation: 0.8 }) => {
+      const writes: Array<Partial<typeof feel>> = [];
+      const self = selfPort({ voiceFeel: () => feel, setVoiceFeel: (f) => { writes.push(f); Object.assign(feel, f); } });
+      return { ...withOwned(ids, { self }), writes, feel };
+    };
+    const items = (t: ReturnType<typeof withFeel>) => t.views.at(-1)?.menu?.items ?? [];
+
+    it("the main menu has « Voix » only when owned; its page shows the current values", () => {
+      const none = withFeel([]);
+      none.hear({ wake: true, command: "menu" });
+      expect(items(none).map((i) => i.key)).not.toContain("voix");
+      none.hear({ text: "voix" });
+      expect(none.views.at(-1)?.menu?.page).toBe("main"); // the words parse to nothing
+      none.orch.dispatch({ type: "menuPick", key: "voix" });
+      expect(none.views.at(-1)?.menu?.page).toBe("main");
+      const t = withFeel(["naissance-voix-choisie"]);
+      t.hear({ wake: true, command: "menu" });
+      expect(items(t).find((i) => i.key === "voix")).toMatchObject({ fr: "Voix", v: "Normale" });
+      t.hear({ text: "réglages de la voix" });
+      expect(t.views.at(-1)?.menu).toMatchObject({ page: "voix" });
+      expect(items(t)).toMatchObject([
+        { key: "vitesse", fr: "Vitesse", v: "Normale" }, { key: "intonation", fr: "Intonation", v: "Normale" }, { key: "retour" },
+      ]);
+    });
+
+    it("each click or word cycles to the next value, saves it, and keeps the menu open on the page", async () => {
+      const t = withFeel(["naissance-voix-choisie"]);
+      t.hear({ wake: true, command: "menu" });
+      t.hear({ text: "voix" });
+      t.orch.dispatch({ type: "menuPick", key: "vitesse" });
+      expect(t.writes).toEqual([{ speed: 1.1 }]);
+      expect(items(t).find((i) => i.key === "vitesse")?.v).toBe("Rapide");
+      t.hear({ text: "vitesse" });
+      expect(t.writes.at(-1)).toEqual({ speed: 0.85 }); // rapide → lente
+      t.orch.dispatch({ type: "menuPick", key: "intonation" });
+      t.orch.dispatch({ type: "menuPick", key: "intonation" });
+      expect(t.writes.slice(-2)).toEqual([{ intonation: 1.0 }, { intonation: 0.6 }]);
+      expect(items(t).find((i) => i.key === "intonation")?.v).toBe("Douce");
+      expect(t.orch.phase).toBe("menu");
+      expect(t.views.at(-1)?.menu?.page).toBe("voix");
+    });
+
+    it("a custom saved value shows as a number and cycles from the nearest preset", () => {
+      const t = withFeel(["naissance-voix-choisie"], { speed: 1.0, intonation: 0.8 });
+      t.hear({ wake: true, command: "menu" });
+      t.hear({ text: "voix" });
+      expect(items(t).find((i) => i.key === "vitesse")?.v).toBe("1");
+      t.orch.dispatch({ type: "menuPick", key: "vitesse" });
+      expect(t.writes).toEqual([{ speed: 1.1 }]);
+    });
+
+    it("a refused write keeps the old value and does not crash", () => {
+      const feel = { speed: 0.95, intonation: 0.8 };
+      const self = selfPort({ voiceFeel: () => feel, setVoiceFeel: () => { throw new RangeError("no"); } });
+      const t = withOwned(["naissance-voix-choisie"], { self });
+      t.hear({ wake: true, command: "menu" });
+      t.hear({ text: "voix" });
+      t.orch.dispatch({ type: "menuPick", key: "vitesse" });
+      expect(t.views.at(-1)?.menu?.items.find((i) => i.key === "vitesse")?.v).toBe("Normale");
+    });
+  });
+
   describe("themes (spec onboarding §5)", () => {
     const withTheme = (ids: string[], saved: { theme: string; themeAuto: boolean }, hour = 12) => {
       const writes: string[] = [];

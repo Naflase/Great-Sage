@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, rootFrom } from "../../brain/settings.js";
-import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, saveTheme, saveThemeAuto, setSilenceMs, voiceCredit } from "../appSettings.js";
+import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, setSilenceMs, voiceCredit } from "../appSettings.js";
 import { REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "app-"));
@@ -51,7 +51,7 @@ describe("app settings", () => {
     writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
       app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
     expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
-      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet", theme: "defaut", themeAuto: true });
+      voicePort: 9000, speaker: 14, speed: 0.95, intonation: 0.8, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet", theme: "defaut", themeAuto: true });
   });
 
   it("a malformed file falls back to defaults when reading", () => {
@@ -101,6 +101,44 @@ describe("app settings", () => {
     writeFileSync(p, "{ pas du json");
     expect(() => saveTheme("aube", p)).toThrow();
     expect(readFileSync(p, "utf8")).toBe("{ pas du json");
+  });
+
+  it("saveVoiceFeel changes only speed and intonation, atomically, and keeps every other key", () => {
+    const p = join(tmp(), "settings.json");
+    const start = { app: { theme: "aube" }, brain: { confirmation: "auto" },
+      voice_service: { port: 8765, voice: { speaker: 30, speed: 0.95, intonation: 0.8, pitch: 0, effect: 1.0, use_rvc: true }, listen: { silence_ms: 700 } } };
+    writeFileSync(p, JSON.stringify(start));
+    saveVoiceFeel({ speed: 1.1 }, p);
+    const a = JSON.parse(readFileSync(p, "utf8"));
+    expect(a).toEqual({ ...start, voice_service: { ...start.voice_service, voice: { ...start.voice_service.voice, speed: 1.1 } } });
+    saveVoiceFeel({ speed: 0.85, intonation: 1.0 }, p);
+    expect(JSON.parse(readFileSync(p, "utf8")).voice_service.voice).toMatchObject({ speaker: 30, speed: 0.85, intonation: 1.0, use_rvc: true });
+    expect(loadAppSettings(p)).toMatchObject({ speed: 0.85, intonation: 1.0, speaker: 30 });
+    expect(existsSync(`${p}.tmp`)).toBe(false); // written through a temporary file, then renamed
+  });
+
+  it("saveVoiceFeel refuses out-of-range values and writes nothing; malformed files are left alone", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ voice_service: { voice: { speed: 0.95, intonation: 0.8 } } }));
+    const before = readFileSync(p, "utf8");
+    for (const bad of [{ speed: 1.6 }, { speed: 0.4 }, { intonation: 2.1 }, { intonation: -1 }, { speed: Number.NaN }, {}, { speed: 1, intonation: 9 }]) {
+      expect(() => saveVoiceFeel(bad, p)).toThrow(RangeError);
+    }
+    expect(() => saveVoiceFeel({ speed: "1" as unknown as number }, p)).toThrow(RangeError);
+    expect(readFileSync(p, "utf8")).toBe(before);
+    saveVoiceFeel({ speed: 0.5, intonation: 0 }, p); // the bounds are allowed
+    expect(loadAppSettings(p)).toMatchObject({ speed: 0.5, intonation: 0 });
+    const bad = join(tmp(), "bad.json");
+    writeFileSync(bad, "{ pas du json");
+    expect(() => saveVoiceFeel({ speed: 1 }, bad)).toThrow();
+    expect(readFileSync(bad, "utf8")).toBe("{ pas du json");
+  });
+
+  it("reads speed and intonation, falling back to the defaults for bad values", () => {
+    const p = join(tmp(), "settings.json");
+    expect(loadAppSettings(join(tmp(), "none.json"))).toMatchObject({ speed: 0.95, intonation: 0.8 });
+    writeFileSync(p, JSON.stringify({ voice_service: { voice: { speed: 9, intonation: "x" } } }));
+    expect(loadAppSettings(p)).toMatchObject({ speed: 0.95, intonation: 0.8 });
   });
 
   it("names the VOICEVOX voice for the credit", () => {

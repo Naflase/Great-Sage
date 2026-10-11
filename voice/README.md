@@ -11,6 +11,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 | client → service | `{"type":"speak","id":"<id>","text":"<japonais>"}` |
 | client → service | `{"type":"listen","enabled":true\|false}` — couper le micro pendant que le Sage parle |
 | client → service | `{"type":"prepare","texts":["<japonais>", …]}` — phrases fixes à préparer d'avance (une par une, sans bloquer les `speak`) |
+| client → service | `{"type":"settings","speed":0.95,"intonation":0.8}` — change la vitesse (0,5 à 1,5) et/ou l'intonation (0 à 2) à chaud, sans redémarrer ; une valeur hors bornes ou non numérique est refusée en entier (`error`), rien n'est appliqué |
 | client → service | `{"type":"ping"}` |
 | client → service | `{"type":"rescan"}` — relire le dossier du modèle RVC et renvoyer l'état courant (rechargement paresseux à la prochaine synthèse) |
 | service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion et après `rescan` |
@@ -18,6 +19,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 | service → client | `{"type":"heard","text","wake","command","stop","confirm"}` à chaque phrase entendue |
 | service → client | `{"type":"error","id":"<id ou null>","message":"<français>"}` |
 | service → client | `{"type":"prepared","count":n}` quand les phrases demandées sont prêtes |
+| service → client | `{"type":"settings","speed"?,"intonation"?}` valeurs appliquées ; les phrases préparées sont alors refaites avec la nouvelle voix |
 | service → client | `{"type":"pong"}` |
 
 Le service ne décide rien : il signale ce qu'il entend. C'est l'application qui
