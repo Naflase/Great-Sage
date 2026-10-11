@@ -2,7 +2,7 @@ import { t, formatCount, type MessageKey } from "./i18n.js";
 import { familyOf, labelOf } from "./languages.js";
 import type { TimeSummary } from "./workTime.js";
 import type { CodeSkill } from "./skillTypes.js";
-import { RANK_ORDER, RANK_TITLES, type Rank } from "./ranks.js";
+import { RANK_ORDER, RANK_TITLES, RAPHAEL_RANKS, type Rank } from "./ranks.js";
 import { bonuses } from "./bonuses.js";
 import type { Mode } from "../brain/policy.js";
 import { BIRTH_IDS, CATALOGUE, birthCatalogueId, displayName, effectToCome } from "./catalogue.js";
@@ -10,6 +10,7 @@ import type { BirthSkillId } from "./onboarding.js";
 import { dayKey } from "./journal.js";
 import { localizedSkillEffect, localizedSkillName } from "./skillText.js";
 import { opposite } from "./learning.js";
+import { type SkillSheet, catalogueSheet, ownSheet } from "./skillSheet.js";
 import { type Acquisition, absorbed, acquisitionOf, newlyMet, owned } from "./obtention.js";
 import { type CounterKey, type Counters, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type ToolUse } from "./skillTypes.js";
 
@@ -276,8 +277,8 @@ export function addShortcut(d: GrowthData, name: string, target: string, objecti
   return { ...settle(data, objectif, now, extra), added: true };
 }
 
-/** One owned skill as Croissance shows it (spec §6): kanji, name, effect, date; never renamed nor removed. */
-export interface SkillCard { niveau?: number; id: string; kanji: string; nom: string; effet: string; date: string | null; emergente: boolean; aVenir: boolean }
+/** One owned skill as Croissance shows it (spec §6): kanji, name, effect, date; never renamed nor removed. `fiche`: its sheet (core/skillSheet.ts). */
+export interface SkillCard { niveau?: number; id: string; kanji: string; nom: string; effet: string; date: string | null; emergente: boolean; aVenir: boolean; fiche: SkillSheet }
 export interface RankGroup { rang: Rank; titre: string; skills: SkillCard[] }
 
 export interface CodeView {
@@ -312,22 +313,27 @@ function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
   for (const s of CATALOGUE) {
     if (!has.has(s.id) || stored.get(s.id)?.remplacee) continue;
     if (s.id === "grand-sage" && d.evolution) continue; // the Grand Sage became Raphael
+    if (RAPHAEL_RANKS.has(s.rang) && !d.evolution) continue; // nothing of what is coming, whatever the data says
     const aVenir = effectToCome(s.effet);
     const texte = localizedSkillEffect(s.id, s.effet.texte) || t("growth.title");
     out.push({ id: s.id, kanji: s.kanji, nom: s.id === "grand-sage" ? t("app.name") : localizedSkillName(s.id, s.nom), rang: s.rang, date: stored.get(s.id)?.date || (s.id === "raphael" ? d.evolution : null),
-      emergente: false, aVenir, effet: aVenir ? t("growth.futureEffect", { text: texte }) : texte });
+      emergente: false, aVenir, effet: aVenir ? t("growth.futureEffect", { text: texte }) : texte, fiche: catalogueSheet(s, d, has) });
   }
   for (const c of d.competences.filter((x) => x.id.startsWith("portail:") && !x.remplacee)) {
     const name = c.id.slice("portail:".length);
-    out.push({ id: c.id, kanji: "開門", nom: name, rang: "courante", date: c.date || null, emergente: false, aVenir: false, effet: t("growth.shortcut", { name: name }) });
+    const effet = t("growth.shortcut", { name: name });
+    out.push({ id: c.id, kanji: "開門", nom: name, rang: "courante", date: c.date || null, emergente: false, aVenir: false, effet,
+      fiche: ownSheet("other", effet, t("ui.growth.sheet.portal")) });
   }
   for (const e of d.emergentes.filter((x) => !x.remplacee)) {
-    const effet = e.effets.map((k) => (k === "raccourci" && e.phrase ? t("growth.spokenShortcut", { phrase: e.phrase }) : EMERGENT_EFFECTS[k])).join(", ") || t("growth.title");
-    out.push({ id: e.id, kanji: e.kanji, nom: e.nom, rang: e.rang, date: e.date || null, emergente: true, aVenir: false, effet });
+    const effets = e.effets.map((k) => (k === "raccourci" && e.phrase ? t("growth.spokenShortcut", { phrase: e.phrase }) : EMERGENT_EFFECTS[k])).join(", ");
+    out.push({ id: e.id, kanji: e.kanji, nom: e.nom, rang: e.rang, date: e.date || null, emergente: true, aVenir: false, effet: effets || t("growth.title"),
+      fiche: ownSheet("emergent", effets, e.description || t("ui.growth.sheet.emergentBorn")) });
   }
   for (const s of d.langages.filter(x => !x.remplacee)) {
+    const effet = t("growth.codeEffect", { reminder: s.outil ? t("growth.codeReminder") : "", level: formatCount(s.niveau) });
     out.push({ id: s.id, kanji: s.kanji, nom: s.id === "grand-sage" ? t("app.name") : s.nom, rang: s.rang, date: s.date || null, emergente: false, aVenir: false,
-      niveau: s.niveau, effet: t("growth.codeEffect", { reminder: s.outil ? t("growth.codeReminder") : "", level: formatCount(s.niveau) }) });
+      niveau: s.niveau, effet, fiche: ownSheet("other", effet, s.description || t("ui.growth.sheet.code")) });
   }
   return out;
 }

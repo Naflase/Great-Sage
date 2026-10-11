@@ -1,12 +1,11 @@
-import { formatDate, t } from "../core/i18n.js";
-import { duree } from "../core/languages.js";
-import { fmt } from "../core/numbers.js";
+import { t } from "../core/i18n.js";
 import { RAPHAEL_RANKS, heraldMs, heraldOf } from "../core/ranks.js";
 import type { View } from "../core/types.js";
 import { miniMarkup } from "./mini.js";
 import { showRetry } from "./panels.js";
 import { showEvolution } from "./evolution.js";
 import { showMenu } from "./menu.js";
+import { renderGrowth } from "./growthPanel.js";
 
 const RESULT_TITLES = {
   analyse: ["解析完了。", "Analysis complete."],
@@ -155,61 +154,5 @@ export function render(doc: Document, v: View): void {
   const [jp, fr] = v.celebration?.kind === "skill" ? v.celebration.nom.split(" · ") : ["", ""];
   setText(doc, "emblem-jp", jp);
   setText(doc, "emblem-fr", fr ?? "");
-  if (g) {
-    setText(doc, "gauge-text", t("ui.render.gauge", { points: fmt(g.points), goal: fmt(g.objectif), percent: Math.floor(g.ratio * 100) })
-      + (g.available ? t("ui.render.evolutionAvailable") : ""));
-    const fill = doc.getElementById("gauge-fill");
-    if (fill) fill.style.width = `${+(g.ratio * 100).toFixed(2)}%`;
-    const items = (id: string, rows: Array<[string, string]>) => doc.getElementById(id)?.replaceChildren(...rows.map(([text, cls]) => {
-      const li = doc.createElement("li");
-      li.textContent = text;
-      if (cls) li.className = cls;
-      return li;
-    }));
-    const shortDate = (iso: string) => formatDate(new Date(iso), { day: "numeric", month: "short", year: "numeric" });
-    doc.getElementById("skills")?.replaceChildren(...g.rangs.map((grp) => { // spec compétences §6: by rank, as text only
-      const section = doc.createElement("section");
-      section.dataset.rank = grp.rang;
-      const h = doc.createElement("h4");
-      h.textContent = `${grp.titre} (${grp.skills.length})`;
-      const ul = doc.createElement("ul");
-      ul.replaceChildren(...grp.skills.map((s) => {
-        const li = doc.createElement("li");
-        li.className = s.emergente ? "acquise emergente" : "acquise";
-        const name = doc.createElement("span");
-        name.className = "nom";
-        name.textContent = `${s.kanji} · ${s.nom}`;
-        const effet = doc.createElement("span");
-        effet.className = "effet";
-        effet.textContent = ` — ${s.effet}`;
-        li.append(name, effet);
-        if (s.emergente) {
-          const mark = doc.createElement("span");
-          mark.className = "marque";
-          mark.textContent = t("ui.render.emergent");
-          li.append(mark);
-        }
-        if (s.date && !Number.isNaN(Date.parse(s.date))) {
-          const time = doc.createElement("time");
-          time.dateTime = s.date;
-          time.textContent = shortDate(s.date);
-          li.append(time);
-        }
-        return li;
-      }));
-      section.append(h, ul);
-      return section;
-    }));
-    const codeSection = doc.getElementById("code-time");
-    if (codeSection) codeSection.hidden = !g.code;
-    doc.getElementById("code-time-list")?.replaceChildren(...(g.code?.langages ?? []).map((l) => {
-      const li = doc.createElement("li");
-      li.dataset.lang = l.cle;
-      li.textContent = t("ui.render.codeLine", { label: l.label, week: duree(l.semaine), total: duree(l.total) })
-        + (l.niveau !== null ? t("ui.render.codeLevel", { level: String(l.niveau) }) : "");
-      return li;
-    }));
-    items("prefs", g.preferences.map((p) => [p, ""]));
-    items("journal", g.journal.map((j) => [`+${j.points} ${j.source}`, ""]));
-  }
+  renderGrowth(doc, v); // the Croissance panel: tabs, constellation, sheet (ui/growthPanel.ts)
 }

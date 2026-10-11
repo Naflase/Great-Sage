@@ -23,6 +23,7 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
       "ui/onboardingFinText.ts": ["voix-choisie"],
       "ui/render.ts": ["croissance"],
       "ui/main.ts": ["croissance"],
+      "ui/growthPanel.ts": ["croissance"],
       "ui/assets/skills/index.ts": ["./skill-voix-brute.svg?raw", "./skill-voix-choisie.svg?raw", "voix-brute", "voix-choisie"],
       "electron/main.ts": ["toujours", "sage-fake-croissance.json", "croissance.json"],
       "brain/policy.ts": ["toujours"],

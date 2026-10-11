@@ -25,9 +25,11 @@ describe.skipIf(!process.env.RUN_E2E)("language skills from local editor time",(
     expect(saved.langages[0]).toMatchObject({id:"langage:typescript",niveau:1});
     expect(saved.pointsCode).toBeGreaterThanOrEqual(31);
     const second=await launch(resources,dir,"montre ta croissance");
-    await second.page.waitForSelector('#sage[data-celebration="croissance"] #code-time-list li[data-lang="typescript"]',{state:"visible",timeout:15000});
-    expect(await second.page.textContent('#code-time-list li[data-lang="typescript"]')).toContain("TypeScript — ");
-    expect(await second.page.textContent('#code-time-list li[data-lang="typescript"]')).toContain("· niveau 1");
+    await second.page.waitForSelector('#sage[data-celebration="croissance"] #code-time-list li[data-lang="typescript"]',{state:"attached",timeout:15000});
+    await second.page.click("#growth-tab-code",{timeout:15000}); // the Code tab of the Croissance panel
+    await second.page.waitForSelector('#code-time-list li[data-lang="typescript"]',{state:"visible",timeout:15000});
+    expect(await second.page.textContent('#code-time-list li[data-lang="typescript"]')).toContain("TypeScript");
+    expect(await second.page.textContent('#code-time-list li[data-lang="typescript"]')).toContain("niv. 1");
     await second.page.waitForTimeout(700);
     await second.page.screenshot({path:join(OUT,"langage-2-croissance.png")});
     await resources.close(second.app);

@@ -156,8 +156,8 @@ describe("growthView", () => {
     expect(v.ratio).toBeCloseTo(0.32);
     expect(v.rangs.map((g) => [g.rang, g.titre, g.skills.length])).toEqual([["unique", "Uniques", 1], ["courante", "Courantes", 2], ["intrinseque", "Intrinsèques", 5]]);
     expect(v.rangs[1].skills).toEqual([
-      { id: "analyste", kanji: "解析者", nom: "Analyste", effet: "Titre", date: NOW, emergente: false, aVenir: false },
-      { id: "portail:Spotify", kanji: "開門", nom: "Spotify", effet: "raccourci « Spotify »", date: NOW, emergente: false, aVenir: false }]);
+      { id: "analyste", kanji: "解析者", nom: "Analyste", effet: "Titre", date: NOW, emergente: false, aVenir: false, fiche: expect.objectContaining({ effet: null }) },
+      { id: "portail:Spotify", kanji: "開門", nom: "Spotify", effet: "raccourci « Spotify »", date: NOW, emergente: false, aVenir: false, fiche: expect.objectContaining({ n: null }) }]);
     expect(v.rangs[0].skills[0]).toMatchObject({ kanji: "大賢者", nom: "Grand Sage", date: null });
     expect(Object.keys(v)).not.toContain("prochaines");
     expect(JSON.stringify(v)).not.toMatch(/executant|analyse-rapide|guide|verrouill/); // nothing locked, nothing within reach
@@ -182,9 +182,11 @@ describe("growthView", () => {
         signatures: ["k"], projet: "/p", date: NOW, fois: 0, usages: [], phrase: "nouvelle route", commande: "analyse ce projet" }] };
     const v = growthView(d, 1000);
     expect(v.rangs.map((g) => g.rang)).toEqual(["ultime", "extraordinaire", "courante", "intrinseque"]);
-    expect(v.rangs[0].skills).toEqual([{ id: "raphael", kanji: "智慧之王", nom: "Raphael", effet: "thème or, personnalité posée", date: NOW, emergente: false, aVenir: false }]);
+    expect(v.rangs[0].skills).toEqual([{ id: "raphael", kanji: "智慧之王", nom: "Raphael", effet: "thème or, personnalité posée", date: NOW, emergente: false, aVenir: false,
+      fiche: expect.objectContaining({ n: 79, obtention: "évolution du Grand Sage" }) }]);
     expect(v.rangs[1].skills[0]).toMatchObject({ nom: "Analyse rapide", effet: "rapports d'analyse plus directs — effet à venir", aVenir: true });
-    expect(v.rangs[2].skills).toEqual([{ id: "em:1", kanji: "開拓", nom: "Éclaireur", effet: "raccourci vocal « nouvelle route »", date: NOW, emergente: true, aVenir: false }]);
+    expect(v.rangs[2].skills).toEqual([{ id: "em:1", kanji: "開拓", nom: "Éclaireur", effet: "raccourci vocal « nouvelle route »", date: NOW, emergente: true, aVenir: false,
+      fiche: expect.objectContaining({ effet: "Effet émergent : raccourci vocal « nouvelle route »." }) }]);
   });
 
   it("shows a Résistance reminder and hides absorbed portals and emergent skills", () => {

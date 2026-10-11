@@ -2,6 +2,7 @@ import type { View } from "../core/types.js";
 import { getLanguage, isLanguage, setLanguage, t } from "../core/i18n.js";
 import { applyDom } from "./i18nDom.js";
 import { render } from "./render.js";
+import { mountGrowthPanel } from "./growthPanel.js";
 import { mountScene, sceneViewOf } from "./scene/engine.js";
 
 export interface SageBridge {
@@ -39,6 +40,7 @@ let overOrb = false;
 let overTyped = false;
 let overConfirm = false;
 let overClose = false;
+let overPanel = false;
 let panelOpen = false;
 let orbAvailable = true;
 
@@ -50,7 +52,7 @@ function setInteractive(on: boolean): void {
 }
 
 function refreshInteractive(): void {
-  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || (overClose && panelOpen));
+  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen));
 }
 
 function closeTyped(): void {
@@ -113,7 +115,7 @@ document.addEventListener("click", (ev) => {
   if (!typedBox.hidden && !orb.contains(target) && !typedBox.contains(target)) closeTyped();
 });
 // Outside clicks pass through the overlay: clicking another app blurs this window.
-window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; closeTyped(); });
+window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; overPanel = false; closeTyped(); });
 window.sage.onCloseTyped(closeTyped);
 
 window.sage.onView((view) => {
@@ -128,7 +130,7 @@ window.sage.onView((view) => {
   scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));
   confirmId = view.confirm?.id ?? null;
   panelOpen = view.phase === "annonce" && view.celebration?.kind === "croissance";
-  if (!panelOpen) overClose = false; // the button went away under the pointer: the mouse goes back to the apps
+  if (!panelOpen) { overClose = false; overPanel = false; } // the panel went away under the pointer: the mouse goes back to the apps
   orbAvailable = view.phase !== "reflexion" && !(view.phase === "annonce" && view.outcome !== null);
   orb.style.pointerEvents = orbAvailable && !confirmId ? "auto" : "none";
   typedInput.disabled = confirmId !== null;
@@ -141,7 +143,13 @@ window.sage.onView((view) => {
 const growthClose = document.getElementById("growth-close")!;
 growthClose.addEventListener("mouseenter", () => { overClose = true; refreshInteractive(); });
 growthClose.addEventListener("mouseleave", () => { overClose = false; refreshInteractive(); });
-growthClose.addEventListener("click", () => { void window.sage.typed("close").catch(() => {}); });
+const closeGrowth = () => { void window.sage.typed("close").catch(() => {}); };
+growthClose.addEventListener("click", closeGrowth);
+// the whole panel takes the mouse while pointed (tabs, stars, sheet); Échap closes the sheet, then the panel
+const growthPanel = document.getElementById("growth")!;
+growthPanel.addEventListener("mouseenter", () => { overPanel = true; refreshInteractive(); });
+growthPanel.addEventListener("mouseleave", () => { overPanel = false; refreshInteractive(); });
+mountGrowthPanel(document, { close: closeGrowth });
 
 const box = document.getElementById("confirm")!;
 box.addEventListener("mouseenter", () => { overConfirm = true; refreshInteractive(); });

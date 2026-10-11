@@ -27,17 +27,51 @@
           <div id="chips"></div>
         </div>
         <div id="emblem"><div class="disc"><span class="tag">SKILL</span><span id="emblem-jp"></span><span id="emblem-fr"></span></div></div>
-        <div id="growth">
-          <button id="growth-close" type="button" data-i18n="ui.main.close" data-i18n-aria-label="ui.main.closeGrowthAria" aria-label="Fermer le panneau Croissance">Fermer</button>
-          <h2 data-i18n="ui.main.growthTitle">成長 · CROISSANCE</h2>
-          <div class="gauge"><div id="gauge-fill"></div></div>
-          <p id="gauge-text"></p>
-          <h3 data-i18n="ui.main.skills">Compétences</h3><div id="growth-skills"><div id="skills"></div>
-          <section id="code-time" hidden><h4 data-i18n="ui.main.codeTime">Temps de code</h4><ul id="code-time-list"></ul></section></div>
-          <h3 data-i18n="ui.main.memory">Mémoire</h3><ul id="prefs"></ul>
-          <h3 data-i18n="ui.main.lastGains">Derniers gains</h3><ul id="journal"></ul>
-        </div>
       </div>
+
+      <section id="growth" data-state="" data-jp="off" data-i18n-aria-label="ui.growth.panelLabel" aria-label="Croissance">
+        <button id="growth-close" type="button" data-i18n="ui.main.close" data-i18n-aria-label="ui.main.closeGrowthAria" aria-label="Fermer le panneau Croissance">Fermer</button>
+        <header class="g-hd"><h2>成長<small data-i18n="ui.growth.word">CROISSANCE</small></h2><span id="growth-pill" class="g-pill fd"></span></header>
+        <div class="g-tabs fd" role="tablist" data-i18n-aria-label="ui.growth.tabs" aria-label="Onglets de Croissance">
+          <button type="button" role="tab" id="growth-tab-vue" aria-controls="growth-p-vue" aria-selected="true" tabindex="0"><span data-i18n="ui.growth.tab.view">Vue</span></button>
+          <button type="button" role="tab" id="growth-tab-comp" aria-controls="growth-p-comp" aria-selected="false" tabindex="-1"><span data-i18n="ui.growth.tab.skills">Compétences</span> <span class="g-cnt" id="growth-n-skills"></span></button>
+          <button type="button" role="tab" id="growth-tab-code" aria-controls="growth-p-code" aria-selected="false" tabindex="-1"><span data-i18n="ui.growth.tab.code">Code</span> <span class="g-cnt" id="growth-n-code"></span></button>
+          <button type="button" role="tab" id="growth-tab-mem" aria-controls="growth-p-mem" aria-selected="false" tabindex="-1"><span data-i18n="ui.growth.tab.memory">Mémoire</span> <span class="g-cnt" id="growth-n-mem"></span></button>
+          <button type="button" role="tab" id="growth-tab-log" aria-controls="growth-p-log" aria-selected="false" tabindex="-1"><span data-i18n="ui.growth.tab.log">Journal</span> <span class="g-cnt" id="growth-n-log"></span></button>
+          <span class="g-ink" id="growth-ink" aria-hidden="true"></span>
+        </div>
+        <div class="g-stage" id="growth-stage">
+          <div role="tabpanel" id="growth-p-vue" aria-labelledby="growth-tab-vue" class="g-vue">
+            <div class="g-skycol"><svg id="growth-sky" class="g-sky" viewBox="-6 -6 452 452" role="group"></svg><p id="growth-readout" class="g-readout" aria-live="polite"></p></div>
+            <div class="g-side">
+              <div class="g-sum e"><p id="gauge-text"></p><p id="growth-stage-line" class="mut"></p></div>
+              <div id="growth-segs" class="g-segs e" role="img"></div>
+              <div id="growth-filter" class="g-chips e" role="group"></div>
+              <div id="skills" class="g-legend g-scroll" tabindex="0"></div>
+            </div>
+          </div>
+          <div role="tabpanel" id="growth-p-comp" aria-labelledby="growth-tab-comp" class="g-comp" hidden>
+            <div class="g-ctools e"><input id="growth-q" class="g-q" type="search" autocomplete="off" data-i18n-placeholder="ui.growth.search" placeholder="Chercher (kanji ou nom)" data-i18n-aria-label="ui.growth.searchLabel" aria-label="Chercher une compétence" /><span id="growth-shown" class="mut"></span></div>
+            <div id="growth-cfilter" class="g-chips e" role="group"></div>
+            <ul id="growth-cards" class="g-cards g-scroll" tabindex="-1"></ul>
+            <p id="growth-nomatch" class="mut" data-i18n="ui.growth.noMatch" hidden>Aucune compétence ne correspond.</p>
+          </div>
+          <div role="tabpanel" id="growth-p-code" aria-labelledby="growth-tab-code" hidden>
+            <section id="code-time" hidden><ul id="code-time-list" class="g-list g-scroll"></ul><p id="code-total" class="e"></p></section>
+            <p id="code-empty" class="mut" data-i18n="ui.growth.code.empty">Pas encore de temps de code mesuré.</p>
+          </div>
+          <div role="tabpanel" id="growth-p-mem" aria-labelledby="growth-tab-mem" hidden>
+            <h3 data-i18n="ui.growth.memory.title">Ce que le Sage retient de toi</h3>
+            <ul id="prefs" class="g-list g-scroll"></ul>
+            <p id="prefs-empty" class="mut" data-i18n="ui.growth.memory.empty">Le Sage ne sait encore rien de toi.</p>
+          </div>
+          <div role="tabpanel" id="growth-p-log" aria-labelledby="growth-tab-log" hidden>
+            <ul id="journal" class="g-list g-scroll"></ul>
+            <p id="journal-empty" class="mut" data-i18n="ui.growth.log.empty">Aucun gain pour l'instant.</p>
+          </div>
+          <aside id="growth-sheet" role="dialog" aria-modal="false" hidden><button type="button" class="g-dclose" data-i18n-aria-label="ui.growth.sheet.close" aria-label="Fermer la fiche">✕</button><div id="growth-sheet-body" class="g-scroll"></div></aside>
+        </div>
+      </section>
 
       <div id="notice"><div class="frame"></div><div><span class="chip" id="notice-jp"></span><span id="notice-jp-rest">を開始</span></div><div id="notice-en"></div></div>
 

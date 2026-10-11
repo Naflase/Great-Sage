@@ -29,6 +29,33 @@ describe.skipIf(!process.env.RUN_E2E)("growth (fake mode)", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).competences.map((c: { id: string }) => c.id)).toEqual(["analyste"]);
   }, 60_000);
 
+  it("the Croissance panel: a star opens its sheet, Échap closes it, the search finds a skill, « Fermer » really hides the panel", async ({ resources }) => {
+    const file = growthFile(resources, { competences: [{ id: "analyste", date: "2026-10-01T10:00:00.000Z" }, { id: "naissance-eveil-eclair", date: "2026-10-01T10:00:00.000Z" }],
+      compteurs: { analyses: 12, executions: 0, confirmations: 0, taches: 12 } });
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${resources.tempDir("sage-e2e-")}`], env: fakeEnv(resources.tempDir("sage-growth-env-"), { SAGE_DEMO: "montre ta croissance", SAGE_GROWTH_FILE: file, SAGE_OBJECTIF: "1000" }) });
+    const page = await app.firstWindow();
+    mkdirSync(OUT, { recursive: true });
+    await page.waitForSelector('#growth[data-state="in"]', { timeout: 30_000 });
+    expect(await page.locator("#growth-sky .g-node").count()).toBe(8); // 5 intrinsic, the Grand Sage, Analyste, Éveil éclair
+    await page.click('#growth-sky .g-node[data-skill="analyste"]');
+    await page.waitForSelector("#growth-sheet:not([hidden])", { timeout: 5_000 });
+    expect(await page.textContent("#growth-sheet")).toContain("Sans bonus");
+    expect(await page.textContent("#growth-sheet")).toContain("10 analyses réussies");
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: join(OUT, "croissance-1-fiche.png") });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#growth-stage:not(.open)", { state: "attached", timeout: 5_000 });
+    await page.click("#growth-tab-comp");
+    await page.fill("#growth-q", "eclair");
+    expect(await page.locator("#growth-cards .g-cell:not([hidden])").count()).toBe(1);
+    await page.screenshot({ path: join(OUT, "croissance-2-recherche.png") });
+    expect(await page.getAttribute("#growth", "data-state")).toBe("in"); // the panel stays open until it is closed
+    await page.click("#growth-close");
+    await page.waitForSelector('#growth[data-state=""]', { state: "attached", timeout: 10_000 });
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById("growth")!).display)).toBe("none");
+    await resources.close(app);
+  }, 90_000);
+
   it("the Sage offers the evolution, « Oui » plays the sequence, then he stays gold", async ({ resources }) => {
     const file = growthFile(resources, {});
     const { app, page } = await launch(resources, file, 10);
