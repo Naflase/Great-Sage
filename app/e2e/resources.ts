@@ -3,12 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import { it as base } from "vitest";
+import { makeCodec, readData } from "../core/secureFile.js";
+
+/** Data key of every fake-mode test run (encryption at rest); never a real key. */
+export const TEST_DATA_KEY_HEX = "5a".repeat(32);
+/** A protected data file (memoire, journal, travail, suggestions, identite) as the app wrote it, decrypted with the test key. */
+export const readDataFile = (path: string): string => readData(path, { codec: makeCodec(Buffer.from(TEST_DATA_KEY_HEX, "hex")) });
 
 /** Fake-mode environment where every state file lives in the test's own temp dir (main.ts would otherwise share $TMPDIR/sage-fake-*.json between tests). */
 export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record<string, string> {
   const inherited = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
   return {
-    ...inherited, SAGE_FAKE: "1",
+    ...inherited, SAGE_FAKE: "1", SAGE_DATA_KEY_HEX: TEST_DATA_KEY_HEX,
     SAGE_GROWTH_FILE: join(dir, "croissance.json"), SAGE_MEMORY_FILE: join(dir, "memoire.json"),
     SAGE_JOURNAL_FILE: join(dir, "journal.json"), SAGE_SUGGESTIONS_FILE: join(dir, "suggestions.json"),
     SAGE_WORK_FILE: join(dir, "travail.json"), SAGE_BEAT_TOKEN_FILE: join(dir, "battements.json"),

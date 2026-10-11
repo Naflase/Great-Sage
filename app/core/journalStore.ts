@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { renameSync } from "node:fs";
+import { basename } from "node:path";
 import { EMPTY_JOURNAL, ENTRY_TYPES, MAX_ENTRIES, commandText, type JournalData, type JournalEntry } from "./journal.js";
+import { readProtected, writeProtected } from "./protectedStore.js";
 
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -32,10 +33,14 @@ function coerce(raw: unknown): JournalData | null {
   return { version: 1, entries, remarques };
 }
 
-export function loadJournal(path: string, now: Date = new Date()): { data: JournalData; warning: string | null } {
-  if (!existsSync(path)) return { data: structuredClone(EMPTY_JOURNAL), warning: null };
+/** locked: the file cannot be decrypted; it is left as it is and saveJournal writes nothing until the next start. */
+export function loadJournal(path: string, now: Date = new Date()): { data: JournalData; warning: string | null; locked?: true } {
+  const read = readProtected(path);
+  if (read.kind === "absent") return { data: structuredClone(EMPTY_JOURNAL), warning: null };
+  if (read.kind === "locked") return { data: structuredClone(EMPTY_JOURNAL), locked: true,
+    warning: `Journal verrouillé : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
   try {
-    const data = coerce(JSON.parse(readFileSync(path, "utf8")));
+    const data = read.kind === "text" ? coerce(JSON.parse(read.text)) : null;
     if (data) return { data, warning: null };
   } catch {
     // unreadable JSON: handled below
@@ -49,9 +54,7 @@ export function loadJournal(path: string, now: Date = new Date()): { data: Journ
   return { data: structuredClone(EMPTY_JOURNAL), warning: `Journal illisible, mis de côté dans ${basename(aside)}.` };
 }
 
+/** Encrypted at rest (secureFile); a no-op while the file is locked. */
 export function saveJournal(path: string, data: JournalData): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data) + "\n");
-  renameSync(tmp, path);
+  writeProtected(path, JSON.stringify(data) + "\n");
 }

@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { renameSync } from "node:fs";
+import { basename } from "node:path";
 import { FUTURE_MS, LANGUAGE_ID, safeProject } from "./beatRules.js";
 import { validateBeat, validateDependencies, type Beat } from "./beats.js";
 import { FRAMEWORKS } from "./languages.js";
 import { EMPTY_WORK, prune, type WorkData } from "./work.js";
+import { readProtected, writeProtected } from "./protectedStore.js";
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const own = (v: Record<string, unknown>, key: string): unknown => Object.hasOwn(v, key) ? v[key] : undefined;
@@ -57,10 +58,14 @@ function coerce(raw: unknown, now: Date): WorkData | null {
   return prune(data, now);
 }
 
-export function loadWork(path: string, now: Date = new Date()): { data: WorkData; warning: string | null } {
-  if (!existsSync(path)) return { data: structuredClone(EMPTY_WORK), warning: null };
+/** locked: the file cannot be decrypted; it is left as it is and saveWork writes nothing until the next start. */
+export function loadWork(path: string, now: Date = new Date()): { data: WorkData; warning: string | null; locked?: true } {
+  const read = readProtected(path);
+  if (read.kind === "absent") return { data: structuredClone(EMPTY_WORK), warning: null };
+  if (read.kind === "locked") return { data: structuredClone(EMPTY_WORK), locked: true,
+    warning: `Temps de travail verrouillé : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
   try {
-    const data = coerce(JSON.parse(readFileSync(path, "utf8")), now);
+    const data = read.kind === "text" ? coerce(JSON.parse(read.text), now) : null;
     if (data) return { data, warning: null };
   } catch {
     // Unreadable JSON is put aside below, like the other stores.
@@ -74,9 +79,7 @@ export function loadWork(path: string, now: Date = new Date()): { data: WorkData
   return { data: structuredClone(EMPTY_WORK), warning: `Temps de travail illisible, mis de côté dans ${basename(aside)}.` };
 }
 
+/** Encrypted at rest (secureFile); a no-op while the file is locked. */
 export function saveWork(path: string, d: WorkData): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify(d, null, 2) + "\n");
-  renameSync(tmp, path);
+  writeProtected(path, JSON.stringify(d, null, 2) + "\n");
 }

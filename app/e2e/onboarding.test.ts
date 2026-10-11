@@ -1,5 +1,5 @@
-import { fakeEnv, it, type Resources } from "./resources.js";
-import { existsSync, readFileSync } from "node:fs";
+import { fakeEnv, it, readDataFile, type Resources } from "./resources.js";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
 import { describe, expect } from "vitest";
@@ -16,7 +16,8 @@ async function waitOnboarding(app: ElectronApplication): Promise<Page> {
   }
   throw new Error("the onboarding window never opened");
 }
-const json = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+/** identite.json is encrypted at rest: read through the test key (plain files read as they are) */
+const json = (path: string) => JSON.parse(readDataFile(path)) as Record<string, unknown>;
 
 // Fake mode, one temp folder per test: SAGE_ONBOARDING=1 forces the first launch; a written onboarding.json is then respected.
 describe.skipIf(!process.env.RUN_E2E)("Onboarding (fake mode)", () => {

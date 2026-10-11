@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  DATA_KEY_ACCOUNT, DATA_KEY_SERVICE, createRecovery, encodeRecoveryPhrase, getDataKey, normaliseRecoveryPhrase, recoverKey,
+  DATA_KEY_ACCOUNT, DATA_KEY_SERVICE, DataKeyLostError, createRecovery, encodeRecoveryPhrase, getDataKey, normaliseRecoveryPhrase, recoverKey,
   restoreKeyToKeychain, type Runner,
 } from "../dataKey.js";
 
@@ -121,6 +121,23 @@ describe("data key custody", () => {
     const m = await messageOf(getDataKey({ run: lost.run, recoveryFile }));
     expect(m).toMatch(/phrase de secours/);
     expect(lost.calls.some((c) => c[1] === "add-generic-password")).toBe(false);
+  });
+
+  it("the lost-key error is typed: recoverable with a recovery file, not without one but with encrypted data", async () => {
+    const recoveryFile = join(dir(), "cle-secours.json");
+    await getDataKey({ run: fakeKeychain().run, recoveryFile });
+    const withFile = await getDataKey({ run: fakeKeychain().run, recoveryFile }).catch((e: unknown) => e);
+    expect(withFile).toBeInstanceOf(DataKeyLostError);
+    expect((withFile as DataKeyLostError).recoverable).toBe(true);
+    const bare = fakeKeychain();
+    const noFile = join(dir(), "cle-secours.json");
+    const err = await getDataKey({ run: bare.run, recoveryFile: noFile, encryptedDataExists: () => true }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DataKeyLostError);
+    expect((err as DataKeyLostError).recoverable).toBe(false);
+    expect(bare.calls.some((c) => c[1] === "add-generic-password")).toBe(false);
+    expect(existsSync(noFile)).toBe(false);
+    // no encrypted data: a genuine first launch
+    expect((await getDataKey({ run: fakeKeychain().run, recoveryFile: noFile, encryptedDataExists: () => false })).phrase).toMatch(PHRASE);
   });
 
   it("keychain failures throw clear French errors and never fall back to a weak key", async () => {

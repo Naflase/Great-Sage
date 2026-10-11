@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
-import { fakeEnv, it } from "./resources.js";
+import { fakeEnv, it, readDataFile } from "./resources.js";
 
 const APP = join(import.meta.dirname, "..");
 
@@ -59,7 +59,8 @@ describe.skipIf(!process.env.RUN_E2E)("battements (fake mode)", () => {
     expect(JSON.parse(accepted.body)).toEqual({ recus: 2, refuses: 1 });
 
     await resources.close(app); // Quit flushes the work holder before exiting.
-    const saved = JSON.parse(readFileSync(workFile, "utf8"));
+    const saved = JSON.parse(readDataFile(workFile)); // encrypted at rest
+    expect(readFileSync(workFile, "utf8").startsWith("SAGE-ENC1\n")).toBe(true);
     expect(saved.version).toBe(1);
     expect(saved.battements).toEqual([first, second]);
     expect(saved.battements.some((beat: { file: string }) => beat.file === ".env")).toBe(false);

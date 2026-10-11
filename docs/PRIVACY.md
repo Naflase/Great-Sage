@@ -30,7 +30,9 @@ Notes:
 
 - `data/` is ignored by git. Your name is neither in `data/` nor in the backup (`identite.json` and `onboarding.json` are excluded from backups).
 - An unreadable file is set aside (suffix `.corrompu-<date>`), not deleted.
-- Encryption at rest of `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` and `identite.json` is introduced by this version. Files created before it may stay in clear text until their next write (migration to be verified).
+- Encryption at rest covers exactly `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` and `identite.json` (AES-256-GCM, file mode 0600). Files written in clear text by an older version are encrypted at the next start: each one is encrypted to a temporary file, read back and checked against the original before replacing it; if the check fails the original is left untouched. No clear-text copy is kept. A clear-text file that is not valid JSON is left as it is and set aside as before.
+- A file that cannot be decrypted (wrong key, modified file) is never set aside, overwritten or emptied: the Sage starts with that part empty, says so, and writes nothing to it until the next start.
+- The backup bundle holds the decrypted JSON, encrypted as a whole by the separate backup key; on restore, the protected files are encrypted again with the data key of the Mac they are restored on.
 - Beats never record file contents, only names and relative paths.
 
 ## 3. What leaves your machine, and to whom
@@ -58,7 +60,8 @@ These rights matter mostly where someone else is the controller. On your own Mac
 
 ## 5. Security measures
 
-- Encryption at rest of the files listed in section 2, with a key held in the macOS Keychain and a recovery phrase.
+- Encryption at rest of the five files listed in section 2. The 32-byte data key is held in the macOS Keychain (item « Grand Sage — données »). A copy wrapped by a recovery phrase (scrypt, AES-256-GCM) sits in `cle-secours.json` in the app's user data folder; the phrase is shown once, at first start, and never stored or logged.
+- Lost Keychain item (new Mac, reinstall): the Sage asks for the recovery phrase in a dedicated window (5 tries, then a 30 s wait), puts the key back into the Keychain and restarts. Closing that window quits without touching any data. The Sage never creates a new key while encrypted files exist.
 - Encrypted backups (AES-256-GCM, key in the Keychain); GitHub only sees an unreadable file; a wrong key or a modified file is rejected on read.
 - Strict IPC checks: payloads validated (type, length, control characters removed).
 - Sensitive-file filters: git-ignored files, secrets and protected files are excluded from beats.

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backup, backupDue, loadBackupConfig, pack, restore, saveBackupConfig, unpack } from "../backup.js";
+import { isEncrypted, makeCodec, readData, writeData } from "../../core/secureFile.js";
 
 const KEY = randomBytes(32);
 const WORK = JSON.stringify({ version: 1, battements: [{ time: Date.UTC(2026, 8, 29, 8), project: "/Users/u/projet", file: "src/a.ts",
@@ -116,6 +117,55 @@ describe("backup to GitHub (a local bare repo here)", () => {
     const r = await backup({ ...opts, remote: join(opts.workDir, "nowhere.git") });
     expect(r.ok).toBe(false);
     expect(existsSync(opts.dataDir)).toBe(true);
+  });
+});
+
+describe("backup with the data encrypted at rest", () => {
+  it("a bundle made from encrypted files holds plain JSON and restores on a Mac with another data key, encrypted again there", async () => {
+    const { root, data, opts } = world();
+    const here = makeCodec(randomBytes(32));
+    const memo = JSON.stringify({ faits: ["tu aimes Rust"] });
+    writeData(join(data, "memoire.json"), memo, { codec: here });
+    writeData(join(data, "travail.json"), WORK, { codec: here });
+    writeFileSync(join(data, "croissance.json"), '{"points":3}'); // not protected: stays plain everywhere
+    expect(await backup({ ...opts, codec: here })).toMatchObject({ ok: true, files: ["croissance.json", "journal.json", "memoire.json", "travail.json"] });
+    const blob = execFileSync("git", ["show", "main:memoire.gsm"], { cwd: opts.remote });
+    const bundled = unpack(blob, KEY);
+    expect(bundled["memoire.json"]).toBe(memo); // decrypted before packing: no envelope in the bundle
+    expect(isEncrypted(bundled["travail.json"])).toBe(false);
+
+    const there = makeCodec(randomBytes(32)); // the other Mac
+    const data2 = join(root, "data2");
+    mkdirSync(data2);
+    const r = await restore({ ...opts, dataDir: data2, workDir: join(root, "work2"), codec: there });
+    expect(r).toMatchObject({ ok: true, files: ["croissance.json", "journal.json", "memoire.json", "travail.json"] });
+    for (const n of ["memoire.json", "journal.json", "travail.json"]) expect(isEncrypted(readFileSync(join(data2, n), "utf8"))).toBe(true);
+    expect(readData(join(data2, "memoire.json"), { codec: there })).toBe(memo);
+    expect(readData(join(data2, "travail.json"), { codec: there })).toBe(WORK);
+    expect(() => readData(join(data2, "memoire.json"), { codec: here })).toThrow(); // only the local key opens them
+    expect(readFileSync(join(data2, "croissance.json"), "utf8")).toBe('{"points":3}');
+  });
+
+  it("a protected file that cannot be decrypted makes the backup fail: no unreadable copy is sent", async () => {
+    const { data, opts } = world();
+    writeData(join(data, "memoire.json"), "{}", { codec: makeCodec(randomBytes(32)) });
+    expect(await backup({ ...opts, codec: makeCodec(randomBytes(32)) })).toMatchObject({ ok: false });
+    expect(existsSync(join(opts.workDir, "memoire.gsm"))).toBe(false);
+  });
+
+  it("a bundle that carries an envelope for a protected file is refused before anything moves", async () => {
+    const { data, opts } = world();
+    const codec = makeCodec(randomBytes(32));
+    mkdirSync(opts.workDir, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: opts.workDir });
+    writeFileSync(join(opts.workDir, "memoire.gsm"), pack({ "memoire.json": codec.encode("memoire.json", "{}") }, KEY));
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "add", "memoire.gsm"], { cwd: opts.workDir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"], { cwd: opts.workDir });
+    execFileSync("git", ["push", "-q", opts.remote, "main"], { cwd: opts.workDir });
+    const before = readFileSync(join(data, "memoire.json"), "utf8");
+    expect(await restore({ ...opts, codec })).toMatchObject({ ok: false });
+    expect(readFileSync(join(data, "memoire.json"), "utf8")).toBe(before);
+    expect(readdirSync(data).some((n) => n.startsWith("avant-restauration-"))).toBe(false);
   });
 });
 

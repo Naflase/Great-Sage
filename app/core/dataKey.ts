@@ -22,6 +22,16 @@ export interface DataKeyDeps {
   run: Runner;
   /** userData/cle-secours.json */
   recoveryFile: string;
+  /** True when encrypted data files exist: an empty Keychain then means a lost key, never a first launch. */
+  encryptedDataExists?: () => boolean;
+}
+
+/** The Keychain item is gone while data encrypted with it may exist. recoverable: the recovery file is there (ask the phrase). */
+export class DataKeyLostError extends Error {
+  constructor(readonly recoverable: boolean, message: string) {
+    super(message);
+    this.name = "DataKeyLostError";
+  }
 }
 
 /** `security` exit code for errSecItemNotFound. */
@@ -188,7 +198,10 @@ export async function getDataKey(deps: DataKeyDeps): Promise<{ key: Buffer; phra
   }
   if (found.code !== NOT_FOUND) throw KEYCHAIN("clé des données inaccessible (Trousseau verrouillé ou accès refusé)");
   if (existsSync(deps.recoveryFile)) {
-    throw KEYCHAIN("la clé des données a disparu ; saisis ta phrase de secours pour la retrouver");
+    throw new DataKeyLostError(true, KEYCHAIN("la clé des données a disparu ; saisis ta phrase de secours pour la retrouver").message);
+  }
+  if (deps.encryptedDataExists?.()) {
+    throw new DataKeyLostError(false, KEYCHAIN("la clé des données a disparu et le fichier de secours est absent ; les données chiffrées restent illisibles").message);
   }
   const key = randomBytes(32);
   const { phrase } = await createRecovery(key, deps); // written first: a key is never in use without its recovery copy

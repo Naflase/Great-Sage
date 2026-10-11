@@ -30,7 +30,9 @@ Notes :
 
 - Le dossier `data/` est ignoré par git. Le prénom n'est ni dans `data/` ni dans la sauvegarde (`identite.json` et `onboarding.json` sont exclus de la sauvegarde).
 - Un fichier illisible est mis de côté (suffixe `.corrompu-<date>`), pas supprimé.
-- Le chiffrement au repos de `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` et `identite.json` est introduit par cette version. Les fichiers créés avant cette version peuvent encore être en clair jusqu'à leur prochaine écriture (migration à vérifier).
+- Le chiffrement au repos couvre exactement `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` et `identite.json` (AES-256-GCM, fichiers en mode 0600). Les fichiers écrits en clair par une version précédente sont chiffrés au démarrage suivant : chacun est chiffré dans un fichier temporaire, relu et comparé à l'original avant de le remplacer ; si la vérification échoue, l'original reste intact. Aucune copie en clair n'est conservée. Un fichier en clair qui n'est pas du JSON valide est laissé tel quel puis mis de côté comme avant.
+- Un fichier qui ne peut pas être déchiffré (mauvaise clé, fichier modifié) n'est jamais mis de côté, écrasé ni vidé : le Sage démarre avec cette partie vide, le signale, et n'y écrit rien jusqu'au prochain démarrage.
+- La sauvegarde contient le JSON déchiffré, chiffré en bloc par la clé de sauvegarde (distincte) ; à la restauration, les fichiers protégés sont de nouveau chiffrés avec la clé des données du Mac sur lequel on restaure.
 - Le contenu des fichiers de code n'est jamais enregistré par les battements, seulement des noms et des chemins relatifs.
 
 ## 3. Ce qui sort de ta machine, et vers qui
@@ -58,7 +60,8 @@ Ces droits visent surtout des situations où quelqu'un d'autre est responsable d
 
 ## 5. Mesures de sécurité
 
-- Chiffrement au repos des fichiers listés en section 2, avec une clé conservée dans le Trousseau macOS et une phrase de récupération.
+- Chiffrement au repos des cinq fichiers listés en section 2. La clé des données (32 octets) est conservée dans le Trousseau macOS (élément « Grand Sage — données »). Une copie protégée par une phrase de secours (scrypt, AES-256-GCM) se trouve dans `cle-secours.json`, dans le dossier utilisateur de l'application ; la phrase est affichée une seule fois, au premier démarrage, et n'est jamais enregistrée ni journalisée.
+- Élément du Trousseau perdu (nouveau Mac, réinstallation) : le Sage demande la phrase de secours dans une fenêtre dédiée (5 essais, puis 30 s d'attente), remet la clé dans le Trousseau et redémarre. Fermer cette fenêtre quitte sans toucher aux données. Le Sage ne crée jamais de nouvelle clé tant que des fichiers chiffrés existent.
 - Sauvegardes chiffrées (AES-256-GCM, clé dans le Trousseau) ; GitHub ne voit qu'un fichier illisible ; une mauvaise clé ou un fichier modifié est refusé à la lecture.
 - Contrôles stricts des messages IPC : charges utiles validées (type, longueur, caractères de contrôle retirés).
 - Filtres de fichiers sensibles : les fichiers ignorés par git, les secrets et les fichiers protégés sont écartés des battements.

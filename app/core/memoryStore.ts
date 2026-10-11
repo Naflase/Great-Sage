@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { renameSync } from "node:fs";
+import { basename } from "node:path";
 import { BASE_BONUSES } from "./bonuses.js";
 import type { Habits } from "./habits.js";
 import { habitOfCommand } from "./habits.js";
+import { readProtected, writeProtected } from "./protectedStore.js";
 
 export interface Lesson { texte: string; projet: string | null; date: string }
 
@@ -36,10 +37,14 @@ function coerce(raw: unknown): MemoryData | null {
   return { version: 1, projets, lecons, habitudes };
 }
 
-export function loadMemory(path: string, now: Date = new Date(), limits = { lecons: BASE_BONUSES.lecons }): { data: MemoryData; warning: string | null } {
-  if (!existsSync(path)) return { data: structuredClone(EMPTY_MEMORY), warning: null };
+/** locked: the file cannot be decrypted; it is left as it is and saveMemory writes nothing until the next start. */
+export function loadMemory(path: string, now: Date = new Date(), limits = { lecons: BASE_BONUSES.lecons }): { data: MemoryData; warning: string | null; locked?: true } {
+  const read = readProtected(path);
+  if (read.kind === "absent") return { data: structuredClone(EMPTY_MEMORY), warning: null };
+  if (read.kind === "locked") return { data: structuredClone(EMPTY_MEMORY), locked: true,
+    warning: `Mémoire verrouillée : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
   try {
-    const data = coerce(JSON.parse(readFileSync(path, "utf8")));
+    const data = read.kind === "text" ? coerce(JSON.parse(read.text)) : null;
     if (data) return { data: { ...data, lecons: data.lecons.slice(-limits.lecons) }, warning: null };
   } catch {
     // unreadable JSON: handled below
@@ -53,9 +58,7 @@ export function loadMemory(path: string, now: Date = new Date(), limits = { leco
   return { data: structuredClone(EMPTY_MEMORY), warning: `Mémoire illisible, mise de côté dans ${basename(aside)}.` };
 }
 
+/** Encrypted at rest (secureFile); a no-op while the file is locked. */
 export function saveMemory(path: string, data: MemoryData): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
-  renameSync(tmp, path);
+  writeProtected(path, JSON.stringify(data, null, 2) + "\n");
 }

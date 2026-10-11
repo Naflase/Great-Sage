@@ -101,7 +101,12 @@ type Fs = Pick<typeof nodeFs, "readFileSync" | "writeFileSync" | "renameSync" | 
 export interface DataDeps {
   fs?: Partial<Fs>;
   codec?: DataCodec;
+  /** 0600 file in a 0700 folder even when the codec writes plain text (identite.json without a key, in tests) */
+  private?: boolean;
 }
+
+/** The personal-data files encrypted at rest (by basename). Not croissance.json, onboarding.json or the settings. */
+export const PROTECTED_DATA_FILES: readonly string[] = ["memoire.json", "journal.json", "travail.json", "suggestions.json", "identite.json"];
 
 const fsOf = (deps: DataDeps): Fs => ({
   readFileSync: nodeFs.readFileSync,
@@ -123,7 +128,7 @@ export function readData(path: string, deps: DataDeps = {}): string {
 export function writeData(path: string, text: string, deps: DataDeps = {}): void {
   const fs = fsOf(deps);
   const stored = (deps.codec ?? current).encode(basename(path), text);
-  const secret = isEncrypted(stored);
+  const secret = deps.private === true || isEncrypted(stored);
   fs.mkdirSync(dirname(path), { recursive: true, ...(secret ? { mode: 0o700 } : {}) });
   const tmp = `${path}.tmp`;
   try {
@@ -141,4 +146,84 @@ export function writeData(path: string, text: string, deps: DataDeps = {}): void
     }
     throw e;
   }
+}
+
+const isMissing = (e: unknown) => (e as { code?: unknown })?.code === "ENOENT";
+
+/** True when one of these files exists and holds an envelope (used to never mint a new key over encrypted data). Unreadable = true. */
+export function hasEncryptedData(paths: readonly string[], deps: DataDeps = {}): boolean {
+  const fs = fsOf(deps);
+  return paths.some((p) => {
+    try {
+      return isEncrypted(fs.readFileSync(p, "utf8"));
+    } catch (e) {
+      return !isMissing(e); // a file we cannot even read may be encrypted: assume it is
+    }
+  });
+}
+
+export interface MigrationReport {
+  /** plain files now encrypted */
+  encrypted: number;
+  /** already encrypted (or absent): nothing done */
+  unchanged: number;
+  /** plain files that are not JSON: left as they are for the store's own damaged-file handling */
+  left: number;
+  /** verification or write failed: the original is untouched */
+  failed: number;
+}
+
+/**
+ * One-time move of plaintext files to the envelope, at start-up, after setDataCodec. Per file: read, encode to
+ * <name>.chiffre.tmp (bound to the ORIGINAL name), read the temp file back, decode, compare with the original text,
+ * check the original did not change meanwhile, and only then rename over it. Any failure removes the temp file and
+ * leaves the original byte-identical. No plaintext copy is kept. Idempotent: an encrypted file is never touched.
+ */
+export function encryptAtRest(paths: readonly string[], deps: DataDeps = {}): MigrationReport {
+  const fs = fsOf(deps);
+  const codec = deps.codec ?? current;
+  const report: MigrationReport = { encrypted: 0, unchanged: 0, left: 0, failed: 0 };
+  if (!isEncrypted(codec.encode("probe", ""))) {
+    report.unchanged = paths.length; // no key: nothing can be encrypted
+    return report;
+  }
+  for (const path of paths) {
+    let raw: string;
+    try {
+      raw = fs.readFileSync(path, "utf8");
+    } catch (e) {
+      if (isMissing(e)) report.unchanged++;
+      else report.failed++;
+      continue;
+    }
+    if (isEncrypted(raw)) {
+      report.unchanged++;
+      continue;
+    }
+    try {
+      JSON.parse(raw);
+    } catch {
+      report.left++; // damaged: the store sets it aside as before, readable
+      continue;
+    }
+    const name = basename(path);
+    const bound: DataCodec = { encode: (_n, plain) => codec.encode(name, plain), decode: (_n, stored) => codec.decode(name, stored) };
+    const tmp = `${path}.chiffre.tmp`;
+    try {
+      writeData(tmp, raw, { fs: deps.fs, codec: bound });
+      const stored = fs.readFileSync(tmp, "utf8");
+      if (!isEncrypted(stored) || codec.decode(name, stored) !== raw) throw new SecureFileError("vérification du chiffrement impossible");
+      if (fs.readFileSync(path, "utf8") !== raw) throw new SecureFileError("fichier modifié pendant le chiffrement");
+      fs.renameSync(tmp, path);
+      report.encrypted++;
+    } catch {
+      try {
+        fs.rmSync(tmp, { force: true });
+      } catch {
+        // the original is intact either way
+      }
+      report.failed++;
+    }
+  }
+  return report;
 }

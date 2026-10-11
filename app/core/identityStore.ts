@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { renameSync } from "node:fs";
+import { basename } from "node:path";
 import { cleanName } from "./onboarding.js";
+import { readProtected, writeProtected } from "./protectedStore.js";
 
 /**
  * The user's name and whether the Sage may say it. Lives in ONE private file OUTSIDE the project tree (Electron's
@@ -20,17 +21,18 @@ function coerce(raw: unknown): Identity | null {
   return { name: cleanName(o.name), sayName: o.sayName === true };
 }
 
-/** A damaged file is renamed aside and the user is read as nobody (the intro's name step can ask again). */
-export function loadIdentity(path: string, now: Date = new Date()): { identity: Identity; warning: string | null } {
-  if (!existsSync(path)) return { identity: NOBODY(), warning: null };
-  let text: string;
+/**
+ * A damaged file is renamed aside and the user is read as nobody (the intro's name step can ask again).
+ * locked: the file cannot be decrypted; it is left as it is and saveIdentity writes nothing until the next start.
+ */
+export function loadIdentity(path: string, now: Date = new Date()): { identity: Identity; warning: string | null; locked?: true } {
+  const read = readProtected(path);
+  if (read.kind === "absent") return { identity: NOBODY(), warning: null };
+  if (read.kind === "locked") return { identity: NOBODY(), locked: true,
+    warning: `Identité verrouillée : ${basename(path)} ne peut pas être déchiffré (clé incorrecte ou fichier modifié) ; il est laissé tel quel et rien n'y sera enregistré.` };
+  if (read.kind === "unreadable") return { identity: NOBODY(), warning: `Identité illisible : ${basename(path)} est laissé tel quel.` };
   try {
-    text = readFileSync(path, "utf8");
-  } catch { // unreadable: left as it is
-    return { identity: NOBODY(), warning: `Identité illisible : ${basename(path)} est laissé tel quel.` };
-  }
-  try {
-    const identity = coerce(JSON.parse(text));
+    const identity = coerce(JSON.parse(read.text));
     if (identity) return { identity, warning: null };
   } catch {
     // unreadable JSON: set aside below
@@ -44,16 +46,11 @@ export function loadIdentity(path: string, now: Date = new Date()): { identity: 
   }
 }
 
-/** Cleaned, then temporary file (0600) and rename. Returns false when nothing could be written. */
+/** Cleaned, then encrypted at rest (0600 in every case), temporary file and rename. False when nothing was written (locked or fs error). */
 export function saveIdentity(path: string, identity: Identity): boolean {
   try {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    const tmp = `${path}.tmp`;
     const body = { version: 1, name: cleanName(identity.name), sayName: identity.sayName === true };
-    writeFileSync(tmp, JSON.stringify(body, null, 2) + "\n", { mode: 0o600 });
-    chmodSync(tmp, 0o600); // a pre-existing temp file keeps its old mode otherwise
-    renameSync(tmp, path);
-    return true;
+    return writeProtected(path, JSON.stringify(body, null, 2) + "\n", { private: true });
   } catch {
     return false;
   }

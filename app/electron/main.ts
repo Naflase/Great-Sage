@@ -18,7 +18,7 @@ import { UPDATE_FAILED } from "../core/lines.js";
 import { FakeVoice, fakeBrain, fakeLookupSite, fakeNameSkill, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
-import { appendFileSync, copyFileSync, mkdirSync, openSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, openSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
@@ -32,6 +32,9 @@ import { type OnboardingData, replayOnboarding, shouldOpenOnboarding, startOnboa
 import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
 import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, restore, saveBackupConfig } from "./backup.js";
+import { DataKeyLostError, type DataKeyDeps, createRecovery, defaultRunner, getDataKey, recoverKey, restoreKeyToKeychain } from "../core/dataKey.js";
+import { SecureFileError, encryptAtRest, hasEncryptedData, makeCodec, readData, setDataCodec } from "../core/secureFile.js";
+import { RECOVERY_CHANNEL, type RecoverOutcome, installRecoveryIpc } from "./recoveryIpc.js";
 import { narrate } from "../brain/narrate.js";
 import { nameSkill } from "../brain/nameSkill.js";
 import type { MemoryKind } from "../core/knowledge.js";
@@ -289,6 +292,128 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
   return Object.assign(tray, { refreshMenu: refresh });
 }
 
+/**
+ * Encryption at rest (secureFile.ts): the data key must be known before any personal-data store is read or written.
+ * Fake mode (demos, end-to-end tests) never touches the Keychain: SAGE_DATA_KEY_HEX or a fixed test key.
+ * Returns false when the Sage must not go on (it then exits, or waits in the recovery window).
+ */
+const FAKE_DATA_KEY = Buffer.alloc(32, 0x5a);
+async function unlockData(protectedFiles: readonly string[]): Promise<boolean> {
+  if (FAKE) {
+    const hex = process.env.SAGE_DATA_KEY_HEX;
+    if (hex !== undefined && !/^[0-9a-fA-F]{64}$/.test(hex)) {
+      log("[chiffrement] SAGE_DATA_KEY_HEX invalide (64 caractères hexadécimaux attendus)\n");
+      app.exit(1);
+      return false;
+    }
+    setDataCodec(makeCodec(hex ? Buffer.from(hex, "hex") : FAKE_DATA_KEY));
+    return true;
+  }
+  const userData = app.getPath("userData");
+  const deps: DataKeyDeps = { run: defaultRunner, recoveryFile: join(userData, "cle-secours.json"),
+    encryptedDataExists: () => hasEncryptedData(protectedFiles) };
+  let got: { key: Buffer; phrase: string | null };
+  try {
+    got = await getDataKey(deps);
+  } catch (e) {
+    if (e instanceof DataKeyLostError && e.recoverable) {
+      openRecovery(deps, protectedFiles);
+      return false;
+    }
+    // locked or refused Keychain, lost key without a recovery file: never a replacement key, nothing touched
+    await dialog.showMessageBox({ type: "error", buttons: ["Quitter"], noLink: true, message: "Le Grand Sage ne peut pas ouvrir sa mémoire chiffrée",
+      detail: `${e instanceof Error ? e.message : "erreur inconnue"}.\n\nAucun fichier n'a été modifié. Le Grand Sage s'arrête.` });
+    app.exit(1);
+    return false;
+  }
+  setDataCodec(makeCodec(got.key));
+  // A phrase never acknowledged (crash or force-quit while it was shown) is replaced by a fresh one, shown again.
+  const noted = join(userData, "cle-secours-notee");
+  let phrase = got.phrase;
+  if (!phrase && !existsSync(noted)) phrase = (await createRecovery(got.key, deps)).phrase;
+  got.key.fill(0);
+  if (phrase) {
+    await showRecoveryPhrase(phrase);
+    try {
+      writeFileSync(noted, "", { mode: 0o600 });
+    } catch {
+      // shown again at the next start: harmless
+    }
+  }
+  return true;
+}
+
+/** Shown once, never logged. Only « J'ai noté la phrase » closes it; « Copier » (and Escape) copy and show it again. */
+async function showRecoveryPhrase(phrase: string): Promise<void> {
+  let copied = false;
+  for (;;) {
+    const { response } = await dialog.showMessageBox({
+      type: "warning", title: "Grand Sage", noLink: true, buttons: ["Copier", "J'ai noté la phrase"], defaultId: 1, cancelId: 0,
+      message: "Phrase de secours — note-la maintenant, elle ne sera plus affichée",
+      detail: `${phrase}\n\nTa mémoire est désormais chiffrée sur ce Mac. Si le Trousseau macOS est perdu (nouveau Mac, réinstallation), seule cette phrase permet de la retrouver. Garde-la hors de cet ordinateur.${copied ? "\n\nCopiée dans le presse-papiers (effacée dans 2 minutes)." : ""}`,
+    });
+    if (response === 1) return;
+    clipboard.writeText(phrase);
+    copied = true;
+    setTimeout(() => { void Promise.resolve(clipboard.readText()).then((t) => { if (t === phrase) clipboard.clear(); }, () => undefined); }, 120_000);
+  }
+}
+
+/**
+ * The Keychain item is gone but the recovery file is here: ask the phrase in a dedicated window. On success the key goes
+ * back into the Keychain and the app relaunches; closing the window quits without touching any data.
+ */
+function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[]): void {
+  let recovered = false;
+  const w = new BrowserWindow({
+    width: 520, height: 340, resizable: false, title: "Grand Sage", backgroundColor: "#0b0d12",
+    webPreferences: { preload: join(here, "recuperationPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  installRecoveryIpc(ipcMain, w, {
+    recover: async (phrase): Promise<RecoverOutcome> => {
+      let key: Buffer;
+      try {
+        key = await recoverKey(phrase, deps);
+      } catch {
+        return "wrong";
+      }
+      try {
+        // the phrase must open the data that is actually here, not just the recovery file (one damaged file must not lock the user out)
+        const codec = makeCodec(key);
+        let opened = 0;
+        let refused = 0;
+        for (const f of protectedFiles) {
+          if (!hasEncryptedData([f])) continue; // absent or plain: proves nothing about the key
+          try {
+            readData(f, { codec });
+            opened++;
+          } catch (e) {
+            if (e instanceof SecureFileError) refused++;
+          }
+        }
+        if (refused > 0 && opened === 0) return "wrong";
+        await restoreKeyToKeychain(key, deps);
+        return "ok";
+      } catch {
+        return "keychain";
+      } finally {
+        key.fill(0);
+      }
+    },
+    onRecovered: () => {
+      recovered = true;
+      log("[chiffrement] clé des données retrouvée\n");
+      setTimeout(() => { app.relaunch(); app.exit(0); }, 800);
+    },
+  });
+  w.on("closed", () => {
+    ipcMain.removeHandler(RECOVERY_CHANNEL);
+    if (!recovered) app.exit(0);
+  });
+  void w.loadFile(join(here, "../ui/recuperation.html"));
+  app.focus({ steal: true });
+}
+
 async function main(): Promise<void> {
   // A second copy would share the voice service and run every command (and every "oui") twice.
   if (!app.requestSingleInstanceLock()) {
@@ -307,6 +432,22 @@ async function main(): Promise<void> {
   // The name lives outside the project tree (userData), where no Claude task works and no backup walks.
   const identityFile = FAKE ? process.env.SAGE_IDENTITY_FILE ?? join(dirname(growthFile), "identite.json")
     : join(app.getPath("userData"), "identite.json");
+  // Fake mode never touches the user's real memory.
+  const memoryFile = FAKE ? process.env.SAGE_MEMORY_FILE ?? join(tmpdir(), "sage-fake-memoire.json")
+    : join(ROOT, "data", "memoire.json");
+  const journalFile = FAKE ? process.env.SAGE_JOURNAL_FILE ?? join(tmpdir(), "sage-fake-journal.json")
+    : join(ROOT, "data", "journal.json");
+  const suggestionsFile = FAKE ? process.env.SAGE_SUGGESTIONS_FILE ?? join(tmpdir(), "sage-fake-suggestions.json")
+    : join(ROOT, "data", "suggestions.json");
+  // Editor heartbeats (plan 12): kept in data/travail.json, saved at most 30 s after a change and on quit.
+  const workFile = FAKE ? process.env.SAGE_WORK_FILE ?? join(tmpdir(), "sage-fake-travail.json") : join(ROOT, "data", "travail.json");
+  // Encryption at rest of exactly these five files: key first, then the one-time migration, then the first read.
+  const protectedFiles = [memoryFile, journalFile, workFile, suggestionsFile, identityFile];
+  if (!(await unlockData(protectedFiles))) return;
+  const migration = encryptAtRest(protectedFiles);
+  if (migration.encrypted || migration.failed || migration.left) {
+    log(`[chiffrement] ${migration.encrypted} chiffré(s), ${migration.failed} échec(s) (laissés intacts), ${migration.left} illisible(s) laissé(s) tels quels\n`);
+  }
   let onboarding: OnboardingData = startOnboarding(onboardingFile,
     { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", migrate: migrateLegacy(identityFile) });
   let onboardingActive = shouldOpenOnboarding(onboarding);
@@ -364,9 +505,6 @@ async function main(): Promise<void> {
     findApp: (name) => findApp(name),
     lookupSite: FAKE ? fakeLookupSite : (name) => lookupSite(name),
   };
-  // Fake mode never touches the user's real memory.
-  const memoryFile = FAKE ? process.env.SAGE_MEMORY_FILE ?? join(tmpdir(), "sage-fake-memoire.json")
-    : join(ROOT, "data", "memoire.json");
   const loadedMemory = loadMemory(memoryFile, new Date(), bonuses(loaded.data));
   const memory: MemoryPort = {
     load: () => loadedMemory.data,
@@ -375,17 +513,11 @@ async function main(): Promise<void> {
     // fake mode only: the end-to-end tests pick the project folder their emergent signatures belong to
     get projectDir() { return FAKE && process.env.SAGE_PROJECT_DIR ? process.env.SAGE_PROJECT_DIR : loadBrainSettings().projectDir; },
   };
-  const journalFile = FAKE ? process.env.SAGE_JOURNAL_FILE ?? join(tmpdir(), "sage-fake-journal.json")
-    : join(ROOT, "data", "journal.json");
   const loadedJournal = loadJournal(journalFile);
   const journal: JournalPort = { load: () => loadedJournal.data, save: (j) => saveJournal(journalFile, j), warning: loadedJournal.warning };
-  const suggestionsFile = FAKE ? process.env.SAGE_SUGGESTIONS_FILE ?? join(tmpdir(), "sage-fake-suggestions.json")
-    : join(ROOT, "data", "suggestions.json");
   const loadedSuggestions = loadSuggestions(suggestionsFile);
   const suggestions: SuggestionsPort = { load: () => loadedSuggestions.data, save: (d) => saveSuggestions(suggestionsFile, d),
     warning: loadedSuggestions.warning };
-  // Editor heartbeats (plan 12): kept in data/travail.json, saved at most 30 s after a change and on quit.
-  const workFile = FAKE ? process.env.SAGE_WORK_FILE ?? join(tmpdir(), "sage-fake-travail.json") : join(ROOT, "data", "travail.json");
   let orchRef: Orchestrator | undefined;
   const work = new WorkHolder(workFile, {
     onChanged: () => orchRef?.workChanged(),

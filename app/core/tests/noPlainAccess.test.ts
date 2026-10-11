@@ -1,0 +1,48 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { PROTECTED_DATA_FILES } from "../secureFile.js";
+
+/**
+ * Static guard: the five personal-data files are read and written only through secureFile.ts (readData/writeData),
+ * never with readFileSync/writeFileSync, anywhere in app/core or app/electron.
+ */
+const APP = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const RAW_IO = /\b(readFileSync|writeFileSync)\b/;
+const STORES = ["memoryStore.ts", "journalStore.ts", "workStore.ts", "suggestionsStore.ts", "identityStore.ts", "protectedStore.ts"];
+/** variables that hold a protected path in main.ts */
+const PATH_VARS = ["memoryFile", "journalFile", "workFile", "suggestionsFile", "identityFile", "protectedFiles"];
+/** reads/writes the non-protected data files with raw fs, and the protected ones through the codec (checked below) */
+const ALLOWED = new Set(["core/secureFile.ts", "electron/backup.ts"]);
+
+function sources(): { rel: string; text: string }[] {
+  return ["core", "electron"].flatMap((d) => readdirSync(join(APP, d))
+    .filter((n) => /\.(c?ts)$/.test(n))
+    .map((n) => ({ rel: `${d}/${n}`, text: readFileSync(join(APP, d, n), "utf8") })));
+}
+
+describe("protected data files never go through raw fs", () => {
+  it("the five stores (and their shared helper) never import readFileSync or writeFileSync", () => {
+    for (const n of STORES) expect(readFileSync(join(APP, "core", n), "utf8"), n).not.toMatch(RAW_IO);
+  });
+
+  it("no raw read or write names a protected file or a variable holding its path", () => {
+    const names = PROTECTED_DATA_FILES.map((n) => n.replace(".", "\\."));
+    const target = new RegExp(`(${[...names, ...PATH_VARS.map((v) => `\\b${v}\\b`)].join("|")})`);
+    const offenders: string[] = [];
+    for (const { rel, text } of sources()) {
+      if (ALLOWED.has(rel)) continue;
+      text.split("\n").forEach((line, i) => {
+        if (RAW_IO.test(line) && target.test(line)) offenders.push(`${rel}:${i + 1}`);
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("backup.ts sends the protected files through the codec in both directions", () => {
+    const text = readFileSync(join(APP, "electron", "backup.ts"), "utf8");
+    expect(text).toMatch(/PROTECTED\.has\(n\) \? readData\(/);
+    expect(text).toMatch(/if \(PROTECTED\.has\(n\)\) writeData\(/);
+  });
+});

@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { type DataCodec, PROTECTED_DATA_FILES, isEncrypted, readData, writeData } from "../core/secureFile.js";
 
 /**
  * Encrypted backup of data/*.json to a private GitHub repository.
@@ -22,6 +23,8 @@ export interface BackupOptions {
   /** SSH key limited to the backup repository (deploy key) */
   sshKey?: string;
   key: () => Promise<Buffer>;
+  /** data key codec (encryption at rest); the current one (secureFile.dataCodec) by default */
+  codec?: DataCodec;
 }
 
 export type BackupResult = { ok: true; files: string[] } | { ok: false; reason: string };
@@ -77,14 +80,23 @@ async function repo(o: BackupOptions) {
 const LOCAL_ONLY = new Set(["onboarding.json", "identite.json"]);
 const kept = (n: string) => n.endsWith(".json") && !LOCAL_ONLY.has(n);
 
-/** The files the Sage keeps (spec: data/*.json, never versioned in the project). */
-function dataFiles(dir: string): Record<string, string> {
-  return Object.fromEntries(readdirSync(dir).filter(kept).sort().map((n) => [n, readFileSync(join(dir, n), "utf8")]));
+const PROTECTED = new Set(PROTECTED_DATA_FILES);
+
+/**
+ * The files the Sage keeps (spec: data/*.json, never versioned in the project), as PLAIN JSON: a protected file is
+ * decrypted with the local data key, so the bundle (encrypted by the backup key) restores on a Mac with another data key.
+ * A protected file that cannot be decrypted makes the backup fail: an unreadable copy is never sent.
+ */
+function dataFiles(dir: string, codec: DataCodec | undefined): Record<string, string> {
+  return Object.fromEntries(readdirSync(dir).filter(kept).sort().map((n) => {
+    const p = join(dir, n);
+    return [n, PROTECTED.has(n) ? readData(p, { codec }) : readFileSync(p, "utf8")];
+  }));
 }
 
 export async function backup(o: BackupOptions): Promise<BackupResult> {
   try {
-    const files = dataFiles(o.dataDir);
+    const files = dataFiles(o.dataDir, o.codec);
     if (!Object.keys(files).length) return { ok: false, reason: "rien à sauvegarder" };
     const git = await repo(o);
     writeFileSync(join(o.workDir, FILE), pack(files, await o.key()));
@@ -112,14 +124,21 @@ export async function restore(o: BackupOptions): Promise<BackupResult> {
     const blob = await git("show", `FETCH_HEAD:${FILE}`);
     if (blob.code !== 0) return { ok: false, reason: "aucune sauvegarde trouvée" };
     const files = unpack(blob.buf, await o.key()); // a wrong key throws here, before anything is touched
+    const names = Object.keys(files).filter((n) => /^[\w.-]+\.json$/.test(n) && kept(n)).sort(); // never a path outside data/
+    // a bundle always holds plain JSON; an envelope inside would be encrypted twice and read as damaged: refused before anything moves
+    if (names.some((n) => PROTECTED.has(n) && isEncrypted(files[n]))) return { ok: false, reason: "sauvegarde illisible" };
     const current = readdirSync(o.dataDir).filter(kept);
     if (current.length) {
       const aside = join(o.dataDir, `avant-restauration-${new Date().toISOString().replace(/[:.]/g, "-")}`);
       mkdirSync(aside);
       for (const n of current) renameSync(join(o.dataDir, n), join(aside, n));
     }
-    const names = Object.keys(files).filter((n) => /^[\w.-]+\.json$/.test(n) && kept(n)).sort(); // never a path outside data/
-    for (const n of names) writeFileSync(join(o.dataDir, n), files[n]);
+    // protected files are encrypted at rest again, with THIS Mac's data key; the others stay plain
+    for (const n of names) {
+      const p = join(o.dataDir, n);
+      if (PROTECTED.has(n)) writeData(p, files[n], { codec: o.codec });
+      else writeFileSync(p, files[n]);
+    }
     return { ok: true, files: names };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };

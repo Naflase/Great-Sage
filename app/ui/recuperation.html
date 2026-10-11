@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' 'unsafe-inline'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Récupération — Grand Sage</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; background: #0b0d12; color: #e8e6df; font: 14px/1.5 -apple-system, "Helvetica Neue", sans-serif; }
+      main { max-width: 440px; margin: 0 auto; padding: 28px 24px; }
+      h1 { font-size: 18px; margin: 0 0 8px; font-weight: 600; }
+      p { margin: 0 0 16px; color: #b9b6ad; }
+      input { box-sizing: border-box; width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #3a3f4b;
+        background: #151821; color: inherit; font: 15px ui-monospace, Menlo, monospace; letter-spacing: 0.04em; }
+      .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+      button { padding: 8px 14px; border-radius: 8px; border: 1px solid #3a3f4b; background: #1d2130; color: inherit; font: inherit; cursor: pointer; }
+      button.main { background: #c9a94a; border-color: #c9a94a; color: #14120c; font-weight: 600; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      #msg { min-height: 1.5em; margin-top: 12px; color: #e2a36b; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Clé des données introuvable</h1>
+      <p>Le Trousseau macOS ne contient plus la clé qui chiffre ta mémoire. Saisis la phrase de secours notée au premier lancement pour la retrouver. Rien n'est modifié tant qu'elle n'est pas reconnue.</p>
+      <form id="form">
+        <input id="phrase" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200"
+          placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" aria-label="Phrase de secours" />
+        <div id="msg" role="status" aria-live="polite"></div>
+        <div class="row">
+          <button type="button" id="quit">Quitter</button>
+          <button type="submit" id="go" class="main">Retrouver mes données</button>
+        </div>
+      </form>
+    </main>
+    <script src="recuperation.js"></script>
+  </body>
+</html>
