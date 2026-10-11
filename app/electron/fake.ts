@@ -1,3 +1,4 @@
+import { t } from "../core/i18n.js";
 import type { BrainEvent } from "../brain/events.js";
 import type { BrainPort, VoicePort } from "../core/orchestrator.js";
 import type { Heard } from "../core/types.js";
@@ -64,23 +65,23 @@ export const fakeBrain: BrainPort = {
         await wait(300);
         emit({ type: "tool", tool: "Bash", detail: "Bash npm test" });
         emit({ type: "tool", tool: "Edit", detail: "Edit src/utils/date.ts", target: "src/utils/date.ts" });
-        const req = { id: "c1", kind: "action" as const, tool: "Edit", detail: "Edit src/utils/date.ts", reason: "modification de fichier" };
+        const req = { id: "c1", kind: "action" as const, tool: "Edit", detail: "Edit src/utils/date.ts", reason: t("policy.reason.fileEdit") };
         emit({ type: "confirm", ...req, auto: true });
         const ok = (await confirmer(req, new AbortController().signal)) !== false;
         emit({ type: "confirmed", id: "c1", ok });
-        if (!ok) emit({ type: "denied", tool: "Edit", detail: "Edit src/utils/date.ts", reason: "refusé" });
+        if (!ok) emit({ type: "denied", tool: "Edit", detail: "Edit src/utils/date.ts", reason: t("fake.denied") });
       }
       await wait(retry ? 500 : 1200);
       emit({
         type: "done", mode: execution ? "execution" : "analyse", estimatedCostUsd: 0,
         summary: fail
-          ? { status: "failure", jp: "告。失敗しました。", fr: "Le projet ne compile pas : 2 erreurs de type.", chips: ["2 erreurs"] }
+          ? { status: "failure", jp: "告。失敗しました。", fr: t("fake.failure"), chips: [t("fake.failure.chip")] }
           : retry
-          ? { status: "success", jp: "告。成功しました。ビルドを修復しました。", fr: "Build réparé.", chips: ["build ✓"] }
+          ? { status: "success", jp: "告。成功しました。ビルドを修復しました。", fr: t("fake.repaired"), chips: [t("fake.repaired.chip")] }
           : execution
-          ? { status: "success", jp: "告。成功しました。テストを三件修正しました。", fr: "3 tests corrigés, 14/14 réussis.", chips: ["3 tests", "14/14 ✓"] }
-          : { status: "success", jp: "解。ファイルは四十二件です。", fr: "Le projet contient 42 fichiers.", chips: ["42 fichiers", "0 modification"],
-            apprentissages: { faits: ["tu travailles sur un projet TypeScript"], projet: "Projet Node/TypeScript : sources dans src/, tests avec npm test.", lecon: null } },
+          ? { status: "success", jp: "告。成功しました。テストを三件修正しました。", fr: t("fake.fixed"), chips: [t("fake.fixed.chip.tests"), t("fake.fixed.chip.passed")] }
+          : { status: "success", jp: "解。ファイルは四十二件です。", fr: t("fake.count"), chips: [t("fake.count.chip.files"), t("fake.count.chip.changes")],
+            apprentissages: { faits: [t("fake.fact")], projet: t("fake.project"), lecon: null } },
       });
     })();
     return { stop: () => { stopped = true; onEvent({ type: "stopped" }); } };
@@ -95,12 +96,12 @@ export async function fakeLookupSite(name: string): Promise<string | null> {
 
 /** Fake narration for demos: a short account from the journal lines. */
 export async function fakeNarrate(journal: string[], periode: string): Promise<{ jp: string; fr: string } | null> {
-  return { jp: "解。今日は穏やかな一日でした。", fr: `${periode.charAt(0).toUpperCase()}${periode.slice(1)}, j'ai vécu ${journal.length} moment(s) avec toi.` };
+  return { jp: "解。今日は穏やかな一日でした。", fr: t("fake.narration", { periode: `${periode.charAt(0).toUpperCase()}${periode.slice(1)}`, n: journal.length }) };
 }
 
 /** Fake naming for demos and the end-to-end tests: the same name every time; a phrase only when one is asked. */
 export async function fakeNameSkill(req: { consigne: string; lignes?: string[] }): Promise<{ kanji: string; nom: string; description: string; phrase: string | null }> {
-  if (req.lignes?.includes("type : compétence de langage")) return { kanji: "言語", nom: "Plume du code", description: "Écrit ton langage de tous les jours.", phrase: null };
-  return { kanji: "開拓", nom: "Éclaireur du projet", description: "Relance ton analyse habituelle.",
+  if (req.lignes?.includes("type : compétence de langage")) return { kanji: "言語", nom: t("fake.skill.language.name"), description: t("fake.skill.language.description"), phrase: null };
+  return { kanji: "開拓", nom: t("fake.skill.project.name"), description: t("fake.skill.project.description"),
     phrase: req.consigne.startsWith("phrase : 2") ? "nouvelle route" : null };
 }

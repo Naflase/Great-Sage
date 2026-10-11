@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { t } from "../core/i18n.js";
 
 /** Result of one command: the app never throws on a failing git or test run. */
 function sh(cmd: string, args: string[], cwd: string, timeoutMs = 600_000): Promise<{ code: number; out: string }> {
@@ -74,18 +75,18 @@ export function makeImprover(o: {
         const c = await git(dir, ...IDENT, "add", "-A", "--", ".", ":!app/node_modules");
         if (c.code === 0) await git(dir, ...IDENT, "commit", "-qm", "Amélioration du Grand Sage");
       }
-      if ((await dirty(dir)).length) return { ok: false, reason: "changements impossibles à enregistrer" };
+      if ((await dirty(dir)).length) return { ok: false, reason: t("improve.reason.cannotSave") };
       const files = await changed(dir);
-      if (!files.length) return { ok: false, reason: "aucun changement" };
+      if (!files.length) return { ok: false, reason: t("improve.reason.noChange") };
       const forbidden = files.find(FORBIDDEN);
-      if (forbidden) return { ok: false, reason: `fichier interdit modifié : ${forbidden}` };
-      if (!existsSync(SANDBOX)) return { ok: false, reason: "bac à sable macOS indisponible : tests non lancés" };
+      if (forbidden) return { ok: false, reason: t("improve.reason.forbidden", { file: forbidden }) };
+      if (!existsSync(SANDBOX)) return { ok: false, reason: t("improve.reason.noSandbox") };
       const tested = await head(dir);
       for (const [cmd, args] of checks) {
         const r = await sandboxed(cmd, args, dir);
-        if (r.code !== 0) return { ok: false, reason: `échec de ${[cmd, ...args].join(" ")} : ${r.out.trim().slice(-300)}` };
+        if (r.code !== 0) return { ok: false, reason: t("improve.reason.stepFailed", { command: [cmd, ...args].join(" "), out: r.out.trim().slice(-300) }) };
       }
-      if ((await dirty(dir)).length || (await head(dir)) !== tested) return { ok: false, reason: "la copie a changé pendant les tests" };
+      if ((await dirty(dir)).length || (await head(dir)) !== tested) return { ok: false, reason: t("improve.reason.copyChangedDuringTests") };
       verified.set(dir, tested);
       return { ok: true, reason: "" };
     },
@@ -94,16 +95,16 @@ export function makeImprover(o: {
       const stat = (await git(dir, "diff", "--stat", "main...HEAD")).out;
       const full = (await git(dir, "diff", "main...HEAD")).out;
       const diff = `${stat}\n${full}`;
-      return diff.length > 60_000 ? `${diff.slice(0, 60_000)}\n\nDifférence coupée à 60 000 caractères.` : diff;
+      return diff.length > 60_000 ? `${diff.slice(0, 60_000)}${t("improve.diffCut")}` : diff;
     },
 
     async accept(dir, ligne) {
       if ((await git(o.repo, "rev-parse", "--abbrev-ref", "HEAD")).out.trim() !== "main") {
-        return { ok: false, reason: "le dépôt n'est pas sur main" };
+        return { ok: false, reason: t("improve.reason.notOnMain") };
       }
       // Only what passed the checks is merged: nothing edited or committed afterwards.
       if (!verified.has(dir) || (await dirty(dir)).length || (await head(dir)) !== verified.get(dir)) {
-        return { ok: false, reason: "la copie a changé depuis les tests" };
+        return { ok: false, reason: t("improve.reason.copyChangedSinceTests") };
       }
       if (ligne) {
         const md = join(dir, "docs", "ameliorations.md");
@@ -117,9 +118,9 @@ export function makeImprover(o: {
         }
       }
       const forbidden = (await changed(dir)).find(FORBIDDEN);
-      if (forbidden) return { ok: false, reason: `fichier interdit modifié : ${forbidden}` };
+      if (forbidden) return { ok: false, reason: t("improve.reason.forbidden", { file: forbidden }) };
       const m = await git(o.repo, "merge", "--ff-only", branchOf(dir));
-      if (m.code !== 0) return { ok: false, reason: `fusion impossible (main a bougé ?) : ${m.out.trim().slice(0, 200)}` };
+      if (m.code !== 0) return { ok: false, reason: t("improve.reason.mergeFailed", { out: m.out.trim().slice(0, 200) }) };
       await this.discard(dir);
       return { ok: true, reason: "" };
     },

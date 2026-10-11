@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { t } from "../core/i18n.js";
 import { type DataCodec, PROTECTED_DATA_FILES, isEncrypted, readData, writeData } from "../core/secureFile.js";
 
 /**
@@ -97,18 +98,18 @@ function dataFiles(dir: string, codec: DataCodec | undefined): Record<string, st
 export async function backup(o: BackupOptions): Promise<BackupResult> {
   try {
     const files = dataFiles(o.dataDir, o.codec);
-    if (!Object.keys(files).length) return { ok: false, reason: "rien à sauvegarder" };
+    if (!Object.keys(files).length) return { ok: false, reason: t("backup.reason.nothing") };
     const git = await repo(o);
     writeFileSync(join(o.workDir, FILE), pack(files, await o.key()));
     await git("add", FILE);
     const hasHead = (await git("rev-parse", "--verify", "-q", "HEAD")).code === 0;
     const msg = `Sauvegarde chiffrée du ${new Date().toISOString().slice(0, 10)}`;
     const c = await git("commit", "-q", ...(hasHead ? ["--amend"] : []), "-m", msg);
-    if (c.code !== 0) return { ok: false, reason: `commit impossible : ${c.out.slice(0, 200)}` };
+    if (c.code !== 0) return { ok: false, reason: t("backup.reason.commit", { out: c.out.slice(0, 200) }) };
     await git("reflog", "expire", "--expire=now", "--all");
     await git("gc", "-q", "--prune=now");
     const p = await git("push", "-q", "--force", "origin", "main");
-    if (p.code !== 0) return { ok: false, reason: `envoi impossible : ${p.out.slice(0, 200)}` };
+    if (p.code !== 0) return { ok: false, reason: t("backup.reason.push", { out: p.out.slice(0, 200) }) };
     return { ok: true, files: Object.keys(files) };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
@@ -120,13 +121,13 @@ export async function restore(o: BackupOptions): Promise<BackupResult> {
   try {
     const git = await repo(o);
     const f = await git("fetch", "-q", "origin", "main");
-    if (f.code !== 0) return { ok: false, reason: "aucune sauvegarde trouvée" };
+    if (f.code !== 0) return { ok: false, reason: t("backup.reason.none") };
     const blob = await git("show", `FETCH_HEAD:${FILE}`);
-    if (blob.code !== 0) return { ok: false, reason: "aucune sauvegarde trouvée" };
+    if (blob.code !== 0) return { ok: false, reason: t("backup.reason.none") };
     const files = unpack(blob.buf, await o.key()); // a wrong key throws here, before anything is touched
     const names = Object.keys(files).filter((n) => /^[\w.-]+\.json$/.test(n) && kept(n)).sort(); // never a path outside data/
     // a bundle always holds plain JSON; an envelope inside would be encrypted twice and read as damaged: refused before anything moves
-    if (names.some((n) => PROTECTED.has(n) && isEncrypted(files[n]))) return { ok: false, reason: "sauvegarde illisible" };
+    if (names.some((n) => PROTECTED.has(n) && isEncrypted(files[n]))) return { ok: false, reason: t("backup.reason.unreadable") };
     const current = readdirSync(o.dataDir).filter(kept);
     if (current.length) {
       const aside = join(o.dataDir, `avant-restauration-${new Date().toISOString().replace(/[:.]/g, "-")}`);
@@ -155,7 +156,7 @@ export function keychainKey(): () => Promise<Buffer> {
     if (/^[0-9a-f]{64}$/.test(hex)) return Buffer.from(hex, "hex");
     const fresh = randomBytes(32).toString("hex");
     const add = await run("security", ["add-generic-password", "-U", "-s", SERVICE, "-a", "memoire", "-w", fresh], "/");
-    if (add.code !== 0) throw new Error("clé de sauvegarde impossible à créer dans le Trousseau");
+    if (add.code !== 0) throw new Error(t("backup.reason.keychain"));
     return Buffer.from(fresh, "hex");
   };
 }

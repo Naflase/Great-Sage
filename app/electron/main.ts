@@ -92,11 +92,11 @@ function openVoiceLog(): void {
     return;
   }
   voiceLogWin = new BrowserWindow({
-    width: 980, height: 520, title: "Log voix — Grand Sage", backgroundColor: "#0a1220",
+    width: 980, height: 520, title: t("window.voiceLog", { name: t("app.name") }), backgroundColor: "#0a1220",
     webPreferences: { preload: join(here, "voicelogPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   voiceLogWin.on("closed", () => { voiceLogWin = null; });
-  void voiceLogWin.loadFile(join(here, "../ui/voicelog.html"));
+  void voiceLogWin.loadFile(join(here, "../ui/voicelog.html"), { query: { lang: getLanguage() } });
   app.focus({ steal: true }); // menu-bar app: bring the window to the front
 }
 
@@ -129,12 +129,12 @@ function openMemoire(): void {
     return;
   }
   memoireWin = new BrowserWindow({
-    width: 860, height: 640, title: "Mémoire — Grand Sage", backgroundColor: "#0a1220",
+    width: 860, height: 640, title: t("window.memory", { name: t("app.name") }), backgroundColor: "#0a1220",
     webPreferences: { preload: join(here, "memoirePreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   memoireWin.on("closed", () => { memoireWin = null; });
   memoireWin.webContents.once("did-finish-load", () => sendMemory());
-  void memoireWin.loadFile(join(here, "../ui/memoire.html"));
+  void memoireWin.loadFile(join(here, "../ui/memoire.html"), { query: { lang: getLanguage() } });
   app.focus({ steal: true });
 }
 /** Menu ◇ → Suggestions… : everything the Sage proposes; nothing is applied without « Accepter ». */
@@ -147,12 +147,12 @@ function openSuggestions(): void {
     return;
   }
   suggestionsWin = new BrowserWindow({
-    width: 760, height: 620, title: "Amélioration — Grand Sage", backgroundColor: "#0a1220",
+    width: 760, height: 620, title: t("window.improvement", { name: t("app.name") }), backgroundColor: "#0a1220",
     webPreferences: { preload: join(here, "suggestionsPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   suggestionsWin.on("closed", () => { suggestionsWin = null; });
   suggestionsWin.webContents.once("did-finish-load", () => sendSuggestions());
-  void suggestionsWin.loadFile(join(here, "../ui/suggestions.html"));
+  void suggestionsWin.loadFile(join(here, "../ui/suggestions.html"), { query: { lang: getLanguage() } });
   app.focus({ steal: true });
 }
 function sendSuggestions(): void {
@@ -174,7 +174,7 @@ function openImprovement(view: ImprovementView, state: ImprovementState): void {
     return;
   }
   improvementWin = new BrowserWindow({
-    width: 960, height: 720, title: "Amélioration prête — Grand Sage", backgroundColor: "#0a1220",
+    width: 960, height: 720, title: t("window.improvementReady", { name: t("app.name") }), backgroundColor: "#0a1220",
     webPreferences: { preload: join(here, "ameliorationPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   improvementWin.on("closed", () => {
@@ -186,7 +186,7 @@ function openImprovement(view: ImprovementView, state: ImprovementState): void {
   improvementWin.webContents.once("did-finish-load", () => {
     if (improvementShown) sendTo(improvementWin, "amelioration-view", improvementShown.view, improvementShown.state);
   });
-  void improvementWin.loadFile(join(here, "../ui/amelioration.html"));
+  void improvementWin.loadFile(join(here, "../ui/amelioration.html"), { query: { lang: getLanguage() } });
   app.focus({ steal: true });
 }
 function setImprovementState(state: ImprovementState): void {
@@ -258,40 +258,40 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
       refresh();
     };
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Grand Sage", enabled: false },
+      { label: t("app.name"), enabled: false },
       { type: "separator" },
-      { label: "Croissance", click: onGrowth },
-      { label: "Confirmation", submenu: [
-        { label: "Toujours demander", type: "radio", checked: current === "toujours", click: choose("toujours") },
-        { label: "Seulement les actions risquées", type: "radio", checked: current === "risque", click: choose("risque") },
-        { label: "Automatique (sauf actions dangereuses)", type: "radio", checked: current === "auto", click: choose("auto") },
+      { label: t("tray.growth"), click: onGrowth },
+      { label: t("tray.confirmation"), submenu: [
+        { label: t("tray.confirmation.always"), type: "radio", checked: current === "toujours", click: choose("toujours") },
+        { label: t("tray.confirmation.risky"), type: "radio", checked: current === "risque", click: choose("risque") },
+        { label: t("tray.confirmation.auto"), type: "radio", checked: current === "auto", click: choose("auto") },
       ] },
-      { label: "Mémoire…", click: openMemoire },
-      { label: "Rejouer l'intro", click: openOnboarding },
-      { label: "Exporter mes données…", click: () => exportAction?.() },
-      { label: "Amélioration…", click: openSuggestions },
-      ...(backupActions ? [{ label: "Sauvegarde", submenu: [
-        { label: "Sauvegarder maintenant", click: () => backupActions?.now() },
-        { label: "Restaurer la mémoire…", click: () => backupActions?.restore() },
+      { label: t("tray.memory"), click: openMemoire },
+      { label: t("tray.replayIntro"), click: openOnboarding },
+      { label: t("tray.export"), click: () => exportAction?.() },
+      { label: t("tray.improvement"), click: openSuggestions },
+      ...(backupActions ? [{ label: t("tray.backup"), submenu: [
+        { label: t("tray.backup.now"), click: () => backupActions?.now() },
+        { label: t("tray.backup.restore"), click: () => backupActions?.restore() },
       ] }] : []),
-      { label: "Debug", submenu: [{ label: "Log voix", click: openVoiceLog }] },
+      { label: t("tray.debug"), submenu: [{ label: t("tray.voiceLog"), click: openVoiceLog }] },
       { type: "separator" },
-      { label: "Recharger", click: reload },
+      { label: t("tray.reload"), click: reload },
       ...(app.isPackaged ? [{ // rebuilds from the project folder: only meaningful for the installed app
-        label: updating ? "Mise à jour en cours…" : "Mettre à jour", enabled: !updating,
+        label: updating ? t("tray.updating") : t("tray.update"), enabled: !updating,
         click: () => update(onUpdateFailed, refresh),
       }] : []),
       { type: "separator" },
-      { label: `Voix : ${voiceCredit(speaker)}`, enabled: false },
+      { label: t("tray.voice", { credit: voiceCredit(speaker) }), enabled: false },
       ...(app.isPackaged ? [{ // only the installed Grand Sage.app can be a login item, not the development build
-        label: "Ouvrir au démarrage", type: "checkbox" as const, checked: app.getLoginItemSettings().openAtLogin,
+        label: t("tray.openAtLogin"), type: "checkbox" as const, checked: app.getLoginItemSettings().openAtLogin,
         click: (item: Electron.MenuItem) => {
           app.setLoginItemSettings({ openAtLogin: item.checked });
           refresh();
         },
       }] : []),
       { type: "separator" },
-      { label: "Quitter", click: onQuit },
+      { label: t("tray.quit"), click: onQuit },
     ]));
   };
   refresh();
@@ -324,8 +324,9 @@ async function unlockData(protectedFiles: readonly string[]): Promise<boolean> {
   } catch (e) {
     // locked or refused Keychain, lost key without a recovery file, key mismatch without a recovery file, recovery file not
     // writable: never a replacement key, the Sage stops with a message (never a window-less app)
-    await dialog.showMessageBox({ type: "error", buttons: ["Quitter"], noLink: true, message: "Le Grand Sage ne peut pas ouvrir sa mémoire chiffrée",
-      detail: `${e instanceof Error ? e.message : "erreur inconnue"}.\n\nAucune donnée n'a été modifiée. Le Grand Sage s'arrête.` });
+    await dialog.showMessageBox({ type: "error", buttons: [t("dialog.encrypted.quit")], noLink: true,
+      message: t("dialog.encrypted.message", { name: t("app.name") }),
+      detail: t("dialog.encrypted.detail", { reason: e instanceof Error ? e.message : t("dialog.encrypted.unknownError"), name: t("app.name") }) });
     app.exit(1);
     return false;
   }
@@ -352,9 +353,9 @@ async function showRecoveryPhrase(phrase: string, replaced: boolean): Promise<vo
   let copied = false;
   for (;;) {
     const { response } = await dialog.showMessageBox({
-      type: "warning", title: "Grand Sage", noLink: true, buttons: ["Copier", "J'ai noté la phrase"], defaultId: 1, cancelId: 0,
-      message: "Phrase de secours — note-la maintenant, elle ne sera plus affichée",
-      detail: `${phrase}\n\n${replaced ? "C'est une NOUVELLE phrase : toute phrase de secours affichée auparavant ne fonctionne plus, remplace-la par celle-ci.\n\n" : ""}Ta mémoire est désormais chiffrée sur ce Mac. Si le Trousseau macOS est perdu (nouveau Mac, réinstallation), seule cette phrase permet de la retrouver. Garde-la hors de cet ordinateur.${copied ? "\n\nCopiée dans le presse-papiers (effacée dans 2 minutes)." : ""}`,
+      type: "warning", title: t("app.name"), noLink: true, buttons: [t("dialog.phrase.copy"), t("dialog.phrase.noted")], defaultId: 1, cancelId: 0,
+      message: t("dialog.phrase.message"),
+      detail: t("dialog.phrase.detail", { phrase, replaced: replaced ? t("dialog.phrase.replaced") : "", copied: copied ? t("dialog.phrase.copied") : "" }),
     });
     if (response === 1) return;
     clipboard.writeText(phrase);
@@ -371,7 +372,7 @@ async function showRecoveryPhrase(phrase: string, replaced: boolean): Promise<vo
 function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[], reason: "perdue" | "differente"): void {
   let recovered = false;
   const w = new BrowserWindow({
-    width: 520, height: 360, resizable: false, title: "Grand Sage", backgroundColor: "#0b0d12",
+    width: 520, height: 360, resizable: false, title: t("app.name"), backgroundColor: "#0b0d12",
     webPreferences: { preload: join(here, "recuperationPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   installRecoveryIpc(ipcMain, w, {
@@ -386,7 +387,7 @@ function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[], reas
     ipcMain.removeHandler(RECOVERY_CHANNEL);
     if (!recovered) app.exit(0);
   });
-  void w.loadFile(join(here, "../ui/recuperation.html"), { query: { cas: reason } });
+  void w.loadFile(join(here, "../ui/recuperation.html"), { query: { cas: reason, lang: getLanguage() } });
   app.focus({ steal: true });
 }
 
@@ -519,7 +520,9 @@ async function main(): Promise<void> {
   let languageNow = settings.language;
   const self: SelfPort = {
     language: () => languageNow,
-    setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); realVoice?.setListeningLanguage(getLanguage()); },
+    setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); realVoice?.setListeningLanguage(getLanguage());
+      tray?.refreshMenu(); // the tray labels follow the new language at once
+    },
     theme: () => themeNow,
     setTheme: (v) => { saveTheme(v, settingsFile); themeNow = { ...themeNow, theme: v }; },
     setThemeAuto: (on) => { saveThemeAuto(on, settingsFile); themeNow = { ...themeNow, themeAuto: on }; },
@@ -639,9 +642,9 @@ async function main(): Promise<void> {
     exporting = true;
     void (async () => {
       try {
-        const ask = await dialog.showMessageBox({ type: "warning", buttons: ["Choisir un dossier", "Annuler"], defaultId: 1, cancelId: 1,
-          message: "Exporter mes données",
-          detail: "Cet export contient tes données personnelles EN CLAIR (mémoire, journal, temps de travail, suggestions, identité). Garde-le dans un endroit sûr." });
+        const ask = await dialog.showMessageBox({ type: "warning", buttons: [t("dialog.export.pickFolder"), t("dialog.export.cancel")], defaultId: 1, cancelId: 1,
+          message: t("dialog.export.message"),
+          detail: t("dialog.export.warning") });
         if (ask.response !== 0) return;
         const pick = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"] });
         const dir = pick.filePaths[0];
@@ -650,15 +653,15 @@ async function main(): Promise<void> {
         const r = writeExport(dir, { sources: exportSources, settingsPath: join(ROOT, "settings.json"), root: ROOT });
         if (!r.ok) {
           log("[export] échec\n");
-          await dialog.showMessageBox({ type: "error", buttons: ["Fermer"], message: "Export impossible",
-            detail: r.reason === "destination" ? "Ce dossier n'est pas utilisable (ce doit être un vrai dossier, pas un lien)." : "Le fichier n'a pas pu être écrit." });
+          await dialog.showMessageBox({ type: "error", buttons: [t("dialog.export.close")], message: t("dialog.export.failed"),
+            detail: r.reason === "destination" ? t("dialog.export.badDestination") : t("dialog.export.writeFailed") });
           return;
         }
         log(`[export] ok : ${r.count} éléments, ${r.unreadable.length} illisible(s)\n`);
-        const note = r.unreadable.length ? `\nIllisibles (verrouillés ou abîmés, non exportés) : ${r.unreadable.join(", ")}.` : "";
-        const done = await dialog.showMessageBox({ type: "info", buttons: ["Afficher dans le Finder", "Fermer"], defaultId: 1, cancelId: 1,
-          message: "Export terminé",
-          detail: `Fichier : ${r.file}\nIl contient tes données EN CLAIR : protège-le ou supprime-le quand tu n'en as plus besoin.${note}` });
+        const note = r.unreadable.length ? t("dialog.export.unreadable", { files: r.unreadable.join(", ") }) : "";
+        const done = await dialog.showMessageBox({ type: "info", buttons: [t("dialog.export.showInFinder"), t("dialog.export.close")], defaultId: 1, cancelId: 1,
+          message: t("dialog.export.done"),
+          detail: t("dialog.export.doneDetail", { file: r.file, note }) });
         if (done.response === 0) shell.showItemInFolder(r.file);
       } finally {
         exporting = false;
@@ -681,8 +684,8 @@ async function main(): Promise<void> {
     log(`[sauvegarde] ${r.ok ? `ok : ${r.files.join(", ")}` : `échec : ${r.reason}`}\n`);
     if (r.ok) saveBackupConfig(backupDir, { ...c, derniere: new Date().toISOString() });
     if (r.ok) orch.countBackup();
-    if (r.ok && asked) orch.announce({ jp: "了。記憶を保存しました。", fr: "Mémoire sauvegardée, chiffrée, sur GitHub." });
-    if (!r.ok) orch.announce({ jp: "告。記憶の保存に失敗しました。", fr: `Sauvegarde impossible : ${r.reason}` });
+    if (r.ok && asked) orch.announce({ jp: "了。記憶を保存しました。", fr: t("backup.announce.ok") });
+    if (!r.ok) orch.announce({ jp: "告。記憶の保存に失敗しました。", fr: t("backup.announce.failed", { reason: r.reason }) });
   };
   if (!FAKE && loadBackupConfig(backupDir)) {
     const check = () => { const c = loadBackupConfig(backupDir); if (c && backupDue(c.derniere, new Date())) void runBackup(false); };
@@ -693,9 +696,9 @@ async function main(): Promise<void> {
       restore: async () => {
         const c = loadBackupConfig(backupDir);
         if (!c) return;
-        const { response } = await dialog.showMessageBox({ type: "warning", buttons: ["Restaurer", "Annuler"], defaultId: 1, cancelId: 1,
-          message: "Restaurer la mémoire depuis la sauvegarde ?",
-          detail: "La mémoire actuelle est d'abord mise de côté dans data/avant-restauration-…, puis le Sage se recharge." });
+        const { response } = await dialog.showMessageBox({ type: "warning", buttons: [t("dialog.restore.confirm"), t("dialog.restore.cancel")], defaultId: 1, cancelId: 1,
+          message: t("dialog.restore.message"),
+          detail: t("dialog.restore.detail") });
         if (response !== 0) return;
         work.flush(); // the current working time is put aside with the rest
         const r = await restore(backupOpts(c.remote));
@@ -705,7 +708,7 @@ async function main(): Promise<void> {
           work.discard();
           void beatServer?.close();
           reload();
-        } else orch.announce({ jp: "告。復元に失敗しました。", fr: `Restauration impossible : ${r.reason}` });
+        } else orch.announce({ jp: "告。復元に失敗しました。", fr: t("backup.announce.restoreFailed", { reason: r.reason }) });
       },
     };
     tray?.refreshMenu();

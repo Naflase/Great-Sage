@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { privateAccessReason } from "../core/privateFiles.js";
+import { type MessageKey, t } from "../core/i18n.js";
 import type { Confirmation } from "./settings.js";
 
 export type Mode = "analyse" | "execution";
@@ -16,31 +17,31 @@ const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const NETWORK_TOOLS = new Set(["WebSearch", "WebFetch"]);
 
 // Labels for the confirmation question. Safety does not rely on this list: see isSafeBash().
-const RISKY: Array<[RegExp, string]> = [
-  [/\brm\b|\brmdir\b|\bunlink\b|\bfind\b.*\s-(delete|exec)\b/, "suppression de fichiers"],
+const RISKY: Array<[RegExp, MessageKey]> = [
+  [/\brm\b|\brmdir\b|\bunlink\b|\bfind\b.*\s-(delete|exec)\b/, "policy.reason.rm"],
   [/\bgit\b.*\b(push|reset|rebase|clean|filter-branch|restore)\b|\bgit\b.*\bbranch\s+-D\b|\bgit\b.*\bcheckout\s+(--\s|\.)|\bgit\b.*\bstash\s+(drop|clear)\b|\bgit\b.*\bcommit\s+--amend\b/,
-    "opération git irréversible"],
+    "policy.reason.gitIrreversible"],
   [/\b(npm|pnpm|yarn|bun)\s+(install|i|ci|add|remove|uninstall|rm)\b|\bnpx\b|\bpip3?\s+(install|uninstall)\b|\bbrew\s+(install|uninstall|upgrade)\b|\buv\s+pip\s+install\b/,
-    "installation de paquets"],
-  [/\bsudo\b|\bchmod\b|\bchown\b|\bcrontab\b/, "droits système"],
-  [/\bmv\b|\bdd\b|\bmkfs\b|\btruncate\b|\bln\b/, "déplacement ou écrasement de fichiers"],
-  [/\bkill(all)?\b|\bpkill\b|\bshutdown\b|\breboot\b/, "arrêt de processus ou du système"],
-  [/\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b/, "exécution d'un script téléchargé"],
-  [/\b(curl|wget)\b/, "accès à internet"],
-  [/>{1,2}\s*(\/(?!dev\/null(\s|$))|~|"?\$HOME|\.\.)|\btee\b/, "écriture hors du projet"],
+    "policy.reason.install"],
+  [/\bsudo\b|\bchmod\b|\bchown\b|\bcrontab\b/, "policy.reason.system"],
+  [/\bmv\b|\bdd\b|\bmkfs\b|\btruncate\b|\bln\b/, "policy.reason.move"],
+  [/\bkill(all)?\b|\bpkill\b|\bshutdown\b|\breboot\b/, "policy.reason.kill"],
+  [/\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b/, "policy.reason.script"],
+  [/\b(curl|wget)\b/, "policy.reason.internet"],
+  [/>{1,2}\s*(\/(?!dev\/null(\s|$))|~|"?\$HOME|\.\.)|\btee\b/, "policy.reason.writeOutside"],
 ];
 
 export function riskyBash(command: string): string | null {
-  for (const [re, reason] of RISKY) if (re.test(command)) return reason;
+  for (const [re, reason] of RISKY) if (re.test(command)) return t(reason);
   return null;
 }
 
 // Still asked in "auto" mode and after « oui pour tout »: every pattern is checked, not only the first match.
-const DANGER: Array<[RegExp, string]> = [
-  ...RISKY.filter(([, reason]) => ["suppression de fichiers", "opération git irréversible", "droits système",
-    "arrêt de processus ou du système", "exécution d'un script téléchargé", "écriture hors du projet"].includes(reason)),
-  [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, "écrasement de disque"],
-  [/\b(eval|exec)\b|\b(ba|z)?sh\s+-c\b|\bosascript\b/, "commande indirecte"],
+const DANGER: Array<[RegExp, MessageKey]> = [
+  ...RISKY.filter(([, reason]) => ["policy.reason.rm", "policy.reason.gitIrreversible", "policy.reason.system",
+    "policy.reason.kill", "policy.reason.script", "policy.reason.writeOutside"].includes(reason)),
+  [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, "policy.reason.diskWipe"],
+  [/\b(eval|exec)\b|\b(ba|z)?sh\s+-c\b|\bosascript\b/, "policy.reason.indirect"],
 ];
 
 /** A path leaving the project in a command: absolute, home or parent (except /dev/null). */
@@ -50,8 +51,8 @@ function outsidePath(command: string): boolean {
 }
 
 export function dangerousBash(command: string): string | null {
-  for (const [re, reason] of DANGER) if (re.test(command)) return reason;
-  return outsidePath(command) ? "chemin hors du projet" : null;
+  for (const [re, reason] of DANGER) if (re.test(command)) return t(reason);
+  return outsidePath(command) ? t("policy.reason.pathOutside") : null;
 }
 
 // "risque" only auto-allows known-safe shapes: no shell metacharacters, no path leaving the project.
@@ -111,18 +112,18 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   if (priv) return { action: "deny", reason: priv };
   if (READ_ONLY.has(tool)) {
     if (readTargets(tool, input).some((t) => !isInside(projectDir, t))) {
-      return { action: "ask", reason: "lecture hors du dossier du projet" };
+      return { action: "ask", reason: t("policy.reason.readOutside") };
     }
     return { action: "allow" };
   }
-  if (mode === "analyse") return { action: "deny", reason: "Mode Analyse : lecture seule, aucune modification ni commande." };
+  if (mode === "analyse") return { action: "deny", reason: t("policy.reason.analyse") };
   if (WRITE_TOOLS.has(tool)) {
     const target = String(input.file_path ?? input.notebook_path ?? "");
-    if (!target || !isInside(projectDir, target)) return { action: "ask", reason: "écriture hors du dossier du projet" };
+    if (!target || !isInside(projectDir, target)) return { action: "ask", reason: t("policy.reason.writeOutsideFolder") };
     if (SENSITIVE.test(relative(resolve(projectDir), resolve(projectDir, target)))) {
-      return { action: "ask", reason: "fichier de configuration sensible" };
+      return { action: "ask", reason: t("policy.reason.sensitive") };
     }
-    return confirmation === "toujours" ? { action: "ask", reason: "modification de fichier" } : { action: "allow" };
+    return confirmation === "toujours" ? { action: "ask", reason: t("policy.reason.fileEdit") } : { action: "allow" };
   }
   if (tool === "Bash") {
     const command = String(input.command ?? "");
@@ -133,8 +134,8 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
     const risk = riskyBash(command);
     if (risk) return { action: "ask", reason: risk };
     if (confirmation === "risque" && isSafeBash(command)) return { action: "allow" };
-    return { action: "ask", reason: confirmation === "risque" ? "commande non reconnue comme sûre" : "exécution d'une commande" };
+    return { action: "ask", reason: t(confirmation === "risque" ? "policy.reason.unknownCommand" : "policy.reason.command") };
   }
-  if (NETWORK_TOOLS.has(tool)) return confirmation === "auto" ? { action: "allow" } : { action: "ask", reason: "accès à internet" };
-  return { action: "ask", reason: `outil ${tool}` };
+  if (NETWORK_TOOLS.has(tool)) return confirmation === "auto" ? { action: "allow" } : { action: "ask", reason: t("policy.reason.internet") };
+  return { action: "ask", reason: t("policy.reason.tool", { tool }) };
 }
