@@ -1,7 +1,7 @@
 # already present in runtime/rvc-venv (installed during prototyping)
 rvc-python==0.1.5
 scipy==1.14.1
-setuptools<81
+setuptools<85
 # listening + server + tests
 mlx-whisper==0.4.3
 silero-vad==6.2.3
