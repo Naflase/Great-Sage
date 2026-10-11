@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DATA_KEY_ACCOUNT, DATA_KEY_SERVICE, DataKeyLostError, createRecovery, encodeRecoveryPhrase, getDataKey, normaliseRecoveryPhrase, recoverKey,
-  restoreKeyToKeychain, type Runner,
+  prepareDataKey, restoreKeyToKeychain, type Runner,
 } from "../dataKey.js";
+import { makeCodec, writeData } from "../secureFile.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "datakey-"));
 const PHRASE = /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){7}$/;
@@ -188,5 +189,101 @@ describe("data key custody", () => {
       expect(m).not.toContain(phrase!);
       expect(m).not.toContain(normaliseRecoveryPhrase(phrase!));
     }
+  });
+});
+
+/** A data folder with memoire.json encrypted under `key`, a userData folder for the recovery file and its marker. */
+function install(key: Buffer | null) {
+  const d = dir();
+  const memoire = join(d, "memoire.json");
+  if (key) writeData(memoire, "{\"version\":1}", { codec: makeCodec(key) });
+  return { d, memoire, dataFiles: [memoire, join(d, "journal.json")], recoveryFile: join(d, "cle-secours.json"), notedMarker: join(d, "cle-secours-notee") };
+}
+
+describe("prepareDataKey (start-up decision)", () => {
+  it("a Keychain key that opens no envelope is a key mismatch: recovery window, the recovery file is never touched", async () => {
+    const k1 = randomBytes(32);
+    const i = install(k1);
+    await createRecovery(k1, { run: fakeKeychain().run, recoveryFile: i.recoveryFile }); // copied with the data, wraps K1
+    const before = readFileSync(i.recoveryFile);
+    const kc = fakeKeychain({ stored: randomBytes(32).toString("hex") }); // this Mac already holds K2
+    const plan = await prepareDataKey({ run: kc.run, ...i }); // marker missing: the old code re-wrapped K2 here
+    expect(plan).toEqual({ kind: "recover", reason: "differente" });
+    expect(readFileSync(i.recoveryFile).equals(before)).toBe(true);
+    expect(existsSync(i.notedMarker)).toBe(false);
+    expect(kc.calls.some((c) => c[1] === "add-generic-password")).toBe(false);
+  });
+
+  it("a key mismatch without a recovery file stops with a French error and creates nothing", async () => {
+    const i = install(randomBytes(32));
+    const kc = fakeKeychain({ stored: randomBytes(32).toString("hex") });
+    expect(await messageOf(prepareDataKey({ run: kc.run, ...i }))).toMatch(/ne correspond pas/);
+    expect(existsSync(i.recoveryFile)).toBe(false);
+    expect(readdirSync(i.d)).toEqual(["memoire.json"]);
+  });
+
+  it("a missing recovery file is recreated with a new phrase (old one obsolete) even when the marker exists", async () => {
+    const key = randomBytes(32);
+    const i = install(key);
+    writeFileSync(i.notedMarker, "");
+    const kc = fakeKeychain({ stored: key.toString("hex") });
+    const plan = await prepareDataKey({ run: kc.run, ...i });
+    expect(plan.kind).toBe("ready");
+    if (plan.kind !== "ready") return;
+    expect(plan.phrase).toMatch(PHRASE);
+    expect(plan.replaced).toBe(true);
+    expect(existsSync(i.notedMarker)).toBe(false); // written again only once the new phrase is acknowledged
+    expect((await recoverKey(plan.phrase!, { run: kc.run, recoveryFile: i.recoveryFile })).equals(key)).toBe(true);
+  });
+
+  it("key, recovery file and marker all present: nothing rewritten, no phrase", async () => {
+    const key = randomBytes(32);
+    const i = install(key);
+    await createRecovery(key, { run: fakeKeychain().run, recoveryFile: i.recoveryFile });
+    writeFileSync(i.notedMarker, "");
+    const before = readFileSync(i.recoveryFile);
+    const plan = await prepareDataKey({ run: fakeKeychain({ stored: key.toString("hex") }).run, ...i });
+    expect(plan).toMatchObject({ kind: "ready", phrase: null });
+    expect(readFileSync(i.recoveryFile).equals(before)).toBe(true);
+  });
+
+  it("a phrase never acknowledged is replaced, and the dialog is told the old one is obsolete", async () => {
+    const key = randomBytes(32);
+    const i = install(key);
+    await createRecovery(key, { run: fakeKeychain().run, recoveryFile: i.recoveryFile });
+    const plan = await prepareDataKey({ run: fakeKeychain({ stored: key.toString("hex") }).run, ...i });
+    expect(plan).toMatchObject({ kind: "ready", replaced: true });
+  });
+
+  it("first launch: a new key and its phrase, nothing to replace; an empty Keychain next to a recovery file asks the phrase", async () => {
+    const i = install(null);
+    const kc = fakeKeychain();
+    const plan = await prepareDataKey({ run: kc.run, ...i });
+    expect(plan).toMatchObject({ kind: "ready", replaced: false });
+    expect(await prepareDataKey({ run: fakeKeychain().run, ...i })).toEqual({ kind: "recover", reason: "perdue" });
+  });
+
+  it("aside encrypted copies (.corrompu-*, avant-restauration-*/) forbid a new key when the Keychain is empty", async () => {
+    for (const where of ["corrompu", "restauration"]) {
+      const i = install(null);
+      const enc = makeCodec(randomBytes(32)).encode("memoire.json", "{}");
+      if (where === "corrompu") writeFileSync(join(i.d, "memoire.json.corrompu-2026-10-01T10-00-00-000Z"), enc);
+      else {
+        mkdirSync(join(i.d, "avant-restauration-2026-10-01T10-00-00-000Z"));
+        writeFileSync(join(i.d, "avant-restauration-2026-10-01T10-00-00-000Z", "memoire.json"), enc);
+      }
+      const kc = fakeKeychain();
+      const err = await prepareDataKey({ run: kc.run, ...i }).catch((e: unknown) => e);
+      expect(err, where).toBeInstanceOf(DataKeyLostError);
+      expect(kc.calls.some((c) => c[1] === "add-generic-password"), where).toBe(false);
+      expect(existsSync(i.recoveryFile), where).toBe(false);
+    }
+  });
+
+  it("a recovery file that cannot be written is a French error (the caller shows it and exits)", async () => {
+    const key = randomBytes(32);
+    const i = install(key);
+    const plan = prepareDataKey({ run: fakeKeychain({ stored: key.toString("hex") }).run, ...i, recoveryFile: join(i.d, "absent", "\u0000bad") });
+    expect(await messageOf(plan)).toMatch(/secours/);
   });
 });

@@ -48,7 +48,7 @@ export function loadSuggestions(path: string, now: Date = new Date()): { data: S
   return { data: structuredClone(EMPTY_SUGGESTIONS), warning: `Suggestions illisibles, mises de côté dans ${basename(aside)}.` };
 }
 
-/** Encrypted at rest (secureFile); a no-op while the file is locked. */
-export function saveSuggestions(path: string, data: SuggestionsData): void {
-  writeProtected(path, JSON.stringify(data, null, 2) + "\n");
+/** Encrypted at rest (secureFile); a no-op while the file is locked (returns false: nothing written). */
+export function saveSuggestions(path: string, data: SuggestionsData): boolean {
+  return writeProtected(path, JSON.stringify(data, null, 2) + "\n");
 }

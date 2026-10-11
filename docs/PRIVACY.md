@@ -30,7 +30,7 @@ Notes:
 
 - `data/` is ignored by git. Your name is neither in `data/` nor in the backup (`identite.json` and `onboarding.json` are excluded from backups).
 - An unreadable file is set aside (suffix `.corrompu-<date>`), not deleted.
-- Encryption at rest covers exactly `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` and `identite.json` (AES-256-GCM, file mode 0600). Files written in clear text by an older version are encrypted at the next start: each one is encrypted to a temporary file, read back and checked against the original before replacing it; if the check fails the original is left untouched. No clear-text copy is kept. A clear-text file that is not valid JSON is left as it is and set aside as before.
+- Encryption at rest covers exactly `memoire.json`, `journal.json`, `travail.json`, `suggestions.json` and `identite.json` (AES-256-GCM, file mode 0600). Files written in clear text by an older version are encrypted at the next start: each one is encrypted to a temporary file, read back and checked against the original before replacing it; if the check fails the original is left untouched. The migration leaves no clear-text copy behind; clear-text copies made BEFORE it stay in clear text (see « Known limits », section 5). A clear-text file that is not valid JSON is left as it is and set aside as before.
 - A file that cannot be decrypted (wrong key, modified file) is never set aside, overwritten or emptied: the Sage starts with that part empty, says so, and writes nothing to it until the next start.
 - The backup bundle holds the decrypted JSON, encrypted as a whole by the separate backup key; on restore, the protected files are encrypted again with the data key of the Mac they are restored on.
 - Beats never record file contents, only names and relative paths.
@@ -51,7 +51,7 @@ What does not leave: the voice and speech recognition run locally; the voice ser
 | Right | How |
 |---|---|
 | Access and portability (art. 15, 20) | « Exporter mes données » (ring menu or tray): one JSON file written in a folder you choose, only after you confirm. The file holds your data in clear text (memory, journal, work time, suggestions, name, progression, settings without keys or tokens): protect it or delete it when you no longer need it. A file that cannot be decrypted is listed as unreadable instead of being exported. |
-| Erasure (art. 17) | « Tout oublier » in the Memory window forgets the memory and the learned preferences (points and skills already earned stay). Complete erasure is manual: delete the data folders (`data/`, `~/Library/Application Support/Grand Sage/`) and the backup repository on GitHub. |
+| Erasure (art. 17) | « Tout oublier » in the Memory window forgets the memory and the learned preferences (points and skills already earned stay). If `memoire.json` or `journal.json` is locked (it cannot be decrypted with the key at hand), the Sage says so: nothing is erased from that file on disk until it is opened again with the right key. Complete erasure is manual: delete the data folders (`data/`, `~/Library/Application Support/Grand Sage/`) and the backup repository on GitHub. |
 | Rectification (art. 16) | the name is editable; memory items can be forgotten one by one. |
 | Restriction and objection (art. 18, 21) | turn off heartbeats per project; pause observation; uninstall the extension. |
 | Withdraw consent (art. 7) | per-project consent for heartbeats, withdrawable at any time (command « allow or refuse observation of this project »). |
@@ -60,13 +60,19 @@ These rights matter mostly where someone else is the controller. On your own Mac
 
 ## 5. Security measures
 
-- Encryption at rest of the five files listed in section 2. The 32-byte data key is held in the macOS Keychain (item « Grand Sage — données »). A copy wrapped by a recovery phrase (scrypt, AES-256-GCM) sits in `cle-secours.json` in the app's user data folder; the phrase is shown once, at first start, and never stored or logged.
-- Lost Keychain item (new Mac, reinstall): the Sage asks for the recovery phrase in a dedicated window (5 tries, then a 30 s wait), puts the key back into the Keychain and restarts. Closing that window quits without touching any data. The Sage never creates a new key while encrypted files exist.
+- Encryption at rest of the five files listed in section 2. The 32-byte data key is held in the macOS Keychain (item « Grand Sage — données »). A copy wrapped by a recovery phrase (scrypt, AES-256-GCM) sits in `cle-secours.json` in the app's user data folder; the phrase is shown once, at first start, and the Sage itself never stores or logs it (see « Known limits » for the clipboard). If `cle-secours.json` disappears, or a phrase was never confirmed (« J'ai noté la phrase »), a NEW phrase is created and shown; the old one no longer works, and the dialog says so.
+- Lost Keychain item (new Mac, reinstall), or a Keychain holding a key that opens none of the data present (data copied from another Mac): the Sage asks for the recovery phrase in a dedicated window (5 tries, then a 30 s wait), puts the right key back into the Keychain and restarts. Closing that window quits without touching any data. A Keychain key that does not open the data is never wrapped into `cle-secours.json`. The Sage never creates a new key while encrypted files exist, including the copies set aside (`*.corrompu-*`, `avant-restauration-*/`).
 - Encrypted backups (AES-256-GCM, key in the Keychain); GitHub only sees an unreadable file; a wrong key or a modified file is rejected on read.
 - Strict IPC checks: payloads validated (type, length, control characters removed).
 - Sensitive-file filters: git-ignored files, secrets and protected files are excluded from beats.
 - Beats carry names only (project, relative path, language, dependencies), never file contents.
 - The token file is mode 0600 and the port listens only on `127.0.0.1`.
+
+### Known limits
+
+- Clear-text copies older than encryption: files set aside (`*.corrompu-*`) and `data/avant-restauration-*/` folders made by an earlier version stay in clear text; delete them by hand when you no longer need them. The same goes for Time Machine snapshots (or any other backup of `data/`) taken before the migration.
+- Clipboard: the « Copier » button of the recovery phrase dialog puts the phrase on the clipboard; the Sage clears it after 2 minutes, but a clipboard history manager may keep a copy.
+- Key on a command line: to store the key in the Keychain, the Sage runs the macOS `security` tool with the key as an argument. For the few milliseconds of that call (key creation or recovery), a program run by the same user can see it in the process list (`ps`). This is outside the threat model (such a program can reach the Keychain anyway), but it is noted here.
 
 ## 6. Legal notes
 

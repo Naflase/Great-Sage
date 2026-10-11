@@ -54,7 +54,7 @@ export function loadJournal(path: string, now: Date = new Date()): { data: Journ
   return { data: structuredClone(EMPTY_JOURNAL), warning: `Journal illisible, mis de côté dans ${basename(aside)}.` };
 }
 
-/** Encrypted at rest (secureFile); a no-op while the file is locked. */
-export function saveJournal(path: string, data: JournalData): void {
-  writeProtected(path, JSON.stringify(data) + "\n");
+/** Encrypted at rest (secureFile); a no-op while the file is locked (returns false: nothing written). */
+export function saveJournal(path: string, data: JournalData): boolean {
+  return writeProtected(path, JSON.stringify(data) + "\n");
 }

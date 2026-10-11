@@ -142,3 +142,21 @@ describe.each(CASES)("$name encrypted at rest", (c) => {
     expect(existsSync(p)).toBe(false);
   });
 });
+
+describe("a save to a locked store says so (« Tout oublier » must not pretend)", () => {
+  it("saveMemory, saveJournal and saveSuggestions return false on a locked file, true otherwise", () => {
+    const d = dir();
+    setDataCodec(makeCodec(randomBytes(32)));
+    const files = { m: join(d, "memoire.json"), j: join(d, "journal.json"), s: join(d, "suggestions.json") };
+    expect(saveMemory(files.m, EMPTY_MEMORY)).toBe(true);
+    expect(saveJournal(files.j, EMPTY_JOURNAL)).toBe(true);
+    expect(saveSuggestions(files.s, EMPTY_SUGGESTIONS)).toBe(true);
+    setDataCodec(makeCodec(randomBytes(32)));
+    loadMemory(files.m, NOW);
+    loadJournal(files.j, NOW);
+    loadSuggestions(files.s, NOW);
+    expect(saveMemory(files.m, EMPTY_MEMORY)).toBe(false);
+    expect(saveJournal(files.j, EMPTY_JOURNAL)).toBe(false);
+    expect(saveSuggestions(files.s, EMPTY_SUGGESTIONS)).toBe(false);
+  });
+});

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { encryptedCopies, hasEncryptedData, keyOpensData } from "./secureFile.js";
 
 /**
  * Custody of the 32-byte data key (encryption at rest, see secureFile.ts).
@@ -211,4 +212,47 @@ export async function getDataKey(deps: DataKeyDeps): Promise<{ key: Buffer; phra
     throw KEYCHAIN("clé des données impossible à créer");
   }
   return { key, phrase };
+}
+
+export type DataKeyPlan =
+  /** phrase: show it once (then write the marker); replaced: a phrase shown before no longer works */
+  | { kind: "ready"; key: Buffer; phrase: string | null; replaced: boolean }
+  /** ask the phrase: the Keychain item is gone ("perdue") or holds a key that opens none of the data here ("differente") */
+  | { kind: "recover"; reason: "perdue" | "differente" };
+
+/**
+ * Start-up decision around getDataKey. A Keychain key is first checked against the envelopes present (files and their copies set
+ * aside): a key that opens none of them is never wrapped into cle-secours.json, which may hold the only copy of the right key.
+ * A missing recovery file is recreated (new phrase); a phrase never acknowledged (no marker) is replaced. The marker is removed
+ * BEFORE a new recovery file is written, so a crash in between can never leave a phrase that was never shown.
+ * Throws a French error when the Sage must stop (Keychain refused, mismatch without a recovery file, recovery file not writable).
+ */
+export async function prepareDataKey(deps: Omit<DataKeyDeps, "encryptedDataExists"> & { dataFiles: readonly string[]; notedMarker: string }): Promise<DataKeyPlan> {
+  const copies = encryptedCopies(deps.dataFiles);
+  let got: { key: Buffer; phrase: string | null };
+  try {
+    got = await getDataKey({ ...deps, encryptedDataExists: () => hasEncryptedData(deps.dataFiles) });
+  } catch (e) {
+    if (e instanceof DataKeyLostError && e.recoverable) return { kind: "recover", reason: "perdue" };
+    throw e;
+  }
+  if (got.phrase) return { kind: "ready", key: got.key, phrase: got.phrase, replaced: false };
+  const check = keyOpensData(got.key, copies);
+  if (check === "refused") {
+    got.key.fill(0);
+    if (existsSync(deps.recoveryFile)) return { kind: "recover", reason: "differente" };
+    throw KEYCHAIN("la clé du Trousseau ne correspond pas aux données chiffrées et le fichier de secours est absent ; rien n'a été modifié");
+  }
+  const fileThere = existsSync(deps.recoveryFile);
+  const noted = existsSync(deps.notedMarker);
+  // "unknown" (an unreadable file, nothing opened): the key is not proven, so an existing recovery file is never replaced
+  if ((fileThere && noted) || (check === "unknown" && fileThere)) return { kind: "ready", key: got.key, phrase: null, replaced: false };
+  try {
+    rmSync(deps.notedMarker, { force: true });
+    const { phrase } = await createRecovery(got.key, deps);
+    return { kind: "ready", key: got.key, phrase, replaced: fileThere || noted };
+  } catch (e) {
+    got.key.fill(0);
+    throw e;
+  }
 }

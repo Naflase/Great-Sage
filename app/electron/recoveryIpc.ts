@@ -4,6 +4,8 @@
  * back to the renderer (never the error, never the key), and the phrase is never logged.
  * Brute force: 5 wrong phrases, then 30 s during which every try is refused (scrypt already costs ~0.1 s per try).
  */
+import { type DataKeyDeps, recoverKey, restoreKeyToKeychain } from "../core/dataKey.js";
+import { encryptedCopies, keyOpensData } from "../core/secureFile.js";
 
 interface SenderEvent { sender: unknown; senderFrame: unknown }
 interface RecoveryWindow { isDestroyed(): boolean; webContents: { mainFrame: unknown } }
@@ -71,4 +73,27 @@ export function installRecoveryIpc(ipc: RecoveryIpcMain, win: RecoveryWindow, de
     }
     return { ok: false, reason: "phrase", left: MAX_TRIES - failures };
   });
+}
+
+/**
+ * The check behind the window: the phrase must unwrap the recovery file AND the key must open the data that is actually here
+ * (one damaged file must not lock the user out, but a key that every envelope refuses never reaches the Keychain).
+ * Never throws; the key is zeroed after use.
+ */
+export async function recoverFromPhrase(phrase: string, deps: DataKeyDeps, dataFiles: readonly string[]): Promise<RecoverOutcome> {
+  let key: Buffer;
+  try {
+    key = await recoverKey(phrase, deps);
+  } catch {
+    return "wrong";
+  }
+  try {
+    if (keyOpensData(key, encryptedCopies(dataFiles)) === "refused") return "wrong";
+    await restoreKeyToKeychain(key, deps);
+    return "ok";
+  } catch {
+    return "keychain";
+  } finally {
+    key.fill(0);
+  }
 }

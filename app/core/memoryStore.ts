@@ -58,7 +58,7 @@ export function loadMemory(path: string, now: Date = new Date(), limits = { leco
   return { data: structuredClone(EMPTY_MEMORY), warning: `Mémoire illisible, mise de côté dans ${basename(aside)}.` };
 }
 
-/** Encrypted at rest (secureFile); a no-op while the file is locked. */
-export function saveMemory(path: string, data: MemoryData): void {
-  writeProtected(path, JSON.stringify(data, null, 2) + "\n");
+/** Encrypted at rest (secureFile); a no-op while the file is locked (returns false: nothing written). */
+export function saveMemory(path: string, data: MemoryData): boolean {
+  return writeProtected(path, JSON.stringify(data, null, 2) + "\n");
 }

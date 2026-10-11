@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PLAIN_CODEC, encryptAtRest, hasEncryptedData, isEncrypted, makeCodec, readData, writeData, type DataCodec } from "../secureFile.js";
+import { PLAIN_CODEC, encryptAtRest, encryptedCopies, hasEncryptedData, isEncrypted, keyOpensData, makeCodec, readData, writeData, type DataCodec } from "../secureFile.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "sage-migrate-"));
 const MEMO = JSON.stringify({ version: 1, projets: {}, lecons: [{ texte: "souvenir", projet: null, date: "2026-10-01" }], habitudes: {} }) + "\n";
@@ -98,6 +98,38 @@ describe("hasEncryptedData", () => {
     expect(hasEncryptedData([a, b])).toBe(false);
     writeData(b, JOURNAL, { codec: makeCodec(randomBytes(32)) });
     expect(hasEncryptedData([a, b])).toBe(true);
+  });
+
+  it("also counts the encrypted copies set aside (.corrompu-*, avant-restauration-*/), never other files", () => {
+    const d = dir();
+    const a = join(d, "memoire.json");
+    const enc = makeCodec(randomBytes(32)).encode("memoire.json", MEMO);
+    nodeFs.writeFileSync(join(d, "autre.json.corrompu-x"), enc);
+    expect(hasEncryptedData([a])).toBe(false);
+    const aside = join(d, "memoire.json.corrompu-2026-10-01T10-00-00-000Z");
+    nodeFs.writeFileSync(aside, enc);
+    expect(hasEncryptedData([a])).toBe(true);
+    nodeFs.rmSync(aside);
+    nodeFs.mkdirSync(join(d, "avant-restauration-2026"));
+    nodeFs.writeFileSync(join(d, "avant-restauration-2026", "memoire.json"), enc);
+    expect(hasEncryptedData([a])).toBe(true);
+    expect(encryptedCopies([a]).sort()).toEqual([a, join(d, "avant-restauration-2026", "memoire.json")].sort());
+  });
+});
+
+describe("keyOpensData", () => {
+  it("opens / refused / none, an aside copy decoded under its original name", () => {
+    const d = dir();
+    const key = randomBytes(32);
+    const a = join(d, "memoire.json");
+    expect(keyOpensData(key, [a])).toBe("none");
+    nodeFs.writeFileSync(a, MEMO); // plain: proves nothing
+    expect(keyOpensData(key, [a])).toBe("none");
+    nodeFs.writeFileSync(join(d, "memoire.json.corrompu-2026"), makeCodec(key).encode("memoire.json", MEMO));
+    expect(keyOpensData(key, encryptedCopies([a]))).toBe("opens");
+    expect(keyOpensData(randomBytes(32), encryptedCopies([a]))).toBe("refused");
+    writeData(a, MEMO, { codec: makeCodec(randomBytes(32)) }); // one file under another key, one aside copy under ours
+    expect(keyOpensData(key, encryptedCopies([a]))).toBe("opens");
   });
 });
 

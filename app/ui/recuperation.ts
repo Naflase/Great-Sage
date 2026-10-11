@@ -21,6 +21,23 @@ export function answerText(a: Answer): string {
   }
 }
 
+/** Why the window is open (query `cas`, set by main.ts): the Keychain item is gone, or it holds a key that opens none of the data. */
+export function introFor(search: string): { title: string; text: string } | null {
+  if (new URLSearchParams(search).get("cas") !== "differente") return null; // the page's own text covers « perdue »
+  return {
+    title: "Clé des données différente",
+    text: "Le Trousseau macOS contient une clé qui n'ouvre pas ta mémoire (données copiées depuis un autre Mac ?). Saisis la phrase de secours notée avec ces données pour retrouver la bonne clé. Rien n'est modifié tant qu'elle n'est pas reconnue ; « Quitter » ne touche à rien.",
+  };
+}
+
+const intro = typeof location === "undefined" ? null : introFor(location.search);
+if (intro) {
+  const h = document.querySelector("h1");
+  const p = document.querySelector("main > p");
+  if (h) h.textContent = intro.title;
+  if (p) p.textContent = intro.text;
+}
+
 const form = document.getElementById("form") as HTMLFormElement | null;
 const input = document.getElementById("phrase") as HTMLInputElement | null;
 const msg = document.getElementById("msg");

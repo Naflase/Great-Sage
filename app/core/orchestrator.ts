@@ -82,7 +82,8 @@ export interface BrainPort {
 
 export interface MemoryPort {
   load(): MemoryData;
-  save(m: MemoryData): void;
+  /** false: the file is locked (cannot be decrypted), nothing was written */
+  save(m: MemoryData): boolean | void;
   /** Set when data/memoire.json was unreadable and put aside. */
   readonly warning: string | null;
   /** Folder of the tasks (settings.json brain.projectDir): the project whose summary is kept. */
@@ -91,7 +92,8 @@ export interface MemoryPort {
 
 export interface JournalPort {
   load(): JournalData;
-  save(j: JournalData): void;
+  /** false: the file is locked (cannot be decrypted), nothing was written */
+  save(j: JournalData): boolean | void;
   /** Set when data/journal.json was unreadable and put aside. */
   readonly warning: string | null;
 }
@@ -628,30 +630,31 @@ export class Orchestrator {
     return this.journalData ? moodOf(this.journalData, this.growthData?.journal ?? [], new Date(this.now())) : "repos";
   }
 
-  /** What was forgotten leaves the journal, which then only notes the kind of thing forgotten. */
-  private forgetInJournal(texts: string[] | "tout", kind: string): void {
-    if (!this.journalData) return;
+  /** What was forgotten leaves the journal, which then only notes the kind of thing forgotten. False: the journal is locked. */
+  private forgetInJournal(texts: string[] | "tout", kind: string): boolean {
+    if (!this.journalData) return true;
     this.journalData = forgetInJournal(this.journalData, texts);
-    this.note({ type: "oubli", texte: kind });
+    return this.note({ type: "oubli", texte: kind });
   }
 
-  /** Never blocks: a failed write is announced once (like the progression and the memory). */
-  private note(e: Parameters<typeof addEntry>[1]): void {
+  /** Never blocks: a failed write is announced once (like the progression and the memory). False: the journal is locked. */
+  private note(e: Parameters<typeof addEntry>[1]): boolean {
     const j = this.journalData;
-    if (!j) return;
+    if (!j) return true;
     this.journalData = addEntry(j, e, new Date(this.now()));
-    this.saveJournal();
+    return this.saveJournal();
   }
 
-  private saveJournal(): void {
+  private saveJournal(): boolean {
     try {
-      if (this.journalData) this.opts.journal?.save(this.journalData);
+      if (this.journalData) return this.opts.journal?.save(this.journalData) !== false;
     } catch {
       if (!this.journalWarned) {
         this.journalWarned = true;
         this.announcements.push({ line: { jp: "告。日誌を保存できませんでした。", fr: "Impossible d'enregistrer le journal (data/journal.json)." }, celebration: null });
       }
     }
+    return true; // a failed write is not a lock
   }
 
   /** End of a task: journal, first time on the project, then at most one rare remark queued after the others. */
@@ -670,11 +673,12 @@ export class Orchestrator {
     this.announcements.push({ line: remark.line, celebration: null, remark: true });
   }
 
-  /** A failed save is announced once and never blocks the Sage (same rule as the progression). */
-  private saveMemory(m: MemoryData): void {
+  /** A failed save is announced once and never blocks the Sage (same rule as the progression). False: the file is locked. */
+  private saveMemory(m: MemoryData): boolean {
     this.memoryData = m;
+    let written = true;
     try {
-      this.opts.memory?.save(m);
+      written = this.opts.memory?.save(m) !== false;
     } catch {
       if (!this.memoryWarned) {
         this.memoryWarned = true;
@@ -682,6 +686,7 @@ export class Orchestrator {
       }
     }
     this.opts.onMemoryChanged?.();
+    return written;
   }
 
   private observe(habit: { key: string; libelle: string }): void {
@@ -745,15 +750,24 @@ export class Orchestrator {
     this.saveMemory(r.memory);
   }
 
-  forgetAllMemory(): void {
-    if (!this.memoryData || !this.growthData) return;
+  /**
+   * Returns null, or a French warning (also announced) when a file is locked: it cannot be decrypted, so nothing was erased
+   * from it on disk and the user must not believe otherwise.
+   */
+  forgetAllMemory(): string | null {
+    if (!this.memoryData || !this.growthData) return null;
     const r = forgetAll(this.memoryData, this.growthData);
-    this.forgetInJournal("tout", "tout");
+    const journalOk = this.forgetInJournal("tout", "tout");
     this.growthData = r.growth;
     this.save(r.growth);
     this.lastLearned = null;
     this.conversation = null; // Claude's session still holds what was said: the next request starts afresh
-    this.saveMemory(r.memory);
+    const memoryOk = this.saveMemory(r.memory);
+    const locked = [...(memoryOk ? [] : ["la mémoire (memoire.json)"]), ...(journalOk ? [] : ["le journal (journal.json)"])];
+    if (!locked.length) return null;
+    const warning = `Tout oublier : ${locked.join(" et ")} ${locked.length > 1 ? "sont verrouillés" : "est verrouillé"} (clé incorrecte ou fichier modifié) ; rien n'a été effacé sur le disque. Redémarre le Grand Sage avec la bonne clé, puis recommence.`;
+    this.announce({ jp: "告。記憶を消去できませんでした。", fr: warning });
+    return warning;
   }
 
   /** Also used by the app for its own messages (a failed update). */

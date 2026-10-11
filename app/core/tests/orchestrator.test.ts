@@ -615,6 +615,20 @@ describe("learned memory", () => {
     expect(t.growthStore.data.preferences.map((p) => p.texte)).toEqual(["tu aimes Rust"]);
   });
 
+  it("« Tout oublier » over a locked memory or journal says it in French instead of pretending", () => {
+    const t = withMemory({ lecons: [{ texte: "L", projet: null, date: "d" }] });
+    expect(t.orch.forgetAllMemory()).toBeNull(); // unlocked: nothing to warn about
+    const journal = journalPort({}, { save: () => false });
+    const memory: MemoryPort = { ...emptyMemory(), save: () => false };
+    const u = setup({ growth: growthPort(), memory, journal });
+    const warning = u.orch.forgetAllMemory();
+    expect(warning).toMatch(/verrouill/);
+    expect(warning).toMatch(/rien n'a été effacé/);
+    expect(warning).toContain("mémoire");
+    expect(warning).toContain("journal");
+    expect(u.views.at(-1)?.subtitle?.fr).toContain(warning!);
+  });
+
   it("an unexpected value from the memory window changes nothing and never throws", () => {
     const t = withMemory({ lecons: [{ texte: "L", projet: null, date: "d" }] });
     const before = t.memStore.data;

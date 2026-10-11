@@ -33,9 +33,9 @@ import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
 import { writeExport } from "./dataExport.js";
 import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, restore, saveBackupConfig } from "./backup.js";
-import { DataKeyLostError, type DataKeyDeps, createRecovery, defaultRunner, getDataKey, recoverKey, restoreKeyToKeychain } from "../core/dataKey.js";
-import { SecureFileError, encryptAtRest, hasEncryptedData, makeCodec, readData, setDataCodec } from "../core/secureFile.js";
-import { RECOVERY_CHANNEL, type RecoverOutcome, installRecoveryIpc } from "./recoveryIpc.js";
+import { type DataKeyDeps, type DataKeyPlan, defaultRunner, prepareDataKey } from "../core/dataKey.js";
+import { encryptAtRest, makeCodec, setDataCodec } from "../core/secureFile.js";
+import { RECOVERY_CHANNEL, installRecoveryIpc, recoverFromPhrase } from "./recoveryIpc.js";
 import { narrate } from "../brain/narrate.js";
 import { nameSkill } from "../brain/nameSkill.js";
 import type { MemoryKind } from "../core/knowledge.js";
@@ -315,47 +315,45 @@ async function unlockData(protectedFiles: readonly string[]): Promise<boolean> {
     return true;
   }
   const userData = app.getPath("userData");
-  const deps: DataKeyDeps = { run: defaultRunner, recoveryFile: join(userData, "cle-secours.json"),
-    encryptedDataExists: () => hasEncryptedData(protectedFiles) };
-  let got: { key: Buffer; phrase: string | null };
+  const deps: DataKeyDeps = { run: defaultRunner, recoveryFile: join(userData, "cle-secours.json") };
+  const noted = join(userData, "cle-secours-notee");
+  let plan: DataKeyPlan;
   try {
-    got = await getDataKey(deps);
+    plan = await prepareDataKey({ ...deps, dataFiles: protectedFiles, notedMarker: noted });
   } catch (e) {
-    if (e instanceof DataKeyLostError && e.recoverable) {
-      openRecovery(deps, protectedFiles);
-      return false;
-    }
-    // locked or refused Keychain, lost key without a recovery file: never a replacement key, nothing touched
+    // locked or refused Keychain, lost key without a recovery file, key mismatch without a recovery file, recovery file not
+    // writable: never a replacement key, the Sage stops with a message (never a window-less app)
     await dialog.showMessageBox({ type: "error", buttons: ["Quitter"], noLink: true, message: "Le Grand Sage ne peut pas ouvrir sa mémoire chiffrée",
-      detail: `${e instanceof Error ? e.message : "erreur inconnue"}.\n\nAucun fichier n'a été modifié. Le Grand Sage s'arrête.` });
+      detail: `${e instanceof Error ? e.message : "erreur inconnue"}.\n\nAucune donnée n'a été modifiée. Le Grand Sage s'arrête.` });
     app.exit(1);
     return false;
   }
-  setDataCodec(makeCodec(got.key));
-  // A phrase never acknowledged (crash or force-quit while it was shown) is replaced by a fresh one, shown again.
-  const noted = join(userData, "cle-secours-notee");
-  let phrase = got.phrase;
-  if (!phrase && !existsSync(noted)) phrase = (await createRecovery(got.key, deps)).phrase;
-  got.key.fill(0);
-  if (phrase) {
-    await showRecoveryPhrase(phrase);
+  if (plan.kind === "recover") {
+    if (plan.reason === "differente") log("[chiffrement] la clé du Trousseau n'ouvre pas les données présentes : phrase de secours demandée\n");
+    openRecovery(deps, protectedFiles, plan.reason);
+    return false;
+  }
+  setDataCodec(makeCodec(plan.key));
+  plan.key.fill(0);
+  if (plan.phrase) {
+    await showRecoveryPhrase(plan.phrase, plan.replaced);
     try {
       writeFileSync(noted, "", { mode: 0o600 });
     } catch {
-      // shown again at the next start: harmless
+      // shown again (with a new phrase) at the next start: harmless
     }
   }
   return true;
 }
 
 /** Shown once, never logged. Only « J'ai noté la phrase » closes it; « Copier » (and Escape) copy and show it again. */
-async function showRecoveryPhrase(phrase: string): Promise<void> {
+async function showRecoveryPhrase(phrase: string, replaced: boolean): Promise<void> {
   let copied = false;
   for (;;) {
     const { response } = await dialog.showMessageBox({
       type: "warning", title: "Grand Sage", noLink: true, buttons: ["Copier", "J'ai noté la phrase"], defaultId: 1, cancelId: 0,
       message: "Phrase de secours — note-la maintenant, elle ne sera plus affichée",
-      detail: `${phrase}\n\nTa mémoire est désormais chiffrée sur ce Mac. Si le Trousseau macOS est perdu (nouveau Mac, réinstallation), seule cette phrase permet de la retrouver. Garde-la hors de cet ordinateur.${copied ? "\n\nCopiée dans le presse-papiers (effacée dans 2 minutes)." : ""}`,
+      detail: `${phrase}\n\n${replaced ? "C'est une NOUVELLE phrase : toute phrase de secours affichée auparavant ne fonctionne plus, remplace-la par celle-ci.\n\n" : ""}Ta mémoire est désormais chiffrée sur ce Mac. Si le Trousseau macOS est perdu (nouveau Mac, réinstallation), seule cette phrase permet de la retrouver. Garde-la hors de cet ordinateur.${copied ? "\n\nCopiée dans le presse-papiers (effacée dans 2 minutes)." : ""}`,
     });
     if (response === 1) return;
     clipboard.writeText(phrase);
@@ -365,46 +363,18 @@ async function showRecoveryPhrase(phrase: string): Promise<void> {
 }
 
 /**
- * The Keychain item is gone but the recovery file is here: ask the phrase in a dedicated window. On success the key goes
- * back into the Keychain and the app relaunches; closing the window quits without touching any data.
+ * Ask the phrase in a dedicated window: the Keychain item is gone ("perdue") or holds a key that opens none of the data here
+ * ("differente"); the recovery file is here in both cases. On success the key goes back into the Keychain and the app relaunches;
+ * closing the window quits without touching any data.
  */
-function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[]): void {
+function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[], reason: "perdue" | "differente"): void {
   let recovered = false;
   const w = new BrowserWindow({
-    width: 520, height: 340, resizable: false, title: "Grand Sage", backgroundColor: "#0b0d12",
+    width: 520, height: 360, resizable: false, title: "Grand Sage", backgroundColor: "#0b0d12",
     webPreferences: { preload: join(here, "recuperationPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   installRecoveryIpc(ipcMain, w, {
-    recover: async (phrase): Promise<RecoverOutcome> => {
-      let key: Buffer;
-      try {
-        key = await recoverKey(phrase, deps);
-      } catch {
-        return "wrong";
-      }
-      try {
-        // the phrase must open the data that is actually here, not just the recovery file (one damaged file must not lock the user out)
-        const codec = makeCodec(key);
-        let opened = 0;
-        let refused = 0;
-        for (const f of protectedFiles) {
-          if (!hasEncryptedData([f])) continue; // absent or plain: proves nothing about the key
-          try {
-            readData(f, { codec });
-            opened++;
-          } catch (e) {
-            if (e instanceof SecureFileError) refused++;
-          }
-        }
-        if (refused > 0 && opened === 0) return "wrong";
-        await restoreKeyToKeychain(key, deps);
-        return "ok";
-      } catch {
-        return "keychain";
-      } finally {
-        key.fill(0);
-      }
-    },
+    recover: (phrase) => recoverFromPhrase(phrase, deps, protectedFiles),
     onRecovered: () => {
       recovered = true;
       log("[chiffrement] clé des données retrouvée\n");
@@ -415,7 +385,7 @@ function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[]): voi
     ipcMain.removeHandler(RECOVERY_CHANNEL);
     if (!recovered) app.exit(0);
   });
-  void w.loadFile(join(here, "../ui/recuperation.html"));
+  void w.loadFile(join(here, "../ui/recuperation.html"), { query: { cas: reason } });
   app.focus({ steal: true });
 }
 

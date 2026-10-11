@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as nodeFs from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 /**
  * Encryption at rest for the Sage's data files.
@@ -150,16 +150,79 @@ export function writeData(path: string, text: string, deps: DataDeps = {}): void
 
 const isMissing = (e: unknown) => (e as { code?: unknown })?.code === "ENOENT";
 
-/** True when one of these files exists and holds an envelope (used to never mint a new key over encrypted data). Unreadable = true. */
+const ASIDE = /\.corrompu-[^/]*$/;
+
+/**
+ * The files themselves plus the copies the Sage set aside: `<name>.corrompu-*` next to each file (damaged JSON inside a valid
+ * envelope) and `avant-restauration-<date>/<name>` in its folder (before a restore). Those copies are still bound to `<name>`.
+ */
+export function encryptedCopies(paths: readonly string[]): string[] {
+  const out = [...paths];
+  for (const p of paths) {
+    const dir = dirname(p);
+    const name = basename(p);
+    let entries: string[];
+    try {
+      entries = nodeFs.readdirSync(dir);
+    } catch {
+      continue; // no folder: no copies
+    }
+    for (const e of entries) {
+      if (e.startsWith(`${name}.corrompu-`)) out.push(join(dir, e));
+      else if (e.startsWith("avant-restauration-")) {
+        const inner = join(dir, e, name);
+        if (nodeFs.existsSync(inner)) out.push(inner);
+      }
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** The name an envelope is bound to: `memoire.json.corrompu-…` was written as memoire.json. */
+const boundName = (path: string) => basename(path).replace(ASIDE, "");
+
+/**
+ * True when one of these files, or a copy set aside from it (encryptedCopies), holds an envelope: used to never mint a new
+ * key over encrypted data. Unreadable = true.
+ */
 export function hasEncryptedData(paths: readonly string[], deps: DataDeps = {}): boolean {
   const fs = fsOf(deps);
-  return paths.some((p) => {
+  return encryptedCopies(paths).some((p) => {
     try {
       return isEncrypted(fs.readFileSync(p, "utf8"));
     } catch (e) {
       return !isMissing(e); // a file we cannot even read may be encrypted: assume it is
     }
   });
+}
+
+/**
+ * Does this key open the encrypted data that is actually here? "opens": at least one envelope opens; "refused": every envelope
+ * present refuses it; "unknown": no envelope opened or refused, but a file could not be read; "none": no envelope at all.
+ * Plain and absent files prove nothing about the key.
+ */
+export function keyOpensData(key: Buffer, paths: readonly string[], deps: DataDeps = {}): "opens" | "refused" | "unknown" | "none" {
+  const fs = fsOf(deps);
+  const codec = makeCodec(key);
+  let refused = 0;
+  let unreadable = 0;
+  for (const p of paths) {
+    let stored: string;
+    try {
+      stored = fs.readFileSync(p, "utf8");
+    } catch (e) {
+      if (!isMissing(e)) unreadable++;
+      continue;
+    }
+    if (!isEncrypted(stored)) continue;
+    try {
+      codec.decode(boundName(p), stored);
+      return "opens";
+    } catch {
+      refused++;
+    }
+  }
+  return refused > 0 ? "refused" : unreadable > 0 ? "unknown" : "none";
 }
 
 export interface MigrationReport {
