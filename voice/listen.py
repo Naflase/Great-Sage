@@ -75,9 +75,9 @@ class SileroVad:
 
 # Whisper has no prior for the rare phrase "Grand Sage" (heard as "de Vansage"). The hint must be a plain
 # word list: example sentences get hallucinated on silence (false wake + command).
-WAKE_HINT = "Grand Sage, Raphael, Claude Code."
+WAKE_HINT = "Grand Sage, Great Sage, Raphael, Claude Code."
 _HINT_WORDS = set(normalize(WAKE_HINT).split())
-_WAKE_WORDS = {"grand", "sage"}
+_WAKE_WORDS = {"grand", "great", "sage"}
 
 
 def is_hint_echo(text: str) -> bool:
@@ -129,6 +129,12 @@ class Listener:
         self._stream = None
         self._worker: threading.Thread | None = None
         self._running = False
+
+    def set_language(self, language: str) -> None:
+        """Change Whisper's language for subsequent utterances without restarting audio."""
+        if language not in ("fr", "en"):
+            raise ValueError("language must be fr or en")
+        self.transcriber.language = language
 
     @property
     def alive(self) -> bool:

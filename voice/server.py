@@ -82,7 +82,7 @@ class VoiceServer:
         return {"path": str(wav), "duration": meta["duration"], "voice": meta["voice"], "warnings": []} if wav.exists() else None
 
     async def _settings(self, ws, msg: dict) -> None:
-        """Live voice feel: speed and/or intonation. Nothing is applied unless every given value is valid."""
+        """Live voice feel and listening language. Nothing is applied unless every given value is valid."""
         values: dict[str, float] = {}
         for key, (low, high) in (("speed", SPEED_RANGE), ("intonation", INTONATION_RANGE)):
             if key not in msg:
@@ -92,15 +92,21 @@ class VoiceServer:
                 await self._send(ws, {"type": "error", "id": None, "message": f"réglage invalide: {key} doit être entre {low} et {high}"})
                 return
             values[key] = value
-        if not values:
-            await self._send(ws, {"type": "error", "id": None, "message": "réglage invalide: vitesse ou intonation attendue"})
+        language = msg.get("language")
+        if "language" in msg and language not in ("fr", "en"):
+            await self._send(ws, {"type": "error", "id": None, "message": "réglage invalide: language doit être fr ou en"})
             return
+        if not values and language is None:
+            await self._send(ws, {"type": "error", "id": None, "message": "réglage invalide: vitesse, intonation ou language attendue"})
+            return
+        if language is not None and self.listener is not None:
+            self.listener.set_language(language)
         for voice in (self.speaker, self.world):
             apply = getattr(voice, "set_feel", None)
-            if apply is not None:
+            if apply is not None and values:
                 apply(**values)
-        await self._send(ws, {"type": "settings", **values})
-        if self._last_prepare is not None:  # the phrases were made with the old voice (their cache key changed)
+        await self._send(ws, {"type": "settings", **values, **({"language": language} if language is not None else {})})
+        if values and self._last_prepare is not None:  # the phrases were made with the old voice (their cache key changed)
             await self._prepare(ws, self._last_prepare)
 
     async def _prepare(self, ws, msg: dict) -> None:

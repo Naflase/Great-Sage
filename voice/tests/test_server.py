@@ -432,3 +432,25 @@ async def test_settings_message_rejects_out_of_range_or_non_numeric_values_and_a
         assert await settings(ws, speed=0.5) == {"type": "settings", "speed": 0.5}
         assert await settings(ws, intonation=0) == {"type": "settings", "intonation": 0.0}
     ws_server.close()
+
+
+async def test_settings_language_applies_live_without_changing_voice_or_cache(tmp_path):
+    from voice.config import ListenSettings
+    from voice.listen import Listener
+    listener = Listener(ListenSettings(), lambda heard: None)
+    sage = FeelSpeaker()
+    server = VoiceServer(sage, tmp_path, listener=listener)
+    async def messages():
+        if False:
+            yield ""
+    ws = MessageSocket(messages)
+    await server._settings(ws, {"type": "settings", "language": "en"})
+    assert listener.transcriber.language == "en"
+    assert ws.sent[-1] == {"type": "settings", "language": "en"}
+    for invalid in ("auto", "de", None, True, ["en"]):
+        await server._settings(ws, {"type": "settings", "language": invalid, "speed": 1.1})
+        assert ws.sent[-1]["type"] == "error"
+        assert listener.transcriber.language == "en" and sage.speed == 0.95
+    await server._settings(ws, {"type": "settings", "language": "fr", "speed": 1.1})
+    assert ws.sent[-1] == {"type": "settings", "language": "fr", "speed": 1.1}
+    assert listener.transcriber.language == "fr" and sage.speed == 1.1

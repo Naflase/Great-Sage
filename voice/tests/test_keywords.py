@@ -85,6 +85,7 @@ def test_accept_everything(text, answer):
     ("dé vansage", "de vansage"), ("Dé-Vansage", "de vansage"),
     ("DEVANSAGE", "devansage"), ("  Dé -- Vansage  ", "de vansage"),
     ("De\u0301 Vansage", "de vansage"),
+    ("Gréat-Sâge", "great sage"), ("Gre\u0301at Sage", "great sage"),
 ])
 def test_shared_app_variant_samples(variant, expected):
     from voice.keywords import normalize
@@ -104,3 +105,31 @@ def test_variant_ending_in_decomposed_accent_has_no_command():
     heard = classify("de vansage\u0301", variants=["de vansage"])
     assert heard.wake is True
     assert heard.command == ""
+
+
+@pytest.mark.parametrize("text,answer", [
+    ("yes", "yes"), ("yeah", "yes"), ("ok", "yes"), ("no", "no"), ("nope", "no"),
+    ("all", "all"), ("yes to all", "all"), ("allow all", "all"),
+    ("yes but no", "no"), ("allow all nope", "no"), ("cancel", "no"),
+])
+def test_english_confirmations(text, answer):
+    assert classify(text).confirm == answer
+
+
+@pytest.mark.parametrize("word", ["menu", "options", "confirmations", "memory", "improvement", "self-improve",
+    "reload", "update", "growth", "progress", "intro", "replay intro", "theme", "voice", "language", "export"])
+def test_english_menu_commands(word):
+    heard = classify(f"Great Sage, {word}")
+    assert heard.wake and heard.command == word
+
+
+@pytest.mark.parametrize("wake", ["Great Sage", "GREAT-SAGE", "Gréat Sâge", "Gre\u0301at Sage", "GreatSage", "Grand Sâge"])
+def test_english_and_accented_builtin_wake(wake):
+    heard = classify(f"{wake}, « Export »")
+    assert heard.wake and heard.command == "« Export »"
+
+
+def test_english_cancel_requires_wake():
+    assert classify("Great Sage, cancel").stop
+    assert not classify("cancel").stop
+    assert not classify("Great Sage, analyse cancel button").stop
