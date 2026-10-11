@@ -99,7 +99,7 @@ export type Effect =
   | { type: "retryTask"; attempt: number }
   | { type: "skipEvolution" }
   | { type: "withdrawEvolution" }
-  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "majour" | "confirmation" | "theme"; value?: Confirmation };
+  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme"; value?: Confirmation };
 
 /** Everything the screen needs. */
 export interface View {

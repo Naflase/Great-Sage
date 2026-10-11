@@ -50,8 +50,8 @@ Ce qui ne sort pas : la voix et la reconnaissance vocale tournent en local ; le 
 
 | Droit | Comment |
 |---|---|
-| Accès et portabilité (art. 15, 20) | « Exporter mes données » (menu, prévu dans cette version). En attendant, les fichiers de `data/` sont à toi. |
-| Effacement (art. 17) | « Tout oublier » dans la fenêtre Mémoire ; suppression des dossiers de données (`data/`, `~/Library/Application Support/Grand Sage/`) ; suppression du dépôt de sauvegarde sur GitHub. |
+| Accès et portabilité (art. 15, 20) | « Exporter mes données » (menu en anneau ou barre de menus) : un seul fichier JSON écrit dans un dossier que tu choisis, seulement après ta confirmation. Le fichier contient tes données EN CLAIR (mémoire, journal, temps de travail, suggestions, prénom, progression, réglages sans clé ni jeton) : protège-le ou supprime-le quand tu n'en as plus besoin. Un fichier qui ne peut pas être déchiffré est listé comme illisible au lieu d'être exporté. |
+| Effacement (art. 17) | « Tout oublier » dans la fenêtre Mémoire oublie la mémoire et les préférences apprises (les points et les compétences déjà gagnés restent). L'effacement complet est manuel : supprimer les dossiers de données (`data/`, `~/Library/Application Support/Grand Sage/`) et le dépôt de sauvegarde sur GitHub. |
 | Rectification (art. 16) | le prénom est modifiable ; les éléments de mémoire peuvent être oubliés un par un. |
 | Limitation et opposition (art. 18, 21) | désactiver les battements par projet ; mettre l'observation en pause ; désinstaller l'extension. |
 | Retrait du consentement (art. 7) | consentement par projet pour les battements, retirable à tout moment (commande « autoriser ou refuser l'observation de ce projet »). |

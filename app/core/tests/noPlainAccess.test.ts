@@ -45,4 +45,19 @@ describe("protected data files never go through raw fs", () => {
     expect(text).toMatch(/PROTECTED\.has\(n\) \? readData\(/);
     expect(text).toMatch(/if \(PROTECTED\.has\(n\)\) writeData\(/);
   });
+
+  it("dataExport.ts reads the protected files only through readProtected and never names them", () => {
+    const text = readFileSync(join(APP, "electron", "dataExport.ts"), "utf8");
+    expect(text).toMatch(/import \{[^}]*readProtected[^}]*\} from "..\/core\/protectedStore\.js"/);
+    expect(text).toMatch(/if \(s\.protected\) \{\s*const r = readCodec\(s\.path\)/);
+    for (const n of PROTECTED_DATA_FILES) expect(text, n).not.toContain(n);
+    expect(text).not.toMatch(/\b(readData|writeData)\b/);
+  });
+
+  it("main.ts lists every protected file of the export as protected, and the two plain ones as plain", () => {
+    const text = readFileSync(join(APP, "electron", "main.ts"), "utf8");
+    for (const v of ["memoryFile", "journalFile", "workFile", "suggestionsFile", "identityFile"])
+      expect(text, v).toMatch(new RegExp(`path: ${v}, protected: true`));
+    for (const v of ["growthFile", "onboardingFile"]) expect(text, v).toMatch(new RegExp(`path: ${v}, protected: false`));
+  });
 });

@@ -40,6 +40,11 @@ describe("themeFor", () => {
   it("the voice finds the menu entry", () => {
     expect(menuKey("main", "thème")).toBe("theme");
   });
+
+  it("the voice finds « exporter mes données »", () => {
+    for (const w of ["exporter mes données", "exporter", "export", "Export"]) expect(menuKey("main", w), w).toBe("export");
+    expect(menuKey("main", "rejouer l'intro")).toBe("intro");
+  });
 });
 
 describe("theme palettes", () => {

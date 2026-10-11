@@ -202,6 +202,8 @@ export interface OrchestratorOptions {
   /** Menu « Rejouer l'intro » (onboarding window; grants nothing again). */
   openOnboarding?: () => void;
   openImprovements?: () => void;
+  /** Menu « Exporter mes données » (native dialogs in main; nothing is exported without the user's choice). */
+  openExport?: () => void;
   /** The ring menu closes by itself after this delay without an answer (20 s by default). */
   menuTimeoutMs?: number;
   /** Names an emergent skill (isolated Claude call without tools); null, a failure or a refused name → local name. */
@@ -930,6 +932,7 @@ export class Orchestrator {
       { key: "memoire", k: "記憶", fr: "Mémoire", ...(this.growthData ? { v: `${this.growthData.preferences.length} faits` } : {}) },
       { key: "amelioration", k: "改善", fr: "Amélioration", ...(this.opts.self ? { v: `${open} en attente` } : {}) },
       { key: "intro", k: "序", fr: "Rejouer l'intro" },
+      { key: "export", k: "出", fr: "Exporter mes données" },
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
         ? [{ key: "theme" as const, k: "色", fr: "Thème", v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
       { key: "recharger", k: "再起動", fr: "Recharger" },
@@ -1289,6 +1292,7 @@ export class Orchestrator {
         if (e.action === "memoire") this.opts.openMemoire?.();
         else if (e.action === "amelioration") this.opts.openImprovements?.();
         else if (e.action === "intro") this.opts.openOnboarding?.();
+        else if (e.action === "export") this.opts.openExport?.();
         else if (e.action === "majour") {
           if (this.opts.onUpdateRequested) this.opts.onUpdateRequested();
           else this.announce(RELOAD);

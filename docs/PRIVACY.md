@@ -50,8 +50,8 @@ What does not leave: the voice and speech recognition run locally; the voice ser
 
 | Right | How |
 |---|---|
-| Access and portability (art. 15, 20) | « Export my data » (menu, planned in this version). Meanwhile the files in `data/` are yours. |
-| Erasure (art. 17) | « Forget everything » in the Memory window; deleting the data folders (`data/`, `~/Library/Application Support/Grand Sage/`); deleting the backup repository on GitHub. |
+| Access and portability (art. 15, 20) | « Exporter mes données » (ring menu or tray): one JSON file written in a folder you choose, only after you confirm. The file holds your data in clear text (memory, journal, work time, suggestions, name, progression, settings without keys or tokens): protect it or delete it when you no longer need it. A file that cannot be decrypted is listed as unreadable instead of being exported. |
+| Erasure (art. 17) | « Tout oublier » in the Memory window forgets the memory and the learned preferences (points and skills already earned stay). Complete erasure is manual: delete the data folders (`data/`, `~/Library/Application Support/Grand Sage/`) and the backup repository on GitHub. |
 | Rectification (art. 16) | the name is editable; memory items can be forgotten one by one. |
 | Restriction and objection (art. 18, 21) | turn off heartbeats per project; pause observation; uninstall the extension. |
 | Withdraw consent (art. 7) | per-project consent for heartbeats, withdrawable at any time (command « allow or refuse observation of this project »). |

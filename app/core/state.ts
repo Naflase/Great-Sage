@@ -84,6 +84,7 @@ function menuPick(s: SageState, key: MenuKey): Result {
     case "memoire":
     case "amelioration":
     case "intro":
+    case "export":
     case "theme":
       return { state: rest(s), effects: [{ type: "menuAction", action: key }] };
     case "recharger":

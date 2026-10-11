@@ -4,7 +4,7 @@ import { norm } from "./quick.js";
 
 /** The ring menu (« Grand Sage, menu »): what can be chosen, by voice or by click. */
 export type MenuPage = "main" | "confirmations";
-export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration" | "intro" | "recharger" | "majour"
+export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration" | "intro" | "export" | "recharger" | "majour"
   | "toujours" | "risque" | "auto" | "retour" | "theme";
 
 export const MENU_QUESTION: Line = { jp: "問。どれを開きますか？", fr: "Que veux-tu ouvrir ?" };
@@ -13,7 +13,7 @@ export const CONFIRMATION_QUESTION: Line = { jp: "問。確認の方法は？", 
 const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
   main: [
     ["croissance", /\bcroissance\b/], ["confirmations", /\bconfirmations?\b/], ["memoire", /\bmemoire\b/],
-    ["amelioration", /\bameliorations?\b/], ["intro", /\bintro\b/], ["recharger", /\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\b(?:mettre|mets|mise) a jour\b/],
+    ["amelioration", /\bameliorations?\b/], ["intro", /\bintro\b/], ["export", /\bexport(?:er)?\b/], ["recharger", /\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\b(?:mettre|mets|mise) a jour\b/],
     ["theme", /\btheme\b/],
   ],
   confirmations: [

@@ -31,6 +31,7 @@ import { migrateLegacy, saveIdentity } from "../core/identityStore.js";
 import { type OnboardingData, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
 import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
+import { writeExport } from "./dataExport.js";
 import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, restore, saveBackupConfig } from "./backup.js";
 import { DataKeyLostError, type DataKeyDeps, createRecovery, defaultRunner, getDataKey, recoverKey, restoreKeyToKeychain } from "../core/dataKey.js";
 import { SecureFileError, encryptAtRest, hasEncryptedData, makeCodec, readData, setDataCodec } from "../core/secureFile.js";
@@ -113,6 +114,9 @@ function openOnboarding(): void {
   }
   startOnboardingWindow?.();
 }
+
+/** Menu ◇ → Exporter mes données : set once the data paths are known; the folder is chosen in a native dialog, never by the renderer. */
+let exportAction: (() => void) | null = null;
 
 /** Menu ◇ → Mémoire… : what the Sage remembers, each item can be forgotten. */
 let memoireWin: BrowserWindow | null = null;
@@ -263,6 +267,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
       ] },
       { label: "Mémoire…", click: openMemoire },
       { label: "Rejouer l'intro", click: openOnboarding },
+      { label: "Exporter mes données…", click: () => exportAction?.() },
       { label: "Amélioration…", click: openSuggestions },
       ...(backupActions ? [{ label: "Sauvegarde", submenu: [
         { label: "Sauvegarder maintenant", click: () => backupActions?.now() },
@@ -562,7 +567,7 @@ async function main(): Promise<void> {
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
     onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
     onSettingsChanged: () => tray?.refreshMenu(),
-    openMemoire, openImprovements: openSuggestions, openOnboarding,
+    openMemoire, openImprovements: openSuggestions, openOnboarding, openExport: () => exportAction?.(),
   });
 
   orchRef = orch;
@@ -622,6 +627,50 @@ async function main(): Promise<void> {
   memorySource = { snapshot: () => orch.memorySnapshot() };
   suggestionsSource = { snapshot: () => orch.suggestionsSnapshot() };
   orch.detectAll(); // suggestions from what was observed before this start
+
+  // « Exporter mes données » (GDPR access and portability): explicit, one file, plaintext, in a folder chosen in the native dialog.
+  // Only the data files below go in; never the Keychain key, the recovery file, the backup config or the beat token.
+  const exportSources = [
+    { name: "memoire.json", path: memoryFile, protected: true },
+    { name: "journal.json", path: journalFile, protected: true },
+    { name: "travail.json", path: workFile, protected: true },
+    { name: "suggestions.json", path: suggestionsFile, protected: true },
+    { name: "identite.json", path: identityFile, protected: true },
+    { name: "croissance.json", path: growthFile, protected: false },
+    { name: "onboarding.json", path: onboardingFile, protected: false },
+  ];
+  let exporting = false;
+  exportAction = () => {
+    if (exporting) return;
+    exporting = true;
+    void (async () => {
+      try {
+        const ask = await dialog.showMessageBox({ type: "warning", buttons: ["Choisir un dossier", "Annuler"], defaultId: 1, cancelId: 1,
+          message: "Exporter mes données",
+          detail: "Cet export contient tes données personnelles EN CLAIR (mémoire, journal, temps de travail, suggestions, identité). Garde-le dans un endroit sûr." });
+        if (ask.response !== 0) return;
+        const pick = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"] });
+        const dir = pick.filePaths[0];
+        if (pick.canceled || !dir) return;
+        work.flush(); // the working time waiting for its 30 s save goes into the export
+        const r = writeExport(dir, { sources: exportSources, settingsPath: join(ROOT, "settings.json"), root: ROOT });
+        if (!r.ok) {
+          log("[export] échec\n");
+          await dialog.showMessageBox({ type: "error", buttons: ["Fermer"], message: "Export impossible",
+            detail: r.reason === "destination" ? "Ce dossier n'est pas utilisable (ce doit être un vrai dossier, pas un lien)." : "Le fichier n'a pas pu être écrit." });
+          return;
+        }
+        log(`[export] ok : ${r.count} éléments, ${r.unreadable.length} illisible(s)\n`);
+        const note = r.unreadable.length ? `\nIllisibles (verrouillés ou abîmés, non exportés) : ${r.unreadable.join(", ")}.` : "";
+        const done = await dialog.showMessageBox({ type: "info", buttons: ["Afficher dans le Finder", "Fermer"], defaultId: 1, cancelId: 1,
+          message: "Export terminé",
+          detail: `Fichier : ${r.file}\nIl contient tes données EN CLAIR : protège-le ou supprime-le quand tu n'en as plus besoin.${note}` });
+        if (done.response === 0) shell.showItemInFolder(r.file);
+      } finally {
+        exporting = false;
+      }
+    })();
+  };
 
   // encrypted backup of data/*.json to the private repository, once a day (key in the macOS Keychain)
   const backupDir = join(app.getPath("userData"), "sauvegarde");

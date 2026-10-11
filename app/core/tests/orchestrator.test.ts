@@ -963,7 +963,7 @@ describe("suggestions", () => {
     await say(t, "menu");
     const m = t.views.at(-1)?.menu;
     expect(m?.page).toBe("main");
-    expect(m?.items.map((x) => x.key)).toEqual(["croissance", "confirmations", "memoire", "amelioration", "intro", "recharger", "majour"]);
+    expect(m?.items.map((x) => x.key)).toEqual(["croissance", "confirmations", "memoire", "amelioration", "intro", "export", "recharger", "majour"]);
     expect(m?.items.find((x) => x.key === "confirmations")?.v).toBe("Actions risquées");
     expect(m?.items.find((x) => x.key === "amelioration")?.v).toBe("2 en attente");
   });
@@ -985,6 +985,17 @@ describe("suggestions", () => {
     t.hear({ wake: true, command: "menu" });
     t.orch.dispatch({ type: "menuPick", key: "amelioration" });
     expect([memoire, ameliorations]).toEqual([1, 1]);
+  });
+
+  it("« Exporter mes données » reaches the export option and nothing else", async () => {
+    let exported = 0;
+    const t = setup({});
+    (t.orch as unknown as { opts: { openExport?: () => void } }).opts.openExport = () => { exported++; };
+    t.hear({ wake: true, command: "menu" });
+    t.hear({ text: "exporter mes données" });
+    t.hear({ wake: true, command: "menu" });
+    t.orch.dispatch({ type: "menuPick", key: "export" });
+    expect(exported).toBe(2);
   });
 
   it("Rejouer l'intro opens the onboarding window and grants nothing; grantBirth saves the skills once, without announcing", async () => {
