@@ -590,7 +590,9 @@ button { pointer-events: auto; }
 #herald[data-long="on"]:not([data-kind=""]) .raysA { animation: h-gold var(--d) ease-in-out both; }
 #herald[data-long="on"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
 /* growth and suggestions reveal their own content after the herald */
-#herald[data-kind="croissance"], #herald[data-kind="suggestion"] { animation: h-out .5s ease-in 3.2s forwards; }
+#herald[data-kind="suggestion"] { animation: h-out .5s ease-in 3.2s forwards; }
+/* the growth panel stays open: its herald plays a short intro, then clears so it never hides the panel's information */
+#herald[data-kind="croissance"] { --d: 2.2s; animation: h-out .35s ease-in calc(var(--d) - .35s) forwards; }
 #sage[data-celebration="skill"] #emblem { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #wake, #beam, #panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid { display: none !important; }
