@@ -5,6 +5,7 @@ import type { Line } from "./lines.js";
 import { fmt } from "./numbers.js";
 import { measure, owned } from "./obtention.js";
 import { norm } from "./quick.js";
+import { localizedSkillName, skillNameIn } from "./skillText.js";
 import { RAPHAEL_RANKS } from "./ranks.js";
 
 /** Fixed Japanese lines (prepared at start-up); only the French subtitle carries the skill's data (catalogue data, never what was heard). */
@@ -32,7 +33,14 @@ export function insightOf(s: SkillDef, evolved: boolean): Insight {
 
 const bare = (t: string) => norm(t).replace(/^(?:(?:la|le|l) )?(?:competence )?(?:(?:de|d) )?(?:(?:la|le|l) )?/, "");
 // names are unique (the birth skill 再試 is « Nouvel essai », n° 110, not « Persévérance » n° 29)
-const BY_NAME = new Map(CATALOGUE.map((s) => [bare(s.nom), s]));
+// the spoken name matches the French and the English one, whatever the active language (the voice does not change with it)
+const BY_NAME = new Map<string, SkillDef>();
+for (const s of CATALOGUE) {
+  for (const name of [s.nom, skillNameIn(s.id, "fr"), skillNameIn(s.id, "en")]) {
+    const k = name && bare(name);
+    if (k && !BY_NAME.has(k)) BY_NAME.set(k, s);
+  }
+}
 
 /** The catalogue skill a spoken name designates, exactly (« la compétence Analyse rapide », « l'Analyste », « 高速解析 »), or null. */
 export function findSkill(said: string): SkillDef | null {
@@ -50,10 +58,10 @@ function progress(o: Obtention, d: GrowthData, has: Set<string>): string {
 /** A Unique seen by the Grand Sage: the skills it comes from, nothing more. */
 function hint(s: SkillDef): string {
   const o = s.obtention;
-  return o.type === "fusion" ? t("skillKnowledge.bornFrom", { sources: o.sources.map((id) => skillById.get(id)?.nom ?? id).join(t("skillKnowledge.and")) }) : t("skillKnowledge.exists");
+  return o.type === "fusion" ? t("skillKnowledge.bornFrom", { sources: o.sources.map((id) => localizedSkillName(id, skillById.get(id)?.nom ?? id)).join(t("skillKnowledge.and")) }) : t("skillKnowledge.exists");
 }
 
-const nameOf = (s: SkillDef) => s.id === "grand-sage" ? t("app.name") : s.nom;
+const nameOf = (s: SkillDef) => s.id === "grand-sage" ? t("app.name") : localizedSkillName(s.id, s.nom);
 
 /** « comment obtenir <compétence> ? » — what the Sage can see at his level. */
 export function howToObtain(s: SkillDef, d: GrowthData): Line {

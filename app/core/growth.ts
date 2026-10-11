@@ -8,6 +8,7 @@ import type { Mode } from "../brain/policy.js";
 import { BIRTH_IDS, CATALOGUE, birthCatalogueId, displayName, effectToCome } from "./catalogue.js";
 import type { BirthSkillId } from "./onboarding.js";
 import { dayKey } from "./journal.js";
+import { localizedSkillEffect, localizedSkillName } from "./skillText.js";
 import { opposite } from "./learning.js";
 import { type Acquisition, absorbed, acquisitionOf, newlyMet, owned } from "./obtention.js";
 import { type CounterKey, type Counters, EMPTY_COUNTERS, type EmergentEffect, type EmergentSkill, type SignatureData, type ToolUse } from "./skillTypes.js";
@@ -312,8 +313,8 @@ function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
     if (!has.has(s.id) || stored.get(s.id)?.remplacee) continue;
     if (s.id === "grand-sage" && d.evolution) continue; // the Grand Sage became Raphael
     const aVenir = effectToCome(s.effet);
-    const texte = s.effet.texte || t("growth.title");
-    out.push({ id: s.id, kanji: s.kanji, nom: s.id === "grand-sage" ? t("app.name") : s.nom, rang: s.rang, date: stored.get(s.id)?.date || (s.id === "raphael" ? d.evolution : null),
+    const texte = localizedSkillEffect(s.id, s.effet.texte) || t("growth.title");
+    out.push({ id: s.id, kanji: s.kanji, nom: s.id === "grand-sage" ? t("app.name") : localizedSkillName(s.id, s.nom), rang: s.rang, date: stored.get(s.id)?.date || (s.id === "raphael" ? d.evolution : null),
       emergente: false, aVenir, effet: aVenir ? t("growth.futureEffect", { text: texte }) : texte });
   }
   for (const c of d.competences.filter((x) => x.id.startsWith("portail:") && !x.remplacee)) {

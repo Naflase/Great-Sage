@@ -2,6 +2,8 @@ import { fmt } from "./numbers.js";
 import type { Rank } from "./ranks.js";
 import type { Measure } from "./skillTypes.js";
 import { BIRTH_SKILLS, type BirthSkillId } from "./onboarding.js";
+import { t, type MessageKey } from "./i18n.js";
+import { localizedSkillName, skillNameIn } from "./skillText.js";
 
 /** A value a skill raises (spec §4 [Bonus]); the strongest one of each parameter applies, never the sum. */
 export interface Bonus {
@@ -221,52 +223,44 @@ export const CATALOGUE: SkillDef[] = [
     [100, "annulation-fatigue", "疲労無効", "Annulation de la fatigue", evo("resistance-fatigue", "sessionsLongues", 100), titre()],
   ]),
   ...rows("intrinseque", BIRTH_IDS.map((id, i): Row =>
-    [101 + i, birthCatalogueId(id), BIRTH_SKILLS[id].kanji, BIRTH_SKILLS[id].nom, { type: "naissance" }, BIRTH_EFFECTS[id]])),
+    [101 + i, birthCatalogueId(id), BIRTH_SKILLS[id].kanji, skillNameIn(birthCatalogueId(id), "fr") ?? BIRTH_SKILLS[id].nom, { type: "naissance" }, BIRTH_EFFECTS[id]])),
 ];
 
 export const skillById = new Map(CATALOGUE.map((s) => [s.id, s]));
-export const displayName = (s: { kanji: string; nom: string }) => `${s.kanji} · ${s.nom}`;
+/** « kanji · name »; a catalogue skill (id given) is named in the active language, any other keeps its own name. */
+export const displayName = (s: { kanji: string; nom: string; id?: string }) =>
+  `${s.kanji} · ${s.id === undefined ? s.nom : localizedSkillName(s.id, s.nom)}`;
 
-export const MEASURE_LABELS: Record<Measure, string> = {
-  analyses: "analyses réussies", executions: "exécutions réussies", confirmations: "confirmations répondues", taches: "tâches réussies",
-  lectures: "lectures de fichiers", recherchesCode: "recherches dans le code", fichiersModifies: "fichiers modifiés", commandes: "commandes lancées",
-  pagesWeb: "pages web lues", recherchesWeb: "recherches web", tachesAube: "tâches entre 5 h et 8 h", tachesNuit: "tâches entre 0 h et 5 h",
-  raccourcisAjoutes: "raccourcis ajoutés", raccourcisOuverts: "raccourcis ouverts", dialogues: "demandes qui continuent la conversation",
-  oublis: "oublis demandés", recits: "récits « qu'as-tu vécu »", ameliorations: "améliorations de son code acceptées",
-  suggestions: "suggestions acceptées", reprisesReussies: "tâches réussies après une nouvelle tentative", toutAccepter: "« tout accepter »",
-  demandesClavier: "demandes par raccourci clavier", demandesVoix: "demandes à la voix", notices: "cartes Notice", heure: "fois l'heure demandée",
-  menu: "fois le menu ouvert", echecsReseau: "erreurs réseau surmontées", delais: "tâches arrivées à « continuer ? »", echecs: "tâches échouées",
-  refus: "actions refusées", testsRougesVerts: "tâches dont les tests échouaient puis ont réussi", repetitions: "« Pouvez-vous répéter ? »",
-  sessionsLongues: "sessions de plus de 2 h", sauvegardes: "sauvegardes chiffrées réussies",
-  fichiers: "fichiers différents lus", faits: "faits appris", projets: "projets différents", serie: "jours d'affilée avec une tâche",
+const MEASURES: Measure[] = [
+  "analyses", "executions", "confirmations", "taches", "lectures", "recherchesCode", "fichiersModifies", "commandes", "pagesWeb",
+  "recherchesWeb", "tachesAube", "tachesNuit", "raccourcisAjoutes", "raccourcisOuverts", "dialogues", "oublis", "recits",
+  "ameliorations", "suggestions", "reprisesReussies", "toutAccepter", "demandesClavier", "demandesVoix", "notices", "heure", "menu",
+  "echecsReseau", "delais", "echecs", "refus", "testsRougesVerts", "repetitions", "sessionsLongues", "sauvegardes",
+  "fichiers", "faits", "projets", "serie",
+];
+const labels = (prefix: "skill.measure" | "skill.measure1"): Record<Measure, string> => {
+  const out = {} as Record<Measure, string>;
+  for (const m of MEASURES) Object.defineProperty(out, m, { enumerable: true, get: () => t(`${prefix}.${m}` as MessageKey) });
+  return out;
 };
-
-const SINGULAR_MEASURE_LABELS: Record<Measure, string> = {
-  analyses: "analyse réussie", executions: "exécution réussie", confirmations: "confirmation répondue", taches: "tâche réussie",
-  lectures: "lecture de fichiers", recherchesCode: "recherche dans le code", fichiersModifies: "fichier modifié", commandes: "commande lancée",
-  pagesWeb: "page web lue", recherchesWeb: "recherche web", tachesAube: "tâche entre 5 h et 8 h", tachesNuit: "tâche entre 0 h et 5 h",
-  raccourcisAjoutes: "raccourci ajouté", raccourcisOuverts: "raccourci ouvert", dialogues: "demande qui continue la conversation",
-  oublis: "oubli demandé", recits: "récit « qu'as-tu vécu »", ameliorations: "amélioration de son code acceptée",
-  suggestions: "suggestion acceptée", reprisesReussies: "tâche réussie après une nouvelle tentative", toutAccepter: "« tout accepter »",
-  demandesClavier: "demande par raccourci clavier", demandesVoix: "demande à la voix", notices: "carte Notice", heure: "fois l'heure demandée",
-  menu: "fois le menu ouvert", echecsReseau: "erreur réseau surmontée", delais: "tâche arrivée à « continuer ? »", echecs: "tâche échouée",
-  refus: "action refusée", testsRougesVerts: "tâche dont les tests échouaient puis ont réussi", repetitions: "« Pouvez-vous répéter ? »",
-  sessionsLongues: "session de plus de 2 h", sauvegardes: "sauvegarde chiffrée réussie",
-  fichiers: "fichier différent lu", faits: "fait appris", projets: "projet différent", serie: "jour d'affilée avec une tâche",
-};
+/** What each counter counts (plural / singular), in the active language. */
+export const MEASURE_LABELS: Record<Measure, string> = labels("skill.measure");
+const SINGULAR_MEASURE_LABELS: Record<Measure, string> = labels("skill.measure1");
 
 const measureLabel = (mesure: Measure, seuil: number) => (seuil === 1 ? SINGULAR_MEASURE_LABELS : MEASURE_LABELS)[mesure];
 
 
+const nameOfId = (id: string): string => localizedSkillName(id, skillById.get(id)?.nom ?? id);
+
 export function obtentionText(o: Obtention): string {
   switch (o.type) {
-    case "depart": return "dès le départ";
-    case "raphael": return "évolution du Grand Sage";
+    case "depart": return t("skill.obtention.depart");
+    case "raphael": return t("skill.obtention.raphael");
     case "usage":
     case "resistance": return `${fmt(o.seuil)} ${measureLabel(o.mesure, o.seuil)}`;
-    case "evolution": return `${skillById.get(o.de)?.nom ?? o.de} + ${fmt(o.seuil)} ${measureLabel(o.mesure, o.seuil)}`;
-    case "fusion": return o.sources.map((id) => skillById.get(id)?.nom ?? id).join(" + ");
-    case "naissance": return "reçue à l'éveil";
+    case "evolution": return `${nameOfId(o.de)} + ${fmt(o.seuil)} ${measureLabel(o.mesure, o.seuil)}`;
+    case "fusion": return o.sources.map(nameOfId).join(" + ");
+    case "naissance": return t("skill.obtention.naissance");
   }
 }
 

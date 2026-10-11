@@ -1,9 +1,15 @@
+import { fr_ui } from "./fr.ui.js";
+import { fr_electron } from "./fr.electron.js";
+import { fr_skills } from "./fr.skills.js";
 /**
  * French messages: the reference dictionary. Every other language has exactly these keys (core/tests/i18n.test.ts).
  * Keys are stable dotted names; parameters are named ({nom}) and never built by concatenation.
  * Naming rule: the character is « Grand Sage » in French and « Great Sage » in English, everywhere it is shown.
  */
 export const fr = {
+  ...fr_ui,
+  ...fr_electron,
+  ...fr_skills,
   "app.name": "Grand Sage",
   "onboarding.title": "Naissance — {name}",
   "onboarding.intro.title": "Compétence unique « {name} » acquise.",

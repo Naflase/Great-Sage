@@ -1,3 +1,6 @@
+import { en_ui } from "./en.ui.js";
+import { en_electron } from "./en.electron.js";
+import { en_skills } from "./en.skills.js";
 import type { Messages } from "./fr.js";
 
 /**
@@ -5,6 +8,9 @@ import type { Messages } from "./fr.js";
  * Naming rule: the character is « Great Sage » here, never « Grand Sage » (the wake word still accepts both).
  */
 export const en = {
+  ...en_ui,
+  ...en_electron,
+  ...en_skills,
   "app.name": "Great Sage",
   "onboarding.title": "Birth — {name}",
   "onboarding.intro.title": "Unique skill “{name}” acquired.",
