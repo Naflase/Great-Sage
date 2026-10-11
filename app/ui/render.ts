@@ -82,7 +82,8 @@ export function render(doc: Document, v: View): void {
   }));
 
   // every report opens with a card, like the Sage's announcements: 告 → 報告 · RAPPORT, 解 → 解答 · RÉPONSE
-  const first = v.phase === "annonce" ? v.subtitle?.jp.slice(0, 2) : "";
+  // the growth panel is its own screen: its 告 line must not also open the Notice card behind it
+  const first = v.phase === "annonce" && v.celebration?.kind !== "croissance" ? v.subtitle?.jp.slice(0, 2) : "";
   const report = first === "告。" ? "rapport" : first === "解。" ? "reponse" : "";
   root.dataset.report = report;
   setText(doc, "report-jp", report === "reponse" ? "解答" : report ? "報告" : "");

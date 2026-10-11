@@ -164,6 +164,11 @@ describe("render", () => {
     expect($("report-fr").textContent).toBe("RÉPONSE");
   });
 
+  it("the growth announcement has no Notice card behind the panel", () => {
+    render(document, { ...base, phase: "annonce", celebration: { kind: "croissance" }, subtitle: { jp: "告。成長率は0パーセントです。", fr: "Notice : Croissance." } });
+    expect($("sage").dataset.report).toBe("");
+  });
+
   it("no card outside announcements, nor for a plain acknowledgement", () => {
     render(document, { ...base, phase: "confirmation", subtitle: { jp: "問。よろしいですか？", fr: "Question : ok ?" } });
     expect($("sage").dataset.report).toBe("");
