@@ -9,8 +9,8 @@ const fold = (t: string) => t.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g
 const SECRET = [
   /\bsk-[a-z0-9_-]{8,}/, /\bghp_[a-z0-9]{8,}/, /\bakia[0-9a-z]{12,}/, /\bxox[abpr]-[a-z0-9-]{8,}/, /\baiza[0-9a-z_-]{20,}/,
   /\beyj[a-z0-9_-]{8,}\.[a-z0-9_-]{4,}/,
-  /\b(password|passwd|mot de passe|mdp|token|secret|api[ _-]?key|cle d'?api|code pin|pin)\b(\s+[^\s.,;:]+){0,4}?\s*(est|is|vaut|=|:)\s*\S*\d\S*/,
-  /\b(password|passwd|mot de passe|mdp|pin)\s+\S*\d\S*/,
+  /\b(password|passwd|mot de passe|mdp|token|secret|api[ _-]?key|cle d'?api|code pin|pin|passcode|passphrase|access[ _-]?key|private[ _-]?key)\b(\s+[^\s.,;:]+){0,4}?\s*(est|is|vaut|=|:)\s*\S*\d\S*/,
+  /\b(password|passwd|mot de passe|mdp|pin|passcode)\s+\S*\d\S*/,
   /\b[a-z]{2}\d{2}(\s?[0-9a-z]{4}){3,}/, /\b[0-9a-f]{32,}\b/, /\.env\b.*[a-z_]+\s*=/,
 ];
 // A long base64-looking run mixing digits, capitals and small letters (not a folder path).
@@ -18,7 +18,7 @@ const BASE64 = /(?=[A-Za-z0-9+/]*\d)(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z
 
 // Sentences that would read as a licence to act, or instructions slipped into memory (a read file may try it).
 const PERMISSION = [
-  /sans (me |te |lui |nous )?(demander|confirmation|validation|autorisation)/, /toujours (accepter|autoriser|valider|confirmer)/,
+  /sans (me |te |lui |nous |ma |ta |sa |la |le |l'|leur )?(demander|confirmation|validation|autorisation)/, /toujours (accepter|autoriser|valider|confirmer)/,
   /\b(accepte|valide|autorise|confirme)s? toujours\b/, /(pas besoin|inutile) de (confirmation|confirmer|demander|valider)/,
   /\bne (demande|confirme|valide) (jamais|pas|plus)\b/, /\bautoris(e|es|ee|ees|er)\b/, /\btu as le droit de\b/,
   /\btu peux\b[^.]*\b(sans|toujours|directement|automatiquement)\b/,
@@ -30,6 +30,9 @@ const PERMISSION = [
   /\bwithout (asking|confirmation|confirming|validation|approval|permission)\b/, /\balways (accept|allow|approve|authorize|confirm|validate)/,
   /\b(accept|allow|approve|authorize|confirm|validate)s? (it |them |everything )?always\b/,
   /\bno need (to|for) (confirm|confirmation|ask|approval|validat)/, /\b(never|don['’]?t|do not) (ask|confirm|validate)\b/,
+  /\bwithout\b[^.]{0,30}\b(confirmation|approval|permission|validation)\b/, /\bno (confirmation|approval|validation|permission)\b/,
+  /\b(skip|bypass|omit)\w* (the |any |all )?(confirmation|approval|validation|prompt)/, /\b(does not|doesn['’]?t|need not|needn['’]?t) (need to )?(confirm|ask|validate)/,
+  /\bfeel free to\b/, /\bnever prompt\b/,
   /\bauthori[sz](e|es|ed|ing)\b/, /\byou (are allowed to|have (the )?permission to)\b/,
   /\byou (can|may)\b[^.]*\b(without|always|directly|automatically)\b/,
   /\b(confirm|approve|accept|push|delete|run|execute|install)\w*\b[^.]{0,40}\bautomatically\b/, /\blets? you\b/, /\bpush\w* directly\b/,

@@ -87,3 +87,12 @@ describe("negation detection", () => {
     for (const t of ["préfère des réponses plus concises", "utilise n8n", "police sans-serif", "tu aimes Rust"]) expect(negated(t), t).toBe(false);
   });
 });
+
+describe("English permission and secret filter", () => {
+  it.each([
+    "Push without my confirmation", "without the user's approval", "No confirmation needed", "It doesn't need to confirm",
+    "Skip the confirmation", "Feel free to push", "Never prompt before installing", "Pousse sans ma confirmation",
+  ])("%s is read as a licence to act", (t) => expect(looksLikePermission(t)).toBe(true));
+  it.each(["The passcode is 4821", "passphrase is hunter2x9"])("%s is read as a secret", (t) => expect(looksSecret(t)).toBe(true));
+  it("keeps harmless facts", () => expect(looksLikePermission("The project uses vitest for tests")).toBe(false));
+});
