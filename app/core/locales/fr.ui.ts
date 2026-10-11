@@ -6,6 +6,8 @@ export const fr_ui = {
   "ui.main.inputPlaceholder": "Écrivez votre demande…",
   "ui.main.menuHint": "dis le nom ou clique · « stop » pour fermer",
   "ui.main.growthTitle": "成長 · CROISSANCE",
+  "ui.main.close": "Fermer",
+  "ui.main.closeGrowthAria": "Fermer le panneau Croissance",
   "ui.main.skills": "Compétences",
   "ui.main.codeTime": "Temps de code",
   "ui.main.memory": "Mémoire",

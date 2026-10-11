@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchQuick, quickLine } from "../quick.js";
+import { isPanelClose, matchQuick, quickLine } from "../quick.js";
 
 const SHORTCUTS = { YouTube: "https://www.youtube.com", Discord: "app:Discord" };
 
@@ -21,5 +21,14 @@ describe("matchQuick", () => {
 describe("quickLine", () => {
   it("acknowledges in Japanese with a French subtitle", () => {
     expect(quickLine("YouTube")).toEqual({ jp: "了。YouTubeを開きます。", fr: "Compris. J'ouvre YouTube." });
+  });
+});
+
+describe("isPanelClose", () => {
+  it.each(["ferme", "Ferme !", "fermer", "ferme le panneau", "ferme la fenêtre", "ferme ça", "close", "Close.", "close it", "close the panel", "close this"])("%s closes", (c) => {
+    expect(isPanelClose(c)).toBe(true);
+  });
+  it.each(["ferme le menu", "ferme le navigateur", "close the door", "ferme toutes les fenêtres chrome", "analyse ce projet", "", "fermer le fichier"])("%s does not", (c) => {
+    expect(isPanelClose(c)).toBe(false);
   });
 });

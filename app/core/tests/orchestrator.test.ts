@@ -368,6 +368,54 @@ describe("growth", () => {
     expect(t.views.at(-1)).toMatchObject({ celebration: { kind: "croissance" }, growth: { points: 12480 } });
   });
 
+  describe("the growth panel stays until it is closed", () => {
+    const shown = async (command = "où en est ta croissance ?") => {
+      const t = withGrowth({ points: 12480 });
+      await say(t, command);
+      t.orch.speechDone(t.plays.at(-1)!.id); // the phrase is over: the panel is not
+      return t;
+    };
+    it.each(["où en est ta croissance ?", "qu'est-ce que tu sais sur moi ?"])("is still there a long time after the phrase (%s)", async (command) => {
+      const t = await shown(command);
+      await tick(60); // far beyond any herald or caption time at this test's scale
+      expect(t.orch.phase).toBe("annonce");
+      expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "croissance" });
+    });
+    it.each(["ferme", "close", "Ferme le panneau.", "close the panel"])("closes on « %s » (voice or typed)", async (command) => {
+      const t = await shown();
+      t.hear({ wake: true, command });
+      expect(t.orch.phase).toBe("veille");
+      expect(t.views.at(-1)?.celebration).toBeNull();
+      expect(t.task.runs).toBe(0); // never a Claude task
+    });
+    it("closes on Escape", async () => {
+      const t = await shown();
+      t.orch.dispatch({ type: "escape" });
+      expect(t.orch.phase).toBe("veille");
+    });
+    it("a task that starts takes over", async () => {
+      const t = await shown();
+      t.hear({ wake: true, command: "analyse ce projet" });
+      expect(t.orch.phase).toBe("reflexion");
+      expect(t.views.at(-1)?.celebration).toBeNull();
+    });
+    it("a skill earned takes over, then times out like any announcement", async () => {
+      const t = await shown();
+      (t.orch as any).announcements.push({ line: { jp: "獲得。読解。", fr: "Compétence acquise" },
+        celebration: { kind: "skill", nom: "読解 · Lecture", rang: "courante", motif: "acquisition" } });
+      t.orch.dispatch({ type: "speechEnded", id: "stale" });
+      await tick();
+      expect(t.views.at(-1)?.celebration).toMatchObject({ kind: "skill" });
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      expect(t.orch.phase).toBe("veille");
+    });
+    it("the word « ferme » is an ordinary request when no panel is shown", async () => {
+      const t = withGrowth();
+      await say(t, "ferme");
+      expect(t.task.runs).toBe(1);
+    });
+  });
+
   it("answered task confirmations count for Prudence", async () => {
     const t = withGrowth();
     t.hear({ wake: true, command: "corrige" });

@@ -233,7 +233,20 @@ describe("growth", () => {
     expect(a.state.phase).toBe("annonce");
     expect(a.state.celebration).toEqual({ kind: "croissance" });
     expect(a.effects).toEqual([{ type: "say", id: "s1", jp: "告。", fr: "12 %" }]);
-    expect(run([{ type: "speechEnded", id: "s1" }], a.state).state).toMatchObject({ phase: "veille", celebration: null });
+    // the growth panel is not timed: the end of the phrase leaves it there
+    expect(run([{ type: "speechEnded", id: "s1" }], a.state).state).toMatchObject({ phase: "annonce", celebration: { kind: "croissance" } });
+  });
+
+  it("a skill announcement still ends by itself, and the growth panel closes on escape or « close »", () => {
+    const skill = { kind: "skill" as const, nom: "解析者 · Analyste", rang: "courante" as const, motif: "acquisition" as const };
+    const s = run([{ type: "announce", line: { jp: "獲得。", fr: "x" }, celebration: skill }]);
+    expect(run([{ type: "speechEnded", id: "s1" }], s.state).state).toMatchObject({ phase: "veille", celebration: null });
+    const g = run([{ type: "announce", line: { jp: "告。", fr: "12 %" }, celebration: { kind: "croissance" } }]).state;
+    expect(run([{ type: "escape" }], g).state).toMatchObject({ phase: "veille", celebration: null });
+    for (const command of ["ferme", "close"]) {
+      expect(run([heard({ wake: true, command })], g)).toMatchObject({ state: { phase: "veille", celebration: null }, effects: [] });
+    }
+    expect(run([heard({ wake: true, command: "ferme" })]).effects).toEqual([{ type: "startTask", command: "ferme" }]); // no panel: a request
   });
 
   it("announcements never interrupt a running task", () => {

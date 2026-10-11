@@ -38,6 +38,8 @@ let sendingTyped = false;
 let overOrb = false;
 let overTyped = false;
 let overConfirm = false;
+let overClose = false;
+let panelOpen = false;
 let orbAvailable = true;
 
 /** Only the currently pointed controls take the mouse from the apps underneath. */
@@ -48,7 +50,7 @@ function setInteractive(on: boolean): void {
 }
 
 function refreshInteractive(): void {
-  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null));
+  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || (overClose && panelOpen));
 }
 
 function closeTyped(): void {
@@ -111,7 +113,7 @@ document.addEventListener("click", (ev) => {
   if (!typedBox.hidden && !orb.contains(target) && !typedBox.contains(target)) closeTyped();
 });
 // Outside clicks pass through the overlay: clicking another app blurs this window.
-window.addEventListener("blur", () => { overOrb = false; overConfirm = false; closeTyped(); });
+window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; closeTyped(); });
 window.sage.onCloseTyped(closeTyped);
 
 window.sage.onView((view) => {
@@ -125,6 +127,8 @@ window.sage.onView((view) => {
   render(document, view);
   scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));
   confirmId = view.confirm?.id ?? null;
+  panelOpen = view.phase === "annonce" && view.celebration?.kind === "croissance";
+  if (!panelOpen) overClose = false; // the button went away under the pointer: the mouse goes back to the apps
   orbAvailable = view.phase !== "reflexion" && !(view.phase === "annonce" && view.outcome !== null);
   orb.style.pointerEvents = orbAvailable && !confirmId ? "auto" : "none";
   typedInput.disabled = confirmId !== null;
@@ -132,6 +136,12 @@ window.sage.onView((view) => {
   if (confirmId || !orbAvailable) { overOrb = false; closeTyped(); }
   refreshInteractive();
 });
+
+// the Croissance panel stays until closed: « Fermer » asks the Sage like the typed word « close » (same path as voice, no new channel)
+const growthClose = document.getElementById("growth-close")!;
+growthClose.addEventListener("mouseenter", () => { overClose = true; refreshInteractive(); });
+growthClose.addEventListener("mouseleave", () => { overClose = false; refreshInteractive(); });
+growthClose.addEventListener("click", () => { void window.sage.typed("close").catch(() => {}); });
 
 const box = document.getElementById("confirm")!;
 box.addEventListener("mouseenter", () => { overConfirm = true; refreshInteractive(); });

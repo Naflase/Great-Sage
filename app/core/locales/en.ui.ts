@@ -8,6 +8,8 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.main.inputPlaceholder": "Type your request…",
   "ui.main.menuHint": "say the name or click · “stop” to close",
   "ui.main.growthTitle": "成長 · GROWTH",
+  "ui.main.close": "Close",
+  "ui.main.closeGrowthAria": "Close the Growth panel",
   "ui.main.skills": "Skills",
   "ui.main.codeTime": "Code time",
   "ui.main.memory": "Memory",

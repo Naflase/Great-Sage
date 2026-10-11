@@ -9,7 +9,7 @@ import { retryLine } from "./retry.js";
 import type { GrowthView } from "./growth.js";
 import { siteReason } from "./growthLines.js";
 import { matchGrowthCommand } from "./memory.js";
-import { matchQuick, quickLine } from "./quick.js";
+import { isPanelClose, matchQuick, quickLine } from "./quick.js";
 import { EMPTY_SCENE, sceneAdd, sceneDeny } from "./scene.js";
 import type { Effect, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
 
@@ -60,6 +60,9 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
   }
   return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "startTask", command }] };
 }
+
+/** The growth panel (« croissance » / « connaissances ») stays until it is closed: no timer ends it. */
+export const panelPinned = (s: SageState) => s.phase === "annonce" && s.celebration?.kind === "croissance";
 
 /** Escape is only taken from other apps while the user is talking to the Sage, not during a long task. */
 export const wantsEscape = (phase: Phase) => phase === "ecoute" || phase === "confirmation" || phase === "annonce" || phase === "menu";
@@ -250,6 +253,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
         return { state: { ...s, retry: { ...s.retry, stage: "retrying", sayId: null } }, effects: [{ type: "retryTask", attempt: s.retry.attempt }] };
       }
       if (input.id === s.askedId) return { state: { ...s, asked: true }, effects: [] };
+      if (panelPinned(s)) return same; // the phrase is over, the panel is not
       return s.phase === "annonce" && input.id === s.announceId ? { state: rest(s), effects: [] } : same;
     case "brain":
       return onBrain(s, input.event);
@@ -265,7 +269,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       return { state, effects: [eff] };
     }
     case "suggest": {
-      if (s.phase !== "veille") return same;
+      if (s.phase !== "veille" && !panelPinned(s)) return same;
       const c = { id: `sugg:${input.id}`, kind: "suggestion" as const, detail: input.titre, reason: t("state.suggestion") };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
@@ -324,6 +328,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
         const command = (h.wake ? h.command : h.text).trim();
         return command ? start(s, command, ctx, [{ type: "listenTimer", on: false }]) : same;
       }
+      if (panelPinned(s) && isPanelClose(h.wake ? h.command : h.text)) return { state: rest(s), effects: [] };
       if (!h.wake) return same;
       if (h.stop) return s.phase === "annonce" ? { state: rest(s), effects: [] } : same;
       const command = h.command.trim();

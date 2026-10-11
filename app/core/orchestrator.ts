@@ -24,7 +24,7 @@ import { GrowthTracker, safely } from "./growthTracker.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
-import { INITIAL, reduce, toView } from "./state.js";
+import { INITIAL, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
@@ -322,6 +322,8 @@ export class Orchestrator {
             ...(u.emergente ? { emergente: true } : {}), ...(u.aVenir ? { aVenir: true } : {}) } });
           this.note({ type: "competence", texte: u.nom });
         }
+        // earned outside a dispatch (heartbeat): the panel gives way once the current input is done
+        if (unlocked.length) queueMicrotask(() => { if (this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); });
       },
       phraseTaken: this.phraseTaken,
       named: () => {
@@ -1042,6 +1044,7 @@ export class Orchestrator {
       return;
     }
     if (this.state.phase === "veille") this.flushAnnouncements();
+    else if (this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); // a skill or a warning takes over the panel
   }
 
   /** Called by the screen when a phrase finished playing (or its subtitle time elapsed). */

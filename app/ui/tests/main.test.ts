@@ -164,4 +164,38 @@ describe("screen bridge (review fixes)", () => {
     orb.dispatchEvent(new Event("mouseleave"));
   });
 
+  describe("growth panel close button", () => {
+    const growthView = (extra: Partial<View> = {}): View => ({ ...base, phase: "annonce", celebration: { kind: "croissance" }, ...extra });
+    const close = () => document.getElementById("growth-close") as HTMLButtonElement;
+    const sets = () => calls.filter(([n]) => n === "setInteractive");
+    it("is a labelled keyboard-reachable button inside the panel, in both languages", () => {
+      expect(close().tagName).toBe("BUTTON");
+      expect(close().closest("#growth")).not.toBeNull();
+      expect(close().textContent).toBe("Fermer");
+      expect(close().getAttribute("aria-label")).toBe("Fermer le panneau Croissance");
+      pushView({ ...base, lang: "en" });
+      expect(close().textContent).toBe("Close");
+      expect(close().getAttribute("aria-label")).toBe("Close the Growth panel");
+      pushView({ ...base, lang: "fr" });
+    });
+    it("takes the mouse only while pointed, and a click asks the Sage to close", () => {
+      pushView(growthView());
+      close().dispatchEvent(new Event("mouseenter"));
+      expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+      close().click();
+      expect(calls.at(-1)).toEqual(["typed", ["close"]]);
+      close().dispatchEvent(new Event("mouseleave"));
+      expect(calls.filter(([n]) => n === "setInteractive").at(-1)).toEqual(["setInteractive", [false]]);
+    });
+    it("gives the mouse back when the panel disappears under the pointer", () => {
+      pushView(growthView());
+      close().dispatchEvent(new Event("mouseenter"));
+      expect(sets().at(-1)).toEqual(["setInteractive", [true]]);
+      pushView(base);
+      expect(sets().at(-1)).toEqual(["setInteractive", [false]]);
+      pushView(growthView());
+      expect(sets().at(-1)).toEqual(["setInteractive", [false]]); // no stale hover on the next panel
+      pushView(base);
+    });
+  });
 });

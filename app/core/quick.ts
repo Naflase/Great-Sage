@@ -21,3 +21,7 @@ export function matchQuick(command: string, shortcuts: Record<string, string>): 
 }
 
 export const quickLine = (name: string): Line => ({ jp: `了。${name}を開きます。`, fr: t("quick.open", { name: name }) });
+
+/** « ferme » / « close »: only meaningful while the growth panel is shown (the state decides), never a Claude request there. */
+const PANEL_CLOSE = /^(?:ferme|fermer|close)(?: (?:le|la|l|ce|cet|cette|the|this|it))?(?: (?:panneau|panel|fenetre|window|ca|cela|it))?$/;
+export const isPanelClose = (text: string): boolean => PANEL_CLOSE.test(norm(text));
