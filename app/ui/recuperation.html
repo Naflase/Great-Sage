@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' 'unsafe-inline'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Récupération — Grand Sage</title>
+    <title data-i18n="ui.recovery.title">Récupération — Grand Sage</title>
     <style>
       :root { color-scheme: dark; }
       body { margin: 0; background: #0b0d12; color: #e8e6df; font: 14px/1.5 -apple-system, "Helvetica Neue", sans-serif; }
@@ -22,15 +22,15 @@
   </head>
   <body>
     <main>
-      <h1>Clé des données introuvable</h1>
-      <p>Le Trousseau macOS ne contient plus la clé qui chiffre ta mémoire. Saisis la phrase de secours notée au premier lancement pour la retrouver. Rien n'est modifié tant qu'elle n'est pas reconnue.</p>
+      <h1 data-i18n="ui.recovery.heading">Clé des données introuvable</h1>
+      <p data-i18n="ui.recovery.lead">Le Trousseau macOS ne contient plus la clé qui chiffre ta mémoire. Saisis la phrase de secours notée au premier lancement pour la retrouver. Rien n'est modifié tant qu'elle n'est pas reconnue.</p>
       <form id="form">
         <input id="phrase" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200"
-          placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" aria-label="Phrase de secours" />
+          placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" data-i18n-aria-label="ui.recovery.phraseLabel" aria-label="Phrase de secours" />
         <div id="msg" role="status" aria-live="polite"></div>
         <div class="row">
-          <button type="button" id="quit">Quitter</button>
-          <button type="submit" id="go" class="main">Retrouver mes données</button>
+          <button type="button" id="quit" data-i18n="ui.recovery.quit">Quitter</button>
+          <button type="submit" id="go" class="main" data-i18n="ui.recovery.go">Retrouver mes données</button>
         </div>
       </form>
     </main>

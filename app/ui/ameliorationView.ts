@@ -1,13 +1,14 @@
+import { t } from "../core/i18n.js";
 import type { ImprovementView } from "../core/orchestrator.js";
 
 export type ImprovementState = "pret" | "applique" | "publie" | "nonpublie" | "echec";
-const STATUTS: Record<ImprovementState, string> = {
-  pret: "Tous les tests passent. Rien n'est appliqué tant que tu n'acceptes pas.",
-  applique: "Appliquée en local. Rien n'est publié sur GitHub sans ton clic.",
-  publie: "Publiée sur GitHub.",
-  nonpublie: "Appliquée en local ; la publication sur GitHub a échoué, rien n'est parti.",
-  echec: "Rien n'a changé.",
-};
+const STATUTS = {
+  pret: "ui.amelioration.status.pret",
+  applique: "ui.amelioration.status.applique",
+  publie: "ui.amelioration.status.publie",
+  nonpublie: "ui.amelioration.status.nonpublie",
+  echec: "ui.amelioration.status.echec",
+} as const satisfies Record<ImprovementState, string>;
 
 const bound = new WeakSet<Element>();
 
@@ -16,7 +17,7 @@ export function renderImprovement(doc: Document, v: ImprovementView,
   const set = (id: string, text: string) => { const e = doc.getElementById(id); if (e) e.textContent = text; };
   set("titre", v.titre);
   set("resume", v.resume);
-  set("statut", STATUTS[state]);
+  set("statut", t(STATUTS[state]));
   const diff = v.diff.split("\n").map((line) => {
     if (!line.startsWith("diff --git ")) return line;
     const paths = line.slice(11).match(/"(?:\\.|[^"\\])*"|\S+/g) ?? [];

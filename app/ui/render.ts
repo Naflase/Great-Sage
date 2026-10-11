@@ -1,3 +1,4 @@
+import { formatDate, t } from "../core/i18n.js";
 import { duree } from "../core/languages.js";
 import { fmt } from "../core/numbers.js";
 import { RAPHAEL_RANKS, heraldMs, heraldOf } from "../core/ranks.js";
@@ -33,17 +34,17 @@ export function render(doc: Document, v: View): void {
   const exec = v.mode === "execution";
   setText(doc, "notice-jp", exec ? "実行" : "解析");
   setText(doc, "notice-en", exec ? "Execution started" : "Analysis started");
-  setText(doc, "panel-title", exec ? "実行中 · EXÉCUTION" : "解析中 · ANALYSE EN COURS");
-  setText(doc, "badge", exec ? "MODIFICATION AUTORISÉE" : "LECTURE SEULE");
+  setText(doc, "panel-title", t(exec ? "ui.render.executing" : "ui.render.analysing"));
+  setText(doc, "badge", t(exec ? "ui.render.changesAllowed" : "ui.render.readOnly"));
   setText(doc, "command", v.command ? `« ${v.command} »` : "");
-  setText(doc, "continued", v.continued ? "続 · suite" : "");
+  setText(doc, "continued", v.continued ? t("ui.render.continued") : "");
 
   const list = doc.getElementById("tools");
   if (list) {
-    list.replaceChildren(...v.tools.map((t) => {
+    list.replaceChildren(...v.tools.map((tool) => {
       const li = doc.createElement("li");
-      li.textContent = t.detail;
-      if (t.denied) li.classList.add("denied");
+      li.textContent = tool.detail;
+      if (tool.denied) li.classList.add("denied");
       return li;
     }));
   }
@@ -52,8 +53,8 @@ export function render(doc: Document, v: View): void {
   // « Tout accepter » belongs to a task's actions, not to a site, a suggestion or « continuer ? »
   const all = doc.getElementById("all");
   if (all) all.hidden = !(c?.kind === "action" && !c.id.includes(":"));
-  setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? "Continuer la tâche ?"
-    : c.kind === "suggestion" ? `Suggestion : ${c.detail}` : `${c.reason} — ${c.detail}`);
+  setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? t("ui.render.continueTask")
+    : c.kind === "suggestion" ? t("ui.render.suggestion", { detail: c.detail }) : t("ui.render.reasonDetail", { reason: c.reason, detail: c.detail }));
 
   const result = doc.getElementById("result");
   const o = v.outcome;
@@ -86,7 +87,7 @@ export function render(doc: Document, v: View): void {
   const report = first === "告。" ? "rapport" : first === "解。" ? "reponse" : "";
   root.dataset.report = report;
   setText(doc, "report-jp", report === "reponse" ? "解答" : report ? "報告" : "");
-  setText(doc, "report-fr", report === "reponse" ? "RÉPONSE" : report ? "RAPPORT" : "");
+  setText(doc, "report-fr", report === "reponse" ? t("ui.render.answer") : report ? t("ui.render.report") : "");
   // the Notice card (spec 4b §3): 告 → Notice, 解 → Answer
   const card = doc.getElementById("report");
   if (card && report) {
@@ -122,12 +123,12 @@ export function render(doc: Document, v: View): void {
     if (v.phase === "annonce" && c?.kind === "skill") { // spec compétences §2: kanji of what happened, colour of the rank
       const rang = c.rang ?? "courante";
       const x = heraldOf(rang, c.motif ?? "acquisition");
-      h = { kind: "skill", l: x.l, r: x.r, mid: c.emergente ? `${x.mid} · émergente` : x.mid,
-        t: c.aVenir ? `${c.nom} — effet à venir` : c.nom, rank: rang, long: RAPHAEL_RANKS.has(rang) };
+      h = { kind: "skill", l: x.l, r: x.r, mid: c.emergente ? t("ui.render.emergentMid", { mid: x.mid }) : x.mid,
+        t: c.aVenir ? t("ui.render.futureEffect", { name: c.nom }) : c.nom, rank: rang, long: RAPHAEL_RANKS.has(rang) };
     } else if (v.phase === "annonce" && c?.kind === "croissance") {
-      h = { kind: "croissance", l: "成", r: "長", mid: "Croissance", t: "", rank: "", long: false };
+      h = { kind: "croissance", l: "成", r: "長", mid: t("ui.render.growth"), t: "", rank: "", long: false };
     } else if (v.phase === "confirmation" && v.confirm?.kind === "suggestion") {
-      h = { kind: "suggestion", l: "提", r: "案", mid: "Suggestion", t: v.confirm.detail, rank: "", long: false };
+      h = { kind: "suggestion", l: "提", r: "案", mid: t("ui.render.suggestionMid"), t: v.confirm.detail, rank: "", long: false };
     }
     const kind = h?.kind ?? "";
     if (herald.dataset.kind !== kind) {
@@ -155,8 +156,8 @@ export function render(doc: Document, v: View): void {
   setText(doc, "emblem-jp", jp);
   setText(doc, "emblem-fr", fr ?? "");
   if (g) {
-    setText(doc, "gauge-text", `${fmt(g.points)} / ${fmt(g.objectif)} · ${Math.floor(g.ratio * 100)} %`
-      + (g.available ? " · Évolution disponible — dis « évolue » pour la demander" : ""));
+    setText(doc, "gauge-text", t("ui.render.gauge", { points: fmt(g.points), goal: fmt(g.objectif), percent: Math.floor(g.ratio * 100) })
+      + (g.available ? t("ui.render.evolutionAvailable") : ""));
     const fill = doc.getElementById("gauge-fill");
     if (fill) fill.style.width = `${+(g.ratio * 100).toFixed(2)}%`;
     const items = (id: string, rows: Array<[string, string]>) => doc.getElementById(id)?.replaceChildren(...rows.map(([text, cls]) => {
@@ -165,7 +166,7 @@ export function render(doc: Document, v: View): void {
       if (cls) li.className = cls;
       return li;
     }));
-    const shortDate = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+    const shortDate = (iso: string) => formatDate(new Date(iso), { day: "numeric", month: "short", year: "numeric" });
     doc.getElementById("skills")?.replaceChildren(...g.rangs.map((grp) => { // spec compétences §6: by rank, as text only
       const section = doc.createElement("section");
       section.dataset.rank = grp.rang;
@@ -185,7 +186,7 @@ export function render(doc: Document, v: View): void {
         if (s.emergente) {
           const mark = doc.createElement("span");
           mark.className = "marque";
-          mark.textContent = "émergente";
+          mark.textContent = t("ui.render.emergent");
           li.append(mark);
         }
         if (s.date && !Number.isNaN(Date.parse(s.date))) {
@@ -204,7 +205,8 @@ export function render(doc: Document, v: View): void {
     doc.getElementById("code-time-list")?.replaceChildren(...(g.code?.langages ?? []).map((l) => {
       const li = doc.createElement("li");
       li.dataset.lang = l.cle;
-      li.textContent = `${l.label} — ${duree(l.semaine)} cette semaine · ${duree(l.total)} en tout${l.niveau !== null ? ` · niveau ${l.niveau}` : ""}`;
+      li.textContent = t("ui.render.codeLine", { label: l.label, week: duree(l.semaine), total: duree(l.total) })
+        + (l.niveau !== null ? t("ui.render.codeLevel", { level: String(l.niveau) }) : "");
       return li;
     }));
     items("prefs", g.preferences.map((p) => [p, ""]));

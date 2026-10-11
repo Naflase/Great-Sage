@@ -1,5 +1,6 @@
 import type { View } from "../core/types.js";
-import { isLanguage, setLanguage, t } from "../core/i18n.js";
+import { getLanguage, isLanguage, setLanguage, t } from "../core/i18n.js";
+import { applyDom } from "./i18nDom.js";
 import { render } from "./render.js";
 import { mountScene, sceneViewOf } from "./scene/engine.js";
 
@@ -94,11 +95,11 @@ typedInput.addEventListener("keydown", async (ev) => {
       if (typedBox.hidden || typedInput.value !== text) return;
       if (accepted) closeTyped();
       else {
-        typedHint.textContent = "Le Sage travaille — dis ou écris « stop » pour l'arrêter.";
+        typedHint.textContent = t("ui.main.busyHint");
         typedHint.hidden = false;
       }
     } catch {
-      typedHint.textContent = "Demande non envoyée — réessaie.";
+      typedHint.textContent = t("ui.main.notSent");
       typedHint.hidden = false;
     } finally {
       sendingTyped = false;
@@ -115,9 +116,11 @@ window.sage.onCloseTyped(closeTyped);
 
 window.sage.onView((view) => {
   if (isLanguage(view.lang)) {
+    const changed = view.lang !== getLanguage();
     setLanguage(view.lang);
     document.documentElement.lang = view.lang;
     document.title = t("app.name");
+    if (changed) applyDom(document); // static labels (aria, placeholder, headings) follow the language
   }
   render(document, view);
   scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));

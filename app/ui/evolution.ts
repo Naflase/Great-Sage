@@ -1,14 +1,15 @@
 import type { EvoStepName } from "../core/evolutionSteps.js";
+import { t } from "../core/i18n.js";
 import { panelsMarkup } from "./panels.js";
 
 /** The evolution into Raphael (spec 4b §4.2): one layer per step, static markup, never user text. */
-const MARKUP = `
+const markup = (): string => `
   <div class="layer notice"><div class="stars"></div><div class="glow c"></div><div class="diamond c"></div><div class="kj c">告</div>
     <div class="cap">Notice.</div><div class="bottom">Notice</div></div>
   <div class="layer world"><div class="stars"></div><div class="column"></div><div class="label">大賢者 · GREAT SAGE</div>
     <div class="q"><span>進化が可能です。</span><span>大賢者の進化を申請しますか？</span></div>
-    <div class="btns"><button id="evo-yes" type="button">Oui</button><button id="evo-no" type="button">Non</button></div></div>
-  <div class="layer ok"><div class="stars"></div><div class="column"></div><div class="box c"><b>了</b><i>Compris</i></div><div class="cap">Understood.</div></div>
+    <div class="btns"><button id="evo-yes" type="button">${t("ui.main.yes")}</button><button id="evo-no" type="button">${t("ui.main.no")}</button></div></div>
+  <div class="layer ok"><div class="stars"></div><div class="column"></div><div class="box c"><b>了</b><i>${t("ui.evolution.understood")}</i></div><div class="cap">Understood.</div></div>
   <div class="layer prog"><div class="stars"></div><div class="column"></div>
     <div class="kj2"><b>ユニークスキル</b><b class="big">大賢者、進化中</b></div><div class="bar"><i></i></div></div>
   <div class="layer panels evo-panels" data-stage="" data-still="off">${panelsMarkup()}</div>
@@ -126,9 +127,14 @@ export function showEvolution(doc: Document, step: EvoStepName | "world" | null,
   const root = doc.getElementById("evo");
   if (!root) return;
   if (!root.firstElementChild) {
-    root.innerHTML = MARKUP;
+    root.innerHTML = markup(); // static markup built by the app: only dictionary text inside
     const ring = root.querySelector(".glyphs")!;
     GLYPHS.split("").forEach((ch, i, a) => { const b = doc.createElement("b"); b.textContent = ch; b.style.rotate = `${(i * 360) / a.length}deg`; ring.appendChild(b); });
+  }
+  // a language switch while the window lives: the three texts of the markup follow it
+  for (const [sel, key] of [["#evo-yes", "ui.main.yes"], ["#evo-no", "ui.main.no"], [".ok i", "ui.evolution.understood"]] as const) {
+    const e = root.querySelector(sel);
+    if (e) e.textContent = t(key);
   }
   root.dataset.still = still ? "on" : "off";
   const name = step ?? "";
@@ -138,9 +144,9 @@ export function showEvolution(doc: Document, step: EvoStepName | "world" | null,
   panels.dataset.still = still ? "on" : "off";
   const stage = name === "attempt" ? "retrying" : name === "failed" ? "failed" : "";
   if (panels.dataset.stage !== stage) { panels.dataset.stage = ""; void panels.offsetWidth; panels.dataset.stage = stage; }
-  const t = ++token;
+  const run = ++token;
   const fx = root.querySelector<HTMLElement>(".fxl")!;
-  if (name === "tiles") void tiles(fx, 9, still, t);
-  else if (name === "tiles2") void tiles(fx, 12, still, t);
-  else if (name === "veins") void veins(fx, still, t);
+  if (name === "tiles") void tiles(fx, 9, still, run);
+  else if (name === "tiles2") void tiles(fx, 12, still, run);
+  else if (name === "veins") void veins(fx, still, run);
 }

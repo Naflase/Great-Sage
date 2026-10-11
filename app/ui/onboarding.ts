@@ -1,6 +1,7 @@
 import "./onboardingBridge.js";
 import { playFin } from "./onboardingFin.js";
 import { cleanReading } from "../core/onboarding.js";
+import { applyDom } from "./i18nDom.js";
 import { isLanguage, type Language, setLanguage, t } from "../core/i18n.js";
 import { initialState, reduce, type OnboardingAction, type OnboardingState } from "./onboardingState.js";
 import { render, type OnboardingActions } from "./onboardingView.js";
@@ -17,11 +18,12 @@ let finStarted = false;
 /** A language choice is on its way to main: a second click or Escape does not send another. */
 let choosing = false;
 
-/** The renderer's own texts and the document follow the language (the rest of the window is translated in a later lot). */
+/** The renderer's texts (ONBOARDING_TEXT, FIN_LABELS read the active language) and the document follow the language. */
 function applyLanguage(lang: Language): void {
   setLanguage(lang);
   document.documentElement.lang = lang;
   document.title = t("onboarding.title", { name: t("app.name") });
+  applyDom(document);
 }
 
 function dispatch(a: OnboardingAction): void {

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' 'unsafe-inline'" />
-    <title>Log voix — Grand Sage</title>
+    <title data-i18n="ui.voicelog.title">Log voix — Grand Sage</title>
     <style>
       :root { color-scheme: dark; }
       body { margin: 0; background: #0a1220; color: #d8f6f2; font: 13px Menlo, monospace; }
@@ -28,13 +28,13 @@
   </head>
   <body>
     <header>
-      <h1>音声ログ · LOG VOIX</h1>
-      <p>ce que Whisper entend → ce qu'il comprend → ce que le Sage en fait</p>
-      <button id="copy" type="button">Copier</button>
-      <button id="clear" type="button">Effacer</button>
+      <h1 data-i18n="ui.voicelog.heading">音声ログ · LOG VOIX</h1>
+      <p data-i18n="ui.voicelog.legend">ce que Whisper entend → ce qu'il comprend → ce que le Sage en fait</p>
+      <button id="copy" type="button" data-i18n="ui.voicelog.copy">Copier</button>
+      <button id="clear" type="button" data-i18n="ui.voicelog.clear">Effacer</button>
     </header>
     <ol id="log"></ol>
-    <div id="empty">Parle au Sage : chaque phrase entendue s'affichera ici. Rien n'est enregistré sur le disque.</div>
+    <div id="empty" data-i18n="ui.voicelog.empty">Parle au Sage : chaque phrase entendue s'affichera ici. Rien n'est enregistré sur le disque.</div>
     <script src="voicelog.js"></script>
   </body>
 </html>

@@ -1,4 +1,5 @@
 import type { HeardLogEntry } from "../core/voiceLog.js";
+import { initWindowLanguage } from "./i18nDom.js";
 import { addEntry, clearLog, logText } from "./voicelogView.js";
 
 declare global {
@@ -7,6 +8,7 @@ declare global {
   }
 }
 
+initWindowLanguage(document);
 window.voiceLog.onEntry((e) => {
   const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 40;
   addEntry(document, e);

@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 type Frame = 'dial' | 'horizon' | 'capsule' | 'badge' | 'hex' | 'diamond';
 type SkillCardOptions = {
   id: string; kanji: string; nom: string; code: string; micro: string[];
@@ -179,7 +180,7 @@ ${scope} .sweep { opacity: 0 !important; }
 <path class="edge draw" pathLength="1" d="M0 40 H960"/><path class="edge draw" pathLength="1" d="M0 320 H960"/>
 <path class="corner draw" pathLength="1" d="M130 136 V120 H146 M830 136 V120 H814 M130 284 V300 H146 M830 284 V300 H814"/>
 </g>
-<g class="lab" text-anchor="middle" fill="#fff"><text class="sans" x="480" y="84" font-size="15" font-weight="700" letter-spacing="1.5">COMPÉTENCE ACQUISE</text><text x="480" y="108" font-size="15" letter-spacing="5">- 獲得 -</text></g>
+<g class="lab" text-anchor="middle" fill="#fff"><text class="sans" x="480" y="84" font-size="15" font-weight="700" letter-spacing="1.5">${escape(t('ui.skillCard.acquired'))}</text><text x="480" y="108" font-size="15" letter-spacing="5">- 獲得 -</text></g>
 <g class="vtag sans" fill="var(--acc)" font-size="9" letter-spacing="3"><text transform="translate(163 200) rotate(90)" text-anchor="middle">獲得スキル</text><text transform="translate(797 200) rotate(90)" text-anchor="middle">SKILL ACQUIRED</text></g>
 <g class="family-frame" transform="translate(300 206)" stroke="var(--acc)" stroke-width="1.25">${familyFrame(opts.frame ?? 'dial')}</g>
 ${schema.svg}

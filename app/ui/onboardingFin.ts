@@ -1,3 +1,4 @@
+import { t } from '../core/i18n.js';
 import { BIRTH_SKILLS, type BirthSkillId } from '../core/onboarding.js';
 import { SKILL_SCHEMAS } from './assets/skills/index.js';
 import { skillCardSvg } from './skillCard.js';
@@ -143,7 +144,7 @@ function skillCard(doc: Document, id: BirthSkillId, index: number): HTMLElement 
   wrap.style.cssText = 'width:100%;display:flex;justify-content:center';
   wrap.append(trustedSvg(doc, skillCardSvg({
     id, kanji: sk.kanji, nom: sk.nom.toUpperCase(), accent: '#7ff0e4', frame: e.frame,
-    code: `ID ${101 + index} · NAISSANCE`, micro: [`PARAMÈTRE · ${e.moment}`, sk.parametre.toUpperCase()],
+    code: t('ui.fin.cardCode', { id: 101 + index }), micro: [t('ui.fin.cardParameter', { moment: e.moment }), sk.parametre.toUpperCase()],
     schema: SKILL_SCHEMAS[id],
   })));
   return wrap;

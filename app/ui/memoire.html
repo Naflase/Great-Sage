@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' 'unsafe-inline'" />
-    <title>Mémoire — Grand Sage</title>
+    <title data-i18n="ui.memoire.title">Mémoire — Grand Sage</title>
     <style>
       :root { color-scheme: dark; }
       body { margin: 0; background: #0a1220; color: #d8f6f2; font: 14px -apple-system, "Hiragino Sans", sans-serif; }
@@ -24,16 +24,16 @@
   </head>
   <body>
     <header>
-      <h1>記憶 · MÉMOIRE</h1>
+      <h1 data-i18n="ui.memoire.heading">記憶 · MÉMOIRE</h1>
       <p id="etat"></p>
-      <p>✦ = appris seul · tout reste sur ce Mac</p>
-      <button id="tout" type="button">Tout oublier</button>
+      <p data-i18n="ui.memoire.legend">✦ = appris seul · tout reste sur ce Mac</p>
+      <button id="tout" type="button" data-i18n="ui.memoire.forgetAll">Tout oublier</button>
     </header>
     <main>
-      <h2>FAITS SUR TOI</h2><ul id="faits"></ul>
-      <h2>PROJETS</h2><ul id="projets"></ul>
-      <h2>LEÇONS</h2><ul id="lecons"></ul>
-      <h2>HABITUDES (14 DERNIERS JOURS)</h2><ul id="habitudes"></ul>
+      <h2 data-i18n="ui.memoire.facts">FAITS SUR TOI</h2><ul id="faits"></ul>
+      <h2 data-i18n="ui.memoire.projects">PROJETS</h2><ul id="projets"></ul>
+      <h2 data-i18n="ui.memoire.lessons">LEÇONS</h2><ul id="lecons"></ul>
+      <h2 data-i18n="ui.memoire.habits">HABITUDES (14 DERNIERS JOURS)</h2><ul id="habitudes"></ul>
     </main>
     <script src="memoire.js"></script>
   </body>
