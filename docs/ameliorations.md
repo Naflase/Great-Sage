@@ -64,7 +64,7 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] amélioration : une tâche d'amélioration compte encore dans la statistique « coupures » (délai de silence)
 
 ## Publication (dépôt public)
-- [ ] Plusieurs langues : l'interface et les phrases du Sage sont en français, voix japonaise ; prévoir au moins l'anglais (textes d'interface, phrases fixes, mots-clés d'écoute, README)
+- [x] Plusieurs langues : interface en français et en anglais américain (réglage `app.language`, menu Langue, choix au premier lancement), commandes vocales FR+EN, mot d'éveil « Grand Sage » / « Great Sage », Whisper suit la langue, voix japonaise conservée ; README, PRIVACY, SECURITY et CONTRIBUTING bilingues
 
 ## Premier lancement (onboarding)
 - [x] « Nom reçu » : effet réel — à l'entrée en écoute, sous-titre « Je t'écoute, <nom>. » et phrase japonaise si une prononciation en katakana est donnée (au plus une fois toutes les 5 minutes, seulement si le Sage peut dire le nom)

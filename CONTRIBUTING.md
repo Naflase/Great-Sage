@@ -1,3 +1,5 @@
+**English** · [Français](CONTRIBUTING.fr.md)
+
 # Contributing
 
 ## Setup
@@ -23,6 +25,10 @@ Use `<type>(<scope>): <description>`.
 ## Tests
 
 Every behavior change comes with tests, and `npm run typecheck` and `npx vitest run` must pass. End-to-end tests are opt-in (`RUN_E2E`) and are not run in CI.
+
+## Texts and languages
+
+Every displayed or spoken text goes into the language dictionaries (`app/core/locales/`, French and English); do not hard-code it.
 
 ## Never commit
 

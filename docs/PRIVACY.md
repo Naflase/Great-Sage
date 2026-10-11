@@ -22,7 +22,7 @@ The Grand Sage is a local macOS application with an optional VS Code extension. 
 | `identite.json` | your first name, whether the Sage may say it, and its katakana pronunciation if you gave one | address you by name when it starts listening (« Nom reçu » skill, at most once every 5 minutes) | the app's user data folder (`userData`), outside the project; file mode 0600 | until deleted or changed | encrypted (AES-256-GCM) |
 | `croissance.json` | points, rank, skills, preferences, growth journal | the Sage's progression | `data/` | growth journal: 500 entries | not encrypted |
 | `onboarding.json` | whether first launch is done, skills awarded | do not replay the intro | `data/` | until deleted | not encrypted |
-| `settings.json` | settings (voice, confirmation, animations…) | configure the app | project root | until changed | not encrypted |
+| `settings.json` | settings (voice, confirmation, animations, interface language…) | configure the app | project root | until changed | not encrypted |
 | `battements.json` | local port and access token for beats | the VS Code extension finds the Sage | `~/Library/Application Support/Grand Sage/`, mode 0600 | regenerated when needed | not encrypted (holds a token, not your data) |
 | `memoire.gsm` (backup repository) | encrypted copy of the `data/*.json` files | optional backup | private GitHub repository you provide | a single commit, rewritten at each backup (24 h); no history kept | encrypted (AES-256-GCM) |
 

@@ -22,7 +22,7 @@ Le Grand Sage est une application locale pour macOS, avec une extension VS Code 
 | `identite.json` | ton prénom, et si le Sage peut le dire, et sa prononciation en katakana si tu l'as donnée | l'appeler par son nom quand il se met à t'écouter (compétence « Nom reçu », au plus une fois toutes les 5 minutes) | dossier utilisateur de l'application (`userData`), hors du projet ; fichier en mode 0600 | jusqu'à suppression ou modification | chiffré (AES-256-GCM) |
 | `croissance.json` | points, rang, compétences, préférences, journal de croissance | progression du Sage | `data/` | journal de croissance : 500 entrées | non chiffré |
 | `onboarding.json` | première utilisation terminée ou non, compétences remises | ne pas rejouer l'intro | `data/` | jusqu'à suppression | non chiffré |
-| `settings.json` | réglages (voix, confirmation, animations…) | configurer l'application | racine du projet | jusqu'à modification | non chiffré |
+| `settings.json` | réglages (voix, confirmation, animations, langue de l'interface…) | configurer l'application | racine du projet | jusqu'à modification | non chiffré |
 | `battements.json` | port local et jeton d'accès des battements | l'extension VS Code trouve le Sage | `~/Library/Application Support/Grand Sage/`, mode 0600 | régénéré si nécessaire | non chiffré (contient un jeton, pas tes données) |
 | `memoire.gsm` (dépôt de sauvegarde) | copie chiffrée des fichiers `data/*.json` | sauvegarde facultative | dépôt GitHub privé que tu fournis | un seul commit, réécrit à chaque sauvegarde (24 h) ; l'historique n'est pas conservé | chiffré (AES-256-GCM) |
 

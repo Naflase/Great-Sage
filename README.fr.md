@@ -2,13 +2,13 @@
 
 # Grand Sage
 
-Grand Sage est un assistant vocal pour macOS qui pilote Claude Code. Il écoute le mot d'éveil « Grand Sage », exécute la demande, répond par une voix et un écran animé, gagne en compétences au fil du travail et garde une mémoire apprise de tes habitudes. Une extension VS Code lui envoie des battements de temps de travail, et un clic sur l'orbe permet de taper une demande au lieu de la dire.
+Grand Sage est un assistant vocal pour macOS qui pilote Claude Code. Il écoute le mot d'éveil « Grand Sage » (« Great Sage » en anglais ; les deux sont toujours acceptés), exécute la demande, répond par une voix et un écran animé, gagne en compétences au fil du travail et garde une mémoire apprise de tes habitudes. Une extension VS Code lui envoie des battements de temps de travail, et un clic sur l'orbe permet de taper une demande au lieu de la dire.
 
 C'est un projet de fan non officiel, sans lien avec l'œuvre qui inspire le personnage.
 
 Ce dépôt ne contient aucune voix. Chacun doit fournir la sienne : suis la section 4.
 
-> **État du projet.** Projet personnel, à un stade précoce, conçu d'abord en français. L'interface et les phrases du Sage sont aujourd'hui en français (voix japonaise). Une interface en anglais est prévue.
+> **État du projet.** Projet personnel, à un stade précoce, conçu d'abord en français. L'interface existe en français et en anglais américain (le personnage s'appelle « Grand Sage » en français, « Great Sage » en anglais) ; la voix parlée reste japonaise. Voir « Langue de l'interface » dans la section 5.
 >
 > **Contenu tiers.** Le dépôt ne fournit aucune voix, aucun modèle et aucun audio tiers : chacun apporte les siens et respecte les conditions de chaque outil. Projet de fan non officiel, sans lien avec l'œuvre qui inspire le personnage.
 
@@ -106,10 +106,10 @@ Le tableau `warnings` explique chaque repli (par exemple « rvc: aucun modèle d
 Dans `settings.json`, bloc `voice_service.listen` :
 
 - `model` : modèle Whisper MLX, `mlx-community/whisper-large-v3-turbo` par défaut. Il est téléchargé depuis Hugging Face au premier usage (à vérifier : dossier de cache exact).
-- `language` : langue que tu parles, `fr` par défaut.
+- `language` : langue dans laquelle Whisper écoute, `fr` par défaut. L'application la change à chaud pour suivre la langue de l'interface ; tu n'as normalement pas à la régler à la main.
 - `silence_ms` : silence qui termine une phrase (700).
 - `threshold` : seuil de détection de voix (0.5).
-- `wake_variants` : liste de mauvaises écoutes de « Grand Sage » à accepter (optionnel).
+- `wake_variants` : liste de mauvaises écoutes de « Grand Sage » / « Great Sage » à accepter (optionnel).
 
 ### 4.f Tester la voix et dépanner
 
@@ -153,6 +153,15 @@ Dépannage :
 7. Menu : « Grand Sage, menu », puis « croissance », « confirmations », « mémoire », « amélioration », « recharge » ou « mets à jour ».
 8. Raccourcis nommés : `app.raccourcis` dans `settings.json` (nom vers `https://…` ou `app:<Nom>`).
 9. Mode de confirmation : Toujours demander, Seulement les actions risquées, Automatique ; choisi dans le menu de la barre.
+
+### Langue de l'interface
+
+- Deux langues : français et anglais américain. Le réglage est `app.language` dans `settings.json` : `auto` (par défaut : suit la langue du système, anglais si le système est en anglais, français sinon), `fr` ou `en`.
+- Tu peux choisir au premier lancement, puis changer plus tard dans le menu (dis « Grand Sage, menu », puis « langue » ; la page propose automatique, français et anglais). Le choix s'applique à chaud, y compris la langue d'écoute de Whisper.
+- Le personnage s'appelle « Grand Sage » en français et « Great Sage » en anglais. Le mot d'éveil accepte les deux, dans l'une ou l'autre langue.
+- Les commandes vocales (oui / non, stop, entrées du menu, etc.) sont comprises en français et en anglais, quelle que soit la langue affichée : un mauvais choix peut toujours être corrigé à la voix.
+- Les consignes envoyées à Claude suivent la langue de l'interface.
+- La voix parlée du Sage reste japonaise dans les deux langues ; les sous-titres et l'interface sont traduits.
 
 ## 6. Extension VS Code (battements)
 

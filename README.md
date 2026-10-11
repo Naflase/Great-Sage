@@ -2,13 +2,13 @@
 
 # Grand Sage
 
-Grand Sage is a voice assistant for macOS that drives Claude Code. It listens for the wake word "Grand Sage", carries out the request, answers with a voice and an animated screen, gains skills as you work and keeps a learned memory of your habits. A VS Code extension sends it work-time beats, and clicking the orb lets you type a request instead of speaking it.
+Grand Sage is a voice assistant for macOS that drives Claude Code. It listens for the wake word "Great Sage" ("Grand Sage" in French; both are always accepted), carries out the request, answers with a voice and an animated screen, gains skills as you work and keeps a learned memory of your habits. A VS Code extension sends it work-time beats, and clicking the orb lets you type a request instead of speaking it.
 
 It is an unofficial fan project, not affiliated with the work that inspires the character.
 
 This repository contains no voice. Everyone must supply their own: follow section 4.
 
-> **Project status.** Early, personal project, French-first. The interface and the Sage's phrases are currently in French (Japanese voice). An English interface is planned.
+> **Project status.** Early, personal project, French-first. The interface is available in French and American English (the character is called "Great Sage" in English, "Grand Sage" in French); the spoken voice stays Japanese. See "Interface language" in section 5.
 >
 > **Third-party content.** The repository ships no voice, no model and no third-party audio: you supply your own and must respect each tool's terms. Unofficial fan project, not affiliated with the work that inspires the character.
 
@@ -106,10 +106,10 @@ The `warnings` array explains each fallback (for example "rvc: aucun modèle dan
 In `settings.json`, block `voice_service.listen`:
 
 - `model`: MLX Whisper model, `mlx-community/whisper-large-v3-turbo` by default. It is downloaded from Hugging Face on first use (to be verified: exact cache folder).
-- `language`: the language you speak, `fr` by default.
+- `language`: the language Whisper listens in, `fr` by default. The app changes it live to follow the interface language, so you normally do not set it by hand.
 - `silence_ms`: silence that ends a sentence (700).
 - `threshold`: voice detection threshold (0.5).
-- `wake_variants`: list of mishearings of "Grand Sage" to accept (optional).
+- `wake_variants`: list of mishearings of "Grand Sage" / "Great Sage" to accept (optional).
 
 ### 4.f Testing the voice and troubleshooting
 
@@ -153,6 +153,15 @@ Troubleshooting:
 7. Menu: "Grand Sage, menu", then "croissance" (growth), "confirmations", "mémoire" (memory), "amélioration" (improvement), "recharge" (reload) or "mets à jour" (update).
 8. Named shortcuts: `app.raccourcis` in `settings.json` (name to `https://…` or `app:<Name>`).
 9. Confirmation mode: Always ask, Only risky actions, Automatic; chosen in the menu bar menu.
+
+### Interface language
+
+- Two languages: French and American English. The setting is `app.language` in `settings.json`: `auto` (default: follows the system language, English if the system is English, French otherwise), `fr` or `en`.
+- You can choose at first launch, and change it later in the menu (say "Great Sage, menu", then "language"; the page offers automatic, French and English). The choice applies live, including the listening language of Whisper.
+- The character is named "Great Sage" in English and "Grand Sage" in French. The wake word accepts both in either language.
+- Voice commands (yes / no, stop, menu entries and so on) are understood in French and in English, whichever language is shown, so a wrong choice can always be undone by voice.
+- The prompts sent to Claude follow the interface language.
+- The Sage's spoken voice stays Japanese in both languages; the subtitles and the interface are translated.
 
 ## 6. VS Code extension (beats)
 
