@@ -65,3 +65,13 @@ chaque ligne cochée `- [x]` est faite.
 
 ## Publication (dépôt public)
 - [ ] Plusieurs langues : l'interface et les phrases du Sage sont en français, voix japonaise ; prévoir au moins l'anglais (textes d'interface, phrases fixes, mots-clés d'écoute, README)
+
+## Premier lancement (onboarding)
+- [ ] « Nom reçu » : aucune phrase d'éveil unique où placer le nom (« Je t'écoute, <nom>. ») ; effet encore « à venir »
+- [ ] « Voix choisie » : entrée de menu pour les réglages de voix (vitesse, intonation) à créer ; effet encore « à venir »
+- [ ] Le thème Nuit n'est pas appliqué à l'orbe du bureau (couleurs en dur dans le SVG de `mini.ts`)
+- [ ] Le thème automatique change au prochain rafraîchissement de la vue, pas à 21 h pile
+- [ ] Entrée « Thème » seulement dans le menu en anneau, pas dans le menu du tray
+- [ ] Détection automatique du dossier de modèle de voix (surveillance de fichiers) en plus du bouton Rafraîchir
+- [ ] Emplacement du dossier de voix quand l'application est empaquetée (aujourd'hui `voices/rvc/` à la racine du projet)
+- [ ] Cadres par compétence à ajuster avec l'utilisateur (aujourd'hui un cadre par famille)

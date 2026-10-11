@@ -79,11 +79,11 @@ Paramètres mesurés localement pendant le parcours (aucun n'est envoyé à Clau
 | | passée | 原声 · Voix brute | la voix telle quelle |
 | Nom | donné | 命名 · Nom reçu | un nom lui est donné |
 | | passé | 無名 · Sans nom | il reste sans nom |
-| Rafraîchissements | 2 ou plus | 不屈 · Persévérance | n'a pas lâché |
+| Rafraîchissements | 2 ou plus | 再試 · Nouvel essai | n'a pas lâché |
 | Intro | passée | 性急 · Hâte | pressé d'agir |
 | | vue en entier | 観照 · Contemplation | a pris le temps de regarder |
 
-Règle de sélection (corrigée après simulation) : une compétence n'est remise **que si l'action a été faite**. Durée et moment donnent toujours une compétence chacun ; *Voix choisie*, *Nom reçu*, *Contemplation* et *Persévérance* exigent l'action correspondante ; **les valeurs « passées » ne donnent rien** (donc pas de *Voix brute*, *Sans nom* ni *Hâte* dans la version courante). Résultat : de 2 à 6 compétences. Plafond d'affichage de **5**, par priorité : durée, moment, voix, nom, persévérance, intro.
+Règle de sélection (corrigée après simulation) : une compétence n'est remise **que si l'action a été faite**. Durée et moment donnent toujours une compétence chacun ; *Voix choisie*, *Nom reçu*, *Contemplation* et *Nouvel essai* exigent l'action correspondante ; **les valeurs « passées » ne donnent rien** (donc pas de *Voix brute*, *Sans nom* ni *Hâte* dans la version courante). Résultat : de 2 à 6 compétences. Plafond d'affichage de **5**, par priorité : durée, moment, voix, nom, persévérance, intro.
 
 ### Effets réels (décision : chaque compétence de naissance fait quelque chose)
 
@@ -100,7 +100,7 @@ Chaque compétence débloque un effet **expliqué et illustré** par une mini-an
 | 夜生 Né de la nuit | **Thème Nuit (noir)** : fond noir profond, lueurs réduites, activé tout seul après 21 h | nouvel effet `thème` |
 | 選声 Voix choisie | Réglages de voix : vitesse et intonation depuis le menu | activation d'une entrée de menu |
 | 命名 Nom reçu | Le Sage t'appelle par ton nom aux annonces importantes (désactivable) | usage du nom par la persona |
-| 不屈 Persévérance | Une tentative de plus : 4 essais au lieu de 3 après un échec | bonus existant `tentatives: 4` |
+| 再試 Nouvel essai | Une tentative de plus : 4 essais au lieu de 3 après un échec | bonus existant `tentatives: 4` |
 | 観照 Contemplation | Sous-titres posés : +30 % de durée d'affichage | nouveau bonus `sousTitres` |
 
 Les thèmes sont **cosmétiques et sans danger** ; ils se choisissent dans le menu une fois débloqués, la Nuit pouvant s'activer automatiquement. Les paramètres et les effets restent locaux.
