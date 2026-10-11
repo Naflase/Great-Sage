@@ -1,4 +1,4 @@
-import { t } from "./i18n.js";
+import { t, translate } from "./i18n.js";
 import { type GrowthData, POINTS, addPoints } from "./growth.js";
 import { displayName } from "./catalogue.js";
 import { BARE_ANSWERS } from "./habits.js";
@@ -183,17 +183,23 @@ export type NamingRequest =
   | { kind: "evolution"; id: string; type: SignatureType; lignes: string[]; consigne: string }
   | { kind: "fusion"; ids: [string, string]; type: SignatureType; lignes: string[]; consigne: string };
 
-export const PHRASE_ASK = "phrase : 2 à 4 mots français, courts et faciles à dire, pour relancer cette demande à la voix (sans « Grand Sage »).";
-export const NO_PHRASE = "phrase : null.";
-export const TYPE_LABELS: Record<SignatureType, string> = { action: "demande répétée", zone: "zone de travail", moment: "moment récurrent", resistance: "échec surmonté", alternance: "alternance code et tests" };
+/** Fixed markers (always the French text): brain/nameSkill.ts gives Claude the interface-language version. */
+export const PHRASE_ASK = translate("fr", "brain.name.phraseAsk");
+export const NO_PHRASE = translate("fr", "brain.name.noPhrase");
+export const TYPE_LABELS: Record<SignatureType, string> = {
+  get action() { return t("brain.signature.action"); }, get zone() { return t("brain.signature.zone"); },
+  get moment() { return t("brain.signature.moment"); }, get resistance() { return t("brain.signature.resistance"); },
+  get alternance() { return t("brain.signature.alternance"); },
+};
 
 /** Lines sent to Claude as data: short, never a secret, never an order. */
 export const dataLines = (parts: string[]) => parts.map((l) => clip(l, 200)).filter(clean);
 
 function describe(s: SignatureData, n: number): string[] {
   const files = (s.fichiers ?? []).filter(clean).slice(0, 5); // one bad name must not hide the good ones
-  return dataLines([`type : ${TYPE_LABELS[s.type]}`, `observé : ${n} fois en ${EMERGENT_DAYS} jours`, `détail : ${s.libelle}`,
-    ...(files.length ? [`fichiers : ${files.join(", ")}`] : []), ...(s.outil ? [`outil : ${s.outil}`] : [])]);
+  return dataLines([t("brain.data.type", { type: TYPE_LABELS[s.type] }),
+    t("brain.data.observed", { n: String(n), days: String(EMERGENT_DAYS) }), t("brain.data.detail", { detail: s.libelle }),
+    ...(files.length ? [t("brain.data.files", { files: files.join(", ") })] : []), ...(s.outil ? [t("brain.data.tool", { tool: s.outil })] : [])]);
 }
 
 /** A new emergent skill to name: at most one a day; the signature seen most often first (the others wait their turn). */
@@ -216,7 +222,8 @@ export function nextNaming(d: GrowthData, now: Date): NamingRequest | null {
   for (const e of active) {
     if (firstLevel(e) && e.fois >= EVOLVE_AFTER) {
       return { kind: "evolution", id: e.id, type: e.type, consigne: NO_PHRASE,
-        lignes: dataLines([`type : ${TYPE_LABELS[e.type]}`, `évolution de : ${e.kanji} ${e.nom}`, `utilisée : ${e.fois} fois`, `description : ${e.description}`]) };
+        lignes: dataLines([t("brain.data.type", { type: TYPE_LABELS[e.type] }), t("brain.data.evolutionOf", { skill: `${e.kanji} ${e.nom}` }),
+          t("brain.data.used", { n: String(e.fois) }), t("brain.data.description", { description: e.description })]) };
     }
   }
   const thisWeek = (e: EmergentSkill) => recent(e.usages, now, 7).length;
@@ -226,7 +233,8 @@ export function nextNaming(d: GrowthData, now: Date): NamingRequest | null {
       const [a, b] = [ready[i], ready[j]];
       if (a.projet !== b.projet) continue;
       return { kind: "fusion", ids: [a.id, b.id], type: a.type, consigne: a.commande && b.commande ? PHRASE_ASK : NO_PHRASE,
-        lignes: dataLines([`fusion de : ${a.kanji} ${a.nom} et ${b.kanji} ${b.nom}`, `${a.nom} : ${a.description}`, `${b.nom} : ${b.description}`]) };
+        lignes: dataLines([t("brain.data.fusionOf", { a: `${a.kanji} ${a.nom}`, b: `${b.kanji} ${b.nom}` }),
+          t("brain.data.pair", { name: a.nom, description: a.description }), t("brain.data.pair", { name: b.nom, description: b.description })]) };
     }
   }
   return nextNew(d, now);

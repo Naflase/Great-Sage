@@ -1,6 +1,7 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "./classify.js";
 import { withTimeout } from "./timeout.js";
+import { t } from "../core/i18n.js";
 
 const SCHEMA = {
   type: "object",
@@ -17,8 +18,7 @@ export async function lookupSite(name: string, run: QueryFn = sdkQuery, model?: 
 
 async function ask(name: string, run: QueryFn, model: string | undefined, abortController: AbortController): Promise<string | null> {
   try {
-    const prompt = `Donne l'adresse officielle (page d'accueil, en https) du site « ${name} ». ` +
-      "Si tu ne la connais pas avec certitude, réponds null.";
+    const prompt = t("brain.lookup.ask", { name });
     for await (const m of run({ prompt, options: { tools: [], maxTurns: 3, settingSources: [],
       outputFormat: { type: "json_schema", schema: SCHEMA }, abortController, ...(model ? { model } : {}) } })) {
       if (m.type === "result") {

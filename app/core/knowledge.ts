@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { capFacts } from "./memoryLimits.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { Learned } from "../brain/events.js";
@@ -117,7 +118,7 @@ export function memoryContext(mem: MemoryData, projectDir: string, now: Date): M
   return {
     ...(projet ? { projet } : {}),
     lecons: [...here, ...general].slice(0, 10).map((l) => l.texte),
-    habitudes: habitsView(mem.habitudes, now).slice(0, 5).map((h) => `${h.libelle} (${h.fois} fois en 14 jours)`),
+    habitudes: habitsView(mem.habitudes, now).slice(0, 5).map((h) => t("brain.memory.habit", { habit: h.libelle, n: String(h.fois) })),
   };
 }
 

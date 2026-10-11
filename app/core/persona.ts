@@ -9,13 +9,8 @@ export function stageOf(g: { ratio: number; evolved: boolean } | null): Stage {
   return (g?.ratio ?? 0) >= 0.5 ? "attentif" : "froid";
 }
 
-const TONES: Record<Stage, string> = {
-  froid: "froid, factuel, très bref, sans familiarité",
-  attentif: "plus nuancé et attentif à ce que fait l'utilisateur, toujours concis",
-  raphael: "posé, bienveillant et sûr de toi, comme un conseiller sage",
-};
-
-export const toneLine = (s: Stage) => `Ton : ${TONES[s]} (cela ne change ni les faits ni les règles).`;
+/** Style only, in the interface language (core/locales/*.brain.ts); facts and rules stay the same. */
+export const toneLine = (s: Stage) => t("brain.tone.line", { tone: t(`brain.tone.${s}`) });
 
 /** Inner state shown on the orb only (spec conscience §5); Claude never receives it. */
 export type Mood = "preoccupe" | "curieux" | "satisfait" | "repos";

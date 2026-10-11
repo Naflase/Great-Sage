@@ -98,11 +98,11 @@ const lines = (
   partner?: { kanji: string; nom: string },
 ) =>
   dataLines([
-    `type : ${partner ? "fusion de compétences" : sujet === "framework" ? "compétence de framework" : "compétence de langage"}`,
-    `langage : ${label(sujet, cle)}`,
-    `niveau : ${niveau}`,
-    `temps : ${duree(total)}`,
-    ...(partner ? [`avec : ${safeName(partner)}`] : []),
+    t("brain.data.type", { type: t(partner ? "brain.code.fusion" : sujet === "framework" ? "brain.code.framework" : "brain.code.language") }),
+    t("brain.data.language", { language: label(sujet, cle) }),
+    t("brain.data.level", { level: String(niveau) }),
+    t("brain.data.time", { time: duree(total) }),
+    ...(partner ? [t("brain.data.with", { partner: safeName(partner) })] : []),
   ]);
 const partnerOf = (d: GrowthData, id: string) =>
   id.startsWith("catalogue:")
@@ -426,13 +426,13 @@ export function languageNote(
     ]),
   ];
   const parts = [
-    ...(dirs.length ? [`dossiers : ${dirs.join(", ")}`] : []),
-    ...(fws.length ? [`frameworks : ${fws.join(", ")}`] : []),
-    ...(tests.length ? [`tests : ${tests.join(", ")}`] : []),
+    ...(dirs.length ? [t("brain.code.folders", { list: dirs.join(", ") })] : []),
+    ...(fws.length ? [t("brain.code.frameworks", { list: fws.join(", ") })] : []),
+    ...(tests.length ? [t("brain.code.tests", { list: tests.join(", ") })] : []),
   ];
   const inherited = skill.sujet === "fusion" && skill.memoire ? filteredNote(skill.memoire) : null;
   const note = clip(
-    `Langage ${def.label} (niveau ${skill.niveau})${parts.length ? ` — ${parts.join(" ; ")}` : ""}.${inherited ? ` ${inherited}` : ""}`,
+    `${t("brain.code.note", { language: def.label, level: String(skill.niveau) })}${parts.length ? ` — ${parts.join(" ; ")}` : ""}.${inherited ? ` ${inherited}` : ""}`,
     400,
   );
   return cleanNote(note) ? note : null;

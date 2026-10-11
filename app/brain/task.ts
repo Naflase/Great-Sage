@@ -7,6 +7,7 @@ import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
 import { EXECUTION_TOOLS, type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
 import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings } from "./settings.js";
+import { type MessageKey, t } from "../core/i18n.js";
 
 export const SUMMARY_SCHEMA = {
   type: "object",
@@ -30,11 +31,11 @@ export const SUMMARY_SCHEMA = {
   additionalProperties: false,
 };
 
-const FAILURES: Record<string, string> = {
-  error_max_turns: "Nombre maximal d'étapes atteint.",
-  error_during_execution: "Erreur pendant l'exécution.",
-  error_max_budget_usd: "Budget maximal atteint.",
-  error_max_structured_output_retries: "Le résumé final n'a pas pu être produit.",
+const FAILURES: Record<string, MessageKey> = {
+  error_max_turns: "brain.task.maxTurns",
+  error_during_execution: "brain.task.duringExecution",
+  error_max_budget_usd: "brain.task.maxBudget",
+  error_max_structured_output_retries: "brain.task.noSummary",
 };
 
 /** SDK results where another attempt can succeed; the others (budget, crash, no result) would fail the same way. */
@@ -141,7 +142,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       const canUseTool: CanUseTool = async (toolName, input) => {
         const detail = describeTool(toolName, input, o.settings.projectDir);
         if (o.restricted && toolName === "Bash" && RESTRICTED_BASH.test(String(input.command ?? ""))) {
-          const reason = "interdit pendant une amélioration du Grand Sage";
+          const reason = t("brain.task.restricted");
           emit({ type: "denied", tool: toolName, detail, reason });
           return { behavior: "deny", message: reason };
         }
@@ -160,13 +161,13 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           decide(toolName, input, mode, "auto", o.settings.projectDir).action === "allow");
         return ok
           ? { behavior: "allow", updatedInput: input }
-          : { behavior: "deny", message: "L'utilisateur a refusé cette action. N'insiste pas." };
+          : { behavior: "deny", message: t("brain.task.refused") };
       };
 
       const armLongTaskCheck = () => {
         if (finished) return;
         timer = setTimeout(async () => {
-          const keepGoing = await ask("continue", "", "", "tâche en cours depuis longtemps");
+          const keepGoing = await ask("continue", "", "", t("brain.task.longTask"));
           if (finished) return; // the task ended while the question was pending
           if (keepGoing) armLongTaskCheck();
           else stop();
@@ -212,16 +213,16 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       }
 
       if (stopped) return finish({ type: "stopped" });
-      if (!result) return finish({ type: "failed", reason: "La session s'est terminée sans résultat.", retryable: false });
+      if (!result) return finish({ type: "failed", reason: t("brain.task.noResult"), retryable: false });
       if (result.subtype !== "success" || result.is_error) {
-        return finish({ type: "failed", reason: FAILURES[result.subtype] ?? "Échec de la tâche.", retryable: RETRYABLE.has(result.subtype) });
+        return finish({ type: "failed", reason: t(FAILURES[result.subtype] ?? "brain.task.failed"), retryable: RETRYABLE.has(result.subtype) });
       }
       const summary = parseSummary(result.structured_output) ??
-        { status: "success", jp: FALLBACK_JP, fr: result.result.slice(0, 300) || "Tâche terminée.", chips: [] };
+        { status: "success", jp: FALLBACK_JP, fr: result.result.slice(0, 300) || t("brain.task.done"), chips: [] };
       return finish({ type: "done", mode, summary, estimatedCostUsd: result.total_cost_usd });
     } catch (err) {
       if (stopped) return finish({ type: "stopped" });
-      return finish({ type: "failed", reason: `Erreur : ${err instanceof Error ? err.message : String(err)}`, retryable: false });
+      return finish({ type: "failed", reason: t("brain.task.error", { message: err instanceof Error ? err.message : String(err) }), retryable: false });
     } finally {
       finished = true;
       clearTimeout(timer);

@@ -142,10 +142,10 @@ export interface ImprovePort {
 export interface ImprovementView { id: string; titre: string; resume: string; diff: string }
 
 const improvementPrompt = (ligne: string) => [
-  `Améliore le code du Grand Sage (ce dépôt) : ${ligne}`,
-  "Fais uniquement ce changement précis. Écris d'abord un test qui échoue, puis le code, puis lance « cd app && npm test ».",
-  "Ne modifie jamais settings.json, data/, les fichiers .git*, .claude, .env, .mcp.json ni package.json.",
-  "N'installe aucun paquet, n'utilise pas npx et ne touche pas à l'historique git (pas de push, merge, reset ni branche) : l'application vérifie et fusionne elle-même.",
+  t("brain.improve.task", { line: ligne }),
+  t("brain.improve.tdd"),
+  t("brain.improve.files"),
+  t("brain.improve.git"),
 ].join("\n");
 
 /** How often a mood other than « au repos » is checked again at rest. */

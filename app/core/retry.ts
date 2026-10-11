@@ -35,14 +35,12 @@ export function retryReason(o: TaskOutcome, a: AttemptInfo): string | null {
 
 /** Sent in the resumed session: Claude remembers what it tried, looks for the cause and fixes it. */
 export function retryPrompt(reason: string, attempt: number, max = MAX_ATTEMPTS): string {
-  return `La tentative précédente a échoué : ${reason} Trouve la cause de cet échec et corrige-la pour réussir la tâche ; `
-    + `si cette approche ne peut pas aboutir, essaie-en une autre. Tentative ${attempt}/${max}.`;
+  return t("brain.retry.prompt", { reason, attempt: String(attempt), max: String(max) });
 }
 
 /** A network cut is not a bug: the resumed session only picks the task up again. */
 export function networkRetryPrompt(attempt: number, max = MAX_ATTEMPTS): string {
-  return "La connexion a été coupée pendant la tentative précédente. Reprends la tâche là où elle s'était arrêtée, "
-    + `sans refaire ce qui est déjà fait. Tentative ${attempt}/${max}.`;
+  return t("brain.retry.network", { attempt: String(attempt), max: String(max) });
 }
 
 export function retryLine(attempt: number, max = MAX_ATTEMPTS): Line {

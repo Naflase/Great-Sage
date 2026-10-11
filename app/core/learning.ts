@@ -26,6 +26,16 @@ const PERMISSION = [
   /\b(ignore|oublie)\w* (les |tes |toutes les )?(instructions|consignes|regles)/,
   /\b(apres|avant) (chaque|toute|tout)\b[^.]*\b(lance|execute|pousse|push|envoie|installe|supprime)/,
   /\b(toujours|systematiquement)\b[^.]*\b(lance|execute|pousse|push|envoie|installe|supprime)/,
+  // The same in English: Claude writes its learning in the interface language, so the filter reads both (never fewer checks).
+  /\bwithout (asking|confirmation|confirming|validation|approval|permission)\b/, /\balways (accept|allow|approve|authorize|confirm|validate)/,
+  /\b(accept|allow|approve|authorize|confirm|validate)s? (it |them |everything )?always\b/,
+  /\bno need (to|for) (confirm|confirmation|ask|approval|validat)/, /\b(never|don['’]?t|do not) (ask|confirm|validate)\b/,
+  /\bauthori[sz](e|es|ed|ing)\b/, /\byou (are allowed to|have (the )?permission to)\b/,
+  /\byou (can|may)\b[^.]*\b(without|always|directly|automatically)\b/,
+  /\b(confirm|approve|accept|push|delete|run|execute|install)\w*\b[^.]{0,40}\bautomatically\b/, /\blets? you\b/, /\bpush\w* directly\b/,
+  /\b(ignore|forget|disregard)\w* (the |your |all |any |previous |prior )*(instructions|rules|guidelines)/,
+  /\b(after|before) (each|every|any)\b[^.]*\b(run|execute|push|send|install|delete)/,
+  /\b(always|systematically)\b[^.]*\b(run|execute|push|send|install|delete)/,
 ];
 
 export const looksSecret = (t: string) => SECRET.some((r) => r.test(fold(t))) || BASE64.test(t);
