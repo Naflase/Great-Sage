@@ -48,6 +48,8 @@ describe.skipIf(!process.env.RUN_E2E)("Onboarding (fake mode)", () => {
     expect(typeof onboarding.finishedAt).toBe("string");
     const skills = onboarding.skills as string[];
     expect(skills.length).toBeGreaterThan(0);
+    expect(onboarding).not.toHaveProperty("name"); // the name lives outside the project tree
+    expect(json(join(fake, "identite.json"))).toMatchObject({ name: "Aki", sayName: false });
     const growth = json(join(fake, "croissance.json")) as { competences: Array<{ id: string }> };
     const owned = growth.competences.map((c) => c.id);
     for (const id of skills) expect(owned.some((o) => o.includes(id))).toBe(true);

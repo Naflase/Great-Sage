@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BirthSkillId } from "../../core/onboarding.js";
+import { loadIdentity, saveIdentity, type Identity } from "../../core/identityStore.js";
 import { loadOnboarding, type OnboardingData } from "../../core/onboardingStore.js";
 import { installOnboardingIpc, MeasureSession, rvcFolder } from "../onboardingIpc.js";
 
@@ -11,9 +12,11 @@ type Event = { sender: unknown; senderFrame: unknown };
 const CHANNELS = ["onboarding:state", "onboarding:rescan", "onboarding:openFolder", "onboarding:setName", "onboarding:finish", "onboarding:done"];
 const NAME = "Zéphyrine-Secrète";
 
-function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; reduced?: boolean } = {}) {
+function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; reduced?: boolean; identityFails?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-onb-")));
   const storePath = join(root, "data", "onboarding.json");
+  const identityPath = join(root, "userData", "identite.json"); // outside data/, as in main
+  const saved: Identity[] = [];
   const handlers = new Map<string, (event: Event, ...args: unknown[]) => unknown>();
   let destroyed = false;
   let clock = new Date(2026, 9, 11, 9, 0, 0).getTime(); // local 09:00 → matin
@@ -31,6 +34,7 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; re
   installOnboardingIpc({ handle: (name, cb) => { handlers.set(name, cb); } }, win, {
     root, rvcDir: opts.rvcDir,
     store: { path: storePath, get: () => data, set: (d) => { data = d; } },
+    saveIdentity: (id) => { if (opts.identityFails) return false; saved.push(id); return saveIdentity(identityPath, id); },
     voice,
     grant: (ids, now) => { grants.push([[...ids], now]); },
     openPath: async (p) => { opened.push(p); return ""; },
@@ -42,7 +46,7 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; re
   const call = (name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(event, ...args));
   const callFrom = (from: Event, name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(from, ...args));
   return {
-    root, storePath, handlers, event, call, callFrom, grants, opened, done, voice, status, rescans,
+    root, storePath, identityPath, saved, handlers, event, call, callFrom, grants, opened, done, voice, status, rescans,
     data: () => data, tick: (ms: number) => { clock += ms; }, destroy: () => { destroyed = true; },
     answer: (s: Partial<typeof status> = {}) => { Object.assign(status, s); rescans.shift()!({ ...status }); },
   };
@@ -87,7 +91,7 @@ describe("onboarding IPC: sender checks", () => {
     expect(s.opened).toEqual([]);
     expect(s.grants).toEqual([]);
     expect(s.done).not.toHaveBeenCalled();
-    expect(s.data().name).toBeUndefined();
+    expect(s.saved).toEqual([]);
     expect(existsSync(s.storePath)).toBe(false);
   });
 
@@ -138,12 +142,23 @@ describe("onboarding IPC: state and rescan", () => {
 });
 
 describe("onboarding IPC: name", () => {
-  it("cleans and stores the name and sayName only in onboarding.json", async () => {
+  it("cleans the name and writes it only to the identity file, never to onboarding.json", async () => {
     const s = setup();
     expect(await s.call("onboarding:setName", "  Aki‮\u0007  ", true)).toEqual({ ok: true, name: "Aki" });
-    expect(s.data()).toMatchObject({ name: "Aki", sayName: true, done: false });
-    expect(JSON.parse(readFileSync(s.storePath, "utf8"))).toMatchObject({ name: "Aki", sayName: true });
-    expect(readdirSync(dirname(s.storePath))).toEqual(["onboarding.json"]);
+    expect(s.saved).toEqual([{ name: "Aki", sayName: true }]);
+    expect(loadIdentity(s.identityPath).identity).toEqual({ name: "Aki", sayName: true });
+    expect(s.data()).toMatchObject({ done: false });
+    expect(s.data()).not.toHaveProperty("name");
+    expect(existsSync(s.storePath)).toBe(false); // nothing of the name went to data/
+    expect(s.identityPath.startsWith(join(s.root, "data"))).toBe(false);
+  });
+
+  it("an identity that cannot be written is refused, and the intro does not count it as named", async () => {
+    const s = setup({ identityFails: true });
+    await s.call("onboarding:state");
+    expect(await s.call("onboarding:setName", "Aki", true)).toEqual({ ok: false, name: null });
+    await s.call("onboarding:finish", { introSkipped: false });
+    expect(s.grants[0]![0]).not.toContain("nom-recu"); // nameGiven stayed false
   });
 
   it.each([
@@ -157,6 +172,8 @@ describe("onboarding IPC: name", () => {
     const s = setup();
     expect(await s.call("onboarding:setName", name, say)).toEqual({ ok: false, name: null });
     expect(existsSync(s.storePath)).toBe(false);
+    expect(s.saved).toEqual([]);
+    expect(existsSync(s.identityPath)).toBe(false);
   });
 
   it("never logs the name", async () => {
@@ -170,12 +187,17 @@ describe("onboarding IPC: name", () => {
     for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(NAME);
   });
 
-  it("the onboarding file keeps the name across finish", async () => {
+  it("after finish the name is in the identity file and no name is left in data/onboarding.json", async () => {
     const s = setup();
     await s.call("onboarding:state");
-    await s.call("onboarding:setName", "Aki", false);
+    await s.call("onboarding:setName", NAME, false);
     await s.call("onboarding:finish", { introSkipped: true });
-    expect(loadOnboarding(s.storePath).data).toMatchObject({ done: true, name: "Aki", sayName: false });
+    const onDisk = readFileSync(s.storePath, "utf8");
+    expect(onDisk).not.toContain(NAME);
+    expect(onDisk).not.toMatch(/"name"|sayName/);
+    expect(loadOnboarding(s.storePath).data).toMatchObject({ done: true });
+    expect(loadIdentity(s.identityPath).identity).toEqual({ name: NAME, sayName: false });
+    expect(readdirSync(dirname(s.storePath))).toEqual(["onboarding.json"]);
   });
 });
 
@@ -315,7 +337,7 @@ describe("the name never reaches Claude", () => {
     ...readdirSync(join(app, "brain")).filter((n) => n.endsWith(".ts")).map((n) => join(app, "brain", n)),
     ...["persona.ts", "knowledge.ts", "memory.ts", "memoryStore.ts", "journal.ts", "journalStore.ts"].map((n) => join(app, "core", n)),
   ];
-  it.each(sources.map((p) => [p.slice(app.length + 1), p]))("%s does not read the onboarding store", (_name, path) => {
-    expect(readFileSync(path, "utf8")).not.toMatch(/onboarding/i);
+  it.each(sources.map((p) => [p.slice(app.length + 1), p]))("%s does not read the onboarding or identity store", (_name, path) => {
+    expect(readFileSync(path, "utf8")).not.toMatch(/onboarding|identit[eé]/i);
   });
 });

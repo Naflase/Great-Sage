@@ -27,6 +27,7 @@ import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
+import { migrateLegacy, saveIdentity } from "../core/identityStore.js";
 import { type OnboardingData, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
 import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
@@ -303,7 +304,11 @@ async function main(): Promise<void> {
   // First launch: decided before the overlay exists, so the desktop orb is never shown under the onboarding.
   const onboardingFile = FAKE ? process.env.SAGE_ONBOARDING_FILE ?? join(dirname(growthFile), "onboarding.json")
     : join(ROOT, "data", "onboarding.json");
-  let onboarding: OnboardingData = startOnboarding(onboardingFile, { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1" });
+  // The name lives outside the project tree (userData), where no Claude task works and no backup walks.
+  const identityFile = FAKE ? process.env.SAGE_IDENTITY_FILE ?? join(dirname(growthFile), "identite.json")
+    : join(app.getPath("userData"), "identite.json");
+  let onboarding: OnboardingData = startOnboarding(onboardingFile,
+    { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", migrate: migrateLegacy(identityFile) });
   let onboardingActive = shouldOpenOnboarding(onboarding);
   overlayHeld = onboardingActive;
   const win = createOverlay();
@@ -467,6 +472,7 @@ async function main(): Promise<void> {
       root: FAKE ? dirname(onboardingFile) : ROOT, rvcDir: rvcDirSetting(),
       store: { path: onboardingFile, get: () => onboarding, set: (d) => { onboarding = d; } },
       voice: onboardingVoice,
+      saveIdentity: (identity) => saveIdentity(identityFile, identity),
       grant: (ids, now) => orch.grantBirth(ids, now),
       openPath: (p) => (FAKE ? Promise.resolve("") : shell.openPath(p)),
       onDone: () => { if (!w.isDestroyed()) w.close(); },

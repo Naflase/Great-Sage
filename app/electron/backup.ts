@@ -70,8 +70,11 @@ async function repo(o: BackupOptions) {
   return git;
 }
 
-/** Files that stay on this Mac: onboarding.json holds the user's name, which never leaves (onboarding spec §6). */
-const LOCAL_ONLY = new Set(["onboarding.json"]);
+/**
+ * Files that stay on this Mac: the user's name never leaves (onboarding spec §6). It now lives in identite.json
+ * under userData, outside data/; both names are kept here as a second barrier.
+ */
+const LOCAL_ONLY = new Set(["onboarding.json", "identite.json"]);
 const kept = (n: string) => n.endsWith(".json") && !LOCAL_ONLY.has(n);
 
 /** The files the Sage keeps (spec: data/*.json, never versioned in the project). */

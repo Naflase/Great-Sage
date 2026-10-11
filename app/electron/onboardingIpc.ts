@@ -2,7 +2,8 @@ import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { trancheOf } from "../core/emergent.js";
 import { awardBirthSkills, cleanName, type BirthSkillId, type OnboardingParams } from "../core/onboarding.js";
-import { finishOnboarding, saveName, type OnboardingData } from "../core/onboardingStore.js";
+import type { Identity } from "../core/identityStore.js";
+import { finishOnboarding, type OnboardingData } from "../core/onboardingStore.js";
 
 interface SenderEvent { sender: unknown; senderFrame: unknown }
 interface OnboardingWindow { isDestroyed(): boolean; webContents: { mainFrame: unknown } }
@@ -17,6 +18,8 @@ export interface OnboardingDeps {
   rvcDir?: string;
   store: { path: string; get(): OnboardingData; set(data: OnboardingData): void };
   voice: { readonly status: VoiceState; rescan(): Promise<VoiceState> };
+  /** Writes the name to the private identity file; the path is fixed in main, never from the renderer. False when it could not be written. */
+  saveIdentity(identity: Identity): boolean;
   /** grantBirthSkills + save of the growth data (idempotent). */
   grant(ids: readonly BirthSkillId[], now: string): void;
   /** shell.openPath in the real wiring. */
@@ -142,7 +145,7 @@ export function installOnboardingIpc(ipc: OnboardingIpcMain, win: OnboardingWind
     if (typeof name !== "string" || name.length > MAX_RAW_NAME || typeof say !== "boolean") return { ok: false, name: null };
     const clean = cleanName(name);
     if (!clean) return { ok: false, name: null };
-    deps.store.set(saveName(deps.store.path, deps.store.get(), clean, say));
+    if (!deps.saveIdentity({ name: clean, sayName: say })) return { ok: false, name: null };
     session.named();
     return { ok: true, name: clean };
   }));

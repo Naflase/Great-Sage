@@ -79,6 +79,20 @@ describe("backup to GitHub (a local bare repo here)", () => {
     expect(readFileSync(join(data, "onboarding.json"), "utf8")).toContain("Zéphyrine");
   });
 
+  it("the identity file never travels, whether it sits outside data/ (the real place) or was dropped inside it", async () => {
+    const { root, data, opts } = world();
+    const userData = join(root, "userData");
+    mkdirSync(userData);
+    writeFileSync(join(userData, "identite.json"), JSON.stringify({ version: 1, name: "Zéphyrine", sayName: true }));
+    writeFileSync(join(root, "identite.json"), JSON.stringify({ version: 1, name: "Zéphyrine", sayName: true }));
+    writeFileSync(join(data, "identite.json"), JSON.stringify({ version: 1, name: "Zéphyrine", sayName: true }));
+    const r = await backup(opts);
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && r.files).not.toContain("identite.json");
+    expect(r.ok && r.files).toEqual(["journal.json", "memoire.json"]);
+    expect(readFileSync(join(userData, "identite.json"), "utf8")).toContain("Zéphyrine");
+  });
+
   it("the heartbeat token never travels: it lives outside data/", async () => {
     const { root, opts } = world();
     writeFileSync(join(root, "battements.json"), JSON.stringify({ version: 1, port: 0, jeton: "a".repeat(64) }));

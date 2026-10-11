@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { finishOnboarding, loadOnboarding, replayOnboarding, saveName, shouldOpenOnboarding, startOnboarding } from "../onboardingStore.js";
+import { loadIdentity, migrateLegacy, saveIdentity } from "../identityStore.js";
+import { finishOnboarding, loadOnboarding, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../onboardingStore.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "onboarding-"));
 const NOW = new Date("2026-10-11T10:00:00.000Z");
@@ -84,19 +85,55 @@ describe("onboarding store", () => {
     expect(again.finishedAt).toBe(NOW.toISOString());
     expect(again.done).toBe(true);
   });
-  it("name and sayName: optional, validated on load, kept by finish", () => {
+  it("never writes a name: finish keeps only the awards", () => {
     const d = dir();
     const p = join(d, "onboarding.json");
-    const named = saveName(p, loadOnboarding(p, NOW).data, "Aki", true);
-    expect(named).toMatchObject({ done: false, name: "Aki", sayName: true });
-    expect(loadOnboarding(p, NOW).data).toEqual(named);
-    expect(finishOnboarding(p, named, null, ["x"], NOW)).toMatchObject({ name: "Aki", sayName: true, done: true });
-    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: null, name: "\u202e" + "b".repeat(80), sayName: "yes" }));
-    const r = loadOnboarding(p, NOW).data;
-    expect(r.name).toBe("b".repeat(40));
-    expect(r.sayName).toBe(false);
-    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: null, name: 42 }));
-    expect(loadOnboarding(p, NOW).data).toMatchObject({ name: null, sayName: false });
+    finishOnboarding(p, loadOnboarding(p, NOW).data, null, ["x"], NOW);
+    const written = JSON.parse(readFileSync(p, "utf8"));
+    expect(written).not.toHaveProperty("name");
+    expect(written).not.toHaveProperty("sayName");
+  });
+
+  it("migrates a name left in an old onboarding.json to the identity file, once, and rewrites the file without it", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const id = join(dir(), "identite.json");
+    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: NOW.toISOString(), params: null, skills: ["x"], name: "Aki", sayName: true }));
+    const r = loadOnboarding(p, NOW, migrateLegacy(id));
+    expect(r.data).toEqual({ version: 1, done: true, finishedAt: NOW.toISOString(), params: null, skills: ["x"] });
+    expect(loadIdentity(id, NOW).identity).toEqual({ name: "Aki", sayName: true });
+    expect(readFileSync(p, "utf8")).not.toMatch(/Aki|sayName|"name"/);
+  });
+
+  it("an existing identity wins over the legacy name, and the legacy copy is still dropped", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const id = join(dir(), "identite.json");
+    saveIdentity(id, { name: "Bo", sayName: false });
+    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: null, name: "Aki", sayName: true }));
+    loadOnboarding(p, NOW, migrateLegacy(id));
+    expect(loadIdentity(id, NOW).identity).toEqual({ name: "Bo", sayName: false });
+    expect(readFileSync(p, "utf8")).not.toMatch(/Aki/);
+  });
+
+  it("a failed move keeps the legacy name in the file so nothing is lost", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const blocker = join(dir(), "fichier");
+    writeFileSync(blocker, "x");
+    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: null, name: "Aki", sayName: true }));
+    loadOnboarding(p, NOW, migrateLegacy(join(blocker, "identite.json")));
+    expect(readFileSync(p, "utf8")).toContain("Aki");
+  });
+
+  it("startOnboarding migrates too (real and forced fake starts)", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const id = join(dir(), "identite.json");
+    writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: NOW.toISOString(), name: "Aki", sayName: false }));
+    startOnboarding(p, { fake: true, force: true, migrate: migrateLegacy(id) }, NOW);
+    expect(loadIdentity(id, NOW).identity.name).toBe("Aki");
+    expect(readFileSync(p, "utf8")).not.toContain("Aki");
   });
 
   it("startOnboarding: fake mode is untouched unless forced; forced reads the file once it exists", () => {
@@ -141,16 +178,5 @@ describe("onboarding store", () => {
     const r = startOnboarding(p, { fake: false, force: false }, NOW);
     expect(r.done).toBe(true);
     expect(r.startedAt).toBeUndefined();
-  });
-
-  it("saveName during a replay never persists done:false", () => {
-    const d = dir();
-    const p = join(d, "onboarding.json");
-    const done = finishOnboarding(p, loadOnboarding(p, NOW).data, null, ["aube"], NOW);
-    const replay = replayOnboarding(done);
-    const after = saveName(p, replay, "Aki", true);
-    expect(JSON.parse(readFileSync(p, "utf8"))).toMatchObject({ done: true, finishedAt: NOW.toISOString(), name: "Aki", sayName: true });
-    expect(after.done).toBe(false); // the replay itself goes on in memory
-    expect(loadOnboarding(p, LATER).data.done).toBe(true);
   });
 });

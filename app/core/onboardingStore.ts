@@ -11,14 +11,12 @@ export interface OnboardingData {
   startedAt?: string;
   params: OnboardingParams | null;
   skills: string[];
-  /**
-   * The name the user gave and whether the Sage may say it. Stored ONLY here (never in a prompt, the memory,
-   * the journal, a log or the backup: backup.ts skips this file). T8 may use it only for local subtitles
-   * when sayName is true. Absent in files written before the name step.
-   */
-  name?: string | null;
-  sayName?: boolean;
 }
+
+/** What an old onboarding.json may still carry: handed to the identity store once, then removed from the file. */
+export interface LegacyIdentity { name: string | null; sayName: boolean }
+/** Moves a legacy name to the private identity file; true when the file now holds it (or already had one), so it may be dropped. */
+export type MigrateIdentity = (legacy: LegacyIdentity) => boolean;
 
 const MAX_SKILLS = 20;
 const MAX_PARAMS = 20;
@@ -36,16 +34,17 @@ function paramsOf(v: unknown): OnboardingParams | null {
   return Object.fromEntries(entries.slice(0, MAX_PARAMS)); // own properties only
 }
 
+/** Only old files carry the keys; null when neither is there. */
+function legacyOf(raw: unknown): LegacyIdentity | null {
+  if (!isObject(raw) || !("name" in raw || "sayName" in raw)) return null;
+  return { name: cleanName(raw.name), sayName: raw.sayName === true };
+}
+
 function coerce(raw: unknown): OnboardingData | null {
   if (!isObject(raw) || raw.version !== 1 || typeof raw.done !== "boolean") return null;
   const finishedAt = typeof raw.finishedAt === "string" && Number.isFinite(Date.parse(raw.finishedAt)) ? raw.finishedAt : null;
   const startedAt = typeof raw.startedAt === "string" && Number.isFinite(Date.parse(raw.startedAt)) ? { startedAt: raw.startedAt } : {};
-  return { version: 1, done: raw.done, finishedAt, ...startedAt, params: paramsOf(raw.params), skills: skillIds(raw.skills), ...nameOf(raw) };
-}
-
-/** Old files have neither key and stay as they were; otherwise both are present and validated. */
-function nameOf(o: { name?: unknown; sayName?: unknown }): Pick<OnboardingData, "name" | "sayName"> {
-  return "name" in o || "sayName" in o ? { name: cleanName(o.name), sayName: o.sayName === true } : {};
+  return { version: 1, done: raw.done, finishedAt, ...startedAt, params: paramsOf(raw.params), skills: skillIds(raw.skills) };
 }
 
 /** Temporary file then rename, so an interruption never leaves a half-written state. */
@@ -60,12 +59,22 @@ function write(path: string, data: OnboardingData): void {
  * First read decides: an existing user (a save sits next to the file) is marked done and written at once;
  * a new user stays `done: false` and nothing is written here (startOnboarding writes `startedAt` when the window opens). A damaged file is set aside.
  */
-export function loadOnboarding(path: string, now: Date = new Date()): { data: OnboardingData; warning: string | null } {
+export function loadOnboarding(path: string, now: Date = new Date(), migrate?: MigrateIdentity): { data: OnboardingData; warning: string | null } {
   let warning: string | null = null;
   if (existsSync(path)) {
     try {
-      const data = coerce(JSON.parse(readFileSync(path, "utf8")));
-      if (data) return { data, warning: null };
+      const raw: unknown = JSON.parse(readFileSync(path, "utf8"));
+      const data = coerce(raw);
+      if (data) {
+        const legacy = migrate ? legacyOf(raw) : null;
+        if (legacy && migrate!(legacy)) {
+          try {
+            write(path, data); // rewritten without the name: it must never live in both places
+          } catch { // not writable: the next start migrates again
+          }
+        }
+        return { data, warning: null };
+      }
     } catch {
       // unreadable JSON: handled below
     }
@@ -94,19 +103,9 @@ export function finishOnboarding(path: string, current: OnboardingData, params: 
   const data: OnboardingData = current.finishedAt !== null
     ? { ...current, done: true }
     : { version: 1, done: true, finishedAt: now.toISOString(), ...(current.startedAt ? { startedAt: current.startedAt } : {}),
-      params: paramsOf(params), skills: skillIds(skills), ...nameOf(current) };
+      params: paramsOf(params), skills: skillIds(skills) };
   if (current.finishedAt !== null && current.done && existsSync(path)) return data;
   write(path, data);
-  return data;
-}
-
-/**
- * Records the cleaned name (null if nothing remains) and sayName; the awards are untouched. During a replay the in-memory
- * `done` is false but the user has finished before (finishedAt): the disk keeps done:true, only memory stays on the replay.
- */
-export function saveName(path: string, current: OnboardingData, name: unknown, sayName: boolean): OnboardingData {
-  const data: OnboardingData = { ...current, name: cleanName(name), sayName: sayName === true };
-  write(path, current.finishedAt !== null ? { ...data, done: true } : data);
   return data;
 }
 
@@ -123,9 +122,9 @@ export function replayOnboarding(current: OnboardingData): OnboardingData {
  * tests): untouched app unless `force` (SAGE_ONBOARDING=1), and then a missing file means a new user even if
  * other fake saves exist, while a written file is respected so a second launch does not replay the intro.
  */
-export function startOnboarding(path: string, env: { fake: boolean; force: boolean }, now: Date = new Date()): OnboardingData {
+export function startOnboarding(path: string, env: { fake: boolean; force: boolean; migrate?: MigrateIdentity }, now: Date = new Date()): OnboardingData {
   if (env.fake && !env.force) return { ...fresh(), done: true, finishedAt: now.toISOString() };
-  const data = env.fake && !existsSync(path) ? fresh() : loadOnboarding(path, now).data;
+  const data = env.fake && !existsSync(path) ? fresh() : loadOnboarding(path, now, env.migrate).data;
   if (!data.done && !existsSync(path)) { // a new user whose window opens: remember it, so closing it early is not « an existing user »
     const started: OnboardingData = { ...data, startedAt: now.toISOString() };
     try {
