@@ -54,7 +54,7 @@ La **Voix du Monde est du texte seul** (décision utilisateur). Aucune voix n'es
 
 **Cadre de « Réussite » et de « Terminé » (décision)** : un **carré** (jamais un rectangle), double filet turquoise qui se trace, sans graduations ni tirets ; kanji sur deux lignes (成功 / しました ; 了 seul), mot français en capitales espacées, légende en petit. Même cadre au début et à la fin.
 
-**Cadres par famille (à adapter compcompétence par compétence, avec l'utilisateur)** : cadran pour la durée, arche d'horizon pour le moment, capsule pour la voix, carte à coin coupé pour le nom, hexagone pour la persévérance et l'effort, losange pour le Grand Sage. Le cadran à graduations de l'Horloge n'est plus le cadre commun à toutes les cartes.
+**Cadres par famille (validés par l'utilisateur le 2026-10-11, aucun changement)** : cadran pour la durée, arche d'horizon pour le moment, capsule pour la voix, carte à coin coupé pour le nom, hexagone pour la persévérance et l'effort, losange pour le Grand Sage. Le cadran à graduations de l'Horloge n'est plus le cadre commun à toutes les cartes.
 
 Retirés à la demande de l'utilisateur : l'analyse des cinq intrinsèques une à une, la mention « Compétence unique », « Peut évoluer », le cadre « Compris ». Les cinq compétences intrinsèques restent possédées dès le départ (catalogue `DEPART`) ; elles ne sont simplement plus mises en scène.
 
