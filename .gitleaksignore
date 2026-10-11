@@ -1,0 +1,5 @@
+# Fixtures for the secret detector, not real credentials
+a229b9f499176477d3af00c95e50dea758507b63:app/core/tests/learning.test.ts:aws-access-token:8
+c3eb92d15928875a0169c934f9fcae5a32b2fe2d:docs/superpowers/plans/2026-09-27-plan-6-memoire-apprise.md:aws-access-token:251
+app/core/tests/learning.test.ts:aws-access-token:8
+docs/superpowers/plans/2026-09-27-plan-6-memoire-apprise.md:aws-access-token:251
