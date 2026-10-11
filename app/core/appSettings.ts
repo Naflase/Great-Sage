@@ -14,6 +14,10 @@ export interface AppSettings {
   objectif: number;
   /** settings.json app.animations: "reduit" keeps the work scene and the orb still. */
   animations: "complet" | "reduit";
+  /** settings.json app.theme: "defaut" or a theme id; whether it is unlocked is checked by themeFor/checkTheme. */
+  theme: string;
+  /** settings.json app.themeAuto: the nuit theme by itself between 21:00 and 07:00 once unlocked. */
+  themeAuto: boolean;
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -25,6 +29,8 @@ export const APP_DEFAULTS: AppSettings = {
   shortcuts: { YouTube: "https://www.youtube.com", Discord: "app:Discord" },
   objectif: 100_000,
   animations: "complet",
+  theme: "defaut",
+  themeAuto: true,
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -55,6 +61,8 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
       .filter((e): e is [string, string] => typeof e[1] === "string" && VALID_TARGET.test(e[1])));
   }
   if (a.animations === "complet" || a.animations === "reduit") s.animations = a.animations;
+  if (typeof a.theme === "string" && /^[a-z-]{1,20}$/.test(a.theme)) s.theme = a.theme;
+  if (typeof a.themeAuto === "boolean") s.themeAuto = a.themeAuto;
   const c = data.croissance ?? {};
   if (typeof c.objectif === "number" && c.objectif > 0) s.objectif = c.objectif;
   return s;
@@ -63,6 +71,11 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
 /** Changes only brain.confirmation; throws (and writes nothing) if the file is not valid JSON. */
 export function saveConfirmation(value: Confirmation, path: string = SETTINGS): void {
   update(path, (data) => { data.brain = { ...(data.brain ?? {}), confirmation: value }; });
+}
+
+/** Changes only app.theme (a theme the caller has checked with checkTheme); atomic, writes nothing on invalid JSON. */
+export function saveTheme(value: string, path: string = SETTINGS): void {
+  update(path, (data) => { data.app = { ...(data.app ?? {}), theme: value }; });
 }
 
 /** Read, change and write settings.json atomically; throws (and writes nothing) on invalid JSON. */

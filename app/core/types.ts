@@ -1,4 +1,5 @@
 import type { MenuKey, MenuPage } from "./menu.js";
+import type { ThemeSetting } from "./themes.js";
 import type { Confirmation } from "../brain/settings.js";
 import type { EvoStepName } from "./evolutionSteps.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
@@ -98,7 +99,7 @@ export type Effect =
   | { type: "retryTask"; attempt: number }
   | { type: "skipEvolution" }
   | { type: "withdrawEvolution" }
-  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "majour" | "confirmation"; value?: Confirmation };
+  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "majour" | "confirmation" | "theme"; value?: Confirmation };
 
 /** Everything the screen needs. */
 export interface View {
@@ -123,6 +124,10 @@ export interface View {
   mood?: Mood;
   /** Failure of an attempt, then the new attempt (panels in app/ui/panels.ts). */
   retry?: { attempt: number; max: number; stage: "failed" | "retrying" } | null;
+  /** The look resolved for now (themes.ts themeFor): drives `#sage[data-theme-skin]`. */
+  skin?: ThemeSetting;
+  /** The `annonce` bonus (Éveil éclair 0.75): the herald's CSS duration follows it; absent = 1. */
+  heraldFactor?: number;
   /** The ring menu: its page and options with their current value (« 64 % », « Automatique »…). */
   menu?: { page: MenuPage; items: Array<{ key: MenuKey; k: string; fr: string; v?: string; sel?: boolean }> } | null;
 }

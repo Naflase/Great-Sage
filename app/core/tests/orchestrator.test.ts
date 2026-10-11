@@ -1439,6 +1439,69 @@ describe("compétences — bonus", () => {
     expect(await herald([])).toBe("annonce");
   });
 
+  describe("themes (spec onboarding §5)", () => {
+    const withTheme = (ids: string[], saved: { theme: string; themeAuto: boolean }, hour = 12) => {
+      const writes: string[] = [];
+      const self = selfPort({ theme: () => saved, setTheme: (v) => { writes.push(v); saved.theme = v; } });
+      const t = withOwned(ids, { self, now: () => new Date(2026, 9, 11, hour, 30).getTime() });
+      return { ...t, writes };
+    };
+    const menu = (t: ReturnType<typeof withTheme>) => { t.hear({ wake: true, command: "menu" }); return t.views.at(-1)?.menu?.items ?? []; };
+
+    it("the view carries the resolved skin: unlocked theme, locked value falls back, auto-night", () => {
+      const a = withTheme(["naissance-aube"], { theme: "aube", themeAuto: false });
+      a.orch.refresh();
+      expect(a.views.at(-1)?.skin).toBe("aube");
+      const locked = withTheme(["naissance-aube"], { theme: "nuit", themeAuto: false });
+      locked.orch.refresh();
+      expect(locked.views.at(-1)?.skin).toBe("defaut");
+      const night = withTheme(["naissance-nuit"], { theme: "defaut", themeAuto: true }, 22);
+      night.orch.refresh();
+      expect(night.views.at(-1)?.skin).toBe("nuit");
+      const noAuto = withTheme(["naissance-nuit"], { theme: "defaut", themeAuto: false }, 22);
+      noAuto.orch.refresh();
+      expect(noAuto.views.at(-1)?.skin).toBe("defaut");
+    });
+
+    it("the menu offers « Thème » only once a theme is unlocked, and shows the current one", () => {
+      expect(menu(withTheme([], { theme: "defaut", themeAuto: false })).map((i) => i.key)).not.toContain("theme");
+      const items = menu(withTheme(["naissance-nuit"], { theme: "nuit", themeAuto: false }));
+      expect(items.find((i) => i.key === "theme")).toMatchObject({ fr: "Thème", v: "Nuit" });
+    });
+
+    it("choosing « Thème » cycles through défaut and the unlocked themes, never a locked one, and saves", async () => {
+      const saved = { theme: "defaut", themeAuto: false };
+      const t = withTheme(["naissance-aube", "naissance-nuit"], saved);
+      const seen: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        t.hear({ wake: true, command: "menu" });
+        t.orch.dispatch({ type: "menuPick", key: "theme" });
+        await tick();
+        seen.push(saved.theme);
+      }
+      expect(t.writes).toEqual(["aube", "nuit", "defaut", "aube"]);
+      expect(seen).not.toContain("crepuscule");
+      expect(t.views.at(-1)?.subtitle?.fr).toContain("Thème : Aube.");
+    });
+
+    it("a saved locked theme counts as défaut when cycling", async () => {
+      const t = withTheme(["naissance-aube"], { theme: "nuit", themeAuto: false });
+      t.hear({ wake: true, command: "menu" });
+      t.orch.dispatch({ type: "menuPick", key: "theme" });
+      await tick();
+      expect(t.writes).toEqual(["aube"]);
+    });
+  });
+
+  it("the view carries the herald factor only when Éveil éclair is owned", () => {
+    const a = withOwned(["naissance-eveil-eclair"]);
+    a.orch.refresh();
+    const b = withOwned([]);
+    b.orch.refresh();
+    expect(a.views.at(-1)?.heraldFactor).toBe(0.75);
+    expect(b.views.at(-1)?.heraldFactor).toBeUndefined();
+  });
+
   it("Indomptable gives a task 4 attempts", async () => {
     const t = withOwned(["indomptable"]);
     begin(t, "répare le build", "execution");

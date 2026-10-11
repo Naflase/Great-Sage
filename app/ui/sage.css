@@ -214,6 +214,31 @@ button { pointer-events: auto; }
 #gauge-fill { height: 100%; width: 0; background: linear-gradient(90deg, #4fe0d0, #d6fffa); }
 #gauge-text { margin: 8px 0 0; font-size: 16px; }
 
+/* ---- Colour themes unlocked by the birth skills (cosmetic only: colours, never layout or the orb's shape).
+   Never applied while the gold Raphael theme is on. ---- */
+#sage:not([data-theme="raphael"])[data-theme-skin="aube"] { --cyan: #ffb59a; --sk-accent: #ffb59a; --sk-bg: #2b1b2a; --sk-text: #ffe3d8; --sk-glow: .3; }
+#sage:not([data-theme="raphael"])[data-theme-skin="plein-jour"] { --cyan: #8ff6ff; --sk-accent: #8ff6ff; --sk-bg: #021018; --sk-text: #ffffff; --sk-glow: .5; }
+#sage:not([data-theme="raphael"])[data-theme-skin="crepuscule"] { --cyan: #ff9a5a; --sk-accent: #ff9a5a; --sk-bg: #1c1038; --sk-text: #ffd9bf; --sk-glow: .22; }
+#sage:not([data-theme="raphael"])[data-theme-skin="nuit"] { --cyan: #6f7c8a; --sk-accent: #6f7c8a; --sk-bg: #010203; --sk-text: #9aa6b2; --sk-glow: .08; }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #panel,
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #growth {
+  background: color-mix(in srgb, var(--sk-bg) 93%, transparent); border-color: var(--sk-accent);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--sk-accent) calc(var(--sk-glow) * 100%), transparent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #sub-fr { color: var(--sk-text); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #command,
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #continued { color: var(--sk-text); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #growth h3,
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #growth li.acquise::before { color: var(--sk-accent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) .gauge { background: color-mix(in srgb, var(--sk-accent) 18%, transparent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #gauge-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--sk-accent) 70%, #000), var(--sk-accent)); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) .core .halo {
+  background: radial-gradient(circle, color-mix(in srgb, var(--sk-accent) 40%, #fff) 0%, color-mix(in srgb, var(--sk-accent) calc(var(--sk-glow) * 200%), transparent) 30%, transparent 58%); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) .core .ring { border-color: var(--sk-accent); outline-color: color-mix(in srgb, var(--sk-accent) 60%, transparent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node { background: color-mix(in srgb, var(--sk-bg) 93%, transparent); border-color: var(--sk-accent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .ring { border-color: color-mix(in srgb, var(--sk-accent) 55%, transparent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node:hover, #sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node.sel { background: color-mix(in srgb, var(--sk-accent) 24%, transparent); box-shadow: 0 0 22px color-mix(in srgb, var(--sk-accent) 60%, transparent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node .v { color: var(--sk-accent); }
+
 /* ---- Raphael: gold theme everywhere (a failure stays red: its rules come after) ---- */
 #sage[data-theme="raphael"] .core .halo { background: radial-gradient(circle, rgba(255,250,235,.95) 0%, rgba(255,215,130,.6) 12%, rgba(210,150,40,.25) 30%, transparent 58%); }
 #sage[data-theme="raphael"] .core .ring { border-color: rgba(255,236,190,.85); outline-color: rgba(255,200,110,.6); }

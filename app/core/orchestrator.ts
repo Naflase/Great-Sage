@@ -30,7 +30,8 @@ import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS } from "./menu.js";
 import { heraldMs } from "./ranks.js";
-import { captionMs } from "./themes.js";
+import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
+import { owned } from "./obtention.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
@@ -108,6 +109,9 @@ export interface SelfPort {
   addWakeVariant(v: string): void;
   setSilenceMs(ms: number): void;
   setConfirmation(v: Confirmation): void;
+  /** settings.json app.theme and app.themeAuto; absent in tests that do not use themes. */
+  theme?(): { theme: string; themeAuto: boolean };
+  setTheme?(v: string): void;
   readBacklog(): string | null;
   readLog(): string | null;
 }
@@ -888,10 +892,22 @@ export class Orchestrator {
 
   refresh(): void {
     this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
-      this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView() });
+      this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView(),
+      skin: this.skin, ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
     // a mood fades by itself after its 2-hour window: check again while it is not at rest
     clearTimeout(this.moodTimer);
     if (this.journalData && this.mood !== "repos") this.moodTimer = setTimeout(() => this.refresh(), MOOD_RECHECK_MS);
+  }
+
+  /** Skills owned now; themes and abilities come from them (none without a progression). */
+  private get ownedNow(): ReadonlySet<string> {
+    return this.growthData ? owned(this.growthData) : new Set<string>();
+  }
+
+  /** The look to show now (spec onboarding §5 « Effets réels »). */
+  private get skin(): ThemeSetting {
+    const t = this.opts.self?.theme?.();
+    return t ? themeFor(new Date(this.now()), t, this.ownedNow) : DEFAULT_THEME;
   }
 
   /** Options of the ring menu with what they currently are. */
@@ -912,6 +928,8 @@ export class Orchestrator {
       { key: "memoire", k: "記憶", fr: "Mémoire", ...(this.growthData ? { v: `${this.growthData.preferences.length} faits` } : {}) },
       { key: "amelioration", k: "改善", fr: "Amélioration", ...(this.opts.self ? { v: `${open} en attente` } : {}) },
       { key: "intro", k: "序", fr: "Rejouer l'intro" },
+      ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
+        ? [{ key: "theme" as const, k: "色", fr: "Thème", v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
       { key: "recharger", k: "再起動", fr: "Recharger" },
       { key: "majour", k: "更新", fr: "Mettre à jour" },
     ] };
@@ -1272,6 +1290,13 @@ export class Orchestrator {
         else if (e.action === "majour") {
           if (this.opts.onUpdateRequested) this.opts.onUpdateRequested();
           else this.announce(RELOAD);
+        } else if (e.action === "theme" && this.opts.self?.setTheme) {
+          const self = this.opts.self;
+          const current = checkTheme(self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME; // a locked saved value counts as « défaut »
+          const next = nextTheme(current, this.ownedNow);
+          safely(() => self.setTheme!(next));
+          this.opts.onSettingsChanged?.();
+          this.announce({ jp: "了。テーマを変更しました。", fr: `Thème : ${THEME_LABELS[next]}.` });
         } else if (e.action === "confirmation" && e.value && this.opts.self) {
           const value = e.value;
           safely(() => this.opts.self!.setConfirmation(value));

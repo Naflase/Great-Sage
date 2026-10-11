@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { effectiveAnimations, loadAppSettings, saveConfirmation, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveConfirmation, saveTheme, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
   type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
@@ -397,7 +397,10 @@ async function main(): Promise<void> {
   // Fake mode never writes the real settings.json: it works on a temporary copy.
   const settingsFile = FAKE ? process.env.SAGE_SETTINGS_FILE ?? join(tmpdir(), "sage-fake-settings.json") : undefined;
   if (settingsFile && !existsSync(settingsFile)) copyFileSync(join(ROOT, "settings.json"), settingsFile);
+  let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
   const self: SelfPort = {
+    theme: () => themeNow,
+    setTheme: (v) => { saveTheme(v, settingsFile); themeNow = { ...themeNow, theme: v }; },
     readListen: () => readListen(settingsFile),
     confirmation: () => loadBrainSettings(settingsFile).confirmation,
     addWakeVariant: (v) => addWakeVariant(v, settingsFile),

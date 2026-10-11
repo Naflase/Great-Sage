@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, rootFrom } from "../../brain/settings.js";
-import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, setSilenceMs, voiceCredit } from "../appSettings.js";
+import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, saveTheme, setSilenceMs, voiceCredit } from "../appSettings.js";
 import { REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "app-"));
@@ -51,7 +51,7 @@ describe("app settings", () => {
     writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
       app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
     expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
-      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet" });
+      voicePort: 9000, speaker: 14, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet", theme: "defaut", themeAuto: true });
   });
 
   it("a malformed file falls back to defaults when reading", () => {
@@ -71,6 +71,27 @@ describe("app settings", () => {
     const p = join(tmp(), "settings.json");
     writeFileSync(p, "{ pas du json");
     expect(() => saveConfirmation("risque", p)).toThrow();
+    expect(readFileSync(p, "utf8")).toBe("{ pas du json");
+  });
+
+  it("app.theme and app.themeAuto: defaults, validated, saved atomically and reloaded", () => {
+    const p = join(tmp(), "settings.json");
+    expect(loadAppSettings(p)).toMatchObject({ theme: "defaut", themeAuto: true });
+    writeFileSync(p, JSON.stringify({ brain: { confirmation: "auto" }, app: { theme: "<script>", themeAuto: "yes" } }));
+    expect(loadAppSettings(p)).toMatchObject({ theme: "defaut", themeAuto: true });
+    saveTheme("aube", p);
+    const written = JSON.parse(readFileSync(p, "utf8"));
+    expect(written).toEqual({ brain: { confirmation: "auto" }, app: { theme: "aube", themeAuto: "yes" } });
+    writeFileSync(p, JSON.stringify({ app: { theme: "nuit", themeAuto: true } }));
+    expect(loadAppSettings(p)).toMatchObject({ theme: "nuit", themeAuto: true });
+    saveTheme("defaut", p);
+    expect(loadAppSettings(p)).toMatchObject({ theme: "defaut", themeAuto: true });
+  });
+
+  it("saveTheme refuses to overwrite a malformed file", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, "{ pas du json");
+    expect(() => saveTheme("aube", p)).toThrow();
     expect(readFileSync(p, "utf8")).toBe("{ pas du json");
   });
 

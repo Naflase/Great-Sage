@@ -1,6 +1,6 @@
 import { duree } from "../core/languages.js";
 import { fmt } from "../core/numbers.js";
-import { RAPHAEL_RANKS, heraldOf } from "../core/ranks.js";
+import { RAPHAEL_RANKS, heraldMs, heraldOf } from "../core/ranks.js";
 import type { View } from "../core/types.js";
 import { miniMarkup } from "./mini.js";
 import { showRetry } from "./panels.js";
@@ -28,6 +28,7 @@ export function render(doc: Document, v: View): void {
   root.dataset.outcome = v.outcome?.type ?? "none";
   root.dataset.continued = v.continued ? "on" : "off";
   root.dataset.mood = v.mood ?? "repos";
+  root.dataset.themeSkin = v.skin ?? "defaut"; // cosmetic colour theme (unlocked by a birth skill); raphael stays separate
 
   const exec = v.mode === "execution";
   setText(doc, "notice-jp", exec ? "実行" : "解析");
@@ -134,6 +135,10 @@ export function render(doc: Document, v: View): void {
       void (herald as HTMLElement).offsetWidth; // replay for a new announcement
       herald.dataset.kind = kind;
     }
+    // the annonce bonus (Éveil éclair): the animation lasts as long as the orchestrator's hold; without it the stylesheet's --d applies
+    const factor = v.heraldFactor ?? 1;
+    if (h && factor !== 1) (herald as HTMLElement).style.setProperty("--d", `${heraldMs(h.long ? "ultime" : undefined, factor) / 1000}s`);
+    else (herald as HTMLElement).style.removeProperty("--d");
     herald.dataset.rank = h?.rank ?? "";
     herald.dataset.long = h?.long ? "on" : "off";
     for (const [sel, text] of [[".kl", h?.l], [".kr", h?.r], [".mid", h?.mid], [".t", h?.t]] as const) {

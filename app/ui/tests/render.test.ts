@@ -22,6 +22,27 @@ describe("render", () => {
     expect($("sage").dataset.mood).toBe("curieux");
   });
 
+  it("sets the colour skin from the view, defaut otherwise; raphael's data-theme is separate", () => {
+    render(document, base);
+    expect($("sage").dataset.themeSkin).toBe("defaut");
+    render(document, { ...base, skin: "crepuscule" });
+    expect($("sage").dataset.themeSkin).toBe("crepuscule");
+    expect($("sage").dataset.theme).toBe("sage");
+  });
+
+  it("the herald duration (--d) follows the annonce factor only when it is set", () => {
+    const skill = { kind: "skill" as const, nom: "解析者 · Analyste", rang: "courante" as const, motif: "acquisition" as const };
+    const v: View = { ...base, phase: "annonce", celebration: skill };
+    render(document, v);
+    expect($("herald").style.getPropertyValue("--d")).toBe("");
+    render(document, { ...v, heraldFactor: 0.75 });
+    expect($("herald").style.getPropertyValue("--d")).toBe("3.15s");
+    render(document, { ...v, heraldFactor: 0.75, celebration: { ...skill, rang: "ultime" } });
+    expect($("herald").style.getPropertyValue("--d")).toBe("4.8s");
+    render(document, { ...v, heraldFactor: undefined });
+    expect($("herald").style.getPropertyValue("--d")).toBe("");
+  });
+
   it("draws the miniature of the current theme, once per theme", () => {
     render(document, base);
     const mini = $("mini");
