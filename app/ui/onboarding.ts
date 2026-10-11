@@ -1,5 +1,6 @@
 import "./onboardingBridge.js";
 import { playFin } from "./onboardingFin.js";
+import { cleanReading } from "../core/onboarding.js";
 import { initialState, reduce, type OnboardingAction, type OnboardingState } from "./onboardingState.js";
 import { render, type OnboardingActions } from "./onboardingView.js";
 
@@ -39,10 +40,11 @@ const actions: OnboardingActions = {
   voiceContinue: () => dispatch({ type: "voiceContinue" }),
   voiceSkip: () => dispatch({ type: "voiceSkip" }),
   nameInput: (value) => dispatch({ type: "nameInput", value }),
+  readingInput: (value) => dispatch({ type: "readingInput", value }),
   toggleSay: () => dispatch({ type: "toggleSay" }),
   nameContinue: () => {
     if (!state.name || state.step !== "name") return;
-    void window.onboarding.setName(state.name, state.sayName).then(
+    void window.onboarding.setName(state.name, state.sayName, cleanReading(state.reading) ?? undefined).then(
       (r) => { if (r.ok) dispatch({ type: "nameContinue" }); else dispatch({ type: "nameError", message: "name" }); },
       () => dispatch({ type: "nameError", message: "name" }),
     );

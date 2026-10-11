@@ -63,6 +63,10 @@ body { background: #04080f; color: #eef6ff; font-family: "Hiragino Mincho ProN",
   font: 22px Menlo, monospace; letter-spacing: 3px; }
 .inp:focus-within { outline: 2px solid #eaf4ff; outline-offset: 3px; }
 .help { margin: 8px 0 0; font: 11px Georgia, serif; color: #8fa9c8; text-align: center; }
+.reading { margin-top: 14px; display: flex; flex-direction: column; align-items: center; }
+.rlab { font: 11px Georgia, serif; color: #8fa9c8; }
+.inp.rinp { margin-top: 6px; height: 38px; width: 100%; box-sizing: border-box; }
+.rinp input { font-size: 16px; letter-spacing: 2px; }
 .stamp { align-self: center; margin-top: 26px; width: 54px; height: 54px; rotate: 45deg; border: 2px solid #eaf4ff; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center; opacity: 0; scale: 1.8; transition: opacity .4s ease-out, scale .4s ease-out; }
 .stamp.on { opacity: 1; scale: 1; box-shadow: 0 0 14px rgba(120,180,255,.9); }

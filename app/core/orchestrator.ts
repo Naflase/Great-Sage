@@ -32,6 +32,7 @@ import { CONFIRMATION_LABELS } from "./menu.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
 import { owned } from "./obtention.js";
+import { NAME_CALL_GAP_MS, type NameCall, wakeLine } from "./nameCall.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
@@ -210,6 +211,8 @@ export interface OrchestratorOptions {
   menuTimeoutMs?: number;
   /** Names an emergent skill (isolated Claude call without tools); null, a failure or a refused name → local name. */
   nameSkill?: (req: { lignes: string[]; consigne: string }) => Promise<unknown>;
+  /** The user's name for the greeting when listening starts (birth skill Nom reçu); main reads the protected identity store, nothing else does. */
+  nameCall?: () => NameCall;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -249,6 +252,9 @@ export class Orchestrator {
   private taskStartedAt = 0;
   private lastWasRemark = false;
   private announceEnded = false;
+  /** When the Sage last greeted by name (the greeting is never repeated within NAME_CALL_GAP_MS) and the greeting counter. */
+  private lastGreetAt: number | null = null;
+  private greetSeq = 0;
   /** Reason of each confirmation asked, read when it is answered (the reducer has already removed it). */
   private confirmReasons = new Map<string, string>();
   /** Suggested tasks wait for rest when accepted during another task. */
@@ -987,6 +993,8 @@ export class Orchestrator {
       this.continued = false;
     }
     for (const e of effects) this.run(e);
+    // the one place where listening starts (wake word or hotkey): the greeting by name, when allowed
+    if (state.phase === "ecoute" && before !== "ecoute" && (input.type === "heard" || input.type === "hotkey")) this.greet();
     // the ring menu closes by itself after a while without an answer
     clearTimeout(this.menuTimer);
     if (this.state.phase === "menu") {
@@ -1326,6 +1334,31 @@ export class Orchestrator {
         }
         return;
     }
+  }
+
+  /** « Je t'écoute, <nom>. » as a subtitle, and spoken in Japanese when the user gave a katakana reading. Never throws, never logs. */
+  private greet(): void {
+    const get = this.opts.nameCall;
+    if (!get) return;
+    const t = this.now();
+    if (this.lastGreetAt !== null && t - this.lastGreetAt < NAME_CALL_GAP_MS) return;
+    let line: ReturnType<typeof wakeLine> = null;
+    try {
+      line = wakeLine(get(), this.ownedNow);
+    } catch {
+      return;
+    }
+    if (!line) return;
+    this.lastGreetAt = t;
+    const id = `n${++this.greetSeq}`;
+    if (line.jp) {
+      void this.say(id, { jp: line.jp, fr: line.fr });
+      return;
+    }
+    this.subtitle = { jp: "", fr: line.fr }; // no voice: the subtitle alone, the microphone stays open
+    this.lastSayId = id;
+    this.hold = null;
+    this.ui.play(id, null, captionMs(line.fr, this.bonus.sousTitres));
   }
 
   private async say(id: string, line: Line, voice?: "world"): Promise<void> {

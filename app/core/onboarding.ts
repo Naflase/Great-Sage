@@ -45,6 +45,19 @@ export function awardBirthSkills(p: OnboardingParams): BirthSkillId[] {
 
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
 
+/** Katakana letters, the long vowel mark ー and the middle dot ・; ASCII or ideographic spaces between words. */
+const READING = /^[\u30a1-\u30fa\u30fc\u30fb \u3000]+$/u;
+const KATAKANA_LETTER = /[\u30a1-\u30fa]/u;
+export const MAX_READING = 24;
+
+/** How to pronounce the name (katakana only, 1 to 24 characters, at least one letter); anything else is refused (null), never repaired. */
+export function cleanReading(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.replace(/[ \u3000]+/g, " ").trim();
+  if (!s || [...s].length > MAX_READING || !READING.test(s) || !KATAKANA_LETTER.test(s)) return null;
+  return s;
+}
+
 export function cleanName(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const s = raw.replace(UNSAFE, "").replace(/\s+/g, " ").trim();

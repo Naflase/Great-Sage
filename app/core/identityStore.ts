@@ -1,6 +1,6 @@
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
-import { cleanName } from "./onboarding.js";
+import { cleanName, cleanReading } from "./onboarding.js";
 import { readProtected, writeProtected } from "./protectedStore.js";
 
 /**
@@ -10,6 +10,8 @@ import { readProtected, writeProtected } from "./protectedStore.js";
 export interface Identity {
   name: string | null;
   sayName: boolean;
+  /** Katakana reading of the name for the Japanese voice (Nom reçu); absent when none was given. */
+  reading?: string | null;
 }
 
 const NOBODY = (): Identity => ({ name: null, sayName: false });
@@ -18,7 +20,8 @@ function coerce(raw: unknown): Identity | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
   if (o.version !== 1) return null;
-  return { name: cleanName(o.name), sayName: o.sayName === true };
+  const reading = cleanReading(o.reading);
+  return { name: cleanName(o.name), sayName: o.sayName === true, ...(reading ? { reading } : {}) };
 }
 
 /**
@@ -49,7 +52,8 @@ export function loadIdentity(path: string, now: Date = new Date()): { identity: 
 /** Cleaned, then encrypted at rest (0600 in every case), temporary file and rename. False when nothing was written (locked or fs error). */
 export function saveIdentity(path: string, identity: Identity): boolean {
   try {
-    const body = { version: 1, name: cleanName(identity.name), sayName: identity.sayName === true };
+    const reading = cleanReading(identity.reading);
+    const body = { version: 1, name: cleanName(identity.name), sayName: identity.sayName === true, ...(reading ? { reading } : {}) };
     return writeProtected(path, JSON.stringify(body, null, 2) + "\n", { private: true });
   } catch {
     return false;

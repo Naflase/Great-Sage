@@ -67,7 +67,7 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] Plusieurs langues : l'interface et les phrases du Sage sont en français, voix japonaise ; prévoir au moins l'anglais (textes d'interface, phrases fixes, mots-clés d'écoute, README)
 
 ## Premier lancement (onboarding)
-- [ ] « Nom reçu » : aucune phrase d'éveil unique où placer le nom (« Je t'écoute, <nom>. ») ; effet encore « à venir »
+- [x] « Nom reçu » : effet réel — à l'entrée en écoute, sous-titre « Je t'écoute, <nom>. » et phrase japonaise si une prononciation en katakana est donnée (au plus une fois toutes les 5 minutes, seulement si le Sage peut dire le nom)
 - [ ] « Voix choisie » : entrée de menu pour les réglages de voix (vitesse, intonation) à créer ; effet encore « à venir »
 - [ ] Le thème Nuit n'est pas appliqué à l'orbe du bureau (couleurs en dur dans le SVG de `mini.ts`)
 - [ ] Le thème automatique change au prochain rafraîchissement de la vue, pas à 21 h pile

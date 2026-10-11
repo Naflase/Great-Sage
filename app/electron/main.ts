@@ -27,7 +27,7 @@ import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
-import { migrateLegacy, saveIdentity } from "../core/identityStore.js";
+import { loadIdentity, migrateLegacy, saveIdentity } from "../core/identityStore.js";
 import { type OnboardingData, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
 import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
@@ -532,6 +532,8 @@ async function main(): Promise<void> {
     memory, onMemoryChanged: () => sendMemory(),
     journal, narrate: FAKE ? fakeNarrate : (j, p, t) => narrate(j, p, t),
     nameSkill: FAKE ? fakeNameSkill : (req) => nameSkill(req.lignes, req.consigne),
+    // read through the protected store at the moment of the greeting (at most every 5 min); the name is never logged
+    nameCall: () => loadIdentity(identityFile).identity,
     suggestions, self, improve: FAKE ? undefined : improve, onSuggestionsChanged: () => sendSuggestions(),
     onImprovementReady: (v) => openImprovement(v, "pret"),
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code

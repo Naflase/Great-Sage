@@ -153,6 +153,27 @@ describe("onboarding IPC: name", () => {
     expect(s.identityPath.startsWith(join(s.root, "data"))).toBe(false);
   });
 
+  it("saves a valid katakana reading with the name", async () => {
+    const s = setup();
+    expect(await s.call("onboarding:setName", "Naflase", true, "ナフラセ")).toEqual({ ok: true, name: "Naflase" });
+    expect(s.saved).toEqual([{ name: "Naflase", sayName: true, reading: "ナフラセ" }]);
+    expect(loadIdentity(s.identityPath).identity).toEqual({ name: "Naflase", sayName: true, reading: "ナフラセ" });
+  });
+
+  it.each([undefined, null, ""])("an absent reading (%j) is simply not saved", async (reading) => {
+    const s = setup();
+    expect(await s.call("onboarding:setName", "Aki", true, reading)).toEqual({ ok: true, name: "Aki" });
+    expect(s.saved).toEqual([{ name: "Aki", sayName: true }]);
+  });
+
+  it.each([["Latin letters", "Naflase"], ["hiragana", "なふらせ"], ["25 characters", "ア".repeat(25)], ["blank", "   "], ["a number", 7],
+    ["an object", { a: 1 }], ["a bidi mark", "ナ‮フ"]])("refuses the whole call for an invalid reading: %s", async (_l, reading) => {
+    const s = setup();
+    expect(await s.call("onboarding:setName", "Aki", true, reading)).toEqual({ ok: false, name: null });
+    expect(s.saved).toEqual([]);
+    expect(existsSync(s.identityPath)).toBe(false);
+  });
+
   it("an identity that cannot be written is refused, and the intro does not count it as named", async () => {
     const s = setup({ identityFails: true });
     await s.call("onboarding:state");
@@ -182,6 +203,7 @@ describe("onboarding IPC: name", () => {
     await s.call("onboarding:state");
     await s.call("onboarding:setName", NAME, true);
     await s.call("onboarding:setName", NAME, "oui");
+    await s.call("onboarding:setName", NAME, true, "ナフラセ・秘密");
     await s.callFrom({ ...s.event, sender: {} }, "onboarding:setName", NAME, true);
     await s.call("onboarding:finish", { introSkipped: false });
     for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(NAME);
@@ -338,6 +360,6 @@ describe("the name never reaches Claude", () => {
     ...["persona.ts", "knowledge.ts", "memory.ts", "memoryStore.ts", "journal.ts", "journalStore.ts"].map((n) => join(app, "core", n)),
   ];
   it.each(sources.map((p) => [p.slice(app.length + 1), p]))("%s does not read the onboarding or identity store", (_name, path) => {
-    expect(readFileSync(path, "utf8")).not.toMatch(/onboarding|identit[eé]/i);
+    expect(readFileSync(path, "utf8")).not.toMatch(/onboarding|identit[eé]|nameCall/i);
   });
 });

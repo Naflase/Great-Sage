@@ -58,6 +58,26 @@ describe("onboarding reducer", () => {
     expect(run(base, { type: "nameInput", value: "   " }, { type: "nameContinue" }).step).toBe("name");
     expect(run(base, { type: "nameInput", value: "Sage" }, { type: "nameContinue" }).step).toBe("fin");
   });
+  it("readingInput keeps what is typed, drops control characters, caps at 24, only on the name step", () => {
+    const base = { ...initialState(), step: "name" as const };
+    expect(run(base, { type: "readingInput", value: "ナフ\u0007ラセ" }).reading).toBe("ナフラセ");
+    expect([...run(base, { type: "readingInput", value: "ア".repeat(40) }).reading]).toHaveLength(24);
+    expect(run(base, { type: "readingInput", value: "naf" }).reading).toBe("naf");
+    expect(reduce(initialState(), { type: "readingInput", value: "ナ" })).toEqual(initialState());
+  });
+  it("nameContinue refuses a non-katakana reading with the « reading » error, accepts a valid or empty one", () => {
+    const base = { ...initialState(), step: "name" as const };
+    const named = run(base, { type: "nameInput", value: "Sage" });
+    const bad = run(named, { type: "readingInput", value: "sage" }, { type: "nameContinue" });
+    expect(bad).toMatchObject({ step: "name", error: "reading" });
+    expect(run(bad, { type: "readingInput", value: "セージ" }).error).toBeNull();
+    expect(run(named, { type: "readingInput", value: "セージ" }, { type: "nameContinue" })).toMatchObject({ step: "fin", reading: "セージ" });
+    expect(run(named, { type: "readingInput", value: "  " }, { type: "nameContinue" }).step).toBe("fin");
+  });
+  it("nameSkip also drops the reading", () => {
+    const s = run({ ...initialState(), step: "name" }, { type: "readingInput", value: "セージ" }, { type: "nameSkip" });
+    expect(s.reading).toBe("");
+  });
   it("nameSkip goes to fin and drops any typed name", () => {
     const s = run({ ...initialState(), step: "name" }, { type: "nameInput", value: "Sage" }, { type: "toggleSay" }, { type: "nameSkip" });
     expect(s).toMatchObject({ step: "fin", name: "", sayName: false });

@@ -72,7 +72,8 @@ function setup(opts: { online?: boolean; canConfirm?: boolean; listenTimeoutMs?:
   suggestions?: SuggestionsPort; self?: SelfPort; improve?: ImprovePort; onImprovementReady?: (v: ImprovementView) => void;
   onUpdateRequested?: () => void; stepScale?: number; animations?: "complet" | "reduit"; evolutionQuestionMs?: number; retryFallbackMs?: number;
   openMemoire?: () => void; openImprovements?: () => void; menuTimeoutMs?: number; heraldScale?: number;
-  work?: WorkPort; nameSkill?: (r: NamingRequest) => Promise<unknown> } = {}) {
+  work?: WorkPort; nameSkill?: (r: NamingRequest) => Promise<unknown>;
+  nameCall?: () => { name: string | null; sayName: boolean; reading?: string | null } } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -2110,5 +2111,90 @@ describe("editor growth integration",()=>{
     expect(t.views.at(-1)?.celebration?.kind).not.toBe("skill");
     await endSpeech(t);
     expect(t.views.at(-1)?.celebration).toMatchObject({kind:"skill",nom:"熟練 · Pratique de TypeScript"});
+  });
+  describe("name call (Nom reçu)", () => {
+    const WHO = { name: "Aki", sayName: true, reading: "アキ" };
+    const greeted = (over: Parameters<typeof setup>[0] = {}, ids = ["naissance-nom-recu"], who: { name: string | null; sayName: boolean; reading?: string | null } = WHO) =>
+      setup({ growth: growthPort({ competences: ids.map((id) => ({ id, date: "2026-09-01T00:00:00.000Z" })) }, { objectif: 1e9 }),
+        nameCall: () => who, ...over });
+
+    it("wake word alone: subtitle « Je t'écoute, Aki. » and the Japanese line through the say effect", async () => {
+      const t = greeted();
+      t.hear({ wake: true, command: "" });
+      await tick();
+      expect(t.orch.phase).toBe("ecoute");
+      expect(t.spoken).toEqual(["アキ、聞いています。"]);
+      expect(t.views.at(-1)?.subtitle).toEqual({ jp: "アキ、聞いています。", fr: "Je t'écoute, Aki." });
+      expect(t.plays).toHaveLength(1);
+      t.orch.speechDone(t.plays[0]!.id);
+      expect(t.listening.at(-1)).toBe(true);
+      expect(t.orch.phase).toBe("ecoute"); // the greeting's end changes nothing else
+    });
+
+    it("without a reading: subtitle only, nothing spoken, microphone untouched", async () => {
+      const t = greeted({}, ["naissance-nom-recu"], { name: "Aki", sayName: true, reading: null });
+      t.hear({ wake: true, command: "" });
+      await tick();
+      expect(t.spoken).toEqual([]);
+      expect(t.listening).toEqual([]);
+      expect(t.views.at(-1)?.subtitle?.fr).toBe("Je t'écoute, Aki.");
+      expect(t.plays).toHaveLength(1);
+      expect(t.plays[0]!.path).toBeNull();
+    });
+
+    it("the hotkey enters the listening phase through the same place", async () => {
+      const t = greeted();
+      t.orch.dispatch({ type: "hotkey" });
+      await tick();
+      expect(t.spoken).toEqual(["アキ、聞いています。"]);
+    });
+
+    it.each([
+      ["skill not owned", [], WHO],
+      ["another birth skill", ["naissance-aube"], WHO],
+      ["sayName false", ["naissance-nom-recu"], { ...WHO, sayName: false }],
+      ["no name", ["naissance-nom-recu"], { ...WHO, name: null }],
+    ])("says nothing: %s", async (_l, ids, who) => {
+      const t = greeted({}, ids, who);
+      t.hear({ wake: true, command: "" });
+      await tick();
+      expect(t.spoken).toEqual([]);
+      expect(t.plays).toEqual([]);
+      expect(t.views.at(-1)?.subtitle).toBeNull();
+    });
+
+    it("a wake word with a command starts the task without a greeting", async () => {
+      const t = greeted();
+      t.hear({ wake: true, command: "analyse ce projet" });
+      await tick();
+      expect(t.spoken).not.toContain("アキ、聞いています。");
+    });
+
+    it("never twice within five minutes, again after", async () => {
+      let now = 1_000_000;
+      const t = greeted({ now: () => now });
+      t.hear({ wake: true, command: "" });
+      await tick();
+      t.orch.dispatch({ type: "escape" });
+      expect(t.orch.phase).toBe("veille");
+      now += 4 * 60_000;
+      t.hear({ wake: true, command: "" });
+      await tick();
+      expect(t.orch.phase).toBe("ecoute");
+      expect(t.spoken).toEqual(["アキ、聞いています。"]);
+      t.orch.dispatch({ type: "escape" });
+      now += 61_000;
+      t.hear({ wake: true, command: "" });
+      await tick();
+      expect(t.spoken).toEqual(["アキ、聞いています。", "アキ、聞いています。"]);
+    });
+
+    it("a failing getter never breaks listening", async () => {
+      const t = greeted({ nameCall: () => { throw new Error("locked"); } });
+      t.hear({ wake: true, command: "" });
+      await tick();
+      expect(t.orch.phase).toBe("ecoute");
+      expect(t.spoken).toEqual([]);
+    });
   });
 });

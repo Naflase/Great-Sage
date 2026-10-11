@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { trancheOf } from "../core/emergent.js";
-import { awardBirthSkills, cleanName, type BirthSkillId, type OnboardingParams } from "../core/onboarding.js";
+import { awardBirthSkills, cleanName, cleanReading, type BirthSkillId, type OnboardingParams } from "../core/onboarding.js";
 import type { Identity } from "../core/identityStore.js";
 import { finishOnboarding, type OnboardingData } from "../core/onboardingStore.js";
 
@@ -141,11 +141,15 @@ export function installOnboardingIpc(ipc: OnboardingIpcMain, win: OnboardingWind
     return undefined;
   }));
 
-  ipc.handle("onboarding:setName", guard(() => ({ ok: false, name: null as string | null }), (name, say) => {
+  ipc.handle("onboarding:setName", guard(() => ({ ok: false, name: null as string | null }), (name, say, reading) => {
     if (typeof name !== "string" || name.length > MAX_RAW_NAME || typeof say !== "boolean") return { ok: false, name: null };
     const clean = cleanName(name);
     if (!clean) return { ok: false, name: null };
-    if (!deps.saveIdentity({ name: clean, sayName: say })) return { ok: false, name: null };
+    // the reading is optional (absent or empty); anything else must pass the same katakana rule or the whole call is refused
+    const given = reading !== undefined && reading !== null && reading !== "";
+    const spoken = given ? cleanReading(reading) : null;
+    if (given && spoken === null) return { ok: false, name: null };
+    if (!deps.saveIdentity({ name: clean, sayName: say, ...(spoken ? { reading: spoken } : {}) })) return { ok: false, name: null };
     session.named();
     return { ok: true, name: clean };
   }));

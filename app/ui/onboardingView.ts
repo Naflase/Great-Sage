@@ -10,6 +10,7 @@ export interface OnboardingActions {
   voiceContinue(): void;
   voiceSkip(): void;
   nameInput(value: string): void;
+  readingInput(value: string): void;
   toggleSay(): void;
   nameContinue(): void;
   nameSkip(): void;
@@ -148,6 +149,27 @@ function nameStep(doc: Document, s: OnboardingState, act: OnboardingActions): El
   field.append(input);
   const help = el(doc, "p", "help", T.name.inputHelp);
   help.id = "nom-aide";
+  const reading = el(doc, "div", "reading");
+  const rlab = doc.createElement("label");
+  rlab.className = "rlab";
+  rlab.htmlFor = "lecture";
+  rlab.textContent = T.name.readingLabel;
+  const rfield = el(doc, "div", "inp rinp");
+  const rin = doc.createElement("input");
+  rin.type = "text";
+  rin.id = "lecture";
+  rin.lang = "ja";
+  rin.maxLength = 24;
+  rin.autocomplete = "off";
+  rin.spellcheck = false;
+  rin.placeholder = T.name.readingHint;
+  rin.setAttribute("aria-label", T.name.readingField);
+  rin.addEventListener("input", () => act.readingInput(rin.value));
+  rin.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); act.nameContinue(); }
+  });
+  rfield.append(rin);
+  reading.append(rlab, rfield);
   const stamp = decor(el(doc, "div", "stamp"));
   stamp.append(el(doc, "i", undefined, T.name.seal));
   const tg = el(doc, "div", "tg");
@@ -169,7 +191,7 @@ function nameStep(doc: Document, s: OnboardingState, act: OnboardingActions): El
   const next = button(doc, T.name.next, T.name.nextLabel, "yes", () => act.nameContinue());
   next.id = "continuer";
   bar.append(next, button(doc, T.name.skip, T.name.skipLabel, "skip", () => act.nameSkip()));
-  wrap.append(big, field, help, stamp, tg, err, bar);
+  wrap.append(big, field, help, reading, stamp, tg, err, bar);
   return [...stage(doc), wrap];
 }
 
@@ -181,7 +203,7 @@ function patchName(root: El, s: OnboardingState): void {
   const sw = root.querySelector("#dire");
   if (sw) { sw.setAttribute("aria-checked", String(s.sayName)); sw.classList.toggle("on", s.sayName); }
   const err = root.querySelector("#nom-erreur");
-  if (err) err.textContent = s.error ?? "";
+  if (err) err.textContent = s.error === "reading" ? T.name.readingError : s.error === "name" ? T.name.error : s.error ?? "";
 }
 
 function fin(doc: Document): El[] {

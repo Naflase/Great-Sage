@@ -1,4 +1,4 @@
-import { cleanName } from "../core/onboarding.js";
+import { cleanName, cleanReading, MAX_READING } from "../core/onboarding.js";
 
 export type OnboardingStep = "intro" | "voice" | "name" | "fin";
 export interface VoiceStatus { voicevox: boolean; rvc: boolean }
@@ -10,6 +10,8 @@ export interface OnboardingState {
   introSkipped: boolean;
   name: string;
   sayName: boolean;
+  /** What was typed in « Comment le prononcer ? »; validated (katakana) when the name is confirmed. */
+  reading: string;
   error: string | null;
   /** The voice folder was opened at least once: the view then highlights REFRESH. */
   folderOpened: boolean;
@@ -24,6 +26,7 @@ export type OnboardingAction =
   | { type: "voiceContinue" }
   | { type: "voiceSkip" }
   | { type: "nameInput"; value: string }
+  | { type: "readingInput"; value: string }
   | { type: "toggleSay" }
   | { type: "nameContinue" }
   | { type: "nameSkip" }
@@ -31,7 +34,7 @@ export type OnboardingAction =
   | { type: "finDone" };
 
 export function initialState(): OnboardingState {
-  return { step: "intro", voice: null, refreshes: 0, introSkipped: false, name: "", sayName: false, error: null, folderOpened: false };
+  return { step: "intro", voice: null, refreshes: 0, introSkipped: false, name: "", sayName: false, reading: "", error: null, folderOpened: false };
 }
 
 export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState {
@@ -52,12 +55,17 @@ export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState
       return s.step === "voice" ? { ...s, step: "name" } : s;
     case "nameInput":
       return s.step === "name" ? { ...s, name: cleanName(a.value) ?? "", error: null } : s;
+    case "readingInput": // only control characters are dropped while typing (an IME composes); the katakana rule applies on confirm
+      return s.step === "name" ? { ...s, reading: [...String(a.value).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, "")]
+        .slice(0, MAX_READING).join(""), error: null } : s;
     case "toggleSay":
       return s.step === "name" ? { ...s, sayName: !s.sayName } : s;
     case "nameContinue":
-      return s.step === "name" && s.name ? { ...s, step: "fin" } : s;
+      if (s.step !== "name" || !s.name) return s;
+      if (s.reading.trim() !== "" && cleanReading(s.reading) === null) return { ...s, error: "reading" };
+      return { ...s, step: "fin" };
     case "nameSkip":
-      return s.step === "name" ? { ...s, step: "fin", name: "", sayName: false } : s;
+      return s.step === "name" ? { ...s, step: "fin", name: "", sayName: false, reading: "" } : s;
     case "nameError":
       return s.step === "name" ? { ...s, error: a.message } : s;
     case "finDone":

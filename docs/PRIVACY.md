@@ -19,7 +19,7 @@ The Grand Sage is a local macOS application with an optional VS Code extension. 
 | `journal.json` | requested tasks, outcomes, remarks | history and the Sage's remarks | `data/` | 2,000 most recent entries | encrypted (AES-256-GCM) |
 | `travail.json` | beats (time, project, relative path, language, git branch, write or not, editor), dependency names if the option is on | work time, languages, frameworks | `data/` | detailed beats: 14 days (at most 30,000), then reduced to per-day totals (languages, projects, frameworks) kept with no time limit | encrypted (AES-256-GCM) |
 | `suggestions.json` | the Sage's suggestions | offer and follow them | `data/` | 100 most recent suggestions | encrypted (AES-256-GCM) |
-| `identite.json` | your first name, and whether the Sage may say it | address you by name | the app's user data folder (`userData`), outside the project; file mode 0600 | until deleted or changed | encrypted (AES-256-GCM) |
+| `identite.json` | your first name, whether the Sage may say it, and its katakana pronunciation if you gave one | address you by name when it starts listening (« Nom reçu » skill, at most once every 5 minutes) | the app's user data folder (`userData`), outside the project; file mode 0600 | until deleted or changed | encrypted (AES-256-GCM) |
 | `croissance.json` | points, rank, skills, preferences, growth journal | the Sage's progression | `data/` | growth journal: 500 entries | not encrypted |
 | `onboarding.json` | whether first launch is done, skills awarded | do not replay the intro | `data/` | until deleted | not encrypted |
 | `settings.json` | settings (voice, confirmation, animations…) | configure the app | project root | until changed | not encrypted |

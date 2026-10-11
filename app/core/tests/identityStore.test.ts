@@ -64,4 +64,21 @@ describe("identity store", () => {
     expect(() => loadIdentity(p, NOW)).not.toThrow();
     chmodSync(p, 0o600);
   });
+
+  it("the katakana reading round-trips, and an old file without it loads unchanged", () => {
+    const p = join(dir(), "identite.json");
+    expect(saveIdentity(p, { name: "Naflase", sayName: true, reading: "ナフラセ" })).toBe(true);
+    expect(loadIdentity(p, NOW).identity).toEqual({ name: "Naflase", sayName: true, reading: "ナフラセ" });
+    writeFileSync(p, JSON.stringify({ version: 1, name: "Aki", sayName: true }));
+    expect(loadIdentity(p, NOW).identity).toEqual({ name: "Aki", sayName: true });
+    expect(loadIdentity(p, NOW).warning).toBeNull();
+  });
+
+  it.each(["Naflase", "なふらせ", "ア".repeat(25), "", 42, null])("an invalid reading (%s) is dropped on save and on load", (bad) => {
+    const p = join(dir(), "identite.json");
+    saveIdentity(p, { name: "Aki", sayName: true, reading: bad as string });
+    expect(loadIdentity(p, NOW).identity).toEqual({ name: "Aki", sayName: true });
+    writeFileSync(p, JSON.stringify({ version: 1, name: "Aki", sayName: true, reading: bad }));
+    expect(loadIdentity(p, NOW).identity).toEqual({ name: "Aki", sayName: true });
+  });
 });

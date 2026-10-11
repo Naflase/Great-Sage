@@ -6,7 +6,8 @@ contextBridge.exposeInMainWorld("onboarding", {
   state: () => ipcRenderer.invoke("onboarding:state"),
   rescan: () => ipcRenderer.invoke("onboarding:rescan"),
   openFolder: () => ipcRenderer.invoke("onboarding:openFolder"),
-  setName: (name: string, say: boolean) => ipcRenderer.invoke("onboarding:setName", String(name), say === true),
+  setName: (name: string, say: boolean, reading?: string) =>
+    ipcRenderer.invoke("onboarding:setName", String(name), say === true, typeof reading === "string" ? reading : undefined),
   finish: (info: { introSkipped: boolean }) => ipcRenderer.invoke("onboarding:finish", { introSkipped: info?.introSkipped === true }),
   done: () => ipcRenderer.invoke("onboarding:done"),
 });

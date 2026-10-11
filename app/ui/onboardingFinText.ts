@@ -20,7 +20,7 @@ export const FIN_ENTRIES: Record<BirthSkillId, FinEntry> = {
   crepuscule: { effet: 'Thème Crépuscule débloqué', description: 'Des violets et des orangés chauds pour la fin de journée, avec des lueurs adoucies.', demo: 'theme-crepuscule', frame: 'horizon', moment: 'MOMENT · SOIR' },
   nuit: { effet: 'Thème Nuit débloqué', description: "Un fond noir profond, des lueurs réduites qui reposent les yeux. Il s'active tout seul après 21 h.", demo: 'theme-nuit', frame: 'horizon', moment: 'MOMENT · NUIT' },
   'voix-choisie': { effet: 'Réglages de voix', description: 'La vitesse et l\'intonation de la voix se régleront depuis le menu, pour que le Sage parle comme tu veux.', demo: 'sliders', frame: 'capsule', moment: 'VOIX · MODÈLE POSÉ', avenir: true },
-  'nom-recu': { effet: 'Il te nomme', description: 'Le Sage t\'appellera par ton nom aux annonces importantes (tu pourras le désactiver dans le menu).', demo: 'name', frame: 'badge', moment: 'NOM · DONNÉ', avenir: true },
+  'nom-recu': { effet: 'Il te nomme', description: 'Quand le Sage se met à t\'écouter, il te répond par ton nom (« Je t\'écoute, … »), et le dit en japonais si tu as écrit sa prononciation. Seulement si tu l\'as autorisé, au plus une fois toutes les 5 minutes.', demo: 'name', frame: 'badge', moment: 'NOM · DONNÉ' },
   perseverance: { effet: 'Une tentative de plus', description: 'Après un échec, le Sage essaie une quatrième fois au lieu de trois avant d\'abandonner.', demo: 'retry', frame: 'hex', moment: 'RAFRAÎCHISSEMENTS · 2 OU PLUS' },
   contemplation: { effet: 'Sous-titres posés', description: 'Les sous-titres restent 30 % plus longtemps à l\'écran, pour mieux les lire.', demo: 'caption', frame: 'badge', moment: 'INTRO · VUE EN ENTIER' },
 };
@@ -30,7 +30,7 @@ export const FIN_LABELS = {
   termineKanji: ['了'], termine: 'TERMINÉ',
   effetTag: 'EFFET DÉBLOQUÉ', effetTagAvenir: 'EFFET À VENIR', grandSage: 'Grand Sage', grandSageKanji: '大賢者',
   initKanji: '大賢者 初期化中', init: 'INITIALISATION DU GRAND SAGE',
-  demoName: 'Bonjour, Naflase.',
+  demoName: 'Je t\'écoute, Naflase.',
   demoLabels: {
     speed: 'ANNONCE · −25 %', timer25: '« CONTINUER ? » · +25 %', timer50: '« CONTINUER ? » · +50 %',
     'theme-aube': 'THÈME · AUBE', 'theme-jour': 'THÈME · PLEIN JOUR', 'theme-crepuscule': 'THÈME · CRÉPUSCULE',

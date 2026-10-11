@@ -8,7 +8,7 @@ import { render, type OnboardingActions } from "../onboardingView.js";
 const HTML = readFileSync(join(import.meta.dirname, "../onboarding.html"), "utf8");
 
 function acts(): OnboardingActions & Record<string, ReturnType<typeof vi.fn>> {
-  const names = ["introDone", "introSkip", "openFolder", "refresh", "voiceContinue", "voiceSkip", "nameInput", "toggleSay", "nameContinue", "nameSkip"];
+  const names = ["introDone", "introSkip", "openFolder", "refresh", "voiceContinue", "voiceSkip", "nameInput", "readingInput", "toggleSay", "nameContinue", "nameSkip"];
   return Object.fromEntries(names.map((n) => [n, vi.fn()])) as never;
 }
 const st = (p: Partial<OnboardingState>): OnboardingState => ({ ...initialState(), ...p });
@@ -88,6 +88,30 @@ describe("onboarding view", () => {
     expect(a.nameContinue).toHaveBeenCalledTimes(1);
     esc();
     expect(a.nameSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it("name: optional reading field, katakana label and hint, 24 max, Enter submits", () => {
+    const a = acts();
+    render(document, st({ step: "name", name: "Sage" }), a);
+    const input = document.querySelector<HTMLInputElement>("#lecture")!;
+    expect(input.maxLength).toBe(24);
+    expect(input.placeholder).toBe("ex. ナフラセ");
+    expect(input.lang).toBe("ja");
+    expect(input.getAttribute("aria-label")).toBeTruthy();
+    expect(document.querySelector("label[for=lecture]")!.textContent).toBe("Comment le prononcer ? (facultatif, en katakana)");
+    input.value = "セージ";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(a.readingInput).toHaveBeenCalledWith("セージ");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(a.nameContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it("name: the reading error and the name error are shown as French text", () => {
+    const a = acts();
+    render(document, st({ step: "name", name: "Sage", error: "reading" }), a);
+    expect(document.querySelector("#nom-erreur")!.textContent).toContain("katakana");
+    render(document, st({ step: "name", name: "Sage", error: "name" }), a);
+    expect(document.querySelector("#nom-erreur")!.textContent).toContain("n'a pas pu être enregistré");
   });
 
   it("name: CONTINUER disabled and seal hidden until the name is valid, then patched without rebuilding", () => {

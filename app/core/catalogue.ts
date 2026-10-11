@@ -90,7 +90,7 @@ const BIRTH_EFFECTS: Record<BirthSkillId, Effet> = {
   crepuscule: theme("thème Crépuscule (violets et orangés)", "crepuscule"),
   nuit: theme("thème Nuit (fond noir profond)", "nuit"),
   "voix-choisie": { ...activation("réglages de voix : vitesse et intonation depuis le menu"), capacite: "reglages-voix" },
-  "nom-recu": { ...aptitude("le Sage t'appelle par ton nom aux annonces importantes"), capacite: "nom-dit" },
+  "nom-recu": { ...aptitude("le Sage te répond par ton nom quand il se met à t'écouter", true), capacite: "nom-dit" },
   perseverance: bonus("4 tentatives au lieu de 3", { tentatives: 4 }),
   contemplation: bonus("sous-titres affichés 30 % plus longtemps", { sousTitres: 1.3 }),
 };
