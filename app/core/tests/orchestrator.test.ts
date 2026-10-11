@@ -2,7 +2,8 @@ import * as workTime from "../workTime.js";
 import { EMPTY_WORK, type WorkData } from "../work.js";
 import type { WorkPort } from "../../electron/workPort.js";
 type NamingRequest = { lignes: string[]; consigne: string };
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLanguage } from "../i18n.js";
 import type { Confirmer } from "../../brain/confirm.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
@@ -1525,6 +1526,69 @@ describe("compétences — bonus", () => {
       t.hear({ text: "voix" });
       t.orch.dispatch({ type: "menuPick", key: "vitesse" });
       expect(t.views.at(-1)?.menu?.items.find((i) => i.key === "vitesse")?.v).toBe("Normale");
+    });
+  });
+
+  describe("« Langue » menu entry", () => {
+    const withLang = (saved: { v: "auto" | "fr" | "en" } = { v: "auto" }, fails = false) => {
+      const writes: string[] = [];
+      const self = selfPort({ language: () => saved.v, setLanguage: (v) => { if (fails) throw new RangeError("no"); writes.push(v); saved.v = v; } });
+      return { ...setup({ self }), writes, saved };
+    };
+    const items = (t: ReturnType<typeof withLang>) => t.views.at(-1)?.menu?.items ?? [];
+    afterEach(() => { setLanguage("fr"); });
+
+    it("the main menu shows « Langue » with the current setting, only when the app can change it", () => {
+      const none = setup({ self: selfPort() });
+      none.hear({ wake: true, command: "menu" });
+      expect(none.views.at(-1)?.menu?.items.map((i) => i.key)).not.toContain("langue");
+      const t = withLang({ v: "en" });
+      t.hear({ wake: true, command: "menu" });
+      expect(items(t).find((i) => i.key === "langue")).toMatchObject({ k: "言語", fr: "Langue", v: "English" });
+    });
+
+    it("its page offers Auto / Français / English with the current one checked, and Retour", () => {
+      const t = withLang({ v: "auto" });
+      t.hear({ wake: true, command: "menu" });
+      t.hear({ text: "langue" });
+      expect(t.views.at(-1)?.menu?.page).toBe("langue");
+      expect(items(t)).toMatchObject([
+        { key: "langAuto", fr: "Auto (système)", v: "✓", sel: true }, { key: "francais", fr: "Français" },
+        { key: "english", fr: "English" }, { key: "retour", fr: "Retour" },
+      ]);
+      expect(items(t).filter((i) => i.sel).length).toBe(1);
+    });
+
+    it("a choice by click or word is saved, checked, and stays on the page", () => {
+      const t = withLang({ v: "auto" });
+      t.hear({ wake: true, command: "menu" });
+      t.hear({ text: "language" });
+      t.orch.dispatch({ type: "menuPick", key: "francais" });
+      expect(t.writes).toEqual(["fr"]);
+      expect(items(t).find((i) => i.sel)?.key).toBe("francais");
+      t.hear({ text: "english" });
+      expect(t.writes).toEqual(["fr", "en"]);
+      expect(t.orch.phase).toBe("menu");
+      expect(t.views.at(-1)?.menu?.page).toBe("langue");
+    });
+
+    it("the labels follow the active language at the next view", () => {
+      const t = withLang({ v: "en" });
+      setLanguage("en");
+      t.hear({ wake: true, command: "menu" });
+      expect(t.views.at(-1)).toMatchObject({ lang: "en" });
+      expect(items(t).find((i) => i.key === "langue")).toMatchObject({ fr: "Language", v: "English" });
+      t.hear({ text: "language" });
+      expect(items(t).map((i) => i.fr)).toEqual(["Auto (system)", "Français", "English", "Back"]);
+    });
+
+    it("a refused write keeps the old value and does not crash", () => {
+      const t = withLang({ v: "fr" }, true);
+      t.hear({ wake: true, command: "menu" });
+      t.hear({ text: "langue" });
+      t.orch.dispatch({ type: "menuPick", key: "english" });
+      expect(items(t).find((i) => i.sel)?.key).toBe("francais");
+      expect(t.orch.phase).toBe("menu");
     });
   });
 

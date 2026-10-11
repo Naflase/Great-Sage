@@ -31,7 +31,12 @@ describe.skipIf(!process.env.RUN_E2E)("Onboarding (fake mode)", () => {
     const fake = resources.tempDir("sage-onb-");
     const app = await launch(resources, data, fake);
     const page = await waitOnboarding(app);
+    await page.waitForSelector('#ob[data-step="lang"]');
+    expect(await page.locator(".langs .btn.sel").evaluate((b) => document.activeElement === b)).toBe(true);
+    await page.focus('.langs button[lang="fr"]');
+    await page.keyboard.press("Enter");
     await page.waitForSelector('#ob[data-step="intro"]');
+    expect(json(join(fake, "settings.json"))).toMatchObject({ app: { language: "fr" } });
     await page.keyboard.press("Escape"); // intro skipped
     await page.waitForSelector('#ob[data-step="voice"]');
     await page.click('button:has-text("RAFRAÎCHIR")'); // the fake voice finds the RVC model on the first rescan

@@ -9,10 +9,12 @@ import { loadOnboarding, type OnboardingData } from "../../core/onboardingStore.
 import { installOnboardingIpc, MeasureSession, rvcFolder } from "../onboardingIpc.js";
 
 type Event = { sender: unknown; senderFrame: unknown };
-const CHANNELS = ["onboarding:state", "onboarding:rescan", "onboarding:openFolder", "onboarding:setName", "onboarding:finish", "onboarding:done"];
+const CHANNELS = ["onboarding:state", "onboarding:rescan", "onboarding:openFolder", "onboarding:setName", "onboarding:finish", "onboarding:done", "onboarding:setLanguage"];
 const NAME = "Zéphyrine-Secrète";
 
-function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; reduced?: boolean; identityFails?: boolean } = {}) {
+type Lang = "fr" | "en";
+function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; reduced?: boolean; identityFails?: boolean;
+  language?: { ask?: boolean; current?: Lang; system?: Lang; save?: (lang: Lang) => boolean } | null } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-onb-")));
   const storePath = join(root, "data", "onboarding.json");
   const identityPath = join(root, "userData", "identite.json"); // outside data/, as in main
@@ -30,6 +32,12 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; re
   const grants: Array<[BirthSkillId[], string]> = [];
   const opened: string[] = [];
   const done = vi.fn();
+  const langSaved: Lang[] = [];
+  const lo = opts.language === null ? undefined : opts.language ?? {};
+  const language = lo && {
+    ask: lo.ask ?? true, current: () => lo.current ?? "fr", system: () => lo.system ?? "en",
+    save: (lang: Lang) => { const ok = lo.save ? lo.save(lang) : true; if (ok) langSaved.push(lang); return ok; },
+  };
   const win = { isDestroyed: () => destroyed, webContents: { mainFrame: {} } };
   installOnboardingIpc({ handle: (name, cb) => { handlers.set(name, cb); } }, win, {
     root, rvcDir: opts.rvcDir,
@@ -41,12 +49,13 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; re
     onDone: done,
     reduced: opts.reduced === undefined ? undefined : () => opts.reduced === true,
     now: () => new Date(clock),
+    ...(language ? { language } : {}),
   });
   const event: Event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
   const call = (name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(event, ...args));
   const callFrom = (from: Event, name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(from, ...args));
   return {
-    root, storePath, identityPath, saved, handlers, event, call, callFrom, grants, opened, done, voice, status, rescans,
+    root, storePath, identityPath, saved, langSaved, handlers, event, call, callFrom, grants, opened, done, voice, status, rescans,
     data: () => data, tick: (ms: number) => { clock += ms; }, destroy: () => { destroyed = true; },
     answer: (s: Partial<typeof status> = {}) => { Object.assign(status, s); rescans.shift()!({ ...status }); },
   };
@@ -69,7 +78,7 @@ describe("onboarding IPC: reduced motion", () => {
 });
 
 describe("onboarding IPC: sender checks", () => {
-  it("registers exactly the six channels with handle", () => {
+  it("registers exactly the seven channels with handle", () => {
     const s = setup();
     expect([...s.handlers.keys()].sort()).toEqual([...CHANNELS].sort());
   });
@@ -92,6 +101,7 @@ describe("onboarding IPC: sender checks", () => {
     expect(s.grants).toEqual([]);
     expect(s.done).not.toHaveBeenCalled();
     expect(s.saved).toEqual([]);
+    expect(s.langSaved).toEqual([]);
     expect(existsSync(s.storePath)).toBe(false);
   });
 
@@ -99,7 +109,8 @@ describe("onboarding IPC: sender checks", () => {
     const s = setup();
     await s.call("onboarding:state");
     s.destroy();
-    await s.call(channel, NAME, true);
+    await s.call(channel, channel === "onboarding:setLanguage" ? "en" : NAME, true);
+    expect(s.langSaved).toEqual([]);
     expect(s.voice.rescan).not.toHaveBeenCalled();
     expect(s.opened).toEqual([]);
     expect(s.grants).toEqual([]);
@@ -118,7 +129,8 @@ describe("onboarding IPC: sender checks", () => {
 describe("onboarding IPC: state and rescan", () => {
   it("state gives the voice status and a folder relative to the project, never an absolute path", async () => {
     const s = setup();
-    expect(await s.call("onboarding:state")).toEqual({ voice: { voicevox: true, rvc: false }, folder: "voices/rvc", reduced: false });
+    expect(await s.call("onboarding:state")).toEqual({ voice: { voicevox: true, rvc: false }, folder: "voices/rvc", reduced: false,
+      lang: "fr", systemLang: "en", askLanguage: true });
   });
 
   it("rescan returns the service status; one in flight, at least 500 ms apart", async () => {
@@ -361,5 +373,62 @@ describe("the name never reaches Claude", () => {
   ];
   it.each(sources.map((p) => [p.slice(app.length + 1), p]))("%s does not read the onboarding or identity store", (_name, path) => {
     expect(readFileSync(path, "utf8")).not.toMatch(/onboarding|identit[eé]|nameCall/i);
+  });
+});
+
+describe("onboarding IPC: language", () => {
+  it("state carries the language shown, the system's and whether to ask", async () => {
+    expect(await setup({ language: { ask: true, current: "en", system: "en" } }).call("onboarding:state"))
+      .toMatchObject({ lang: "en", systemLang: "en", askLanguage: true });
+    expect(await setup({ language: { ask: false, current: "fr", system: "en" } }).call("onboarding:state"))
+      .toMatchObject({ lang: "fr", systemLang: "en", askLanguage: false });
+  });
+
+  it("without language wiring: French, never asked", async () => {
+    const s = setup({ language: null });
+    expect(await s.call("onboarding:state")).toMatchObject({ lang: "fr", systemLang: "fr", askLanguage: false });
+    expect(await s.call("onboarding:setLanguage", "en")).toEqual({ ok: false, lang: null });
+  });
+
+  it("a foreign sender learns the defaults only", async () => {
+    const s = setup({ language: { current: "en", system: "en" } });
+    expect(await s.callFrom({ ...s.event, sender: {} }, "onboarding:state")).toMatchObject({ lang: "fr", systemLang: "fr", askLanguage: false });
+  });
+
+  it.each(["fr", "en"] as const)("setLanguage(%s) saves it through main and answers ok", async (lang) => {
+    const s = setup();
+    await s.call("onboarding:state");
+    expect(await s.call("onboarding:setLanguage", lang)).toEqual({ ok: true, lang });
+    expect(s.langSaved).toEqual([lang]);
+  });
+
+  it.each([["auto"], ["de"], ["EN"], [""], [1], [null], [undefined], [{ toString: () => "en" }], [["en"]]])(
+    "setLanguage refuses %j and saves nothing", async (bad) => {
+      const s = setup();
+      await s.call("onboarding:state");
+      expect(await s.call("onboarding:setLanguage", bad)).toEqual({ ok: false, lang: null });
+      expect(s.langSaved).toEqual([]);
+    });
+
+  it("setLanguage is refused for an existing user (no language step)", async () => {
+    const s = setup({ language: { ask: false } });
+    await s.call("onboarding:state");
+    expect(await s.call("onboarding:setLanguage", "en")).toEqual({ ok: false, lang: null });
+    expect(s.langSaved).toEqual([]);
+  });
+
+  it("setLanguage answers not ok when main could not save, or throws, without detail", async () => {
+    const s = setup({ language: { save: () => false } });
+    expect(await s.call("onboarding:setLanguage", "en")).toEqual({ ok: false, lang: null });
+    const t = setup({ language: { save: () => { throw new Error("/Users/secret/settings.json"); } } });
+    expect(await t.call("onboarding:setLanguage", "en")).toEqual({ ok: false, lang: null });
+  });
+
+  it("setLanguage is refused once the onboarding is finished", async () => {
+    const s = setup({ rvc: true });
+    await s.call("onboarding:state");
+    await s.call("onboarding:finish", { introSkipped: true });
+    expect(await s.call("onboarding:setLanguage", "en")).toEqual({ ok: false, lang: null });
+    expect(s.langSaved).toEqual([]);
   });
 });

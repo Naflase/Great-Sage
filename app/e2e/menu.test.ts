@@ -17,7 +17,7 @@ describe.skipIf(!process.env.RUN_E2E)("ring menu (fake mode)", () => {
     await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="confirmations"]', { timeout: 15_000 });
     await page.waitForTimeout(900);
     await page.screenshot({ path: join(OUT, "menu-1-principal.png") });
-    expect(await page.locator("#ring-menu .node").count()).toBe(8);
+    expect(await page.locator("#ring-menu .node").count()).toBe(9);
     await page.click('#ring-menu .node[data-key="confirmations"]');
     await page.waitForSelector('#ring-menu[data-page="confirmations"] .node[data-key="auto"]', { timeout: 15_000 });
     await page.waitForTimeout(700);

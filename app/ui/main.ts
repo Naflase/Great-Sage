@@ -1,4 +1,5 @@
 import type { View } from "../core/types.js";
+import { isLanguage, setLanguage, t } from "../core/i18n.js";
 import { render } from "./render.js";
 import { mountScene, sceneViewOf } from "./scene/engine.js";
 
@@ -113,6 +114,11 @@ window.addEventListener("blur", () => { overOrb = false; overConfirm = false; cl
 window.sage.onCloseTyped(closeTyped);
 
 window.sage.onView((view) => {
+  if (isLanguage(view.lang)) {
+    setLanguage(view.lang);
+    document.documentElement.lang = view.lang;
+    document.title = t("app.name");
+  }
   render(document, view);
   scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));
   confirmId = view.confirm?.id ?? null;

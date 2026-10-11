@@ -2,16 +2,21 @@ import type { Confirmation } from "../brain/settings.js";
 import type { Line } from "./lines.js";
 import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
+import { type LanguageSetting, t } from "./i18n.js";
 
 /** The ring menu (« Grand Sage, menu »): what can be chosen, by voice or by click. */
-export type MenuPage = "main" | "confirmations" | "voix";
+export type MenuPage = "main" | "confirmations" | "voix" | "langue";
 export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration" | "intro" | "export" | "recharger" | "majour"
-  | "toujours" | "risque" | "auto" | "retour" | "theme" | "voix" | "vitesse" | "intonation";
+  | "toujours" | "risque" | "auto" | "retour" | "theme" | "voix" | "vitesse" | "intonation"
+  | "langue" | "langAuto" | "francais" | "english";
 
 export const MENU_QUESTION: Line = { jp: "問。どれを開きますか？", fr: "Que veux-tu ouvrir ?" };
 export const CONFIRMATION_QUESTION: Line = { jp: "問。確認の方法は？", fr: "Quel mode de confirmation ?" };
 
 export const VOIX_QUESTION: Line = { jp: "問。声のどの設定ですか？", fr: "Quel réglage de la voix ?" };
+
+/** The « Langue / Language » page question; the subtitle follows the active language (read when asked). */
+export const languageQuestion = (): Line => ({ jp: "問。言語は？", fr: t("menu.language.question") });
 
 /** Entries that exist only once the matching ability is owned (« Voix choisie »): hidden and unparsed otherwise. */
 export const NEEDS: Partial<Record<MenuKey, Ability>> = { voix: "reglages-voix", vitesse: "reglages-voix", intonation: "reglages-voix" };
@@ -22,6 +27,12 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["amelioration", /\bameliorations?\b/], ["intro", /\bintro\b/], ["export", /\bexport(?:er)?\b/], ["recharger", /\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\b(?:mettre|mets|mise) a jour\b/],
     ["theme", /\btheme\b/],
     ["voix", /\bvoix\b|\breglages? de la voix\b|\bvitesse\b/],
+    ["langue", /\blangues?\b|\blanguages?\b/],
+  ],
+  // both languages always parse here, whatever is shown, so a wrong choice can be undone by voice
+  langue: [
+    ["langAuto", /\bauto(?:matique|matic)?\b|\bsysteme\b|\bsystem\b/], ["francais", /\bfrancais\b|\bfrench\b/],
+    ["english", /\banglais\b|\benglish\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
   voix: [
     ["vitesse", /\bvitesse\b/], ["intonation", /\bintonation\b/], ["retour", /\bretour\b|\brevenir\b/],
@@ -42,3 +53,5 @@ export function menuKey(page: MenuPage, text: string, can: ReadonlySet<Ability> 
 export const CONFIRMATION_OF: Partial<Record<MenuKey, Confirmation>> = { toujours: "toujours", risque: "risque", auto: "auto" };
 
 export const CONFIRMATION_LABELS: Record<Confirmation, string> = { toujours: "Toujours demander", risque: "Actions risquées", auto: "Automatique" };
+
+export const LANGUAGE_OF: Partial<Record<MenuKey, LanguageSetting>> = { langAuto: "auto", francais: "fr", english: "en" };

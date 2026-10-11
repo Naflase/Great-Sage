@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, rootFrom } from "../../brain/settings.js";
-import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, setSilenceMs, voiceCredit } from "../appSettings.js";
+import { APP_DEFAULTS, addWakeVariant, effectiveAnimations, loadAppSettings, readListen, saveConfirmation, saveLanguage, saveTheme, saveThemeAuto, saveVoiceFeel, setSilenceMs, voiceCredit } from "../appSettings.js";
 import { REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "app-"));
@@ -51,7 +51,7 @@ describe("app settings", () => {
     writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
       app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
     expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
-      voicePort: 9000, speaker: 14, speed: 0.95, intonation: 0.8, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet", theme: "defaut", themeAuto: true });
+      voicePort: 9000, speaker: 14, speed: 0.95, intonation: 0.8, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet", theme: "defaut", themeAuto: true, language: "auto" });
   });
 
   it("a malformed file falls back to defaults when reading", () => {
@@ -225,5 +225,43 @@ describe("reduced animations", () => {
     expect(effectiveAnimations("complet", false)).toBe("complet");
     expect(effectiveAnimations("reduit", false)).toBe("reduit");
     expect(effectiveAnimations("complet", true)).toBe("reduit");
+  });
+});
+
+describe("language setting (app.language)", () => {
+  it("defaults to auto", () => {
+    expect(APP_DEFAULTS.language).toBe("auto");
+    expect(loadAppSettings(join(tmp(), "absent.json")).language).toBe("auto");
+  });
+
+  it.each([["fr", "fr"], ["en", "en"], ["auto", "auto"], ["de", "auto"], ["EN", "auto"], [1, "auto"], [null, "auto"], [["en"], "auto"]])(
+    "reads %j as %s", (value, expected) => {
+      const p = join(tmp(), "settings.json");
+      writeFileSync(p, JSON.stringify({ app: { language: value } }));
+      expect(loadAppSettings(p).language).toBe(expected);
+    });
+
+  it("saveLanguage changes only app.language, atomically", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ app: { theme: "nuit" }, brain: { confirmation: "auto" } }));
+    saveLanguage("en", p);
+    expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ app: { theme: "nuit", language: "en" }, brain: { confirmation: "auto" } });
+    expect(existsSync(`${p}.tmp`)).toBe(false);
+    saveLanguage("auto", p);
+    expect(loadAppSettings(p).language).toBe("auto");
+  });
+
+  it("saveLanguage refuses anything but auto / fr / en and writes nothing", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ app: { language: "fr" } }));
+    for (const bad of ["de", "", "EN", 1, null, undefined]) expect(() => saveLanguage(bad as never, p)).toThrow(RangeError);
+    expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ app: { language: "fr" } });
+  });
+
+  it("saveLanguage refuses to overwrite a malformed file", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, "{ pas du json");
+    expect(() => saveLanguage("en", p)).toThrow();
+    expect(readFileSync(p, "utf8")).toBe("{ pas du json");
   });
 });

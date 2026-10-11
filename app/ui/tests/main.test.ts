@@ -13,6 +13,13 @@ let pushView: (v: View) => void = () => {};
 let closeFromMain: () => void = () => {};
 
 describe("screen bridge (review fixes)", () => {
+  it("applies the language carried by the main-process view", () => {
+    pushView({ ...base, lang: "en" });
+    expect(document.documentElement.lang).toBe("en");
+    expect(document.title).toBe("Great Sage");
+    pushView({ ...base, lang: "fr" });
+    expect(document.documentElement.lang).toBe("fr");
+  });
   beforeAll(async () => {
     document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     (window as any).sage = {

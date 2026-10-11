@@ -29,6 +29,7 @@ import type { Celebration, Effect, Input, Phase, SageState, View } from "./types
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS } from "./menu.js";
+import { getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
 import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
@@ -118,6 +119,9 @@ export interface SelfPort {
   setTheme?(v: string): void;
   /** Persists app.themeAuto; « défaut » chosen explicitly turns it off (otherwise the night theme would win again). */
   setThemeAuto?(on: boolean): void;
+  /** app.language; main resolves Auto against the system locale after a successful save. */
+  language?(): LanguageSetting;
+  setLanguage?(lang: LanguageSetting): void;
   /** voice_service.voice.speed / intonation (« Voix choisie »); absent in tests that do not use them. */
   voiceFeel?(): VoiceFeel;
   /** Persists and applies a new feel; may throw (the menu keeps the old value then). */
@@ -922,7 +926,7 @@ export class Orchestrator {
   refresh(): void {
     this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
       this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView(),
-      skin: this.skin, ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
+      skin: this.skin, lang: getLanguage(), ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
     // a mood fades by itself after its 2-hour window: check again while it is not at rest
     clearTimeout(this.moodTimer);
     if (this.journalData && this.mood !== "repos") this.moodTimer = setTimeout(() => this.refresh(), MOOD_RECHECK_MS);
@@ -949,6 +953,15 @@ export class Orchestrator {
     const m = this.state.menu;
     if (!m) return null;
     const current = this.opts.self?.confirmation();
+    const language = this.opts.self?.language?.() ?? "auto";
+    const languageLabel = (l: LanguageSetting): string => l === "auto" ? t("menu.language.auto") : translate(l, "language.name");
+    if (m.page === "langue") {
+      return { page: m.page, items: [
+        ...([ ["langAuto", "auto", "自動"], ["francais", "fr", "仏"], ["english", "en", "英"] ] as const)
+          .map(([key, l, k]) => ({ key, k, fr: languageLabel(l), ...(language === l ? { v: "✓", sel: true } : {}) })),
+        { key: "retour", k: "戻る", fr: t("menu.back") },
+      ] };
+    }
     if (m.page === "confirmations") {
       const KANJI = { toujours: "毎回", risque: "危険", auto: "自動" } as const;
       return { page: m.page, items: [...(["toujours", "risque", "auto"] as const).map((key) => ({ key, k: KANJI[key], fr: CONFIRMATION_LABELS[key],
@@ -971,6 +984,7 @@ export class Orchestrator {
       { key: "amelioration", k: "改善", fr: "Amélioration", ...(this.opts.self ? { v: `${open} en attente` } : {}) },
       { key: "intro", k: "序", fr: "Rejouer l'intro" },
       { key: "export", k: "出", fr: "Exporter mes données" },
+      ...(this.opts.self?.setLanguage ? [{ key: "langue" as const, k: "言語", fr: t("menu.language"), v: languageLabel(language) }] : []),
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
         ? [{ key: "theme" as const, k: "色", fr: "Thème", v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
       ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: "Voix", v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
@@ -1352,6 +1366,9 @@ export class Orchestrator {
           const next = e.action === "vitesse"
             ? { speed: nextFeel(SPEED_CHOICES, feel.speed) } : { intonation: nextFeel(INTONATION_CHOICES, feel.intonation) };
           safely(() => self.setVoiceFeel!(next)); // no announcement: the node shows the new value and the next phrase uses it
+          this.opts.onSettingsChanged?.();
+        } else if (e.action === "langue" && this.opts.self?.setLanguage) {
+          safely(() => this.opts.self!.setLanguage!(e.language));
           this.opts.onSettingsChanged?.();
         } else if (e.action === "confirmation" && e.value && this.opts.self) {
           const value = e.value;

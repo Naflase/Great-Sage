@@ -94,3 +94,42 @@ describe("onboarding reducer", () => {
     expect(s).toMatchObject({ step: "fin", name: "Naflase", refreshes: 1, folderOpened: true, introSkipped: false });
   });
 });
+
+describe("onboarding reducer: the language step", () => {
+  const first = (lang?: "fr" | "en") => initialState({ askLanguage: true, lang });
+  it("a first launch starts on the language step, the system language preselected", () => {
+    expect(first("en")).toMatchObject({ step: "lang", lang: "en", error: null });
+    expect(first("fr")).toMatchObject({ step: "lang", lang: "fr" });
+    expect(first()).toMatchObject({ step: "lang", lang: "fr" });
+  });
+  it("without askLanguage (existing users, a replayed intro) there is no language step", () => {
+    expect(initialState({ askLanguage: false, lang: "en" })).toMatchObject({ step: "intro", lang: "en" });
+    expect(initialState().step).toBe("intro");
+  });
+  it("an invalid language falls back to French", () => {
+    expect(initialState({ askLanguage: true, lang: "de" as never }).lang).toBe("fr");
+  });
+  it("langSelect moves the selection, only on the language step and only to fr / en", () => {
+    expect(run(first("fr"), { type: "langSelect", lang: "en" })).toMatchObject({ step: "lang", lang: "en" });
+    expect(run(first("fr"), { type: "langSelect", lang: "de" as never }).lang).toBe("fr");
+    expect(run(initialState(), { type: "langSelect", lang: "en" }).lang).toBe("fr");
+  });
+  it("langChosen goes to the intro with the chosen language", () => {
+    expect(run(first("fr"), { type: "langChosen", lang: "en" })).toMatchObject({ step: "intro", lang: "en", error: null });
+  });
+  it("langChosen is ignored outside the step or for an invalid language", () => {
+    expect(run(first("fr"), { type: "langChosen", lang: "xx" as never }).step).toBe("lang");
+    const intro = initialState();
+    expect(run(intro, { type: "langChosen", lang: "en" })).toBe(intro);
+  });
+  it("the intro actions do nothing while the language is being chosen", () => {
+    expect(run(first(), { type: "introSkip" }).step).toBe("lang");
+    expect(run(first(), { type: "introDone" }).step).toBe("lang");
+  });
+  it("langError shows the error on the step, a new selection clears it", () => {
+    const s = run(first("fr"), { type: "langError" });
+    expect(s).toMatchObject({ step: "lang", error: "lang" });
+    expect(run(s, { type: "langSelect", lang: "en" }).error).toBeNull();
+    expect(run(initialState(), { type: "langError" }).error).toBeNull();
+  });
+});

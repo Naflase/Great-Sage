@@ -1,4 +1,5 @@
 import type { MenuKey, MenuPage } from "./menu.js";
+import type { Language, LanguageSetting } from "./i18n.js";
 import type { ThemeSetting } from "./themes.js";
 import type { Confirmation } from "../brain/settings.js";
 import type { EvoStepName } from "./evolutionSteps.js";
@@ -99,10 +100,14 @@ export type Effect =
   | { type: "retryTask"; attempt: number }
   | { type: "skipEvolution" }
   | { type: "withdrawEvolution" }
-  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation"; value?: Confirmation };
+  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation";
+      value?: Confirmation }
+  | { type: "menuAction"; action: "langue"; language: LanguageSetting };
 
 /** Everything the screen needs. */
 export interface View {
+  /** Resolved interface language, carried from main to the renderer on every refresh. */
+  lang?: Language;
   phase: Phase;
   mode: Mode | null;
   command: string;

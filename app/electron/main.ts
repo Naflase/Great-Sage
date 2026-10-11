@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { effectiveAnimations, loadAppSettings, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
   type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
@@ -397,7 +398,12 @@ async function main(): Promise<void> {
   }
   await app.whenReady();
   app.dock?.hide();
-  const settings = loadAppSettings();
+  // Fake mode reads and writes its temporary settings; real mode uses the existing atomic settings path.
+  const settingsFile = FAKE ? process.env.SAGE_SETTINGS_FILE ?? join(tmpdir(), "sage-fake-settings.json") : undefined;
+  if (settingsFile && !existsSync(settingsFile)) copyFileSync(join(ROOT, "settings.json"), settingsFile);
+  const settings = loadAppSettings(settingsFile);
+  const systemLang = languageOf("auto", app.getLocale());
+  setLanguage(languageOf(settings.language, app.getLocale()));
   // Fake mode (demos, end-to-end tests) never touches the user's real progression.
   const growthFile = FAKE ? process.env.SAGE_GROWTH_FILE ?? join(tmpdir(), "sage-fake-croissance.json")
     : join(ROOT, "data", "croissance.json");
@@ -425,6 +431,7 @@ async function main(): Promise<void> {
   }
   let onboarding: OnboardingData = startOnboarding(onboardingFile,
     { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", migrate: migrateLegacy(identityFile) });
+  const firstLaunch = !onboarding.done; // a replay must never turn an existing user into a first launch
   let onboardingActive = shouldOpenOnboarding(onboarding);
   overlayHeld = onboardingActive;
   const win = createOverlay();
@@ -506,12 +513,12 @@ async function main(): Promise<void> {
       onBeats: (b) => void work.beats(b), onDependencies: (d) => work.dependencies(d), log }), log)
     : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
-  // Fake mode never writes the real settings.json: it works on a temporary copy.
-  const settingsFile = FAKE ? process.env.SAGE_SETTINGS_FILE ?? join(tmpdir(), "sage-fake-settings.json") : undefined;
-  if (settingsFile && !existsSync(settingsFile)) copyFileSync(join(ROOT, "settings.json"), settingsFile);
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
   let feelNow = { speed: settings.speed, intonation: settings.intonation };
+  let languageNow = settings.language;
   const self: SelfPort = {
+    language: () => languageNow,
+    setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); },
     theme: () => themeNow,
     setTheme: (v) => { saveTheme(v, settingsFile); themeNow = { ...themeNow, theme: v }; },
     setThemeAuto: (on) => { saveThemeAuto(on, settingsFile); themeNow = { ...themeNow, themeAuto: on }; },
@@ -557,7 +564,7 @@ async function main(): Promise<void> {
     if (!win.isDestroyed() && !win.isVisible()) win.showInactive();
     if (micBeforeOnboarding) voice.setListening(true);
   };
-  const ONBOARDING_CHANNELS = ["state", "rescan", "openFolder", "setName", "finish", "done"].map((c) => `onboarding:${c}`);
+  const ONBOARDING_CHANNELS = ["state", "setLanguage", "rescan", "openFolder", "setName", "finish", "done"].map((c) => `onboarding:${c}`);
   let fakeRvc = FAKE && process.env.SAGE_FAKE_RVC === "1";
   const onboardingVoice = realVoice ?? {
     get status() { return { connected: true, voicevox: true, rvc: fakeRvc, listening: false }; },
@@ -573,11 +580,12 @@ async function main(): Promise<void> {
     }
   };
   startOnboardingWindow = () => {
+    const askLanguage = firstLaunch && !onboarding.finishedAt;
     onboarding = replayOnboarding(onboarding); // in memory only: nothing deleted, skills never granted twice
     if (!onboardingActive) micBeforeOnboarding = !realVoice?.status.connected || realVoice.status.listening;
     onboardingActive = true;
     const w = new BrowserWindow({
-      width: 1100, height: 760, title: "Grand Sage", backgroundColor: "#000000",
+      width: 1100, height: 760, title: t("onboarding.title", { name: t("app.name") }), backgroundColor: "#000000",
       webPreferences: { preload: join(here, "onboardingPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
     onboardingWin = w;
@@ -585,6 +593,15 @@ async function main(): Promise<void> {
       root: FAKE ? dirname(onboardingFile) : ROOT, rvcDir: rvcDirSetting(),
       store: { path: onboardingFile, get: () => onboarding, set: (d) => { onboarding = d; } },
       voice: onboardingVoice,
+      language: {
+        ask: askLanguage, current: getLanguage, system: () => systemLang,
+        save: (lang) => {
+          self.setLanguage!(lang);
+          w.setTitle(t("onboarding.title", { name: t("app.name") }));
+          orch.refresh();
+          return true;
+        },
+      },
       saveIdentity: (identity) => saveIdentity(identityFile, identity),
       grant: (ids, now) => orch.grantBirth(ids, now),
       openPath: (p) => (FAKE ? Promise.resolve("") : shell.openPath(p)),

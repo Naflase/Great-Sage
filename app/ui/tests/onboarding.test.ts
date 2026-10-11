@@ -8,7 +8,7 @@ import { render, type OnboardingActions } from "../onboardingView.js";
 const HTML = readFileSync(join(import.meta.dirname, "../onboarding.html"), "utf8");
 
 function acts(): OnboardingActions & Record<string, ReturnType<typeof vi.fn>> {
-  const names = ["introDone", "introSkip", "openFolder", "refresh", "voiceContinue", "voiceSkip", "nameInput", "readingInput", "toggleSay", "nameContinue", "nameSkip"];
+  const names = ["introDone", "introSkip", "openFolder", "refresh", "voiceContinue", "voiceSkip", "nameInput", "readingInput", "toggleSay", "nameContinue", "nameSkip", "selectLanguage", "chooseLanguage"];
   return Object.fromEntries(names.map((n) => [n, vi.fn()])) as never;
 }
 const st = (p: Partial<OnboardingState>): OnboardingState => ({ ...initialState(), ...p });
@@ -150,5 +150,66 @@ describe("onboarding view", () => {
     expect(document.getElementById("ob")!.classList.contains("reduced")).toBe(true);
     render(document, st({}), acts(), { reduced: false });
     expect(document.getElementById("ob")!.classList.contains("reduced")).toBe(false);
+  });
+
+  describe("language step", () => {
+    const lang = (p: Partial<OnboardingState> = {}) => st({ step: "lang", lang: "fr", ...p });
+    const key = (k: string) => document.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+
+    it("shows its texts in both languages and two large buttons, Français then English", () => {
+      render(document, lang(), acts());
+      expect(document.getElementById("ob")!.dataset.step).toBe("lang");
+      expect(document.querySelector(".langwrap h1")!.textContent).toBe("Language · Langue");
+      const leads = [...document.querySelectorAll(".langwrap .s")];
+      expect(leads.map((p) => p.getAttribute("lang"))).toEqual(["en", "fr"]);
+      expect(leads[0].textContent).toContain("Choose your language");
+      expect(leads[1].textContent).toContain("Choisis ta langue");
+      expect(buttons()).toEqual(["Français", "English"]);
+      const [frB, enB] = document.querySelectorAll<HTMLButtonElement>(".langs .btn");
+      expect(frB.lang).toBe("fr");
+      expect(enB.lang).toBe("en");
+      expect(frB.getAttribute("aria-label")).toBe("Choisir le français");
+      expect(enB.getAttribute("aria-label")).toBe("Choose English");
+      expect(document.querySelector(".langs")!.getAttribute("role")).toBe("group");
+    });
+
+    it.each(["fr", "en"] as const)("preselects and focuses %s", (l) => {
+      render(document, lang({ lang: l }), acts());
+      const sel = document.querySelector<HTMLButtonElement>(".langs .btn.sel")!;
+      expect(sel.lang).toBe(l);
+      expect(sel.getAttribute("aria-pressed")).toBe("true");
+      expect(document.querySelectorAll('.langs .btn[aria-pressed="false"]').length).toBe(1);
+      expect(document.activeElement).toBe(sel);
+    });
+
+    it("a click chooses that language", () => {
+      const a = acts();
+      render(document, lang(), a);
+      document.querySelector<HTMLButtonElement>('.langs .btn[lang="en"]')!.click();
+      expect(a.chooseLanguage).toHaveBeenCalledWith("en");
+    });
+
+    it("the arrows move the selection, Escape keeps the selected one", () => {
+      const a = acts();
+      render(document, lang({ lang: "fr" }), a);
+      key("ArrowRight");
+      expect(a.selectLanguage).toHaveBeenCalledWith("en");
+      render(document, lang({ lang: "en" }), a);
+      key("ArrowLeft");
+      expect(a.selectLanguage).toHaveBeenLastCalledWith("fr");
+      esc();
+      expect(a.chooseLanguage).toHaveBeenCalledWith("en");
+      expect(a.introSkip).not.toHaveBeenCalled();
+    });
+
+    it("an error is shown in both languages", () => {
+      render(document, lang({ error: "lang" }), acts());
+      const err = document.querySelector(".langwrap .err")!;
+      expect(err.getAttribute("role")).toBe("alert");
+      expect(err.textContent).toContain("The language could not be saved.");
+      expect(err.textContent).toContain("La langue n'a pas pu être enregistrée.");
+      render(document, lang(), acts());
+      expect(document.querySelector(".langwrap .err")!.textContent).toBe("");
+    });
   });
 });

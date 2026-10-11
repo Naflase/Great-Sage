@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-// Onboarding window: the five bridge calls (app/ui/onboardingBridge.ts) and done(), nothing else.
+// Onboarding window: the bridge calls of app/ui/onboardingBridge.ts, nothing else.
 // Main validates everything again (electron/onboardingIpc.ts); this side only coerces the types.
 contextBridge.exposeInMainWorld("onboarding", {
   state: () => ipcRenderer.invoke("onboarding:state"),
@@ -10,4 +10,5 @@ contextBridge.exposeInMainWorld("onboarding", {
     ipcRenderer.invoke("onboarding:setName", String(name), say === true, typeof reading === "string" ? reading : undefined),
   finish: (info: { introSkipped: boolean }) => ipcRenderer.invoke("onboarding:finish", { introSkipped: info?.introSkipped === true }),
   done: () => ipcRenderer.invoke("onboarding:done"),
+  setLanguage: (lang: string) => ipcRenderer.invoke("onboarding:setLanguage", String(lang)),
 });

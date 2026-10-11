@@ -1,6 +1,7 @@
 import "./onboardingBridge.js";
 import { playFin } from "./onboardingFin.js";
 import { cleanReading } from "../core/onboarding.js";
+import { isLanguage, type Language, setLanguage, t } from "../core/i18n.js";
 import { initialState, reduce, type OnboardingAction, type OnboardingState } from "./onboardingState.js";
 import { render, type OnboardingActions } from "./onboardingView.js";
 
@@ -13,6 +14,15 @@ let state: OnboardingState = initialState();
 let introTimer: ReturnType<typeof setTimeout> | undefined;
 let finHandle: { skip(): void; stop(): void } | null = null;
 let finStarted = false;
+/** A language choice is on its way to main: a second click or Escape does not send another. */
+let choosing = false;
+
+/** The renderer's own texts and the document follow the language (the rest of the window is translated in a later lot). */
+function applyLanguage(lang: Language): void {
+  setLanguage(lang);
+  document.documentElement.lang = lang;
+  document.title = t("onboarding.title", { name: t("app.name") });
+}
 
 function dispatch(a: OnboardingAction): void {
   const prev = state;
@@ -50,6 +60,17 @@ const actions: OnboardingActions = {
     );
   },
   nameSkip: () => dispatch({ type: "nameSkip" }),
+  selectLanguage: (lang) => dispatch({ type: "langSelect", lang }),
+  chooseLanguage: (lang) => {
+    if (choosing || state.step !== "lang" || !isLanguage(lang)) return;
+    choosing = true;
+    void window.onboarding.setLanguage(lang).then(
+      (r) => {
+        if (r?.ok && isLanguage(r.lang)) { applyLanguage(r.lang); dispatch({ type: "langChosen", lang: r.lang }); } else dispatch({ type: "langError" });
+      },
+      () => dispatch({ type: "langError" }),
+    ).finally(() => { choosing = false; });
+  },
 };
 
 function onStep(): void {
@@ -80,6 +101,10 @@ void window.onboarding.state().then(
   (s) => { reduced = mediaReduced || s.reduced === true; return s; },
   () => null,
 ).then((s) => {
+  const lang: Language = isLanguage(s?.lang) ? s.lang : "fr";
+  applyLanguage(lang);
+  const selected = s?.askLanguage === true && isLanguage(s.systemLang) ? s.systemLang : lang;
+  state = initialState({ askLanguage: s?.askLanguage === true, lang: selected });
   render(document, state, actions, { reduced });
   onStep();
   if (s) dispatch({ type: "voiceStatus", voice: s.voice });

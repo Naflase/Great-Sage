@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { trancheOf } from "../core/emergent.js";
+import { isLanguage, type Language } from "../core/i18n.js";
 import { awardBirthSkills, cleanName, cleanReading, type BirthSkillId, type OnboardingParams } from "../core/onboarding.js";
 import type { Identity } from "../core/identityStore.js";
 import { finishOnboarding, type OnboardingData } from "../core/onboardingStore.js";
@@ -28,6 +29,17 @@ export interface OnboardingDeps {
   onDone(): void;
   /** Reduced motion asked for in settings.json (app.animations « reduit ») or by the system, decided in main. */
   reduced?(): boolean;
+  /** Absent: French, no language step. */
+  language?: {
+    /** A first launch: the language step is shown and onboarding:setLanguage accepted (never for a replayed intro). */
+    ask: boolean;
+    /** The language the interface shows now. */
+    current(): Language;
+    /** The system's language (app.language « auto »), preselected on the step. */
+    system(): Language;
+    /** saveLanguage + apply in main; false (or a throw) when it could not be saved. */
+    save(lang: Language): boolean;
+  };
   now?: () => Date;
 }
 
@@ -108,12 +120,22 @@ export function installOnboardingIpc(ipc: OnboardingIpcMain, win: OnboardingWind
   let closed = false;
   const noVoice = () => ({ voicevox: false, rvc: false });
 
-  ipc.handle("onboarding:state", guard(() => ({ voice: noVoice(), folder: "", reduced: false }), () => {
+  const noLanguage = { lang: "fr" as Language, systemLang: "fr" as Language, askLanguage: false };
+  ipc.handle("onboarding:state", guard(() => ({ voice: noVoice(), folder: "", reduced: false, ...noLanguage }), () => {
     session.start();
     session.voice(deps.voice.status);
     last = voiceOf(deps.voice.status);
     const rel = inside(resolve(deps.root), rvcFolder(deps.root, deps.rvcDir));
-    return { voice: last, folder: rel ? rel.split(sep).join("/") : "", reduced: deps.reduced?.() === true };
+    const l = deps.language;
+    const language = l ? { lang: l.current(), systemLang: l.system(), askLanguage: l.ask } : noLanguage;
+    return { voice: last, folder: rel ? rel.split(sep).join("/") : "", reduced: deps.reduced?.() === true, ...language };
+  }));
+
+  // The first-launch language choice: "fr" or "en" only, on a first launch only, before the end; main saves and applies it.
+  ipc.handle("onboarding:setLanguage", guard(() => ({ ok: false, lang: null as Language | null }), (lang) => {
+    const l = deps.language;
+    if (!l?.ask || result || !isLanguage(lang)) return { ok: false, lang: null };
+    return l.save(lang) ? { ok: true, lang } : { ok: false, lang: null };
   }));
 
   ipc.handle("onboarding:rescan", async (event: SenderEvent) => {

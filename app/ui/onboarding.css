@@ -126,3 +126,9 @@ body { background: #04080f; color: #eef6ff; font-family: "Hiragino Mincho ProN",
   .intro .dia.big, .intro .kj, .intro .bottom, .intro .white, .intro .ok { display: none; }
   .intro #mini, .intro .speaker, .intro .card, .intro .intro-actions { opacity: 1; scale: 1; }
 }
+
+/* First-launch language choice: two large buttons, the preselected one filled. */
+.langs { display: flex; gap: 18px; justify-content: center; margin: 44px 0 0; }
+.btn.lang { font: 700 20px Georgia, serif; letter-spacing: .4px; padding: 22px 0; width: 210px; max-width: 45%; }
+.btn.lang:focus-visible { outline: 2px solid #cfe3ff; outline-offset: 3px; }
+.langwrap .s + .s { margin-top: 4px; }

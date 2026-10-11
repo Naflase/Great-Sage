@@ -3,6 +3,8 @@ import { typedHeard } from "../typed.js";
 import type { BrainEvent } from "../../brain/events.js";
 import { API_KEY_WARNING, INITIAL, MAX_TOOLS, reduce, toView, wantsEscape } from "../state.js";
 import type { Effect, Heard, Input, SageState } from "../types.js";
+import { setLanguage } from "../i18n.js";
+import { menuKey } from "../menu.js";
 
 const heard = (h: Partial<Heard>): Input => ({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
 const brain = (event: BrainEvent): Input => ({ type: "brain", event });
@@ -460,6 +462,51 @@ describe("ring menu", () => {
         expect(reduce(v, { type: "menuPick", key }).effects).toEqual([]); // not owned: nothing
       }
       expect(sayCan(v, "retour").state.menu).toEqual({ page: "main" });
+    });
+  });
+
+  describe("« Langue » page", () => {
+    it("Langue / Language opens the page in both languages, by word or click", () => {
+      for (const text of ["langue", "la langue", "Language", "langues"]) {
+        const r = say(open(), text);
+        expect(r.state.menu, text).toEqual({ page: "langue" });
+        expect(r.effects[0]).toMatchObject({ type: "say", fr: "Quelle langue ?" });
+      }
+      expect(reduce(open(), { type: "menuPick", key: "langue" }).state.menu).toEqual({ page: "langue" });
+    });
+
+    it("auto / français / english are chosen in both languages and stay on the page; retour / back go back", () => {
+      const l = say(open(), "langue").state;
+      const cases = [["auto", "auto"], ["automatique", "auto"], ["système", "auto"], ["system", "auto"],
+        ["français", "fr"], ["french", "fr"], ["anglais", "en"], ["English", "en"]] as const;
+      for (const [text, value] of cases) {
+        const r = say(l, text);
+        expect(r.effects, text).toEqual([{ type: "menuAction", action: "langue", language: value }]);
+        expect(r.state.menu).toEqual({ page: "langue" });
+        expect(r.state.phase).toBe("menu");
+      }
+      for (const [key, value] of [["langAuto", "auto"], ["francais", "fr"], ["english", "en"]] as const) {
+        expect(reduce(l, { type: "menuPick", key }).effects).toEqual([{ type: "menuAction", action: "langue", language: value }]);
+      }
+      expect(say(l, "retour").state.menu).toEqual({ page: "main" });
+      expect(say(l, "back").state.menu).toEqual({ page: "main" });
+    });
+
+    it("the language words mean nothing on the main page, nor « auto » outside the confirmations page", () => {
+      expect(menuKey("main", "english")).toBeNull();
+      expect(menuKey("main", "français")).toBeNull();
+      expect(menuKey("confirmations", "auto")).toBe("auto");
+      expect(menuKey("langue", "auto")).toBe("langAuto");
+      expect(menuKey("langue", "automatic")).toBe("langAuto");
+    });
+
+    it("the question follows the active language", () => {
+      setLanguage("en");
+      try {
+        expect(say(open(), "language").effects[0]).toMatchObject({ type: "say", fr: "Which language?" });
+      } finally {
+        setLanguage("fr");
+      }
     });
   });
 

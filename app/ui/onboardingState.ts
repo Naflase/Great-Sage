@@ -1,6 +1,8 @@
+import { isLanguage, type Language } from "../core/i18n.js";
 import { cleanName, cleanReading, MAX_READING } from "../core/onboarding.js";
 
-export type OnboardingStep = "intro" | "voice" | "name" | "fin";
+/** "lang" comes first, on a first launch only: the language choice, shown in both languages. */
+export type OnboardingStep = "lang" | "intro" | "voice" | "name" | "fin";
 export interface VoiceStatus { voicevox: boolean; rvc: boolean }
 
 export interface OnboardingState {
@@ -15,9 +17,14 @@ export interface OnboardingState {
   error: string | null;
   /** The voice folder was opened at least once: the view then highlights REFRESH. */
   folderOpened: boolean;
+  /** Selected on the language step (the system's at first), then the language chosen. */
+  lang: Language;
 }
 
 export type OnboardingAction =
+  | { type: "langSelect"; lang: Language }
+  | { type: "langChosen"; lang: Language }
+  | { type: "langError" }
   | { type: "introDone" }
   | { type: "introSkip" }
   | { type: "voiceStatus"; voice: VoiceStatus }
@@ -33,12 +40,20 @@ export type OnboardingAction =
   | { type: "nameError"; message: string }
   | { type: "finDone" };
 
-export function initialState(): OnboardingState {
-  return { step: "intro", voice: null, refreshes: 0, introSkipped: false, name: "", sayName: false, reading: "", error: null, folderOpened: false };
+/** `askLanguage`: a first launch (main decides); `lang`: the system language, preselected. */
+export function initialState(opts: { askLanguage?: boolean; lang?: Language } = {}): OnboardingState {
+  const lang: Language = isLanguage(opts.lang) ? opts.lang : "fr";
+  return { step: opts.askLanguage === true ? "lang" : "intro", lang, voice: null, refreshes: 0, introSkipped: false, name: "", sayName: false, reading: "", error: null, folderOpened: false };
 }
 
 export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState {
   switch (a.type) {
+    case "langSelect":
+      return s.step === "lang" && isLanguage(a.lang) ? { ...s, lang: a.lang, error: null } : s;
+    case "langChosen": // main has saved it: the intro starts in that language
+      return s.step === "lang" && isLanguage(a.lang) ? { ...s, step: "intro", lang: a.lang, error: null } : s;
+    case "langError":
+      return s.step === "lang" ? { ...s, error: "lang" } : s;
     case "introDone":
       return s.step === "intro" ? { ...s, step: "voice" } : s;
     case "introSkip":

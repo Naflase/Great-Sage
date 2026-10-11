@@ -1,6 +1,7 @@
 import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
-import { CONFIRMATION_OF, CONFIRMATION_QUESTION, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, menuKey } from "./menu.js";
+import { CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, languageQuestion,
+  menuKey } from "./menu.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
 import { retryLine } from "./retry.js";
@@ -87,6 +88,14 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "vitesse":
     case "intonation": // cycles and stays on the page: the new value shows in the node
       return { state: s, effects: [{ type: "menuAction", action: key }] };
+    case "langue": {
+      const [state, eff] = say({ ...s, menu: { page: "langue" } }, languageQuestion());
+      return { state, effects: [eff] };
+    }
+    case "langAuto":
+    case "francais":
+    case "english": // saved and checked on the page; the texts change at the next view
+      return { state: s, effects: [{ type: "menuAction", action: "langue", language: LANGUAGE_OF[key]! }] };
     case "croissance": // the growth announcement, as « montre ta croissance »
       return { state: { ...rest(s), phase: "reflexion", command: "croissance" }, effects: [{ type: "growth", command: { kind: "croissance" } }] };
     case "confirmations": {

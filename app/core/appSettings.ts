@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Confirmation, ROOT } from "../brain/settings.js";
+import { isLanguageSetting, type LanguageSetting } from "./i18n.js";
 import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voiceFeel.js";
 
 export interface AppSettings {
@@ -22,6 +23,8 @@ export interface AppSettings {
   theme: string;
   /** settings.json app.themeAuto: the nuit theme by itself between 21:00 and 07:00 once unlocked. */
   themeAuto: boolean;
+  /** settings.json app.language: "auto" (the system's language, French otherwise), "fr" or "en". */
+  language: LanguageSetting;
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -37,6 +40,7 @@ export const APP_DEFAULTS: AppSettings = {
   animations: "complet",
   theme: "defaut",
   themeAuto: true,
+  language: "auto",
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -71,6 +75,7 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
   if (a.animations === "complet" || a.animations === "reduit") s.animations = a.animations;
   if (typeof a.theme === "string" && /^[a-z-]{1,20}$/.test(a.theme)) s.theme = a.theme;
   if (typeof a.themeAuto === "boolean") s.themeAuto = a.themeAuto;
+  if (isLanguageSetting(a.language)) s.language = a.language;
   const c = data.croissance ?? {};
   if (typeof c.objectif === "number" && c.objectif > 0) s.objectif = c.objectif;
   return s;
@@ -101,6 +106,12 @@ export function saveVoiceFeel(feel: Partial<VoiceFeel>, path: string = SETTINGS)
     if (feel.intonation !== undefined) voice.intonation = feel.intonation;
     data.voice_service = { ...service, voice };
   });
+}
+
+/** Changes only app.language; throws RangeError (and writes nothing) for anything but "auto", "fr" or "en". */
+export function saveLanguage(value: LanguageSetting, path: string = SETTINGS): void {
+  if (!isLanguageSetting(value)) throw new RangeError("language: must be auto, fr or en");
+  update(path, (data) => { data.app = { ...(data.app ?? {}), language: value }; });
 }
 
 /** The night theme switching on by itself (app.themeAuto); chosen « défaut » turns it off so the look really changes. */
