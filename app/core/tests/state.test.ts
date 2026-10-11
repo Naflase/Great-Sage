@@ -416,6 +416,13 @@ describe("ring menu", () => {
     expect(say(open(), "quelque chose d'autre").state.phase).toBe("menu");
   });
 
+  it("« rejouer l'intro » (or just « intro ») asks to replay the onboarding, nothing else", () => {
+    for (const text of ["rejouer l'intro", "l'intro", "Rejouer l’intro"]) {
+      expect(say(open(), text).effects).toContainEqual({ type: "menuAction", action: "intro" });
+    }
+    expect(reduce(open(), { type: "menuPick", key: "intro" }).effects).toEqual([{ type: "menuAction", action: "intro" }]);
+  });
+
   it("Confirmations opens its own page; « automatique » sets it and closes; « retour » goes back", () => {
     const c = say(open(), "confirmations").state;
     expect(c.menu).toEqual({ page: "confirmations" });

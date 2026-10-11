@@ -18,10 +18,10 @@ describe("ring menu", () => {
     render(document, { ...base, menu: { page: "main", items: [
       { key: "croissance", k: "成長", fr: "Croissance", v: "64 %" }, { key: "confirmations", k: "確認", fr: "<b>x</b>" },
       { key: "memoire", k: "記憶", fr: "Mémoire" }, { key: "amelioration", k: "改善", fr: "Amélioration", v: "2 en attente" },
-      { key: "recharger", k: "再起動", fr: "Recharger" }, { key: "majour", k: "更新", fr: "Mettre à jour" }] } });
+      { key: "intro", k: "序", fr: "Rejouer l'intro" }, { key: "recharger", k: "再起動", fr: "Recharger" }, { key: "majour", k: "更新", fr: "Mettre à jour" }] } });
     expect(ring().dataset.page).toBe("main");
     const nodes = [...ring().querySelectorAll(".node")] as HTMLElement[];
-    expect(nodes.map((n) => n.dataset.key)).toEqual(["croissance", "confirmations", "memoire", "amelioration", "recharger", "majour"]);
+    expect(nodes.map((n) => n.dataset.key)).toEqual(["croissance", "confirmations", "memoire", "amelioration", "intro", "recharger", "majour"]);
     expect(nodes[0].querySelector(".k")!.textContent).toBe("成長");
     expect(nodes[0].querySelector(".v")!.textContent).toBe("64 %");
     expect(nodes[1].querySelector(".fr")!.textContent).toBe("<b>x</b>");

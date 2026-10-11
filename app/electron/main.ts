@@ -27,6 +27,8 @@ import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
+import { type OnboardingData, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
+import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
 import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, restore, saveBackupConfig } from "./backup.js";
 import { narrate } from "../brain/narrate.js";
@@ -57,6 +59,8 @@ function log(line: string): void {
 // Module scope: a Tray held only by a local variable is garbage-collected and vanishes from the menu bar.
 let tray: (Tray & { refreshMenu(): void }) | null = null;
 
+/** The desktop orb stays hidden while the onboarding is open; it appears once the intro is done. */
+let overlayHeld = false;
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
   const win = new BrowserWindow({
@@ -69,7 +73,7 @@ function createOverlay(): BrowserWindow {
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setIgnoreMouseEvents(true, { forward: true }); // clicks go to the apps underneath
   void win.loadFile(join(here, "../ui/index.html"));
-  win.once("ready-to-show", () => win.showInactive());
+  win.once("ready-to-show", () => { if (!overlayHeld) win.showInactive(); });
   return win;
 }
 
@@ -88,6 +92,22 @@ function openVoiceLog(): void {
   voiceLogWin.on("closed", () => { voiceLogWin = null; });
   void voiceLogWin.loadFile(join(here, "../ui/voicelog.html"));
   app.focus({ steal: true }); // menu-bar app: bring the window to the front
+}
+
+/**
+ * First launch and Menu ◇ → Rejouer l'intro : a window of its own (the Sage's window lets clicks through). Single instance.
+ * Its IPC is installed per window, so a replay starts a fresh measure session. Escape and close are handled by the renderer;
+ * the window is closed only by "onboarding:done", never at "finish" (the end animation is still playing).
+ */
+let onboardingWin: BrowserWindow | null = null;
+let startOnboardingWindow: (() => void) | null = null;
+function openOnboarding(): void {
+  if (onboardingWin) {
+    onboardingWin.show();
+    onboardingWin.focus();
+    return;
+  }
+  startOnboardingWindow?.();
 }
 
 /** Menu ◇ → Mémoire… : what the Sage remembers, each item can be forgotten. */
@@ -238,6 +258,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: "Automatique (sauf actions dangereuses)", type: "radio", checked: current === "auto", click: choose("auto") },
       ] },
       { label: "Mémoire…", click: openMemoire },
+      { label: "Rejouer l'intro", click: openOnboarding },
       { label: "Amélioration…", click: openSuggestions },
       ...(backupActions ? [{ label: "Sauvegarde", submenu: [
         { label: "Sauvegarder maintenant", click: () => backupActions?.now() },
@@ -276,6 +297,15 @@ async function main(): Promise<void> {
   await app.whenReady();
   app.dock?.hide();
   const settings = loadAppSettings();
+  // Fake mode (demos, end-to-end tests) never touches the user's real progression.
+  const growthFile = FAKE ? process.env.SAGE_GROWTH_FILE ?? join(tmpdir(), "sage-fake-croissance.json")
+    : join(ROOT, "data", "croissance.json");
+  // First launch: decided before the overlay exists, so the desktop orb is never shown under the onboarding.
+  const onboardingFile = FAKE ? process.env.SAGE_ONBOARDING_FILE ?? join(dirname(growthFile), "onboarding.json")
+    : join(ROOT, "data", "onboarding.json");
+  let onboarding: OnboardingData = startOnboarding(onboardingFile, { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1" });
+  let onboardingActive = shouldOpenOnboarding(onboarding);
+  overlayHeld = onboardingActive;
   const win = createOverlay();
   if (FAKE && process.env.SAGE_VOICELOG === "1") openVoiceLog(); // end-to-end test of Debug ▸ Log voix
 
@@ -320,9 +350,6 @@ async function main(): Promise<void> {
     openApp: (name: string) => new Promise<void>((resolve, reject) =>
       execFile("open", ["-a", name], (err) => (err ? reject(err) : resolve()))), // no shell: the name is one argument
   };
-  // Fake mode (demos, end-to-end tests) never touches the user's real progression.
-  const growthFile = FAKE ? process.env.SAGE_GROWTH_FILE ?? join(tmpdir(), "sage-fake-croissance.json")
-    : join(ROOT, "data", "croissance.json");
   const loaded = loadGrowth(growthFile);
   const growth: GrowthPort = {
     load: () => loaded.data,
@@ -394,10 +421,58 @@ async function main(): Promise<void> {
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
     onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
     onSettingsChanged: () => tray?.refreshMenu(),
-    openMemoire, openImprovements: openSuggestions,
+    openMemoire, openImprovements: openSuggestions, openOnboarding,
   });
 
   orchRef = orch;
+  // Onboarding window (first launch and « Rejouer l'intro »): real parts behind installOnboardingIpc, fake voice status in fake mode.
+  const release = () => { // the intro is over (or its window is gone): the desktop orb appears and listening resumes
+    if (!onboardingActive) return;
+    onboardingActive = false;
+    overlayHeld = false;
+    if (!win.isDestroyed() && !win.isVisible()) win.showInactive();
+    voice.setListening(true);
+  };
+  const ONBOARDING_CHANNELS = ["state", "rescan", "openFolder", "setName", "finish", "done"].map((c) => `onboarding:${c}`);
+  let fakeRvc = FAKE && process.env.SAGE_FAKE_RVC === "1";
+  const onboardingVoice = realVoice ?? {
+    get status() { return { connected: true, voicevox: true, rvc: fakeRvc, listening: false }; },
+    rescan: async () => { fakeRvc = true; return { connected: true, voicevox: true, rvc: true, listening: false }; },
+  };
+  const rvcDirSetting = (): string | undefined => {
+    try {
+      const text = readIf(settingsFile ?? join(ROOT, "settings.json"));
+      const v = text ? (JSON.parse(text) as { voice_service?: { rvc_dir?: unknown } }).voice_service?.rvc_dir : undefined;
+      return typeof v === "string" ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  startOnboardingWindow = () => {
+    onboarding = replayOnboarding(onboarding); // in memory only: nothing deleted, skills never granted twice
+    onboardingActive = true;
+    const w = new BrowserWindow({
+      width: 1100, height: 760, title: "Grand Sage", backgroundColor: "#000000",
+      webPreferences: { preload: join(here, "onboardingPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    });
+    onboardingWin = w;
+    installOnboardingIpc(ipcMain, w, {
+      root: FAKE ? dirname(onboardingFile) : ROOT, rvcDir: rvcDirSetting(),
+      store: { path: onboardingFile, get: () => onboarding, set: (d) => { onboarding = d; } },
+      voice: onboardingVoice,
+      grant: (ids, now) => orch.grantBirth(ids, now),
+      openPath: (p) => (FAKE ? Promise.resolve("") : shell.openPath(p)),
+      onDone: () => { if (!w.isDestroyed()) w.close(); },
+    });
+    w.on("closed", () => {
+      for (const c of ONBOARDING_CHANNELS) ipcMain.removeHandler(c);
+      if (onboardingWin === w) onboardingWin = null;
+      release();
+    });
+    void w.loadFile(join(here, "../ui/onboarding.html"));
+    app.focus({ steal: true });
+  };
+  if (onboardingActive) openOnboarding();
   memorySource = { snapshot: () => orch.memorySnapshot() };
   suggestionsSource = { snapshot: () => orch.suggestionsSnapshot() };
   orch.detectAll(); // suggestions from what was observed before this start
@@ -448,14 +523,19 @@ async function main(): Promise<void> {
   }
   if (FAKE && process.env.SAGE_SUGGESTIONS === "1") openSuggestions(); // end-to-end test of the Suggestions window
   if (FAKE && process.env.SAGE_MEMOIRE === "1") openMemoire(); // end-to-end test of the Mémoire window
-  const onHeard = (heard: Heard) => orch.dispatch({ type: "heard", heard });
+  const onHeard = (heard: Heard) => {
+    if (!onboardingActive) orch.dispatch({ type: "heard", heard }); // nothing starts a task while the intro is open
+  };
   installOverlayInput(ipcMain, win, {
     phase: () => orch.phase, confirmationPending: () => confirmationPending,
     onHeard, setTypingOpen: (on) => { typingOpen = on; },
   });
   fakeVoice?.onHeard(onHeard);
   realVoice?.onHeard(onHeard);
-  realVoice?.onStatus(() => orch.refresh());
+  realVoice?.onStatus(() => {
+    if (onboardingActive) realVoice.setListening(false);
+    orch.refresh();
+  });
   realVoice?.start();
   fakeVoice?.start();
 
@@ -477,7 +557,7 @@ async function main(): Promise<void> {
   };
   ipcMain.on("voicelog-copy", (_e, text) => clipboard.writeText(String(text)));
 
-  if (!globalShortcut.register(settings.hotkey, () => orch.dispatch({ type: "hotkey" }))) {
+  if (!globalShortcut.register(settings.hotkey, () => { if (!onboardingActive) orch.dispatch({ type: "hotkey" }); })) {
     log(`[app] raccourci ${settings.hotkey} indisponible\n`);
   }
 

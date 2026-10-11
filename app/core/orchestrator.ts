@@ -1,4 +1,5 @@
 import type { WorkPort } from "../electron/workPort.js";
+import type { BirthSkillId } from "./onboarding.js";
 import { timeSummary } from "./workTime.js";
 import { languageMemory, codeReminders } from "./languageSkills.js";
 import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
@@ -8,7 +9,7 @@ import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
 import { type GrowthData, addShortcut, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record,
-  settleNow } from "./growth.js";
+  grantBirthSkills, settleNow } from "./growth.js";
 import { EVOLUTION_POSTPONED, EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS } from "./evolutionSteps.js";
 import {
   ALREADY_KNOWN, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
@@ -192,6 +193,8 @@ export interface OrchestratorOptions {
   onSettingsChanged?: () => void;
   /** Menu « Mémoire » and « Amélioration » open their windows. */
   openMemoire?: () => void;
+  /** Menu « Rejouer l'intro » (onboarding window; grants nothing again). */
+  openOnboarding?: () => void;
   openImprovements?: () => void;
   /** The ring menu closes by itself after this delay without an answer (20 s by default). */
   menuTimeoutMs?: number;
@@ -582,6 +585,12 @@ export class Orchestrator {
     if (this.state.phase === "veille" || this.state.phase === "annonce") this.growthCommand({ kind: "croissance" });
   }
 
+  /** Onboarding end: the birth skills are kept and saved through the growth holder (idempotent, no announcement: the final card tells it). */
+  grantBirth(ids: readonly BirthSkillId[], now: string): void {
+    const d = this.growthData;
+    if (d) this.growth.apply({ data: grantBirthSkills(d, ids, now), unlocked: [] });
+  }
+
   /** An encrypted backup succeeded (app/electron/main.ts): Résistance à la perte. */
   countBackup(): void {
     this.growth.bump("sauvegardes");
@@ -902,6 +911,7 @@ export class Orchestrator {
       { key: "confirmations", k: "確認", fr: "Confirmations", ...(current ? { v: CONFIRMATION_LABELS[current] } : {}) },
       { key: "memoire", k: "記憶", fr: "Mémoire", ...(this.growthData ? { v: `${this.growthData.preferences.length} faits` } : {}) },
       { key: "amelioration", k: "改善", fr: "Amélioration", ...(this.opts.self ? { v: `${open} en attente` } : {}) },
+      { key: "intro", k: "序", fr: "Rejouer l'intro" },
       { key: "recharger", k: "再起動", fr: "Recharger" },
       { key: "majour", k: "更新", fr: "Mettre à jour" },
     ] };
@@ -1258,6 +1268,7 @@ export class Orchestrator {
       case "menuAction":
         if (e.action === "memoire") this.opts.openMemoire?.();
         else if (e.action === "amelioration") this.opts.openImprovements?.();
+        else if (e.action === "intro") this.opts.openOnboarding?.();
         else if (e.action === "majour") {
           if (this.opts.onUpdateRequested) this.opts.onUpdateRequested();
           else this.announce(RELOAD);

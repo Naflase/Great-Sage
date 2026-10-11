@@ -98,7 +98,7 @@ export type Effect =
   | { type: "retryTask"; attempt: number }
   | { type: "skipEvolution" }
   | { type: "withdrawEvolution" }
-  | { type: "menuAction"; action: "memoire" | "amelioration" | "majour" | "confirmation"; value?: Confirmation };
+  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "majour" | "confirmation"; value?: Confirmation };
 
 /** Everything the screen needs. */
 export interface View {

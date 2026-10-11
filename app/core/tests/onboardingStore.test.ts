@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { finishOnboarding, loadOnboarding, replayOnboarding, saveName } from "../onboardingStore.js";
+import { finishOnboarding, loadOnboarding, replayOnboarding, saveName, shouldOpenOnboarding, startOnboarding } from "../onboardingStore.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "onboarding-"));
 const NOW = new Date("2026-10-11T10:00:00.000Z");
@@ -97,5 +97,25 @@ describe("onboarding store", () => {
     expect(r.sayName).toBe(false);
     writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: null, name: 42 }));
     expect(loadOnboarding(p, NOW).data).toMatchObject({ name: null, sayName: false });
+  });
+
+  it("startOnboarding: fake mode is untouched unless forced; forced reads the file once it exists", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    writeFileSync(join(d, "croissance.json"), "{}"); // another fake save does not make the user « existing »
+    expect(shouldOpenOnboarding(startOnboarding(p, { fake: true, force: false }, NOW))).toBe(false);
+    expect(existsSync(p)).toBe(false);
+    expect(shouldOpenOnboarding(startOnboarding(p, { fake: true, force: true }, NOW))).toBe(true);
+    finishOnboarding(p, loadOnboarding(p, NOW).data, null, ["aube"], NOW);
+    expect(shouldOpenOnboarding(startOnboarding(p, { fake: true, force: true }, NOW))).toBe(false);
+  });
+
+  it("startOnboarding: real mode follows the stored decision and the existing-user rule", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    expect(shouldOpenOnboarding(startOnboarding(p, { fake: false, force: false }, NOW))).toBe(true);
+    writeFileSync(join(d, "memoire.json"), "{}");
+    expect(shouldOpenOnboarding(startOnboarding(p, { fake: false, force: false }, NOW))).toBe(false);
+    expect(shouldOpenOnboarding(replayOnboarding(startOnboarding(p, { fake: false, force: false }, NOW)))).toBe(true);
   });
 });

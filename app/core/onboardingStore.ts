@@ -110,3 +110,16 @@ export function saveName(path: string, current: OnboardingData, name: unknown, s
 export function replayOnboarding(current: OnboardingData): OnboardingData {
   return { ...current, done: false };
 }
+
+/**
+ * State at start-up. Real mode: the stored decision (existing users are done). Fake mode (demos, end-to-end
+ * tests): untouched app unless `force` (SAGE_ONBOARDING=1), and then a missing file means a new user even if
+ * other fake saves exist, while a written file is respected so a second launch does not replay the intro.
+ */
+export function startOnboarding(path: string, env: { fake: boolean; force: boolean }, now: Date = new Date()): OnboardingData {
+  if (env.fake && !env.force) return { ...fresh(), done: true, finishedAt: now.toISOString() };
+  if (env.fake && !existsSync(path)) return fresh();
+  return loadOnboarding(path, now).data;
+}
+
+export const shouldOpenOnboarding = (data: OnboardingData): boolean => !data.done;

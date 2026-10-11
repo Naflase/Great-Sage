@@ -62,7 +62,10 @@ async function startFin(): Promise<void> {
   if (!host) return;
   let skills: string[] = [];
   try { skills = (await window.onboarding.finish({ introSkipped: state.introSkipped })).skills; } catch { /* show the end without cards */ }
-  finHandle = playFin(host, { skills, reduced, onDone: () => dispatch({ type: "finDone" }) });
+  finHandle = playFin(host, { skills, reduced, onDone: () => {
+    dispatch({ type: "finDone" });
+    void window.onboarding.done().catch(() => {}); // main closes the window and shows the desktop orb
+  } });
 }
 
 document.addEventListener("keydown", (ev) => {
