@@ -604,7 +604,7 @@ export class Orchestrator {
     return r;
   }
 
-  /** Menu entry t("menu.growth"). */
+  /** Menu entry « Croissance » (menu.growth). */
   showGrowth(): void {
     if (this.evolving) return;
     if (this.state.phase === "veille" || this.state.phase === "annonce") this.growthCommand({ kind: "croissance" });
