@@ -1,0 +1,30 @@
+#!/bin/sh
+# Defence in depth, not a security boundary: recursive greps skip the Sage's private files and build folders.
+# Finds the real grep (never itself) and adds exclusions when a recursive option is present.
+self=$0
+real=
+for c in /usr/bin/grep /bin/grep; do
+  if [ -x "$c" ] && ! [ "$c" -ef "$self" ]; then real=$c; break; fi
+done
+if [ -z "$real" ]; then
+  echo "grep: no real grep found" >&2
+  exit 127
+fi
+
+recursive=0
+for a in "$@"; do
+  case $a in
+    --) break ;;
+    -r|-R|--recursive|--dereference-recursive|--directories=recurse) recursive=1; break ;;
+    --*) ;;
+    -?*) case ${a#-} in *[rR]*) recursive=1; break ;; esac ;;
+  esac
+done
+
+if [ "$recursive" = 1 ]; then
+  exec "$real" \
+    --exclude=onboarding.json '--exclude=onboarding.json.*' '--exclude=*.corrompu-*' \
+    --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist --exclude-dir=release --exclude-dir=runtime \
+    "$@"
+fi
+exec "$real" "$@"

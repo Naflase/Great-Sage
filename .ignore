@@ -1,0 +1,11 @@
+data/onboarding.json
+data/onboarding.json.*
+data/onboarding.json.corrompu-*
+*.corrompu-*
+node_modules/
+dist/
+release/
+runtime/
+voices/
+.superpowers/
+graphify-out/
