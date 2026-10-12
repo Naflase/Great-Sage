@@ -4,7 +4,9 @@ import { trancheOf } from "./emergent.js";
 import { dayKey } from "./journal.js";
 import type { Tranche } from "./skillTypes.js";
 
-export const GAP_MS = 15 * 60_000;
+import { GAP_MS } from "./beatRules.js";
+
+export { GAP_MS }; // moved to beatRules.ts: the hook command imports it without the growth and memory modules
 
 /** All credited durations are seconds. */
 export interface KeptTotals {
