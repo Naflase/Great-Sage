@@ -768,7 +768,10 @@ async function main(): Promise<void> {
   ipcMain.on("suggestions-refuse", (_e, id) => orch.refuseSuggestion(String(id)));
   ipcMain.on("ameliore-prochaine", () => orch.improveNext());
   const agentPickOk = makePickGuard(win); // agent keys: main window only, rate-limited
-  ipcMain.on("menu-pick", (e, key) => agentPickOk(e, key) && orch.dispatch({ type: "menuPick", key: String(key) as MenuKey })); // unknown keys change nothing
+  ipcMain.on("menu-pick", (e, key) => { // sender and key checked before any use; unknown keys change nothing
+    const picked = agentPickOk(e, key);
+    if (picked !== null) orch.dispatch({ type: "menuPick", key: picked as MenuKey });
+  });
   ipcMain.on("amelioration-accept", (_e, id) => void orch.acceptImprovement(String(id)).then((r) => setImprovementState(r.ok ? "applique" : "echec")));
   ipcMain.on("amelioration-refuse", (_e, id) => void orch.rejectImprovement(String(id)).then(() => improvementWin?.close()));
   ipcMain.on("amelioration-publish", () => void orch.publishImprovement().then((r) => setImprovementState(r.ok ? "publie" : "nonpublie")));

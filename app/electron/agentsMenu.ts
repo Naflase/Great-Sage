@@ -21,6 +21,7 @@ const AGENT: Record<HookFileKind, string> = { claude: "claude-code", codex: "cod
 const KIND_OF: Partial<Record<AgentMenuKey, HookFileKind>> = { agentClaude: "claude", agentCodex: "codex" };
 export const AGENT_KEYS: ReadonlySet<string> = new Set<AgentMenuKey>(["agentClaude", "agentCodex", "agentGenerique", "agentsPause", "surveillance"]);
 
+const MAX_WATCHED = 50;
 const shq = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
 /**
@@ -31,9 +32,10 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
   let busy = false; // one dialog at a time
   const name = t("app.name");
   /** The entries to paste by hand; built even when the app path is refused (then quoted, never written by us). */
+  const lineFor = (agent: string): string => commandLine(d.runtime, d.script, agent)
+    ?? `ELECTRON_RUN_AS_NODE=1 NODE_NO_WARNINGS=1 ${shq(d.runtime)} ${shq(d.script)} --agent ${agent} ${MARK}`;
   const snippet = (kind: HookFileKind): string => {
-    const command = commandLine(d.runtime, d.script, AGENT[kind])
-      ?? `ELECTRON_RUN_AS_NODE=1 NODE_NO_WARNINGS=1 ${shq(d.runtime)} ${shq(d.script)} --agent ${AGENT[kind]} ${MARK}`;
+    const command = lineFor(AGENT[kind]);
     const r = addOurHooks(kind, null, command);
     return r.ok ? r.text : "";
   };
@@ -86,16 +88,22 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
       const kind = KIND_OF[key];
       if (kind) return run(() => toggleHooks(kind));
       if (key === "agentGenerique") {
-        const command = commandLine(d.runtime, d.script, "generique") ?? "";
-        return d.inform(t("agents.generic.title"), t("agents.generic.detail", { command, doc: join("docs", "agents.md") }));
+        const refused = commandLine(d.runtime, d.script, "generique") === null; // unsupported app path: the quoted line is shown by hand
+        const detail = t("agents.generic.detail", { command: lineFor("generique"), doc: join("docs", "agents.md") });
+        return d.inform(refused ? t("ui.agents.refusal.chemin", { name }) : t("agents.generic.title"), detail);
       }
-      if (key === "agentsPause") { d.saveAgents({ pause: !d.settings().agentsPause }); return d.refresh(); }
+      // A failed save is said (generic message, never a path or content), not swallowed.
+      const save = (v: { pause?: boolean; surveillance?: string[] }): boolean => {
+        try { d.saveAgents(v); return true; } catch { d.inform(t("ui.agents.erreur"), ""); return false; }
+      };
+      if (key === "agentsPause") { if (save({ pause: !d.settings().agentsPause })) d.refresh(); return; }
       if (key !== "surveillance") return;
       const projet = d.currentProject();
       if (!projet) return;
       const list = d.settings().surveillance;
       const next = list.includes(projet) ? list.filter((p) => p !== projet) : [...list, projet];
-      d.saveAgents({ surveillance: next });
+      if (next.length > MAX_WATCHED) return d.inform(t("ui.agents.limite", { max: MAX_WATCHED }), "");
+      if (!save({ surveillance: next })) return;
       d.onSurveillance?.(next);
       d.refresh();
     },
@@ -106,18 +114,20 @@ interface PickEvent { sender: unknown; senderFrame: unknown }
 interface PickWindow { isDestroyed(): boolean; webContents: { mainFrame: unknown } }
 
 /**
- * Guard for the menu-pick channel, applied to the agent keys only: the sender must be the main window's own main frame
- * (as onboardingIpc), and at most `max` agent picks per `windowMs`. Other keys pass untouched (existing behaviour).
+ * Guard for the menu-pick channel. Order matters: the sender must be the main window's own main frame (as onboardingIpc)
+ * before the key is looked at; a key that is not a short string is dropped with no conversion (no String(), no toString);
+ * agent keys are also rate-limited to `max` per `windowMs`. Returns the validated key, or null: no effect at all.
  */
-export function makePickGuard(win: PickWindow, now: () => number = Date.now, max = 20, windowMs = 10_000): (event: PickEvent, key: unknown) => boolean {
+export function makePickGuard(win: PickWindow, now: () => number = Date.now, max = 20, windowMs = 10_000): (event: PickEvent, key: unknown) => string | null {
   const at: number[] = [];
   return (event, key) => {
-    if (typeof key !== "string" || !AGENT_KEYS.has(key)) return true;
-    if (win.isDestroyed() || event.sender !== win.webContents || event.senderFrame == null || event.senderFrame !== win.webContents.mainFrame) return false;
+    if (win.isDestroyed() || event.sender !== win.webContents || event.senderFrame == null || event.senderFrame !== win.webContents.mainFrame) return null;
+    if (typeof key !== "string" || key.length > 40) return null;
+    if (!AGENT_KEYS.has(key)) return key;
     const t0 = now();
     while (at.length && t0 - at[0] >= windowMs) at.shift();
-    if (at.length >= max) return false;
+    if (at.length >= max) return null;
     at.push(t0);
-    return true;
+    return key;
   };
 }

@@ -94,28 +94,64 @@ describe("agents menu", () => {
   });
 });
 
+describe("agents menu errors", () => {
+  it("says a failed save instead of swallowing it, without any path", () => {
+    const x = deps(true, { saveAgents: () => { throw new Error("EACCES /Users/u/secret"); } });
+    const port = makeAgentsPort(x.d);
+    port.act("agentsPause");
+    port.act("surveillance");
+    expect(x.shown.map((s) => s[0])).toEqual([expect.stringContaining("Impossible de modifier"), expect.stringContaining("Impossible de modifier")]);
+    expect(JSON.stringify(x.shown)).not.toContain("/Users/u/secret");
+  });
+  it("says the 50 projects limit", () => {
+    const x = deps(true);
+    x.d.settings = () => ({ agentsPause: false, surveillance: Array.from({ length: 50 }, (_, i) => `/Users/u/p${i}`) });
+    makeAgentsPort(x.d).act("surveillance");
+    expect(x.shown[0][0]).toContain("50");
+    expect(x.saved().surveillance).toEqual([]);
+  });
+  it("generic agent with an unsupported app path shows the refusal and the quoted line", () => {
+    const x = deps(true, { runtime: "/Applications/Grand Sagé.app/Contents/MacOS/Grand Sage" });
+    makeAgentsPort(x.d).act("agentGenerique");
+    expect(x.shown[0][0]).toContain("caractères non pris en charge");
+    expect(x.shown[0][1]).toContain("--agent generique");
+    expect(x.shown[0][1]).toContain("'/Applications/Grand Sagé.app");
+  });
+});
+
 describe("menu-pick guard", () => {
   const frame = {};
   const wc = { mainFrame: frame };
   const win = { isDestroyed: () => false, webContents: wc };
-  it("lets non-agent keys through untouched", () => {
-    expect(makePickGuard(win)({ sender: {}, senderFrame: null }, "croissance")).toBe(true);
-  });
-  it("refuses an agent key from another sender or frame, and unknown kinds never reach an agent key", () => {
+  const ok = { sender: wc, senderFrame: frame };
+  it("returns a plain key from the main frame, agent or not", () => {
     const g = makePickGuard(win);
-    expect(g({ sender: {}, senderFrame: frame }, "agentClaude")).toBe(false);
-    expect(g({ sender: wc, senderFrame: {} }, "agentClaude")).toBe(false);
-    expect(g({ sender: wc, senderFrame: null }, "agentClaude")).toBe(false);
-    expect(g({ sender: wc, senderFrame: frame }, "agentClaude")).toBe(true);
-    expect(AGENT_KEYS.has("../../etc/passwd")).toBe(false);
-    expect(AGENT_KEYS.has("agentClaude/../x")).toBe(false);
+    expect(g(ok, "croissance")).toBe("croissance");
+    expect(g(ok, "agentClaude")).toBe("agentClaude");
   });
-  it("rate-limits agent picks", () => {
+  it("drops a foreign sender or frame before looking at the key, whatever the key", () => {
+    const g = makePickGuard(win);
+    for (const key of ["agentClaude", "croissance"]) {
+      expect(g({ sender: {}, senderFrame: frame }, key)).toBeNull();
+      expect(g({ sender: wc, senderFrame: {} }, key)).toBeNull();
+      expect(g({ sender: wc, senderFrame: null }, key)).toBeNull();
+    }
+    expect(makePickGuard({ isDestroyed: () => true, webContents: wc })(ok, "croissance")).toBeNull();
+  });
+  it("drops arrays, objects with a rigged toString, numbers, null and long strings without converting them", () => {
+    const g = makePickGuard(win);
+    let converted = 0;
+    const rigged = { toString: () => { converted++; return "agentsPause"; }, valueOf: () => { converted++; return "agentsPause"; } };
+    for (const key of [["agentsPause"], rigged, 7, null, undefined, "a".repeat(41)]) expect(g(ok, key)).toBeNull();
+    expect(converted).toBe(0);
+  });
+  it("rate-limits agent picks only", () => {
     let now = 0;
     const g = makePickGuard(win, () => now, 3, 1000);
-    const ev = { sender: wc, senderFrame: frame };
-    expect([1, 2, 3, 4].map(() => g(ev, "agentsPause"))).toEqual([true, true, true, false]);
+    expect([1, 2, 3, 4].map(() => g(ok, "agentsPause"))).toEqual(["agentsPause", "agentsPause", "agentsPause", null]);
+    expect(g(ok, "croissance")).toBe("croissance");
     now = 1500;
-    expect(g(ev, "agentsPause")).toBe(true);
+    expect(g(ok, "agentsPause")).toBe("agentsPause");
+    expect(AGENT_KEYS.has("agentClaude/../x")).toBe(false);
   });
 });
