@@ -1,10 +1,14 @@
 import { BRANCH, DEP_NAME, EDITOR, FUTURE_MS, LANGUAGE_ID, MAX_BATCH, RETENTION_DAYS, orderPath, safeProject, safeRelPath, secretPath } from "./beatRules.js";
 import { looksSecret } from "./learning.js";
 
-/** One heartbeat from the editor: where the user works, never what they type. */
-export interface Beat { time: number; project: string; file: string; language: string; branch: string | null; isWrite: boolean; editor: string }
+/** One heartbeat: where someone works, never what they type. `acteur` is present only for an AI agent; absent means the human. */
+export interface Beat { time: number; project: string; file: string; language: string; branch: string | null; isWrite: boolean; editor: string; acteur?: "agent" }
 
+export type Actor = "humain" | "agent";
 export const BEAT_KEYS = ["time", "project", "file", "language", "branch", "isWrite", "editor"] as const;
+
+export const OPTIONAL_BEAT_KEYS = ["acteur"] as const;
+export const actorOf = (b: Pick<Beat, "acteur">): Actor => (b.acteur === "agent" ? "agent" : "humain");
 
 export interface Dependencies { project: string; actif: boolean; noms: string[] }
 
@@ -13,17 +17,20 @@ const DAY_MS = 86_400_000;
 
 type Raw = Record<string, unknown>;
 
-/** A plain object with exactly these own keys (a JSON « __proto__ » key is an own key, hence an extra one). */
-function exactly(raw: unknown, keys: readonly string[]): raw is Raw {
+/** A plain object with exactly these own keys plus any of `optional` (a JSON « __proto__ » key is an own key, hence an extra one). */
+function exactly(raw: unknown, keys: readonly string[], optional: readonly string[] = []): raw is Raw {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
   const own = Object.keys(raw);
-  return own.length === keys.length && keys.every((k) => Object.hasOwn(raw, k));
+  const extra = optional.filter((k) => Object.hasOwn(raw, k)).length;
+  return own.length === keys.length + extra && keys.every((k) => Object.hasOwn(raw, k));
 }
 
 /** Heartbeats come from outside the app: every field is checked, the result is built key by key. */
 export function validateBeat(raw: unknown, now: number): Beat | null {
-  if (!exactly(raw, BEAT_KEYS)) return null;
+  if (!exactly(raw, BEAT_KEYS, OPTIONAL_BEAT_KEYS)) return null;
   const { time, project, file, language, branch, isWrite, editor } = raw;
+  const acteur = Object.hasOwn(raw, "acteur") ? raw.acteur : "humain";
+  if (acteur !== "humain" && acteur !== "agent") return null;
   if (typeof time !== "number" || !Number.isInteger(time) || time <= now - RETENTION_DAYS * DAY_MS || time > now + FUTURE_MS) return null;
   if (typeof project !== "string" || !safeProject(project)) return null;
   if (typeof file !== "string" || !safeRelPath(file)) return null;
@@ -31,7 +38,7 @@ export function validateBeat(raw: unknown, now: number): Beat | null {
   if (typeof isWrite !== "boolean") return null;
   if (typeof editor !== "string" || !EDITOR.test(editor)) return null;
   const keptBranch = typeof branch === "string" && BRANCH.test(branch) && !secretPath(branch) && !orderPath(branch) ? branch : null;
-  return { time, project, file, language: language.toLowerCase(), branch: keptBranch, isWrite, editor };
+  return { time, project, file, language: language.toLowerCase(), branch: keptBranch, isWrite, editor, ...(acteur === "agent" ? { acteur: "agent" as const } : {}) };
 }
 
 /** The body of POST /battement: null when it is not { battements: [...] } with 1 to MAX_BATCH items. */

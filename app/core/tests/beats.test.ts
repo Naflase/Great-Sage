@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSensitivePath, safeProject, safeRelPath } from "../beatRules.js";
-import { validateBeat, validateBeats, validateDependencies, type Beat } from "../beats.js";
+import { actorOf, validateBeat, validateBeats, validateDependencies, type Beat } from "../beats.js";
 
 const now = Date.parse("2026-09-29T10:00:00Z");
 const ok: Beat = { time: now - 60_000, project: "/Users/u/proj", file: "src/app.ts", language: "typescript", branch: "main", isWrite: false, editor: "vscode" };
@@ -191,5 +191,30 @@ describe("fix round 1", () => {
 
   it("refuses empty segments in the project path", () => {
     for (const project of ["/Users//u", "/Users/u/"]) expect(validateBeat({ ...ok, project }, now), project).toBeNull();
+  });
+});
+
+describe("acteur", () => {
+  const agent = { ...ok, editor: "claude-code", acteur: "agent" as const };
+  it("keeps an agent beat and marks it", () => {
+    expect(validateBeat(agent, now)).toEqual(agent);
+    expect(actorOf(agent)).toBe("agent");
+  });
+  it("normalizes « humain » and an absent actor to the plain human beat", () => {
+    expect(validateBeat({ ...ok, acteur: "humain" }, now)).toEqual(ok);
+    expect(validateBeat(ok, now)).toEqual(ok);
+    expect(actorOf(ok)).toBe("humain");
+  });
+  it("refuses any other actor value and still refuses unknown or missing keys", () => {
+    for (const acteur of ["Agent", "robot", "", null, 1, true, ["agent"], { v: "agent" }]) expect(validateBeat({ ...ok, acteur }, now)).toBeNull();
+    expect(validateBeat({ ...agent, content: "x" }, now)).toBeNull();
+    const missing: Record<string, unknown> = { ...agent };
+    delete missing.isWrite;
+    expect(validateBeat(missing, now)).toBeNull();
+    expect(validateBeat(JSON.parse(`{"__proto__":{},${JSON.stringify(agent).slice(1)}`), now)).toBeNull();
+  });
+  it("accepts a batch mixing old and new beats", () => {
+    const codex = { ...ok, time: ok.time + 1, editor: "codex", acteur: "agent" as const };
+    expect(validateBeats({ battements: [ok, codex] }, now)).toEqual({ beats: [ok, codex], refused: 0 });
   });
 });

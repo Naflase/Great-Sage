@@ -16,6 +16,12 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 const totals = { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 }, frameworks: {} };
 
 describe("work store", () => {
+  it("loads an old file without actor and keeps agent beats as they are", () => {
+    const p = path();
+    const agent = b({ time: T0 + 60_000, editor: "codex", acteur: "agent" });
+    writeFileSync(p, JSON.stringify({ version: 1, battements: [b(), agent, { ...b({ time: T0 + 120_000 }), acteur: "humain" }], anciens: {}, dependances: {} }));
+    expect(loadWork(p, now).data.battements).toEqual([b(), agent, b({ time: T0 + 120_000 })]);
+  });
   it("round trips using an atomic write, including a new folder", () => {
     const p = join(path(), "nested", "travail.json");
     const data = { ...EMPTY_WORK, battements: [b()], anciens: { "2026-09-01": totals }, dependances: { "/p": { noms: ["react"], date: now.toISOString() } } };
