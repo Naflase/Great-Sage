@@ -1,7 +1,10 @@
-import { mkdirSync, mkdtempSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Beat } from "../../core/beats.js";
 import type { Recent } from "../../core/agentBeat.js";
@@ -130,5 +133,83 @@ describe("grand-sage-beat local state", () => {
     const open = join(dir, "ouvert.json");
     writeFileSync(open, JSON.stringify({ version: 1, recents: { [k]: r } }), { mode: 0o644 });
     expect(fileRecents(open, () => NOW).get(k)).toBeUndefined();
+  });
+});
+
+describe("grand-sage-beat review fixes", () => {
+  it("fileRecents ignores a FIFO and an oversized file without blocking", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sage-rec-"));
+    const k = recentKey("claude-code", "s1");
+    const r: Recent = { project: PROJ, file: "src/a.ts", language: "typescript", at: NOW };
+    const fifo = join(dir, "fifo.json");
+    execFileSync("mkfifo", ["-m", "600", fifo]);
+    const t0 = Date.now();
+    expect(fileRecents(fifo, () => NOW).get(k)).toBeUndefined();
+    const big = join(dir, "gros.json");
+    writeFileSync(big, JSON.stringify({ version: 1, recents: { [k]: r }, pad: "x".repeat(20_000) }), { mode: 0o600 });
+    expect(fileRecents(big, () => NOW).get(k)).toBeUndefined();
+    expect(Date.now() - t0).toBeLessThan(1_000);
+  });
+
+  describe("paths through a link", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-alias-")));
+    const home = join(root, "home"), proj = join(root, "proj");
+    for (const d of [join(home, ".git"), join(home, "src"), join(home, ".ssh"), join(proj, ".git"), join(proj, "src")]) mkdirSync(d, { recursive: true });
+    symlinkSync(home, join(root, "alias"));
+    symlinkSync(join(home, ".ssh"), join(proj, "cles"));
+    symlinkSync(proj, join(root, "lienproj"));
+    const run = async (file: string) => {
+      const payload = JSON.stringify({ session_id: "s1", cwd: root, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: file } });
+      const f = fake(payload, { probe: gitProbe, home });
+      await runAgentBeat(["--agent", "claude-code"], f.d);
+      return f.posts.map((p) => JSON.parse(p.body).battements[0] as Beat);
+    };
+    it("an alias of the home folder (a dotfiles repository) is never a project", async () => {
+      expect(await run(join(root, "alias", "src", "a.ts"))).toEqual([]);
+    });
+    it("an alias of ~/.ssh inside a project is never credited", async () => {
+      expect(await run(join(proj, "cles", "notes.ts"))).toEqual([]);
+    });
+    it("a plain path is unchanged and a linked project is named by its real folder", async () => {
+      expect(await run(join(proj, "src", "a.ts"))).toMatchObject([{ project: proj, file: "src/a.ts" }]);
+      expect(await run(join(root, "lienproj", "src", "a.ts"))).toMatchObject([{ project: proj, file: "src/a.ts" }]);
+      expect(await run("proj/src/neuf.ts")).toMatchObject([{ project: proj, file: "src/neuf.ts" }]); // relative to cwd, not created yet
+    });
+  });
+
+  describe("entry process", () => {
+    const out = join(realpathSync(mkdtempSync(join(tmpdir(), "sage-entry-"))), "grand-sage-beat.cjs");
+    buildSync({ entryPoints: [fileURLToPath(new URL("../agentBeatEntry.ts", import.meta.url))], bundle: true, platform: "node", format: "cjs", target: "node22", outfile: out, logLevel: "silent" });
+    const fakeHome = realpathSync(mkdtempSync(join(tmpdir(), "sage-home-"))); // never the real token or recents file
+    chmodSync(fakeHome, 0o700);
+    const runEntry = (args: string[], input: string | null) => new Promise<{ code: number | null; ms: number; stdout: string; stderr: string }>((resolve) => {
+      const t0 = Date.now();
+      const child = spawn(process.execPath, [out, ...args], { env: { PATH: process.env.PATH ?? "", HOME: fakeHome }, stdio: ["pipe", "pipe", "pipe"] });
+      let stdout = "", stderr = "";
+      child.stdout.on("data", (c: Buffer) => { stdout += c.toString(); });
+      child.stderr.on("data", (c: Buffer) => { stderr += c.toString(); });
+      child.stdin.on("error", () => {});
+      if (input !== null) child.stdin.end(input);
+      child.on("close", (code) => resolve({ code, ms: Date.now() - t0, stdout, stderr }));
+    });
+    it("leaves with 0 and prints nothing when stdin is never closed", async () => {
+      const r = await runEntry(["--agent", "claude-code"], null);
+      expect(r).toMatchObject({ code: 0, stdout: "", stderr: "" });
+      expect(r.ms).toBeLessThan(2_500);
+    }, 10_000);
+    it("leaves with 0 and prints nothing on hostile input", async () => {
+      const hostile = [
+        "{pas du json", "null", "[]", '{"__proto__":{"cwd":"/"},"constructor":{"prototype":{}}}',
+        JSON.stringify({ session_id: "../../x", cwd: "/", hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: "/etc/passwd" } }),
+        JSON.stringify({ session_id: "s", cwd: fakeHome, hook_event_name: "Stop" }),
+        "x".repeat(1_100_000),
+      ];
+      for (const input of hostile) {
+        const r = await runEntry(["--agent", "claude-code"], input);
+        expect(r, input.slice(0, 40)).toMatchObject({ code: 0, stdout: "", stderr: "" });
+      }
+      const reserved = await runEntry(["--agent", "vscode"], hostile[4]);
+      expect(reserved).toMatchObject({ code: 0, stdout: "", stderr: "" });
+    }, 30_000);
   });
 });
