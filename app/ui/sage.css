@@ -20,8 +20,11 @@ button { pointer-events: auto; }
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   background: linear-gradient(135deg, #fff 0%, #b8fff4 50%, #3fb7c4 100%); filter: drop-shadow(0 0 12px #5ff0e0); }
 @keyframes spin { to { rotate: 360deg; } }
-@keyframes pulse { 50% { transform: scale(1.12); } }
-#sage[data-speaking="on"] .core .halo { animation: pulse .4s ease-in-out infinite; }
+/* speech halo: slow breathing (one cycle 2.8 s, 0.36 Hz), opacity / transform only; still under reduced motion */
+@keyframes halo-breathe { 0%, 100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.08); opacity: 1; } }
+#sage[data-speaking="on"] .core .halo { animation: halo-breathe 2.8s ease-in-out infinite; }
+#sage[data-still="on"] .core .halo { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { #sage .core .halo { animation: none !important; } }
 
 /* ---- form A: mini core, always present ---- */
 #mini { right: 28px; bottom: 28px; width: 120px; height: 120px; perspective: 600px; opacity: .85; transition: opacity .3s, transform .3s; }
