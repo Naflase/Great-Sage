@@ -297,6 +297,7 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.agents.refusal.change": "The file changed after the diff was shown: nothing is written. Try again to see the new diff.",
   "ui.agents.refusal.chemin": "The app path contains unsupported characters (accents, special spaces): the {name} writes nothing. Paste the entries below by hand, or move the app.",
   "ui.agents.erreur": "Could not change the agent's configuration: nothing was changed. Paste the entries below by hand if needed.",
+  "ui.agents.status.manuel": "wire by hand",
   "ui.agents.limite": "At most {max} projects can be watched: nothing was changed.",
   "ui.agents.codexTrust": "Codex remembers its approval of each hook by position: after disconnecting and reconnecting, Codex may ask for your approval again.",
   "growth.trackerNamingFailed": "Skill tracking failed after naming.",

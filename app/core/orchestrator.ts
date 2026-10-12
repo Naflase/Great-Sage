@@ -1,4 +1,4 @@
-import { agentLabel, type AgentsPort } from "./agents.js";
+import { agentLabel, type AgentState, type AgentsPort } from "./agents.js";
 import type { WorkPort } from "../electron/workPort.js";
 import type { BirthSkillId } from "./onboarding.js";
 import { timeSummary } from "./workTime.js";
@@ -974,7 +974,8 @@ export class Orchestrator {
     }
     if (m.page === "agents") {
       const st = this.opts.agents?.status();
-      const state = (v: boolean | null | undefined): string => (v === null || v === undefined ? t("menu.agents.absent") : v ? t("menu.agents.connected") : t("menu.agents.disconnected"));
+      const state = (v: AgentState | undefined): string => (v === "manuel" ? t("ui.agents.status.manuel")
+        : v === null || v === undefined ? t("menu.agents.absent") : v ? t("menu.agents.connected") : t("menu.agents.disconnected"));
       const name = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
       return { page: m.page, items: [
         { key: "agentClaude", k: "接", fr: agentLabel("claude-code"), v: state(st?.claude) },

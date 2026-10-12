@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { addOurHooks, commandLine, MARK, type HookFileKind } from "../core/agentHooks.js";
-import { agentLabel, type AgentMenuKey, type AgentsPort, type AgentsStatus } from "../core/agents.js";
+import { agentLabel, type AgentMenuKey, type AgentState, type AgentsPort, type AgentsStatus } from "../core/agents.js";
 import { t } from "../core/i18n.js";
 import { agentStatus, applyPlan, backupPath, planConnect, planDisconnect, type AgentFiles, type PlanError } from "./agentInstaller.js";
 
@@ -76,7 +76,7 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
     busy = true;
     job().catch(() => {}).finally(() => { busy = false; d.refresh(); });
   };
-  const bool = (v: boolean | null | { error: PlanError }): boolean | null => (typeof v === "object" && v !== null ? null : v);
+  const bool = (v: boolean | null | { error: PlanError }): AgentState => (typeof v === "object" && v !== null ? "manuel" : v);
   return {
     status(): AgentsStatus {
       const s = agentStatus(d.files);

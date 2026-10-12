@@ -2,7 +2,9 @@ import { actorOf, type Beat } from "./beats.js";
 import { t } from "./i18n.js";
 
 export type AgentMenuKey = "agentClaude" | "agentCodex" | "agentGenerique" | "agentsPause" | "surveillance";
-export interface AgentsStatus { claude: boolean | null; codex: boolean | null; pause: boolean; surveillance: { projet: string; actif: boolean } | null }
+/** Per agent: connected or not, null when not installed, "manuel" when its config cannot be written (link, invalid file): to wire by hand. */
+export type AgentState = boolean | null | "manuel";
+export interface AgentsStatus { claude: AgentState; codex: AgentState; pause: boolean; surveillance: { projet: string; actif: boolean } | null }
 export interface AgentsPort { status(): AgentsStatus; act(key: AgentMenuKey): void }
 
 /** Display name of a tool id (editor field of an agent beat). */

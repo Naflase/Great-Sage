@@ -75,7 +75,7 @@ describe("agents menu", () => {
     mkdirSync(link);
     symlinkSync(target, x.files.codex);
     const port = makeAgentsPort(x.d);
-    expect(port.status().codex).toBeNull();
+    expect(port.status().codex).toBe("manuel"); // to wire by hand, not « absent »
     port.act("agentCodex");
     await tick();
     expect(x.asked).toEqual([]);

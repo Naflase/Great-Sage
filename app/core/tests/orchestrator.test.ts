@@ -1069,6 +1069,18 @@ describe("suggestions", () => {
     expect(acts).toEqual(["agentCodex"]);
   });
 
+  it("the Agents page says « à brancher à la main » for a config it cannot write", async () => {
+    const t = setup({});
+    (t.orch as unknown as { opts: { agents?: AgentsPort } }).opts.agents = {
+      status: () => ({ claude: "manuel", codex: null, pause: false, surveillance: null }),
+      act: () => {},
+    };
+    t.hear({ wake: true, command: "menu" });
+    t.hear({ text: "agents" });
+    const items = t.views.at(-1)?.menu?.items ?? [];
+    expect(items.slice(0, 2).map((i) => [i.key, i.v ?? ""])).toEqual([["agentClaude", "à brancher à la main"], ["agentCodex", "absent"]]);
+  });
+
   it("« Exporter mes données » reaches the export option and nothing else", async () => {
     let exported = 0;
     const t = setup({});
