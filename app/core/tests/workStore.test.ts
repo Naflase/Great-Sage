@@ -67,7 +67,7 @@ describe("work store", () => {
   it("a 16-day-old beat in the file ends up in anciens", () => {
     const p = path(); const time = T0 - 16 * 86_400_000;
     writeFileSync(p, JSON.stringify({ ...EMPTY_WORK, battements: [b({ time }), b({ time: time + 300_000 }), b()] }));
-    expect(loadWork(p, now)).toEqual({ data: { ...EMPTY_WORK, battements: [b()], anciens: { [dayKey(new Date(time))]: totals } }, warning: null });
+    expect(loadWork(p, now)).toEqual({ data: { ...EMPTY_WORK, battements: [b()], anciens: { [dayKey(new Date(time))]: { ...totals, agents: {}, agentsLangages: {} } } }, warning: null });
   });
   it("drops a year-500 beat at load and freezes two beats from 28 days ago", () => {
     const p = path();
@@ -78,7 +78,7 @@ describe("work store", () => {
       b({ time }), b({ time: time + 300_000 }), b(),
     ] }));
     expect(loadWork(p, now)).toEqual({
-      data: { ...EMPTY_WORK, battements: [b()], anciens: { [dayKey(new Date(time))]: totals } },
+      data: { ...EMPTY_WORK, battements: [b()], anciens: { [dayKey(new Date(time))]: { ...totals, agents: {}, agentsLangages: {} } } },
       warning: null,
     });
   });

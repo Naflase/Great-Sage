@@ -8,7 +8,7 @@ const b = (minute: number, over: Partial<Beat> = {}): Beat => ({
   time: T0 + minute * 60_000, project: "/p", file: "src/a.ts", language: "typescript",
   branch: null, isWrite: false, editor: "vscode", ...over,
 });
-const totals = (total: number) => ({ total, langages: { typescript: total }, projets: { "/p": total }, frameworks: {} });
+const totals = (total: number) => ({ total, langages: { typescript: total }, projets: { "/p": total }, frameworks: {}, agents: {}, agentsLangages: {} });
 
 describe("creditTotals", () => {
   it("credits consecutive gaps across all dimensions", () => {
@@ -60,6 +60,42 @@ describe("creditTotals", () => {
   });
 });
 
+describe("agent time", () => {
+  const a = (minute: number, over: Partial<Beat> = {}): Beat => b(minute, { acteur: "agent", editor: "claude-code", isWrite: true, ...over });
+  it("credits an interval opened by an agent beat to the total and to that agent", () => {
+    const day = creditTotals([a(0), a(5), b(10)])[DAY];
+    expect(day.total).toBe(600);
+    expect(day.agents).toEqual({ "claude-code": 600 });
+    expect(day.agentsLangages).toEqual({ typescript: { "claude-code": 600 } });
+  });
+  it("gives an interval opened by a human beat to nobody else", () => {
+    const day = creditTotals([b(0), a(5), b(10)])[DAY];
+    expect(day.total).toBe(600);
+    expect(day.agents).toEqual({ "claude-code": 300 });
+  });
+  it("never counts the same wall time twice when the human and two agents beat together", () => {
+    const day = creditTotals([b(0), a(0), a(0, { editor: "codex", time: T0 + 1 }), b(5), a(5), a(10, { editor: "codex" })])[DAY];
+    expect(day.total).toBe(600);
+    expect(day.langages).toEqual({ typescript: 600 });
+    expect(day.agents).toEqual({ codex: 300, "claude-code": 300 });
+  });
+  it("keeps a language named constructor as an own key", () => {
+    const day = creditTotals([a(0, { language: "constructor" }), a(5)])[DAY];
+    expect(Object.hasOwn(day.agentsLangages, "constructor")).toBe(true);
+    expect(day.agentsLangages.constructor).toEqual({ "claude-code": 300 });
+  });
+  it("keeps (deep copy) and sums agent seconds", () => {
+    const day = creditTotals([a(0), a(5)])[DAY];
+    const kept = keep(day);
+    expect(kept.agents).toEqual({ "claude-code": 300 });
+    kept.agentsLangages!.typescript["claude-code"] = 1;
+    expect(day.agentsLangages.typescript["claude-code"]).toBe(300);
+    const sum = sumTotals([keep(day), keep(day), { total: 5, langages: {}, projets: {} }]);
+    expect(sum.agents).toEqual({ "claude-code": 600 });
+    expect(sum.agentsLangages).toEqual({ typescript: { "claude-code": 600 } });
+  });
+});
+
 describe("retained totals", () => {
   it("keeps only totals with independent maps", () => {
     const day = creditTotals([b(0), b(10)])[DAY];
@@ -73,15 +109,15 @@ describe("retained totals", () => {
   it("sums totals without changing inputs", () => {
     const days = [totals(600), { total: 300, langages: { python: 300 }, projets: { "/q": 300 } }, totals(60)];
     const before = structuredClone(days);
-    expect(sumTotals(days)).toEqual({ total: 960, langages: { typescript: 660, python: 300 }, projets: { "/p": 660, "/q": 300 }, frameworks: {} });
+    expect(sumTotals(days)).toEqual({ total: 960, langages: { typescript: 660, python: 300 }, projets: { "/p": 660, "/q": 300 }, frameworks: {}, agents: {}, agentsLangages: {} });
     expect(days).toEqual(before);
-    expect(sumTotals([])).toEqual({ total: 0, langages: {}, projets: {}, frameworks: {} });
+    expect(sumTotals([])).toEqual({ total: 0, langages: {}, projets: {}, frameworks: {}, agents: {}, agentsLangages: {} });
   });
   it("includes both dayRange endpoints", () => {
     const days = { "2026-09-27": totals(1), "2026-09-28": totals(2), [DAY]: totals(4), "2026-09-30": totals(8) };
     expect(dayRange("2026-09-28", DAY, days)).toEqual(totals(6));
     expect(dayRange(DAY, DAY, days)).toEqual(totals(4));
-    expect(dayRange("2026-10-01", "2026-10-02", days)).toEqual({ total: 0, langages: {}, projets: {}, frameworks: {} });
+    expect(dayRange("2026-10-01", "2026-10-02", days)).toEqual({ total: 0, langages: {}, projets: {}, frameworks: {}, agents: {}, agentsLangages: {} });
   });
 });
 

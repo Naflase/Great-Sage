@@ -1,5 +1,5 @@
 import { FRAMEWORKS, frameworksOf, familyOf, TEST_FILE } from "./languages.js";
-import type { Beat } from "./beats.js";
+import { actorOf, type Beat } from "./beats.js";
 import { trancheOf } from "./emergent.js";
 import { dayKey } from "./journal.js";
 import type { Tranche } from "./skillTypes.js";
@@ -14,12 +14,16 @@ export interface KeptTotals {
   frameworks?: Record<string, number>;
   langages: Record<string, number>;
   projets: Record<string, number>;
+  agents?: Record<string, number>;
+  agentsLangages?: Record<string, Record<string, number>>;
 }
 
 export interface DayTotals extends KeptTotals {
   frameworks: Record<string, number>;
   dossiers: Record<string, Record<string, number>>;
   tranches: Record<Tranche, number>;
+  agents: Record<string, number>;
+  agentsLangages: Record<string, Record<string, number>>;
 }
 
 export interface TimeSummary {
@@ -36,7 +40,13 @@ function addTo(rec: Record<string, number>, key: string, s: number): void {
   else rec[key] = value;
 }
 
-const emptyTotals = (): KeptTotals => ({ total: 0, langages: {}, projets: {}, frameworks: {} });
+/** An own nested record even for keys like « constructor » (a plain `??=` would read Object.prototype). */
+function inner(rec: Record<string, Record<string, number>>, key: string): Record<string, number> {
+  if (!Object.hasOwn(rec, key)) Object.defineProperty(rec, key, { value: {}, enumerable: true, writable: true, configurable: true });
+  return rec[key];
+}
+
+const emptyTotals = (): KeptTotals => ({ total: 0, langages: {}, projets: {}, frameworks: {}, agents: {}, agentsLangages: {} });
 
 /** Credit each short gap to its earlier beat, including its local day and slot.
  * When freezing a prefix, include the first kept beat to close the last discarded gap.
@@ -52,7 +62,7 @@ export function creditTotals(beats: Beat[], deps: Record<string, { noms: string[
     if (seconds === 0) continue;
     const date = new Date(beat.time);
     const key = dayKey(date);
-    const day = days[key] ??= { ...emptyTotals(), frameworks: {}, dossiers: {}, tranches: { nuit: 0, matin: 0, apresmidi: 0, soir: 0 } };
+    const day = days[key] ??= { ...emptyTotals(), frameworks: {}, dossiers: {}, tranches: { nuit: 0, matin: 0, apresmidi: 0, soir: 0 }, agents: {}, agentsLangages: {} };
     const names = Object.hasOwn(deps, beat.project) ? deps[beat.project].noms : [];
     const family = familyOf(beat.language);
     for (const id of frameworksOf(names)) {
@@ -65,12 +75,18 @@ export function creditTotals(beats: Beat[], deps: Record<string, { noms: string[
     const slash = beat.file.lastIndexOf("/");
     addTo(folders, slash < 0 ? "." : beat.file.slice(0, slash), seconds);
     day.tranches[trancheOf(date)] += seconds;
+    // Same seconds, already counted once in total: an agent opening the interval is told apart, never added again.
+    if (actorOf(beat) === "agent") {
+      addTo(day.agents, beat.editor, seconds);
+      addTo(inner(day.agentsLangages, beat.language), beat.editor, seconds);
+    }
   }
   return days;
 }
 
 export function keep(t: DayTotals): KeptTotals {
-  return { total: t.total, langages: { ...t.langages }, projets: { ...t.projets }, frameworks: { ...t.frameworks } };
+  return { total: t.total, langages: { ...t.langages }, projets: { ...t.projets }, frameworks: { ...t.frameworks }, agents: { ...t.agents },
+    agentsLangages: Object.fromEntries(Object.entries(t.agentsLangages).map(([k, v]) => [k, { ...v }])) };
 }
 
 export function sumTotals(days: KeptTotals[]): KeptTotals {
@@ -80,6 +96,10 @@ export function sumTotals(days: KeptTotals[]): KeptTotals {
     for (const [key, seconds] of Object.entries(day.frameworks ?? {})) addTo(sum.frameworks!, key, seconds);
     for (const [key, seconds] of Object.entries(day.langages)) addTo(sum.langages, key, seconds);
     for (const [key, seconds] of Object.entries(day.projets)) addTo(sum.projets, key, seconds);
+    for (const [key, seconds] of Object.entries(day.agents ?? {})) addTo(sum.agents!, key, seconds);
+    for (const [lang, tools] of Object.entries(day.agentsLangages ?? {})) {
+      for (const [tool, seconds] of Object.entries(tools)) addTo(inner(sum.agentsLangages!, lang), tool, seconds);
+    }
   }
   return sum;
 }
