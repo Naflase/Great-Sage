@@ -96,6 +96,15 @@ describe("work store", () => {
     expect(a["2026-09-01"]).toEqual({ ...totals, agents: { codex: 40 }, agentsLangages: { typescript: { codex: 40 } } });
     expect(a["2026-09-02"]).toEqual(totals); // an old day stays exactly as it was
   });
+  it("caps frozen agent seconds at the day total and at their language", () => {
+    const p = path();
+    writeFileSync(p, JSON.stringify({ version: 1, battements: [], dependances: {}, anciens: {
+      "2026-09-01": { ...totals, agents: { codex: 1e9, "claude-code": 200 },
+        agentsLangages: { typescript: { codex: 1e9, "claude-code": 200 }, python: { codex: 50 } } },
+    } }));
+    expect(loadWork(p, now).data.anciens["2026-09-01"]).toEqual({ ...totals, agents: { codex: 300, "claude-code": 200 },
+      agentsLangages: { typescript: { codex: 300, "claude-code": 200 }, python: { codex: 0 } } });
+  });
   it("rejects non-finite totals from JSON numeric overflow", () => {
     const p = path(); writeFileSync(p, '{"version":1,"anciens":{"2026-09-01":{"total":1e400}}}');
     expect(loadWork(p, now)).toEqual({ data: EMPTY_WORK, warning: null });

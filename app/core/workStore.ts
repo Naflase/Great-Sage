@@ -44,13 +44,17 @@ function coerce(raw: unknown, now: Date): WorkData | null {
       const tool = (key: string): boolean => EDITOR.test(key);
       const agents = own(value, "agents");
       const agentsLangages = own(value, "agentsLangages");
-      data.anciens[day] = { total, langages: numbers(own(value, "langages"), key => LANGUAGE_ID.test(key)),
+      const langages = numbers(own(value, "langages"), key => LANGUAGE_ID.test(key));
+      // Agent seconds are a share of the day: never above its total, nor above their language (0 when it is absent).
+      const capped = (rec: Record<string, number>, max: number): Record<string, number> =>
+        Object.fromEntries(Object.entries(rec).map(([key, v]) => [key, Math.min(v, max)]));
+      data.anciens[day] = { total, langages,
         projets: numbers(own(value, "projets"), safeProject),
         frameworks: numbers(own(value, "frameworks"), key => FRAMEWORKS.some(f => f.id === key)),
-        ...(isObject(agents) ? { agents: numbers(agents, tool) } : {}),
+        ...(isObject(agents) ? { agents: capped(numbers(agents, tool), total) } : {}),
         ...(isObject(agentsLangages) ? { agentsLangages: Object.fromEntries(Object.entries(agentsLangages)
           .filter((e): e is [string, Record<string, unknown>] => LANGUAGE_ID.test(e[0]) && isObject(e[1]))
-          .map(([lang, v]) => [lang, numbers(v, tool)])) } : {}) };
+          .map(([lang, v]) => [lang, capped(numbers(v, tool), Object.hasOwn(langages, lang) ? langages[lang] : 0)])) } : {}) };
     }
   }
   const dependances = own(raw, "dependances");
