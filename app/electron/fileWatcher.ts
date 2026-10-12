@@ -6,6 +6,7 @@ import { safeProject } from "../core/beatRules.js";
 import type { Beat } from "../core/beats.js";
 import { FallbackGate, fallbackBeat, fallbackPath, type HookRecency } from "../core/fallbackBeats.js";
 import { rootAllowed } from "../core/protectedRoots.js";
+import { GIT_TIMEOUT_MS, checkIgnoreArgs, gitEnv, probeArgs } from "./gitCheck.js";
 
 /** `onError` is called once if the OS watcher dies on its own (folder removed, too many handles). */
 export type Watch = (dir: string, on: (rel: string) => void, onError?: () => void) => { close(): void };
@@ -34,20 +35,36 @@ export const MAX_EVENTS_PER_SECOND = 200;
 export const RESTART_AFTER_ERROR_MS = 30_000;
 /** git check-ignore processes running at once; an event over the bound is dropped (fail-closed), never queued. */
 export const MAX_GIT_CHECKS = 4;
-const GIT_TIMEOUT_MS = 800;
+/** A failed git probe (no Command Line Tools) is tried again at most this often: no prompt storm, and installing git is picked up. */
+const PROBE_RETRY_MS = 10 * 60_000;
+
+type ExecFile = (cmd: string, args: string[], o: { cwd: string; timeout: number; shell: false; windowsHide: true; env: NodeJS.ProcessEnv },
+  cb: (err: { code?: unknown } | null) => void) => unknown;
 
 /**
- * `git check-ignore -q -- rel` in the project, no shell: exit 0 ignored (true), 1 not ignored (false); any other status,
- * error or timeout (no repository, no git) is true: a file the Sage cannot clear is never credited.
+ * `git check-ignore -q -- rel` in the project (gitCheck.ts: no shell, no inherited GIT_*, no fsmonitor or hooks): exit 0
+ * ignored (true), 1 not ignored (false); any other status, error or timeout (no repository) is true: a file the Sage
+ * cannot clear is never credited. git is probed first (`git --version`, shared by concurrent calls); while it is missing
+ * every file is dropped and git is not run again before PROBE_RETRY_MS.
  */
-export const gitIgnoredAsync = (root: string, rel: string): Promise<boolean> => new Promise((resolve) => {
-  try {
-    execFile("git", ["check-ignore", "-q", "--", rel], { cwd: root, timeout: GIT_TIMEOUT_MS, shell: false, windowsHide: true },
-      (err) => resolve(err ? (err as { code?: unknown }).code !== 1 : true));
-  } catch {
-    resolve(true);
-  }
-});
+export function makeGitIgnoredAsync(exec: ExecFile = execFile as unknown as ExecFile, now: () => number = Date.now): (root: string, rel: string) => Promise<boolean> {
+  const code = (args: string[], cwd: string): Promise<unknown> => new Promise((resolve) => {
+    try {
+      exec("git", args, { cwd, timeout: GIT_TIMEOUT_MS, shell: false, windowsHide: true, env: gitEnv() }, (err) => resolve(err ? err.code ?? "erreur" : 0));
+    } catch {
+      resolve("erreur");
+    }
+  });
+  let probe: { at: number; ok: Promise<boolean> } | null = null;
+  return async (root, rel) => {
+    const t = now();
+    if (!probe || (t - probe.at >= PROBE_RETRY_MS && !(await probe.ok))) probe = { at: t, ok: code([...probeArgs], root).then((c) => c === 0) };
+    if (!(await probe.ok)) return true;
+    return (await code(checkIgnoreArgs(rel), root)) !== 1;
+  };
+}
+
+export const gitIgnoredAsync = makeGitIgnoredAsync();
 
 interface Entry { close(): void; root: string; closed: boolean }
 

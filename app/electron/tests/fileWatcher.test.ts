@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Beat } from "../../core/beats.js";
 import { HookRecency } from "../../core/fallbackBeats.js";
-import { FallbackWatcher, MAX_GIT_CHECKS, gitIgnoredAsync, type Watch } from "../fileWatcher.js";
+import { FallbackWatcher, MAX_GIT_CHECKS, gitIgnoredAsync, makeGitIgnoredAsync, type Watch } from "../fileWatcher.js";
 
 const P = "/Users/u/proj";
 type Extra = { real?: (p: string) => string; home?: string; ignored?: (root: string, rel: string) => boolean | Promise<boolean> };
@@ -215,6 +215,45 @@ describe("fallback watcher (final fix batch)", () => {
     const bare = realpathSync(mkdtempSync(join(tmpdir(), "sage-nogit-")));
     expect(await gitIgnoredAsync(bare, "src/a.ts")).toBe(true);
     expect(await gitIgnoredAsync(join(bare, "missing"), "src/a.ts")).toBe(true);
+  });
+});
+
+describe("fallback watcher git check (fix round 2)", () => {
+  const repos = () => {
+    const a = realpathSync(mkdtempSync(join(tmpdir(), "sage-wga-")));
+    const b = realpathSync(mkdtempSync(join(tmpdir(), "sage-wgb-")));
+    for (const r of [a, b]) execFileSync("git", ["init", "-q", r]);
+    writeFileSync(join(a, ".gitignore"), "gen/\n");
+    return { a, b };
+  };
+  it("inherited GIT_* variables never point git at another repository", async () => {
+    const { a, b } = repos();
+    const old = { d: process.env.GIT_DIR, w: process.env.GIT_WORK_TREE };
+    process.env.GIT_DIR = join(b, ".git"); process.env.GIT_WORK_TREE = b;
+    try {
+      expect(await makeGitIgnoredAsync()(a, "gen/x.ts")).toBe(true);
+    } finally {
+      if (old.d === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = old.d;
+      if (old.w === undefined) delete process.env.GIT_WORK_TREE; else process.env.GIT_WORK_TREE = old.w;
+    }
+  });
+  it("a hostile .git/config (core.fsmonitor) never runs its command", async () => {
+    const { a } = repos();
+    const marker = join(a, "..", `wmarker-${process.pid}-${Date.now()}`);
+    writeFileSync(join(a, "fsmon.sh"), `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+    execFileSync("git", ["-C", a, "config", "core.fsmonitor", join(a, "fsmon.sh")]);
+    writeFileSync(join(a, "t.ts"), "");
+    await makeGitIgnoredAsync()(a, "t.ts");
+    expect(existsSync(marker)).toBe(false);
+  });
+  it("git missing or broken: probed once, then every file dropped without running git again", async () => {
+    const calls: string[][] = [];
+    const exec = (_c: string, args: string[], _o: object, cb: (err: { code?: unknown } | null) => void) => { calls.push(args); cb({ code: 1 }); };
+    const ignored = makeGitIgnoredAsync(exec, () => 0);
+    expect(await Promise.all([ignored("/p", "a.ts"), ignored("/p", "b.ts")])).toEqual([true, true]);
+    expect(await ignored("/p", "c.ts")).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("--version");
   });
 });
 

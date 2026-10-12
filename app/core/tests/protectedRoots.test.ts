@@ -8,7 +8,8 @@ describe("protected roots (one policy for hooks and watcher)", () => {
     ["/", false], [HOME, false], [`${HOME}/`, false], ["/Users", false], ["/USERS/U", false], ["relatif", false],
     [`${HOME}/.ssh/repo`, false], [`${HOME}/.SSH`, false], [`${HOME}/.aws/x`, false], [`${HOME}/.gnupg/x`, false],
     [`${HOME}/.config/repo`, false], [`${HOME}/Library/repo`, false], [`${HOME}/library/repo`, false],
-    [`${HOME}/.claude/repo`, false], [`${HOME}/.codex/repo`, false], [`${HOME}/code/secret-stuff`, false],
+    [`${HOME}/.claude/repo`, false], [`${HOME}/.codex/repo`, false], [`${HOME}/code/secret-santa`, true], [`${HOME}/code/.env-tools`, true],
+    [`${HOME}/code/.git/x`, false], [`${HOME}/code/.aws/x`, false],
     [`${HOME}/code/app`, true], [`${HOME}/Libraryish/app`, true], [`${HOME}/.configs/app`, true], ["/opt/work/app", true],
   ])("%s -> %s", (root, ok) => {
     expect(rootAllowed(root, HOME)).toBe(ok);

@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -11,7 +11,7 @@ import type { Recent } from "../../core/agentBeat.js";
 import { postLocal, readTokenFile } from "../../core/beatTransport.js";
 import { startBeatServer } from "../beatServer.js";
 import { addOurHooks, commandLine } from "../../core/agentHooks.js";
-import { agentConnected, appSettingsFile, fileRecents, gitCheckIgnored, gitProbe, readPause, readStdin, recentKey, runAgentBeat, type CliDeps } from "../agentBeatCli.js";
+import { agentConnected, appSettingsFile, fileRecents, gitProbe, makeGitIgnored, readPause, readStdin, recentKey, runAgentBeat, type CliDeps } from "../agentBeatCli.js";
 
 const PROJ = "/Users/u/proj";
 const NOW = Date.parse("2026-10-12T10:00:00Z");
@@ -24,7 +24,7 @@ function fake(stdin: string | null, over: Partial<CliDeps> = {}) {
   const d: CliDeps = { readStdin: async () => stdin, readToken: async () => ({ port: 4321, jeton: J }),
     post: async (url, token, body) => { posts.push({ url, token, body }); return 200; }, probe: { hasGit: (dir) => dir === PROJ },
     home: "/Users/u", now: () => NOW, recents: { get: (k) => store.get(k), set: (k, r) => { store.set(k, r); } },
-    ignored: () => false, connected: () => true, paused: () => false, ...over };
+    ignored: () => false, connected: () => true, paused: () => false, deadlineAt: NOW + 2_000, ...over };
   return { d, posts, store };
 }
 afterEach(() => { vi.restoreAllMocks(); });
@@ -232,24 +232,29 @@ describe("grand-sage-beat review fixes", () => {
       await runAgentBeat(["--agent", "claude-code"], ok.d);
       expect(ok.posts).toHaveLength(1);
     });
-    it("gitCheckIgnored: exit 0 drops, 1 keeps, any other status, signal, error or throw drops", () => {
+    it("makeGitIgnored: exit 0 drops, 1 keeps, any other status, signal, error or throw drops", () => {
       const calls: unknown[][] = [];
-      const run = (status: number | null, error?: Error) => (cmd: string, args: string[], o: object) => { calls.push([cmd, args, o]); return { status, error }; };
-      expect(gitCheckIgnored(PROJ, "gen/a.ts", run(0))).toBe(true);
-      expect(gitCheckIgnored(PROJ, "src/a.ts", run(1))).toBe(false);
-      expect(gitCheckIgnored(PROJ, "src/a.ts", run(128))).toBe(true);
-      expect(gitCheckIgnored(PROJ, "src/a.ts", run(null))).toBe(true);
-      expect(gitCheckIgnored(PROJ, "src/a.ts", run(1, new Error("ETIMEDOUT")))).toBe(true);
-      expect(gitCheckIgnored(PROJ, "src/a.ts", () => { throw new Error("spawn"); })).toBe(true);
-      expect(calls[0]).toEqual(["git", ["check-ignore", "-q", "--", "gen/a.ts"], { cwd: PROJ, timeout: 800, stdio: "ignore", shell: false }]);
+      const run = (status: number | null, error?: Error) => (cmd: string, args: string[], o: object) => {
+        calls.push([cmd, args, o]); return args.includes("--version") ? { status: 0 } : { status, error }; };
+      expect(makeGitIgnored(run(0))(PROJ, "gen/a.ts", 800)).toBe(true);
+      expect(makeGitIgnored(run(1))(PROJ, "src/a.ts", 800)).toBe(false);
+      expect(makeGitIgnored(run(128))(PROJ, "src/a.ts", 800)).toBe(true);
+      expect(makeGitIgnored(run(null))(PROJ, "src/a.ts", 800)).toBe(true);
+      expect(makeGitIgnored(run(1, new Error("ETIMEDOUT")))(PROJ, "src/a.ts", 800)).toBe(true);
+      expect(makeGitIgnored(() => { throw new Error("spawn"); })(PROJ, "src/a.ts", 800)).toBe(true);
+      const check = calls.find((c) => (c[1] as string[]).includes("check-ignore"))!;
+      expect(check[0]).toBe("git");
+      expect(check[1]).toEqual(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "check-ignore", "-q", "--", "gen/a.ts"]);
+      expect(check[2]).toMatchObject({ cwd: PROJ, timeout: 800, stdio: "ignore", shell: false });
     });
-    it("gitCheckIgnored with the real git: a temporary repository", () => {
+    it("makeGitIgnored with the real git: a temporary repository", () => {
       const repo = realpathSync(mkdtempSync(join(tmpdir(), "sage-gi-")));
       execFileSync("git", ["init", "-q", repo]);
       writeFileSync(join(repo, ".gitignore"), "gen/\n*.log\n");
-      expect(gitCheckIgnored(repo, "gen/a.ts")).toBe(true);
-      expect(gitCheckIgnored(repo, "src/a.ts")).toBe(false);
-      expect(gitCheckIgnored(realpathSync(mkdtempSync(join(tmpdir(), "sage-nogit-"))), "src/a.ts")).toBe(true); // no repository: fail-closed
+      const ignored = makeGitIgnored();
+      expect(ignored(repo, "gen/a.ts", 800)).toBe(true);
+      expect(ignored(repo, "src/a.ts", 800)).toBe(false);
+      expect(ignored(realpathSync(mkdtempSync(join(tmpdir(), "sage-nogit-"))), "src/a.ts", 800)).toBe(true); // no repository: fail-closed
     });
     it("a disconnected agent sends nothing, its Stop included, and records nothing", async () => {
       const f = fake(edit("s1"));
@@ -302,6 +307,60 @@ describe("grand-sage-beat review fixes", () => {
       writeFileSync(join(repo, "pkg", "sage-root.json"), JSON.stringify({ root: "/Users/u/sage" }));
       expect(appSettingsFile(join(repo, "pkg", "dist", "bin"), {})).toBe("/Users/u/sage/settings.json");
       expect(appSettingsFile(join(repo, "pkg", "dist", "bin"), { SAGE_ROOT: "/r" })).toBe("/r/settings.json");
+    });
+  });
+
+  describe("fix round 2", () => {
+    const repos = () => {
+      const a = realpathSync(mkdtempSync(join(tmpdir(), "sage-gia-")));
+      const b = realpathSync(mkdtempSync(join(tmpdir(), "sage-gib-")));
+      for (const r of [a, b]) execFileSync("git", ["init", "-q", r]);
+      writeFileSync(join(a, ".gitignore"), "gen/\n");
+      return { a, b };
+    };
+    const withEnv = <T>(vars: Record<string, string>, f: () => T): T => {
+      const old = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+      Object.assign(process.env, vars);
+      try { return f(); } finally { for (const [k, v] of Object.entries(old)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+    };
+    it("inherited GIT_* variables never point git at another repository", () => {
+      const { a, b } = repos();
+      expect(withEnv({ GIT_DIR: join(b, ".git"), GIT_WORK_TREE: b, GIT_INDEX_FILE: join(b, ".git", "index") }, () => makeGitIgnored()(a, "gen/x.ts", 800))).toBe(true);
+      const calls: Array<{ env?: Record<string, string | undefined> }> = [];
+      withEnv({ GIT_DIR: "/x", GIT_CONFIG_GLOBAL: "/y" }, () => makeGitIgnored((_c, _a, o) => { calls.push(o as never); return { status: 1 }; })(a, "src/a.ts", 800));
+      for (const o of calls) {
+        expect(Object.keys(o.env ?? {}).filter((k) => k.startsWith("GIT_") && k !== "GIT_OPTIONAL_LOCKS" && k !== "GIT_TERMINAL_PROMPT")).toEqual([]);
+        expect(o.env?.GIT_OPTIONAL_LOCKS).toBe("0");
+      }
+    });
+    it("a hostile .git/config (core.fsmonitor) never runs its command", () => {
+      const { a } = repos();
+      const marker = join(a, "..", `marker-${process.pid}-${Date.now()}`);
+      const script = join(a, "fsmon.sh");
+      writeFileSync(script, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+      execFileSync("git", ["-C", a, "config", "core.fsmonitor", script]);
+      writeFileSync(join(a, "tracked.ts"), "");
+      makeGitIgnored()(a, "gen/x.ts", 800);
+      makeGitIgnored()(a, "tracked.ts", 800);
+      expect(existsSync(marker)).toBe(false);
+    });
+    it("git missing or broken (no Command Line Tools): one probe per process, every file dropped", () => {
+      const calls: string[][] = [];
+      const ignored = makeGitIgnored((_c, args) => { calls.push(args); return { status: 1 }; }); // the xcode-select shim exits non-zero
+      expect([ignored(PROJ, "a.ts", 800), ignored(PROJ, "b.ts", 800), ignored(PROJ, "c.ts", 800)]).toEqual([true, true, true]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("--version");
+    });
+    it("the 2 s deadline counts from the process start: each git call gets min(800 ms, what is left), under 100 ms nothing more is asked", async () => {
+      let now = NOW;
+      const timeouts: number[] = [];
+      const patch = ["*** Begin Patch", ...["a", "b", "c", "d"].map((n) => `*** Add File: src/${n}.ts`), "*** End Patch"].join("\n");
+      const input = JSON.stringify({ session_id: "s", cwd: PROJ, hook_event_name: "PostToolUse", tool_name: "apply_patch", tool_input: { input: patch } });
+      const f = fake(input, { now: () => now, deadlineAt: NOW + 1_000,
+        ignored: (_p, _r, ms) => { timeouts.push(ms); now += 460; return false; } }); // a slow git: 460 ms each
+      await runAgentBeat(["--agent", "codex"], f.d);
+      expect(timeouts).toEqual([800, 540]); // 1 000 left, then 540, then 80: under 100 ms, c and d are dropped unasked
+      expect(JSON.parse(f.posts[0].body).battements.map((b: Beat) => b.file)).toEqual(["src/a.ts", "src/b.ts"]);
     });
   });
 

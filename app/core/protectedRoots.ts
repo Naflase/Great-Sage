@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { SENSITIVE_PATH, safeProject } from "./beatRules.js";
+import { safeProject } from "./beatRules.js";
 
 // The one policy that says whether a canonical folder may be credited as a project, shared by the hook command
 // (agentBeat.locate, through agentBeatCli) and the file watcher. Pure: callers pass paths already resolved
@@ -15,8 +15,9 @@ export const sameDir = (a: string, b: string): boolean => foldPath(a) === foldPa
 const PROTECTED = new Set([...PROTECTED_HOME_DIRS].map((d) => d.toLowerCase()));
 
 /**
- * A canonical project root: never «/», the home folder, a parent of it, a protected home folder or below, a path the
- * secret filter names (SENSITIVE_PATH: .ssh, .env…, « secret », « credential »), nor an unsafe path (safeProject).
+ * A canonical project root: never «/», the home folder, a parent of it, a protected home folder or below, nor an unsafe
+ * path (safeProject: SENSITIVE_DIR segments, secret- or order-looking segments). The root's NAME is judged like the
+ * VS Code extension's projects (a repository may be called « secret-santa »); files inside keep the full SENSITIVE_PATH.
  */
 export function rootAllowed(root: string, home: string): boolean {
   if (!root.startsWith("/") || !home.startsWith("/")) return false;
@@ -25,5 +26,5 @@ export function rootAllowed(root: string, home: string): boolean {
   if (h === "/" || r === "/") return false;
   if (r === h || h.startsWith(r + "/")) return false;
   if (r.startsWith(h + "/") && PROTECTED.has(r.slice(h.length + 1).split("/")[0])) return false;
-  return !SENSITIVE_PATH.test(root) && safeProject(root);
+  return safeProject(root);
 }

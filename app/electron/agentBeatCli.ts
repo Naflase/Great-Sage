@@ -8,6 +8,7 @@ import { GAP_MS, LANGUAGE_ID, safeProject, safeRelPath } from "../core/beatRules
 import type { Beat } from "../core/beats.js";
 import { TOKEN_FILE } from "../core/beatTransport.js";
 import { resolveRoot } from "../core/sageRoot.js";
+import { GIT_TIMEOUT_MS, checkIgnoreArgs, gitEnv, probeArgs } from "./gitCheck.js";
 
 export const RECENTS_FILE = join(dirname(TOKEN_FILE), "agents-recents.json");
 export const MAX_STDIN = 1_048_576;
@@ -25,8 +26,10 @@ export interface CliDeps {
   readToken(): Promise<{ port: number; jeton: string } | null>;
   post(url: string, token: string, body: string): Promise<number>;
   probe: CliProbe; home: string; now(): number; recents: RecentStore;
-  /** true: the project's git rules ignore the file, or the check failed (fail-closed). Real one: gitCheckIgnored. */
-  ignored(project: string, rel: string): boolean;
+  /** true: the project's git rules ignore the file, or the check failed (fail-closed); at most `timeoutMs`. Real one: makeGitIgnored(). */
+  ignored(project: string, rel: string, timeoutMs: number): boolean;
+  /** Absolute time (same clock as now()) the process must be gone by: its start + DEADLINE_MS. */
+  deadlineAt: number;
   /** The agent's hooks are still in its real configuration (agentConnected): after a Disconnect, a running session sends nothing. */
   connected(agent: string): boolean;
   /** « Pause des agents » (app.agents.pause in the app's settings.json): nothing sent, nothing recorded. */
@@ -37,9 +40,8 @@ export interface CliDeps {
 export const recentKey = (agent: string, session: string): string => createHash("sha256").update(`${agent}\n${session}`).digest("hex").slice(0, 32);
 
 const MAX_LEVELS = 40;
-const GIT_TIMEOUT_MS = 800;
-/** git checks stop once this much of the command's 2 s has gone: the files left are dropped (fail-closed), the post keeps its time. */
-const GIT_BUDGET_MS = 1_000;
+/** Under this much time left before the deadline, no git check is started: the files left are dropped (fail-closed). */
+const GIT_FLOOR_MS = 100;
 const MAX_CONFIG = 1_048_576;
 const MAX_SETTINGS = 262_144;
 
@@ -103,9 +105,14 @@ export async function runAgentBeat(argv: string[], d: CliDeps): Promise<void> {
       beats = real
         ? beatsFor(agent, { ...ev, files: ev.files.flatMap((f) => resolvedFile(f, ev.cwd, real, d.probe, home) ?? []) }, d.probe, home, now)
         : beatsFor(agent, ev, d.probe, home, now);
-      // Last, and only for what passed every filter: the project's git rules (a process each, within a budget).
-      const start = d.now();
-      beats = beats.filter((b) => d.now() - start < GIT_BUDGET_MS && !d.ignored(b.project, b.file));
+      // Last, and only for what passed every filter: the project's git rules (a process each, within what is left of the 2 s).
+      const kept: Beat[] = [];
+      for (const b of beats) {
+        const left = d.deadlineAt - d.now();
+        if (left < GIT_FLOOR_MS) break;
+        if (!d.ignored(b.project, b.file, Math.min(GIT_TIMEOUT_MS, left))) kept.push(b);
+      }
+      beats = kept;
     }
     if (!beats.length) return;
     const t = await d.readToken();
@@ -133,19 +140,29 @@ export function readStdin(max: number, ms: number, stream: NodeJS.ReadableStream
   });
 }
 
-type Spawn = (cmd: string, args: string[], o: { cwd: string; timeout: number; stdio: "ignore"; shell: false }) => { status: number | null; error?: Error };
+type Spawn = (cmd: string, args: string[], o: { cwd: string; timeout: number; stdio: "ignore"; shell: false; env: NodeJS.ProcessEnv }) =>
+  { status: number | null; error?: Error };
 
 /**
- * `git check-ignore -q -- rel` in the project, no shell, 800 ms at most: exit 0 ignored (true), 1 not ignored (false);
- * any other status, a signal, a timeout or an error (no repository, no git) is true: a file not cleared is never sent.
+ * `git check-ignore -q -- rel` in the project (gitCheck.ts: no shell, no inherited GIT_*, no fsmonitor or hooks), within
+ * `timeoutMs`: exit 0 ignored (true), 1 not ignored (false); any other status, a signal, a timeout or an error (no
+ * repository) is true: a file not cleared is never sent. git itself is probed once per process (`git --version`):
+ * without it (a Mac without the Command Line Tools, whose shim exits non-zero) every file is dropped and no more git runs.
  */
-export function gitCheckIgnored(project: string, rel: string, run: Spawn = spawnSync as unknown as Spawn): boolean {
-  try {
-    const r = run("git", ["check-ignore", "-q", "--", rel], { cwd: project, timeout: GIT_TIMEOUT_MS, stdio: "ignore", shell: false });
-    return r.error !== undefined || r.status !== 1;
-  } catch {
-    return true;
-  }
+export function makeGitIgnored(run: Spawn = spawnSync as unknown as Spawn): (project: string, rel: string, timeoutMs: number) => boolean {
+  let available: boolean | undefined;
+  const call = (args: string[], cwd: string, timeout: number): number | null => {
+    try {
+      const r = run("git", args, { cwd, timeout, stdio: "ignore", shell: false, env: gitEnv() });
+      return r.error !== undefined ? null : r.status;
+    } catch {
+      return null;
+    }
+  };
+  return (project, rel, timeoutMs) => {
+    available ??= call([...probeArgs], project, timeoutMs) === 0;
+    return !available || call(checkIgnoreArgs(rel), project, timeoutMs) !== 1;
+  };
 }
 
 /** A bounded read (a regular file, at most `max` bytes, never blocking on a FIFO), else null. Links are followed: read only. */
