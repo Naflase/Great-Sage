@@ -51,9 +51,16 @@ Commande `grand-sage-beat` (script Node livré avec l'application, sans dépenda
 
 Configuration des agents, proposée et jamais silencieuse (entrée de menu « Connecter un agent ») :
 - Claude Code : hooks `PostToolUse` (Edit, Write, MultiEdit, NotebookEdit) et `Stop` dans `~/.claude/settings.json` ;
-- Codex CLI : hooks/`notify` dans `~/.codex/config.toml`.
+- Codex CLI : hooks `PostToolUse` (`apply_patch`) et `Stop` dans `~/.codex/hooks.json` (amendé par le plan, Q6 : Codex installé lit `hooks.json`, et `notify` de `config.toml` est déjà pris).
 
-Procédure : montrer le diff exact, sauvegarder le fichier (`.grand-sage-backup`), écrire de façon atomique, marquer nos entrées pour pouvoir les retirer ; « Déconnecter » retire uniquement nos entrées et restaure si le fichier n'a pas changé depuis.
+Procédure : montrer le diff exact, sauvegarder le fichier, écrire de façon atomique, marquer nos entrées pour pouvoir les retirer ; « Déconnecter » retire uniquement nos entrées et restaure si le fichier n'a pas changé depuis.
+
+Amendements (plan 15 et revues finales) :
+- Sauvegardes dans `<support>/agents-backups/{claude,codex}.grand-sage-backup` (`<support>` = `~/Library/Application Support/Grand Sage`, dossier 0700, fichiers 0600), jamais à côté du dotfile. Aucune copie quand le fichier contient déjà nos hooks, quand le dossier de support est modifiable par d'autres, ou quand une copie non enregistrée par le Sage existe ; une copie existante n'est remplacée que si le Sage l'a enregistrée et qu'elle est intacte. La nouvelle copie est écrite dans un fichier temporaire et mise en place seulement à l'étape de validation (après la dernière vérification d'empreinte) ; un abandon ne retire que ce que l'opération a créé et remet l'ancienne copie.
+- Consentement par agent (« Connecter » / « Déconnecter »), pour tous ses projets (plan Q4). « Déconnecter » révoque aussi la réception : la commande vérifie que nos hooks sont encore dans la configuration réelle de l'agent avant d'envoyer (y compris le `Stop` tiré de `agents-recents.json`), et l'application rejette les battements `claude-code`/`codex` d'un agent dont les hooks ne sont plus là (état lu dans les fichiers, cache de 3 s). Nos entrées vers un autre chemin d'application : état « à rafraîchir », « Connecter » les réécrit.
+- Pause des agents (`app.agents.pause`) : l'application rejette leurs battements ; la commande lit aussi ce réglage dans `settings.json` et n'envoie ni n'enregistre rien.
+- Fichiers ignorés par git : `git check-ignore -q -- <rel>` dans le projet, sans shell, 800 ms au plus ; code 0 = ignoré (rien), 1 = gardé, tout autre résultat = rien (fail-closed). Dans la commande (synchrone, après tous les filtres) et dans la surveillance (asynchrone, après les filtres et le quota, 4 vérifications à la fois au plus).
+- Racines protégées : une seule règle (`core/protectedRoots.ts`) pour la commande et la surveillance, sur le chemin canonique (realpath natif), insensible à la casse et à la forme Unicode : jamais `/`, le dossier personnel ni un de ses parents, ni un dossier sous `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`, `~/Library`, `~/.claude`, `~/.codex`, ni un chemin que `SENSITIVE_PATH` désigne. Les liens sont résolus, y compris celui du fichier lui-même, et la cible doit rester dans le projet. Le projet est nommé par son chemin canonique partout (hooks et surveillance).
 
 ### 5.2 Point d'entrée générique
 
@@ -67,7 +74,9 @@ La même commande avec `--agent <nom>` plus la documentation de l'API locale (`d
 
 ## 6. Vie privée et sécurité
 
-- Consentement par projet (existant) et par agent (nouveau), retirable à tout moment ; interrupteur global « pause d'observation » respecté.
+- Consentement par projet (existant) et par agent (nouveau), retirable à tout moment (« Déconnecter » révoque aussi la réception, §5.1) ; interrupteur global « pause d'observation » respecté ; « Pause des agents » respectée par l'application et par la commande.
+- Fichiers ignorés par git exclus des battements (hooks et surveillance), fail-closed ; racines protégées communes (§5.1).
+- Sauvegardes des fichiers de hooks dans `<support>/agents-backups` (§5.1), jamais écrasées par une connexion interrompue.
 - Jeton obligatoire, port 127.0.0.1, limites de débit et de taille existantes, validation champ par champ (`validateBeat`).
 - La commande ne lit pas le jeton hors de son emplacement, ne suit pas de lien symbolique (même règle `lstat` que le serveur) et ne journalise rien.
 - `docs/PRIVACY.md` et `docs/PRIVACY.fr.md` : inventaire (hooks, `acteur`, surveillance de fichiers), droits (désactiver par agent / par projet, déconnecter les hooks), limites connues (un hook peut être retiré à la main ; la surveillance ne distingue pas l'auteur ; la durée d'un agent est une approximation du temps de travail).

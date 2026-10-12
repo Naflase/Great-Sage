@@ -188,7 +188,7 @@ code --install-extension grand-sage-battements-0.1.0.vsix
 
 What is sent (to `127.0.0.1` only, with a local token): per beat, the time, the project, the relative file path, the language, the git branch, whether it was a write, and the editor. And, if you enable the option, the names of dependencies (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`). Never the contents of files. Files ignored by git, secrets or protected files are excluded.
 
-**AI agents.** Claude Code and Codex can count their work too: ring menu → « Agents ». Other agents: see [docs/agents.md](docs/agents.md). Their time is shown as « incl. agents » in the Code tab of Croissance.
+**AI agents.** Claude Code and Codex can count their work too: ring menu → « Agents » (Claude Code hooks go to `~/.claude/settings.json`, Codex hooks to `~/.codex/hooks.json`). Other agents: see [docs/agents.md](docs/agents.md). Their time is shown as « incl. agents » in the Code tab of Croissance. Git-ignored files send nothing. Pausing the agents sends and records nothing. Disconnecting an agent also stops its beats from being received, even from a session that was already running. A copy of the file is kept in `~/Library/Application Support/Grand Sage/agents-backups/` when the Sage can make one; an existing copy is replaced only when the Sage recorded it itself and it is intact, never from a file that already holds the Sage's hooks.
 
 ## 7. Privacy and security
 
