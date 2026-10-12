@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
+import { addOurHooks, commandLine } from "../core/agentHooks.js";
 import { fakeEnv, it, readDataFile } from "./resources.js";
 
 const APP = join(import.meta.dirname, "..");
@@ -19,8 +20,13 @@ describe.skipIf(!process.env.RUN_E2E)("agent beats (fake mode)", () => {
     mkdirSync(support, { recursive: true, mode: 0o700 });
     const tokenFile = join(support, "battements.json");
     const projet = `/tmp/sage-e2e-agents-${process.pid}`; // neutral path: a random temp name could look like a secret
-    mkdirSync(join(projet, ".git"), { recursive: true });
     mkdirSync(join(projet, "src"), { recursive: true });
+    spawnSync("git", ["init", "-q", projet]); // a real repository: the command asks git whether the file is ignored (fail-closed)
+    // Claude Code connected in this home: a Disconnect (no hooks of ours in its settings) revokes the beats
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    const hooks = addOurHooks("claude", null, commandLine(ELECTRON, CLI, "claude-code")!);
+    if (!hooks.ok) throw new Error(hooks.reason);
+    writeFileSync(join(home, ".claude", "settings.json"), hooks.text);
     try {
       const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`],
         env: fakeEnv(dir, { SAGE_BEATS: "1", SAGE_BEAT_TOKEN_FILE: tokenFile, SAGE_AGENTS_HOME: home, SAGE_DEMO: "" }) });
