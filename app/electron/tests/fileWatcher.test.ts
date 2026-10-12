@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import type { Beat } from "../../core/beats.js";
+import { HookRecency } from "../../core/fallbackBeats.js";
+import { FallbackWatcher, type Watch } from "../fileWatcher.js";
+
+const P = "/Users/u/proj";
+function harness(paused = false, extra: { real?: (p: string) => string; home?: string } = {}) {
+  const handlers = new Map<string, (rel: string) => void>();
+  const closed: string[] = [];
+  const watch: Watch = (dir, on) => { handlers.set(dir, on); return { close: () => { closed.push(dir); } }; };
+  const sent: Beat[][] = [];
+  let now = Date.parse("2026-10-12T10:00:00Z");
+  const recency = new HookRecency();
+  const w = new FallbackWatcher({ watch, now: () => now, sink: (b) => { sent.push(b); }, recency, paused: () => paused, ...extra }, 60_000);
+  return { w, handlers, closed, sent, recency, now: () => now, tick: (ms: number) => { now += ms; } };
+}
+
+describe("fallback watcher", () => {
+  it("watches the given projects, batches their beats and stops on close", () => {
+    const h = harness();
+    h.w.set([P, "relatif"]);
+    expect([...h.handlers.keys()]).toEqual([P]);
+    h.handlers.get(P)!("src/a.ts");
+    h.handlers.get(P)!("node_modules/x.js");
+    h.tick(1_000);
+    h.handlers.get(P)!("src/b.ts");
+    h.w.close();
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0].map((b) => [b.file, b.editor])).toEqual([["src/a.ts", "fichiers"], ["src/b.ts", "fichiers"]]);
+    expect(h.closed).toEqual([P]);
+  });
+  it("never feeds its own beats back into the hook recency (no chain)", () => {
+    const h = harness();
+    h.recency.note([{ time: h.now(), project: P, file: "src/a.ts", language: "typescript", branch: null, isWrite: true, editor: "claude-code", acteur: "agent" }]);
+    const before = h.recency.get(P);
+    h.w.set([P]);
+    h.tick(50_000);
+    h.handlers.get(P)!("src/b.ts");
+    h.w.flush();
+    expect(h.sent[0].map((b) => [b.file, b.editor, b.acteur])).toEqual([["src/b.ts", "claude-code", "agent"]]);
+    expect(h.recency.get(P)).toEqual(before);
+    h.tick(50_000);
+    h.handlers.get(P)!("src/c.ts");
+    h.w.flush();
+    expect(h.sent[1].map((b) => [b.file, b.editor])).toEqual([["src/c.ts", "fichiers"]]);
+  });
+  it("stops watching a project removed from the list and sends nothing while paused", () => {
+    const h = harness(true);
+    h.w.set([P]);
+    h.handlers.get(P)!("src/a.ts");
+    h.w.set([]);
+    h.w.flush();
+    expect(h.sent).toEqual([]);
+    expect(h.closed).toEqual([P]);
+  });
+  it("a node_modules burst does not consume the quota", () => {
+    const h = harness();
+    h.w.set([P]);
+    for (let i = 0; i < 500; i++) h.handlers.get(P)!(`node_modules/p${i}/i.js`);
+    for (let i = 0; i < 30; i++) h.handlers.get(P)!(`src/f${i}.ts`);
+    h.w.flush();
+    expect(h.sent[0]).toHaveLength(30);
+  });
+  it("drops a symlink leading outside the project and never watches the home folder", () => {
+    const real = (p: string) => (p === "/Users/u/link" ? "/Users/u/home" : p.endsWith("escape.ts") ? "/etc/escape.ts" : p);
+    const h = harness(false, { real, home: "/Users/u/home" });
+    h.w.set([P, "/Users/u/link", "/Users/u/home"]);
+    expect([...h.handlers.keys()]).toEqual([P]);
+    h.handlers.get(P)!("src/escape.ts");
+    h.handlers.get(P)!("src/ok.ts");
+    h.w.flush();
+    expect(h.sent[0].map((b) => b.file)).toEqual(["src/ok.ts"]);
+  });
+  it("drops a deleted file whose path cannot be resolved", () => {
+    const h = harness(false, { real: (p) => { if (p.endsWith("gone.ts")) throw new Error("ENOENT"); return p; } });
+    h.w.set([P]);
+    h.handlers.get(P)!("src/gone.ts");
+    h.w.flush();
+    expect(h.sent).toEqual([]);
+  });
+});

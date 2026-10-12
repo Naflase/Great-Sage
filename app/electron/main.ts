@@ -49,6 +49,8 @@ import { dropPausedAgents } from "../core/agents.js";
 import { defaultAgentFiles } from "./agentInstaller.js";
 import { makeAgentsPort, makePickGuard } from "./agentsMenu.js";
 import { TOKEN_PATH, startBeatServer } from "./beatServer.js";
+import { FallbackWatcher, fsWatch, realPath } from "./fileWatcher.js";
+import { HookRecency, watchable } from "../core/fallbackBeats.js";
 import { WorkHolder, startBeatsSafely } from "./workPort.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -516,9 +518,13 @@ async function main(): Promise<void> {
   // The token file lives outside data/: it never goes into the backup. Fake mode starts the server only when asked.
   const beatTokenFile = FAKE ? process.env.SAGE_BEAT_TOKEN_FILE ?? join(tmpdir(), "sage-fake-battements.json") : TOKEN_PATH;
   let agentsNow = { agentsPause: settings.agentsPause, surveillance: settings.surveillance };
+  // The only caller of recency.note is onBeats (hooks): the watcher's sink goes straight to work.beats, so no chain of attributions.
+  const recency = new HookRecency();
+  const watcher = new FallbackWatcher({ watch: fsWatch, now: Date.now, sink: (b) => void work.beats(b), recency,
+    paused: () => agentsNow.agentsPause, real: realPath, home: homedir() });
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
     ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
-      onBeats: (b) => { const kept = dropPausedAgents(b, agentsNow.agentsPause); if (kept.length) void work.beats(kept); }, onDependencies: (d) => work.dependencies(d), log }), log)
+      onBeats: (b) => { const kept = dropPausedAgents(b, agentsNow.agentsPause); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); }, onDependencies: (d) => work.dependencies(d), log }), log)
     : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
@@ -554,6 +560,7 @@ async function main(): Promise<void> {
       buttons: [o.ok, t("agents.dialog.cancel")], defaultId: 1, cancelId: 1, noLink: true })).response === 0,
     inform: (message, detail) => { void dialog.showMessageBox({ type: "info", title: t("app.name"), message, detail, buttons: ["OK"], noLink: true }); },
     settings: () => agentsNow,
+    onSurveillance: (list) => watcher.set(watchable(list, work.data())),
     saveAgents: (v) => { saveAgents(v, settingsFile); agentsNow = { agentsPause: v.pause ?? agentsNow.agentsPause, surveillance: v.surveillance ?? agentsNow.surveillance }; },
     currentProject: () => work.data().battements.at(-1)?.project ?? null,
     refresh: () => orchRef?.refresh(),
@@ -578,6 +585,7 @@ async function main(): Promise<void> {
   });
 
   orchRef = orch;
+  watcher.set(watchable(agentsNow.surveillance, work.data())); // off by default: the list is empty until the user opts a project in
   // Onboarding window (first launch and « Rejouer l'intro »): real parts behind installOnboardingIpc, fake voice status in fake mode.
   // The microphone as it was when the window opened (first launch: on). A replay closed while the Sage speaks must not reopen it.
   let micBeforeOnboarding = true;
@@ -726,6 +734,7 @@ async function main(): Promise<void> {
         if (r.ok) {
           // neither a late beat nor the quit may write the old working time over the restored file (F4)
           work.discard();
+          watcher.close();
           void beatServer?.close();
           reload();
         } else orch.announce({ jp: "告。復元に失敗しました。", fr: t("backup.announce.restoreFailed", { reason: r.reason }) });
@@ -780,6 +789,7 @@ async function main(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    watcher.close();
     void beatServer?.close(); // first: stops accepting beats (token file rewritten with port 0 synchronously)
     work.flush(); // then saves, synchronously, before app.exit
     globalShortcut.unregisterAll();
