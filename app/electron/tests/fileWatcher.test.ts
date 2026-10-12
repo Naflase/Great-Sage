@@ -1,13 +1,15 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Beat } from "../../core/beats.js";
 import { HookRecency } from "../../core/fallbackBeats.js";
-import { FallbackWatcher, type Watch } from "../fileWatcher.js";
+import { FallbackWatcher, MAX_GIT_CHECKS, gitIgnoredAsync, type Watch } from "../fileWatcher.js";
 
 const P = "/Users/u/proj";
-function harness(paused = false, extra: { real?: (p: string) => string; home?: string } = {}) {
+type Extra = { real?: (p: string) => string; home?: string; ignored?: (root: string, rel: string) => boolean | Promise<boolean> };
+function harness(paused = false, extra: Extra = {}) {
   const handlers = new Map<string, (rel: string) => void>();
   const errors = new Map<string, () => void>();
   const closed: string[] = [];
@@ -15,7 +17,7 @@ function harness(paused = false, extra: { real?: (p: string) => string; home?: s
   const sent: Beat[][] = [];
   let now = Date.parse("2026-10-12T10:00:00Z");
   const recency = new HookRecency();
-  const w = new FallbackWatcher({ watch, now: () => now, sink: (b) => { sent.push(b); }, recency, paused: () => paused, real: (p) => p, home: "/Users/u/home", ...extra }, 60_000);
+  const w = new FallbackWatcher({ watch, now: () => now, sink: (b) => { sent.push(b); }, recency, paused: () => paused, real: (p) => p, home: "/Users/u/home", ignored: () => false, ...extra }, 60_000);
   return { w, handlers, errors, closed, sent, recency, now: () => now, tick: (ms: number) => { now += ms; } };
 }
 
@@ -126,13 +128,13 @@ describe("fallback watcher", () => {
 });
 
 describe("fallback watcher (fix batch)", () => {
-  it("watches the canonical root, not the path as given", () => {
+  it("watches the canonical root, not the path as given, and names its beats by it (the same string as the hooks)", () => {
     const h = harness(false, { real: (p) => (p === "/Users/u/lien" ? "/Users/u/vrai" : p) });
     h.w.set(["/Users/u/lien"]);
     expect([...h.handlers.keys()]).toEqual(["/Users/u/vrai"]);
     h.handlers.get("/Users/u/vrai")!("src/a.ts");
     h.w.flush();
-    expect(h.sent[0].map((b) => [b.project, b.file])).toEqual([["/Users/u/lien", "src/a.ts"]]);
+    expect(h.sent[0].map((b) => [b.project, b.file])).toEqual([["/Users/u/vrai", "src/a.ts"]]);
   });
   it("dropping the last waiting beat clears the pending timer", () => {
     vi.useFakeTimers();
@@ -156,6 +158,66 @@ describe("fallback watcher (fix batch)", () => {
   });
 });
 
+describe("fallback watcher (final fix batch)", () => {
+  it("the hook recency is looked up by the canonical root: a hook beat on the real folder labels the watched alias's beats", () => {
+    const h = harness(false, { real: (p) => (p === "/Users/u/lien" ? "/Users/u/vrai" : p) });
+    h.recency.note([{ time: h.now(), project: "/Users/u/vrai", file: "src/a.ts", language: "typescript", branch: null, isWrite: true, editor: "codex", acteur: "agent" }]);
+    h.w.set(["/Users/u/lien"]);
+    h.handlers.get("/Users/u/vrai")!("src/b.ts");
+    h.w.flush();
+    expect(h.sent[0].map((b) => [b.project, b.editor, b.acteur])).toEqual([["/Users/u/vrai", "codex", "agent"]]);
+  });
+  it("a git-ignored file gives no beat; only paths that passed the filters and the quota peek are checked", () => {
+    const asked: string[] = [];
+    const h = harness(false, { ignored: (_root, rel) => { asked.push(rel); return rel.startsWith("gen/"); } });
+    h.w.set([P]);
+    for (const rel of ["gen/a.ts", "src/a.ts", "node_modules/x.js", ".env.ts", "README"]) h.handlers.get(P)!(rel);
+    h.handlers.get(P)!("src/a.ts"); // the same file again within 10 s: the peek says no, git is not asked
+    h.w.flush();
+    expect(h.sent[0].map((b) => b.file)).toEqual(["src/a.ts"]);
+    expect(asked).toEqual(["gen/a.ts", "src/a.ts"]);
+  });
+  it("an asynchronous check: kept when not ignored, dropped on error, never after the consent is withdrawn", async () => {
+    let fail = false;
+    const h = harness(false, { ignored: async () => { if (fail) throw new Error("git"); return false; } });
+    h.w.set([P]);
+    h.handlers.get(P)!("src/a.ts");
+    await h.w.settled();
+    fail = true;
+    h.handlers.get(P)!("src/b.ts");
+    await h.w.settled();
+    h.w.flush();
+    expect(h.sent.flat().map((b) => b.file)).toEqual(["src/a.ts"]);
+    fail = false;
+    h.handlers.get(P)!("src/c.ts");
+    h.w.set([]); // withdrawn while git runs
+    await h.w.settled();
+    h.w.flush();
+    expect(h.sent.flat().map((b) => b.file)).toEqual(["src/a.ts"]);
+  });
+  it("bounded concurrency: a burst never runs more than MAX_GIT_CHECKS git processes at once", async () => {
+    let running = 0, most = 0, calls = 0;
+    const h = harness(false, { ignored: () => { calls++; running++; most = Math.max(most, running); return new Promise<boolean>((r) => setTimeout(() => { running--; r(false); }, 5)); } });
+    h.w.set([P]);
+    for (let i = 0; i < 20; i++) h.handlers.get(P)!(`src/f${i}.ts`);
+    await h.w.settled();
+    h.w.flush();
+    expect(most).toBeLessThanOrEqual(MAX_GIT_CHECKS);
+    expect(calls).toBeLessThanOrEqual(MAX_GIT_CHECKS); // the excess is dropped (fail-closed), not queued
+    expect(h.sent.flat()).toHaveLength(calls);
+  });
+  it("gitIgnoredAsync: exit 0 ignored, 1 kept, anything else (no repository, error) dropped", async () => {
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), "sage-gi-")));
+    execFileSync("git", ["init", "-q", repo]);
+    writeFileSync(join(repo, ".gitignore"), "gen/\n");
+    expect(await gitIgnoredAsync(repo, "gen/a.ts")).toBe(true);
+    expect(await gitIgnoredAsync(repo, "src/a.ts")).toBe(false);
+    const bare = realpathSync(mkdtempSync(join(tmpdir(), "sage-nogit-")));
+    expect(await gitIgnoredAsync(bare, "src/a.ts")).toBe(true);
+    expect(await gitIgnoredAsync(join(bare, "missing"), "src/a.ts")).toBe(true);
+  });
+});
+
 describe("fallback watcher on the real disk", () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "t14-")));
   const home = join(base, "home");
@@ -163,6 +225,10 @@ describe("fallback watcher on the real disk", () => {
   mkdirSync(join(home, "code", "app", "src"), { recursive: true });
   mkdirSync(join(home, "Library", "x"), { recursive: true });
   const app = join(home, "code", "app");
+  execFileSync("git", ["init", "-q", app]);
+  writeFileSync(join(app, ".gitignore"), "gen/\n");
+  mkdirSync(join(app, "gen"));
+  writeFileSync(join(app, "gen", "out.ts"), "");
   writeFileSync(join(app, "src", "real.ts"), "");
   writeFileSync(join(app, ".env.ts"), "");
   symlinkSync(join(app, ".env.ts"), join(app, "src", "alias.ts"));
@@ -174,12 +240,14 @@ describe("fallback watcher on the real disk", () => {
       recency: new HookRecency(), paused: () => false, home }, 60_000); // default real: the native realpath
     return { w, handlers, sent };
   };
-  it("watches a normal project and drops an alias to .env.ts", () => {
+  it("watches a normal project and drops an alias to .env.ts and a git-ignored file (real git)", async () => {
     const h = mk();
     h.w.set([app]);
     expect([...h.handlers.keys()]).toEqual([app]);
     h.handlers.get(app)!("src/real.ts");
     h.handlers.get(app)!("src/alias.ts");
+    h.handlers.get(app)!("gen/out.ts");
+    await h.w.settled();
     h.w.flush();
     expect(h.sent.map((b) => b.file)).toEqual(["src/real.ts"]);
   });

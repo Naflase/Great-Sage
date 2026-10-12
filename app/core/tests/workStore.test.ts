@@ -96,14 +96,18 @@ describe("work store", () => {
     expect(a["2026-09-01"]).toEqual({ ...totals, agents: { codex: 40 }, agentsLangages: { typescript: { codex: 40 } } });
     expect(a["2026-09-02"]).toEqual(totals); // an old day stays exactly as it was
   });
-  it("caps frozen agent seconds at the day total and at their language", () => {
+  it("caps frozen agent seconds at the day total and at their language, each one and their sum", () => {
     const p = path();
     writeFileSync(p, JSON.stringify({ version: 1, battements: [], dependances: {}, anciens: {
       "2026-09-01": { ...totals, agents: { codex: 1e9, "claude-code": 200 },
         agentsLangages: { typescript: { codex: 1e9, "claude-code": 200 }, python: { codex: 50 } } },
+      "2026-09-02": { ...totals, agents: { codex: 100, "claude-code": 50 }, agentsLangages: { typescript: { codex: 100 } } },
     } }));
-    expect(loadWork(p, now).data.anciens["2026-09-01"]).toEqual({ ...totals, agents: { codex: 300, "claude-code": 200 },
-      agentsLangages: { typescript: { codex: 300, "claude-code": 200 }, python: { codex: 0 } } });
+    const a = loadWork(p, now).data.anciens;
+    // each clamped to 300 (codex 300, claude-code 200), then their sum 500 scaled down to the day's 300: 3/5 each
+    expect(a["2026-09-01"]).toEqual({ ...totals, agents: { codex: 180, "claude-code": 120 },
+      agentsLangages: { typescript: { codex: 180, "claude-code": 120 }, python: { codex: 0 } } });
+    expect(a["2026-09-02"]).toEqual({ ...totals, agents: { codex: 100, "claude-code": 50 }, agentsLangages: { typescript: { codex: 100 } } }); // a valid day is untouched
   });
   it("rejects non-finite totals from JSON numeric overflow", () => {
     const p = path(); writeFileSync(p, '{"version":1,"anciens":{"2026-09-01":{"total":1e400}}}');

@@ -45,9 +45,13 @@ function coerce(raw: unknown, now: Date): WorkData | null {
       const agents = own(value, "agents");
       const agentsLangages = own(value, "agentsLangages");
       const langages = numbers(own(value, "langages"), key => LANGUAGE_ID.test(key));
-      // Agent seconds are a share of the day: never above its total, nor above their language (0 when it is absent).
-      const capped = (rec: Record<string, number>, max: number): Record<string, number> =>
-        Object.fromEntries(Object.entries(rec).map(([key, v]) => [key, Math.min(v, max)]));
+      // Agent seconds are a share of the day: never above its total, nor above their language (0 when it is absent),
+      // each one and their sum (scaled down by one factor when it is over: deterministic, the shares keep their ratio).
+      const capped = (rec: Record<string, number>, max: number): Record<string, number> => {
+        const each = Object.entries(rec).map(([key, v]): [string, number] => [key, Math.min(v, max)]);
+        const sum = each.reduce((s, [, v]) => s + v, 0);
+        return Object.fromEntries(sum > max ? each.map(([key, v]) => [key, (v * max) / sum]) : each);
+      };
       data.anciens[day] = { total, langages,
         projets: numbers(own(value, "projets"), safeProject),
         frameworks: numbers(own(value, "frameworks"), key => FRAMEWORKS.some(f => f.id === key)),

@@ -1,9 +1,11 @@
+import { execFile } from "node:child_process";
 import { realpathSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import { sep } from "node:path";
-import { SENSITIVE_PATH, safeProject } from "../core/beatRules.js";
+import { safeProject } from "../core/beatRules.js";
 import type { Beat } from "../core/beats.js";
 import { FallbackGate, fallbackBeat, fallbackPath, type HookRecency } from "../core/fallbackBeats.js";
+import { rootAllowed } from "../core/protectedRoots.js";
 
 /** `onError` is called once if the OS watcher dies on its own (folder removed, too many handles). */
 export type Watch = (dir: string, on: (rel: string) => void, onError?: () => void) => { close(): void };
@@ -21,6 +23,8 @@ export interface WatcherDeps {
   real?(path: string): string;
   /** The home folder (default: os.homedir()), canonicalised with `real`. */
   home?: string;
+  /** true: the project's git rules ignore this file, or the check failed (fail-closed). Default: gitIgnoredAsync. */
+  ignored?(root: string, rel: string): boolean | Promise<boolean>;
 }
 
 /** The app's real resolver: symlinks followed by the kernel, true casing of the disk. */
@@ -28,16 +32,22 @@ export const realPath = (p: string): string => realpathSync.native(p);
 
 export const MAX_EVENTS_PER_SECOND = 200;
 export const RESTART_AFTER_ERROR_MS = 30_000;
-const PROTECTED_HOME = /^(\.ssh|\.aws|\.gnupg|\.config|Library|\.claude|\.codex)(\/|$)/i;
+/** git check-ignore processes running at once; an event over the bound is dropped (fail-closed), never queued. */
+export const MAX_GIT_CHECKS = 4;
+const GIT_TIMEOUT_MS = 800;
 
-/** A canonical project root: never «/», the home folder, a parent of it, nor a protected or secret place. */
-export function rootAllowed(root: string, home: string): boolean {
-  if (!root.startsWith("/") || root === "/") return false;
-  if (home === root || home.startsWith(root + "/")) return false;
-  if (SENSITIVE_PATH.test(root) || !safeProject(root)) return false;
-  if (root.startsWith(home + "/") && PROTECTED_HOME.test(root.slice(home.length + 1))) return false;
-  return true;
-}
+/**
+ * `git check-ignore -q -- rel` in the project, no shell: exit 0 ignored (true), 1 not ignored (false); any other status,
+ * error or timeout (no repository, no git) is true: a file the Sage cannot clear is never credited.
+ */
+export const gitIgnoredAsync = (root: string, rel: string): Promise<boolean> => new Promise((resolve) => {
+  try {
+    execFile("git", ["check-ignore", "-q", "--", rel], { cwd: root, timeout: GIT_TIMEOUT_MS, shell: false, windowsHide: true },
+      (err) => resolve(err ? (err as { code?: unknown }).code !== 1 : true));
+  } catch {
+    resolve(true);
+  }
+});
 
 interface Entry { close(): void; root: string; closed: boolean }
 
@@ -49,13 +59,24 @@ export class FallbackWatcher {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private second = { start: 0, count: 0 };
   private readonly real: (p: string) => string;
+  private readonly ignored: (root: string, rel: string) => boolean | Promise<boolean>;
+  private readonly checks = new Map<string, Promise<void>>();
   /** `maxDelayMs`: longest a beat waits before the batch is sent (the timer starts at the first one, it is not reset). */
-  constructor(private readonly d: WatcherDeps, private readonly maxDelayMs = 2_000) { this.real = d.real ?? realPath; }
+  constructor(private readonly d: WatcherDeps, private readonly maxDelayMs = 2_000) {
+    this.real = d.real ?? realPath;
+    this.ignored = d.ignored ?? gitIgnoredAsync;
+  }
+
+  /** Resolves once no git check is running (tests, and close). */
+  async settled(): Promise<void> {
+    while (this.checks.size) await Promise.all([...this.checks.values()]);
+  }
 
   private drop(project: string): void {
     const w = this.watchers.get(project);
     if (w) { w.closed = true; w.close(); this.watchers.delete(project); }
-    this.pending = this.pending.filter((p) => p.project !== project); // consent withdrawn: nothing waiting survives
+    const root = w?.root;
+    this.pending = this.pending.filter((p) => p.project !== root); // consent withdrawn: nothing waiting survives
     if (!this.pending.length && this.timer) { clearTimeout(this.timer); this.timer = null; }
   }
 
@@ -71,10 +92,11 @@ export class FallbackWatcher {
       if (failed !== undefined && now >= failed && now - failed < RESTART_AFTER_ERROR_MS) continue;
       try {
         const root = this.real(p);
-        if (!rootAllowed(root, home)) continue;
+        if (!rootAllowed(root, home) || [...this.watchers.values()].some((e) => e.root === root)) continue; // two aliases: one watch
         const entry: Entry = { close: () => undefined, root, closed: false };
-        // the checked canonical root is watched, never `p` again: a link swapped after the realpath cannot redirect it
-        const w = this.d.watch(root, (rel) => { if (!entry.closed) this.event(p, entry.root, rel); }, () => {
+        // the checked canonical root is watched, never `p` again: a link swapped after the realpath cannot redirect it.
+        // Its beats are named by that root too: the same project string as the hooks (realpath), one identity everywhere.
+        const w = this.d.watch(root, (rel) => { if (!entry.closed) this.event(entry, rel); }, () => {
           if (entry.closed) return;
           entry.closed = true;
           if (this.watchers.get(p) === entry) this.watchers.delete(p);
@@ -86,7 +108,9 @@ export class FallbackWatcher {
     }
   }
 
-  private event(project: string, root: string, rel: string): void {
+  private event(entry: Entry, rel: string): void {
+    const root = entry.root;
+    const project = root;
     if (!fallbackPath(rel) || this.d.paused()) return; // cheap textual filter first: a node_modules burst costs nothing
     const now = this.d.now();
     if (now - this.second.start >= 1_000 || now < this.second.start) this.second = { start: now, count: 0 };
@@ -97,10 +121,22 @@ export class FallbackWatcher {
     if (!target.startsWith(root + sep)) return; // a symlink leading outside the project
     const resolved = target.slice(root.length + 1).split(sep).join("/");
     if (!fallbackPath(resolved)) return; // an alias to .env, node_modules...: the full filter again, on the real path
-    const beat = fallbackBeat(project, resolved, now, this.d.recency); // before the gate: a rejected path must not use the quota
-    if (!beat || !this.gate.accept(project, resolved, now)) return;
-    this.pending.push({ project, beat });
-    this.timer ??= setTimeout(() => this.flush(), this.maxDelayMs);
+    // Last and costliest: the project's git rules (a process). Only paths that passed everything above get here.
+    const key = `${root}\n${resolved}`;
+    if (this.checks.has(key) || this.checks.size >= MAX_GIT_CHECKS) return; // a burst: dropped, not queued
+    const done = (ignored: boolean): void => {
+      if (ignored || entry.closed || this.d.paused()) return; // consent withdrawn or paused while git ran
+      const t = this.d.now(); // completion time: answers out of order never move the gate's clock backwards
+      const beat = fallbackBeat(project, resolved, t, this.d.recency); // before the gate: a rejected path must not use the quota
+      if (!beat || !this.gate.accept(project, resolved, t)) return;
+      this.pending.push({ project, beat });
+      this.timer ??= setTimeout(() => this.flush(), this.maxDelayMs);
+    };
+    let answer: boolean | Promise<boolean>;
+    try { answer = this.ignored(root, resolved); } catch { return; }
+    if (typeof answer === "boolean") return done(answer);
+    const run = answer.then(done, () => {}).finally(() => { this.checks.delete(key); });
+    this.checks.set(key, run);
   }
 
   flush(): void {
