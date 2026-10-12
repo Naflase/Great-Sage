@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Beat } from "../../core/beats.js";
 import { HookRecency } from "../../core/fallbackBeats.js";
 import { FallbackWatcher, type Watch } from "../fileWatcher.js";
@@ -120,6 +120,37 @@ describe("fallback watcher", () => {
     h.w.set([P]);
     expect(h.handlers.has(P)).toBe(false);
     h.tick(30_000);
+    h.w.set([P]);
+    expect(h.handlers.has(P)).toBe(true);
+  });
+});
+
+describe("fallback watcher (fix batch)", () => {
+  it("watches the canonical root, not the path as given", () => {
+    const h = harness(false, { real: (p) => (p === "/Users/u/lien" ? "/Users/u/vrai" : p) });
+    h.w.set(["/Users/u/lien"]);
+    expect([...h.handlers.keys()]).toEqual(["/Users/u/vrai"]);
+    h.handlers.get("/Users/u/vrai")!("src/a.ts");
+    h.w.flush();
+    expect(h.sent[0].map((b) => [b.project, b.file])).toEqual([["/Users/u/lien", "src/a.ts"]]);
+  });
+  it("dropping the last waiting beat clears the pending timer", () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      h.w.set([P]);
+      h.handlers.get(P)!("src/a.ts");
+      expect(vi.getTimerCount()).toBe(1);
+      h.w.set([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it("forgets the failure time of a project removed from the list", () => {
+    const h = harness();
+    h.w.set([P]);
+    h.errors.get(P)!();
+    h.handlers.delete(P);
+    h.w.set([]);
     h.w.set([P]);
     expect(h.handlers.has(P)).toBe(true);
   });

@@ -56,10 +56,12 @@ export class FallbackWatcher {
     const w = this.watchers.get(project);
     if (w) { w.closed = true; w.close(); this.watchers.delete(project); }
     this.pending = this.pending.filter((p) => p.project !== project); // consent withdrawn: nothing waiting survives
+    if (!this.pending.length && this.timer) { clearTimeout(this.timer); this.timer = null; }
   }
 
   set(projects: string[]): void {
     for (const p of [...this.watchers.keys()]) if (!projects.includes(p)) this.drop(p);
+    for (const p of [...this.failedAt.keys()]) if (!projects.includes(p)) this.failedAt.delete(p);
     let home: string;
     try { home = this.real(this.d.home ?? homedir()); } catch { return; } // home unknown: watch nothing
     const now = this.d.now();
@@ -71,7 +73,8 @@ export class FallbackWatcher {
         const root = this.real(p);
         if (!rootAllowed(root, home)) continue;
         const entry: Entry = { close: () => undefined, root, closed: false };
-        const w = this.d.watch(p, (rel) => { if (!entry.closed) this.event(p, entry.root, rel); }, () => {
+        // the checked canonical root is watched, never `p` again: a link swapped after the realpath cannot redirect it
+        const w = this.d.watch(root, (rel) => { if (!entry.closed) this.event(p, entry.root, rel); }, () => {
           if (entry.closed) return;
           entry.closed = true;
           if (this.watchers.get(p) === entry) this.watchers.delete(p);

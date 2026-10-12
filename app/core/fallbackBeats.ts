@@ -65,9 +65,9 @@ export class FallbackGate {
   }
 }
 
-/** Only projects the Sage already knows from beats (a consent given once through a beat source), in the user's order. */
+/** Only projects the Sage already knows from beats (a consent given once through a beat source), in the user's order, each once. */
 export function watchable(surveillance: string[], w: WorkData): string[] {
   const known = new Set<string>(w.battements.map((b) => b.project));
   for (const day of Object.values(w.anciens)) for (const p of Object.keys(day.projets)) known.add(p);
-  return surveillance.filter((p) => safeProject(p) && known.has(p));
+  return [...new Set(surveillance)].filter((p) => safeProject(p) && known.has(p));
 }

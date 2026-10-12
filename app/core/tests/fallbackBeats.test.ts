@@ -7,6 +7,13 @@ const P = "/Users/u/proj";
 const T = Date.parse("2026-10-12T10:00:00Z");
 const hook = (time: number, editor = "claude-code"): Beat => ({ time, project: P, file: "src/a.ts", language: "typescript", branch: null, isWrite: true, editor, acteur: "agent" });
 
+describe("fallback beats (fix batch)", () => {
+  it("watchable deduplicates the list, keeping the first position", () => {
+    const w = { ...EMPTY_WORK, battements: [hook(T), { ...hook(T), project: "/Users/u/b" }] };
+    expect(watchable([P, "/Users/u/b", P, "/Users/u/b"], w)).toEqual([P, "/Users/u/b"]);
+  });
+});
+
 describe("fallback beats", () => {
   it("ignores tool folders, protected files and unknown languages", () => {
     for (const rel of [".git/index", "node_modules/x/i.js", "dist/a.js", "a/__pycache__/b.py", ".env", "keys/id_rsa", "Makefile"]) expect(fallbackPath(rel), rel).toBe(false);
