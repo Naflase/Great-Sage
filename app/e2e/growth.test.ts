@@ -56,6 +56,113 @@ describe.skipIf(!process.env.RUN_E2E)("growth (fake mode)", () => {
     await resources.close(app);
   }, 90_000);
 
+  async function panelLaunch(resources: Resources, settings: object = {}) {
+    const dir = resources.tempDir("sage-panel-");
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ app: settings }));
+    const file = growthFile(resources, { competences: [{ id: "analyste", date: "2026-10-01T10:00:00.000Z" }],
+      compteurs: { analyses: 0, executions: 0, confirmations: 0, taches: 0 } });
+    const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`],
+      env: fakeEnv(dir, { SAGE_GROWTH_FILE: file, SAGE_OBJECTIF: "100000", SAGE_DEMO: "" }) });
+    const page = await app.firstWindow();
+    await page.waitForSelector('#sage[data-phase="veille"]');
+    return { app, page, file };
+  }
+
+  it("Fermer restores native click-through after hovering the panel", async ({ resources }) => {
+    const { app, page } = await panelLaunch(resources);
+    // Record the actual native calls, preserving their behavior and the hidden window.
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      const original = win.setIgnoreMouseEvents.bind(win);
+      const calls: boolean[] = [];
+      (globalThis as unknown as { mouseCalls: boolean[] }).mouseCalls = calls;
+      win.setIgnoreMouseEvents = (ignore, options) => { calls.push(ignore); original(ignore, options); };
+    });
+    await page.evaluate(() => window.sage.typed("montre ta croissance"));
+    await page.waitForSelector('#growth[data-state="in"]');
+    expect(await page.textContent("#growth-close")).toBe("Fermer");
+    await page.locator("#growth-close").hover();
+    const lastCall = () => app.evaluate(() => (globalThis as unknown as { mouseCalls: boolean[] }).mouseCalls.at(-1));
+    await expect.poll(lastCall).toBe(false);
+    await page.click("#growth-close");
+    await page.waitForSelector('#growth[data-state=""]', { state: "attached" });
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById("growth")!).display)).toBe("none");
+    await expect.poll(lastCall).toBe(true);
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(w => !w.isVisible()))).toBe(true);
+  }, 60_000);
+
+  it("Tab reaches a star; Enter opens its sheet; two Escapes close sheet then panel", async ({ resources }) => {
+    const { page } = await panelLaunch(resources);
+    await page.evaluate(() => window.sage.typed("montre ta croissance"));
+    await page.waitForSelector('#growth[data-state="in"]');
+    await page.locator("#growth-tab-vue").focus();
+    let star = false;
+    for (let i = 0; i < 30 && !star; i++) {
+      await page.keyboard.press("Tab");
+      star = await page.evaluate(() => !!document.activeElement?.matches("#growth-sky .g-node"));
+    }
+    expect(star).toBe(true);
+    const skill = await page.evaluate(() => document.activeElement?.getAttribute("data-skill"));
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#growth-sheet:not([hidden])");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#growth-sheet[hidden]", { state: "attached" });
+    expect(await page.getAttribute("#growth", "data-state")).toBe("in");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("data-skill"))).toBe(skill);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('#growth[data-state=""]', { state: "attached" });
+  }, 60_000);
+
+  it("ferme closes only a shown panel, otherwise runs the normal fake task", async ({ resources }) => {
+    const { page, file } = await panelLaunch(resources);
+    await page.evaluate(() => window.sage.typed("montre ta croissance"));
+    await page.waitForSelector('#growth[data-state="in"]');
+    expect(await page.evaluate(() => window.sage.typed("ferme"))).toBe(true);
+    await page.waitForSelector('#growth[data-state=""]', { state: "attached" });
+    expect(JSON.parse(readFileSync(file, "utf8")).compteurs.taches).toBe(0);
+    await page.waitForSelector('#sage[data-phase="veille"]');
+    await page.click("#mini");
+    await page.fill("#typed-input", "ferme");
+    await page.press("#typed-input", "Enter");
+    await page.waitForSelector('#sage[data-phase="travail"]');
+    await page.waitForSelector('#sage[data-phase="annonce"]', { timeout: 20_000 });
+    expect(await page.textContent("#result-title")).toBe("解析完了。");
+    await expect.poll(() => JSON.parse(readFileSync(file, "utf8")).compteurs.taches).toBe(1);
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById("growth")!).display)).toBe("none");
+  }, 60_000);
+
+  it("English shows Close and No bonus for a no-effect skill", async ({ resources }) => {
+    const { page } = await panelLaunch(resources, { language: "en" });
+    await page.evaluate(() => window.sage.typed("montre ta croissance"));
+    await page.waitForSelector('#growth[data-state="in"]');
+    expect(await page.textContent("#growth-close")).toBe("Close");
+    await page.click('#growth-sky .g-node[data-skill="analyste"]');
+    await page.waitForSelector("#growth-sheet:not([hidden])");
+    expect(await page.textContent("#growth-sheet .g-nob")).toBe("No bonus");
+  }, 60_000);
+
+  it("reduced motion enters in the final state and closes without an exit state", async ({ resources }) => {
+    const { page } = await panelLaunch(resources, { animations: "reduit" });
+    await page.evaluate(() => {
+      const panel = document.getElementById("growth")!;
+      panel.setAttribute("data-e2e-states", "");
+      new MutationObserver(records => {
+        panel.setAttribute("data-e2e-states", panel.getAttribute("data-e2e-states") + records.map(r => r.oldValue ?? "").join(",") + ",");
+      }).observe(panel, { attributes: true, attributeFilter: ["data-state"], attributeOldValue: true });
+    });
+    await page.evaluate(() => window.sage.typed("montre ta croissance"));
+    await page.waitForSelector('#growth[data-state="in"]');
+    expect(await page.getAttribute("#sage", "data-still")).toBe("on");
+    expect(await page.evaluate(() => ["#growth", "#growth .g-stars", "#growth .g-sum"].map(selector => {
+      const style = getComputedStyle(document.querySelector(selector)!);
+      return { animation: style.animationName, opacity: style.opacity, transform: style.transform };
+    }))).toEqual(Array(3).fill({ animation: "none", opacity: "1", transform: "none" }));
+    await page.click("#growth-close");
+    await page.waitForSelector('#growth[data-state=""]', { state: "attached" });
+    expect(await page.getAttribute("#growth", "data-e2e-states")).not.toMatch(/wait|out/);
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById("growth")!).display)).toBe("none");
+  }, 60_000);
+
   it("the Sage offers the evolution, « Oui » plays the sequence, then he stays gold", async ({ resources }) => {
     const file = growthFile(resources, {});
     const { app, page } = await launch(resources, file, 10);
