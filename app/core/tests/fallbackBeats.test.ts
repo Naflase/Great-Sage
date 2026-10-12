@@ -47,3 +47,24 @@ describe("fallback beats", () => {
     expect(watchable([P, "/Users/u/ancien", "/Users/u/inconnu"], w)).toEqual([P, "/Users/u/ancien"]);
   });
 });
+
+describe("fallback beats, hardening", () => {
+  it("ignores tool folders whatever their case", () => {
+    expect(fallbackPath("Node_Modules/x/i.js")).toBe(false);
+    expect(fallbackPath("DIST/a.js")).toBe(false);
+  });
+  it("clamps a future hook time to the reception time and prunes old entries", () => {
+    const r = new HookRecency();
+    r.note([hook(T + 120_000)], T);
+    expect(r.get(P)!.time).toBe(T);
+    expect(fallbackBeat(P, "src/b.ts", T + 60_000, r)!.editor).toBe("fichiers");
+    r.note([], T + 61_000);
+    expect(r.get(P)).toBeUndefined();
+  });
+  it("resets the gate window when the clock goes backwards", () => {
+    const g = new FallbackGate(2);
+    expect([g.accept(P, "a.ts", T), g.accept(P, "b.ts", T)]).toEqual([true, true]);
+    expect(g.accept(P, "c.ts", T + 1)).toBe(false);
+    expect(g.accept(P, "c.ts", T - 3_600_000)).toBe(true);
+  });
+});

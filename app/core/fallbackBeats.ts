@@ -6,7 +6,7 @@ import type { WorkData } from "./work.js";
 export const FALLBACK_EDITOR = "fichiers";
 export const AGENT_WINDOW_MS = 60_000;
 export const FALLBACK_PER_MINUTE = 30;
-const IGNORED = /(^|\/)(\.git|node_modules|dist|build|out|\.next|\.venv|venv|__pycache__|target|coverage|\.cache)(\/|$)/;
+const IGNORED = /(^|\/)(\.git|node_modules|dist|build|out|\.next|\.venv|venv|__pycache__|target|coverage|\.cache)(\/|$)/i;
 const MAX_TRACKED = 5_000;
 
 export const fallbackPath = (rel: string): boolean => !IGNORED.test(rel) && safeRelPath(rel) && languageOfFile(rel) !== null;
@@ -14,11 +14,14 @@ export const fallbackPath = (rel: string): boolean => !IGNORED.test(rel) && safe
 /** Last beat per project that came through a hook (the beat server), never a fallback one: no chain can keep an agent forever. */
 export class HookRecency {
   private readonly last = new Map<string, { time: number; editor: string }>();
-  note(beats: Beat[]): void {
+  /** `now` is the reception time: a hook beat stamped in the future is clamped to it, and entries older than the window are dropped. */
+  note(beats: Beat[], now?: number): void {
+    if (now !== undefined) for (const [p, h] of this.last) if (now - h.time >= AGENT_WINDOW_MS) this.last.delete(p);
     for (const b of beats) {
       if (b.acteur !== "agent" || b.editor === FALLBACK_EDITOR) continue;
+      const time = now === undefined ? b.time : Math.min(b.time, now);
       const prev = this.last.get(b.project);
-      if (!prev || b.time >= prev.time) this.last.set(b.project, { time: b.time, editor: b.editor });
+      if (!prev || time >= prev.time) this.last.set(b.project, { time, editor: b.editor });
     }
   }
   get(project: string): { time: number; editor: string } | undefined { return this.last.get(project); }
@@ -38,7 +41,10 @@ export class FallbackGate {
   private readonly lastFile = new Map<string, number>();
   private readonly window = new Map<string, number[]>();
   constructor(private readonly perMinute = FALLBACK_PER_MINUTE) {}
+  private newest = 0;
   accept(project: string, rel: string, now: number): boolean {
+    if (now < this.newest) { this.lastFile.clear(); this.window.clear(); } // the clock went backwards: start over
+    this.newest = now;
     const key = `${project}\n${rel}`;
     const prev = this.lastFile.get(key);
     if (prev !== undefined && now - prev < WRITE_THROTTLE_MS) return false;
