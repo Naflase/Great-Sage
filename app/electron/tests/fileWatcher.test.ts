@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Beat } from "../../core/beats.js";
 import { HookRecency } from "../../core/fallbackBeats.js";
@@ -6,13 +9,14 @@ import { FallbackWatcher, type Watch } from "../fileWatcher.js";
 const P = "/Users/u/proj";
 function harness(paused = false, extra: { real?: (p: string) => string; home?: string } = {}) {
   const handlers = new Map<string, (rel: string) => void>();
+  const errors = new Map<string, () => void>();
   const closed: string[] = [];
-  const watch: Watch = (dir, on) => { handlers.set(dir, on); return { close: () => { closed.push(dir); } }; };
+  const watch: Watch = (dir, on, onError) => { handlers.set(dir, on); if (onError) errors.set(dir, onError); return { close: () => { closed.push(dir); } }; };
   const sent: Beat[][] = [];
   let now = Date.parse("2026-10-12T10:00:00Z");
   const recency = new HookRecency();
-  const w = new FallbackWatcher({ watch, now: () => now, sink: (b) => { sent.push(b); }, recency, paused: () => paused, ...extra }, 60_000);
-  return { w, handlers, closed, sent, recency, now: () => now, tick: (ms: number) => { now += ms; } };
+  const w = new FallbackWatcher({ watch, now: () => now, sink: (b) => { sent.push(b); }, recency, paused: () => paused, real: (p) => p, home: "/Users/u/home", ...extra }, 60_000);
+  return { w, handlers, errors, closed, sent, recency, now: () => now, tick: (ms: number) => { now += ms; } };
 }
 
 describe("fallback watcher", () => {
@@ -77,5 +81,85 @@ describe("fallback watcher", () => {
     h.handlers.get(P)!("src/gone.ts");
     h.w.flush();
     expect(h.sent).toEqual([]);
+  });
+
+  it("withdrawn consent: nothing waiting is persisted and late callbacks are ignored", () => {
+    const h = harness();
+    h.w.set([P]);
+    const on = h.handlers.get(P)!;
+    on("src/a.ts");
+    h.w.set([]);
+    on("src/late.ts");
+    h.w.flush();
+    expect(h.sent).toEqual([]);
+  });
+  it("resolved alias to a sensitive or ignored file gives no beat", () => {
+    const real = (p: string) => (p.endsWith("alias.ts") ? "/Users/u/proj/.env.ts" : p.endsWith("nm.ts") ? "/Users/u/proj/node_modules/x/a.ts" : p);
+    const h = harness(false, { real });
+    h.w.set([P]);
+    h.handlers.get(P)!("src/alias.ts");
+    h.handlers.get(P)!("src/nm.ts");
+    h.w.flush();
+    expect(h.sent).toEqual([]);
+  });
+  it("storm: 5 000 events call real a bounded number of times, then the quota stops them", () => {
+    let calls = 0;
+    const h = harness(false, { real: (p) => { calls++; return p; } });
+    h.w.set([P]);
+    const callsAfterSet = calls;
+    for (let i = 0; i < 5_000; i++) h.handlers.get(P)!(`src/f${i}.ts`);
+    h.w.flush();
+    expect(calls - callsAfterSet).toBeLessThanOrEqual(200);
+    expect(h.sent[0]).toHaveLength(30);
+  });
+  it("an async watcher error frees the entry; set() recreates it at most every 30 s", () => {
+    const h = harness();
+    h.w.set([P]);
+    h.errors.get(P)!();
+    h.handlers.delete(P);
+    h.w.set([P]);
+    expect(h.handlers.has(P)).toBe(false);
+    h.tick(30_000);
+    h.w.set([P]);
+    expect(h.handlers.has(P)).toBe(true);
+  });
+});
+
+describe("fallback watcher on the real disk", () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "t14-")));
+  const home = join(base, "home");
+  mkdirSync(join(home, ".ssh"), { recursive: true });
+  mkdirSync(join(home, "code", "app", "src"), { recursive: true });
+  mkdirSync(join(home, "Library", "x"), { recursive: true });
+  const app = join(home, "code", "app");
+  writeFileSync(join(app, "src", "real.ts"), "");
+  writeFileSync(join(app, ".env.ts"), "");
+  symlinkSync(join(app, ".env.ts"), join(app, "src", "alias.ts"));
+  symlinkSync(join(home, ".ssh"), join(base, "sshlink"));
+  const mk = () => {
+    const handlers = new Map<string, (rel: string) => void>();
+    const sent: Beat[] = [];
+    const w = new FallbackWatcher({ watch: (dir, on) => { handlers.set(dir, on); return { close() {} }; }, now: () => 1_000_000, sink: (b) => { sent.push(...b); },
+      recency: new HookRecency(), paused: () => false, home }, 60_000); // default real: the native realpath
+    return { w, handlers, sent };
+  };
+  it("watches a normal project and drops an alias to .env.ts", () => {
+    const h = mk();
+    h.w.set([app]);
+    expect([...h.handlers.keys()]).toEqual([app]);
+    h.handlers.get(app)!("src/real.ts");
+    h.handlers.get(app)!("src/alias.ts");
+    h.w.flush();
+    expect(h.sent.map((b) => b.file)).toEqual(["src/real.ts"]);
+  });
+  it("refuses home, a parent of home, protected folders and a symlink to ~/.ssh", () => {
+    const h = mk();
+    h.w.set([home, base, join(home, ".ssh"), join(home, "Library", "x"), join(base, "sshlink"), join(base, "missing")]);
+    expect([...h.handlers.keys()]).toEqual([]);
+  });
+  it.runIf(process.platform === "darwin")("refuses the home folder given in another case", () => {
+    const h = mk();
+    h.w.set([home.toUpperCase()]);
+    expect([...h.handlers.keys()]).toEqual([]);
   });
 });

@@ -42,6 +42,13 @@ export class FallbackGate {
   private readonly window = new Map<string, number[]>();
   constructor(private readonly perMinute = FALLBACK_PER_MINUTE) {}
   private newest = 0;
+  /** Would accept() let it through? Pure: consumes no quota, so a costly check can wait for a yes. */
+  peek(project: string, rel: string, now: number): boolean {
+    if (now < this.newest) return true; // accept() would start over
+    const prev = this.lastFile.get(`${project}\n${rel}`);
+    if (prev !== undefined && now - prev < WRITE_THROTTLE_MS) return false;
+    return (this.window.get(project) ?? []).filter((t) => now - t < 60_000).length < this.perMinute;
+  }
   accept(project: string, rel: string, now: number): boolean {
     if (now < this.newest) { this.lastFile.clear(); this.window.clear(); } // the clock went backwards: start over
     this.newest = now;

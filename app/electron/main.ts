@@ -49,7 +49,7 @@ import { dropPausedAgents } from "../core/agents.js";
 import { defaultAgentFiles } from "./agentInstaller.js";
 import { makeAgentsPort, makePickGuard } from "./agentsMenu.js";
 import { TOKEN_PATH, startBeatServer } from "./beatServer.js";
-import { FallbackWatcher, fsWatch, realPath } from "./fileWatcher.js";
+import { FallbackWatcher, fsWatch } from "./fileWatcher.js";
 import { HookRecency, watchable } from "../core/fallbackBeats.js";
 import { WorkHolder, startBeatsSafely } from "./workPort.js";
 
@@ -521,7 +521,7 @@ async function main(): Promise<void> {
   // The only caller of recency.note is onBeats (hooks): the watcher's sink goes straight to work.beats, so no chain of attributions.
   const recency = new HookRecency();
   const watcher = new FallbackWatcher({ watch: fsWatch, now: Date.now, sink: (b) => void work.beats(b), recency,
-    paused: () => agentsNow.agentsPause, real: realPath, home: homedir() });
+    paused: () => agentsNow.agentsPause });
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
     ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
       onBeats: (b) => { const kept = dropPausedAgents(b, agentsNow.agentsPause); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); }, onDependencies: (d) => work.dependencies(d), log }), log)
