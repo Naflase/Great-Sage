@@ -40,6 +40,7 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.growth.code.level": "lvl {level}",
   "ui.growth.code.noLevel": "no level",
   "ui.growth.code.week": "wk {week}",
+  "ui.growth.code.agents": "incl. agents {total} ({detail})",
   "ui.growth.code.empty": "No coding time measured yet.",
   "ui.growth.memory.title": "What the Sage remembers about you",
   "ui.growth.memory.empty": "The Sage knows nothing about you yet.",

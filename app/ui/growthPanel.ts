@@ -317,6 +317,12 @@ function code(doc: Document, g: GrowthView): void {
     const cv = el(doc, "div", "g-cv");
     cv.append(el(doc, "span", "num", duree(l.total)), el(doc, "span", "mut", ` · ${t("ui.growth.code.week", { week: duree(l.semaine) })}`));
     li.append(cn, bar, cv);
+    if (l.agentsTotal > 0) {
+      const ag = el(doc, "div", "g-ca mut", t("ui.growth.code.agents", { total: duree(l.agentsTotal),
+        detail: l.agents.map((a) => `${a.label} ${duree(a.total)}`).join(" · ") }));
+      ag.dataset.agents = l.agents.map((a) => a.outil).join(" ");
+      li.append(ag);
+    }
     return li;
   }));
   const total = $(doc, "code-total");

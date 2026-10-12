@@ -728,6 +728,7 @@ button { pointer-events: auto; }
 #growth #code-time-list { flex: 1; min-height: 0; }
 #growth .g-cl { display: grid; grid-template-columns: 140px 1fr 190px; align-items: center; gap: 12px; padding: 6px 0;
   border-bottom: 1px dotted color-mix(in srgb, var(--acc) 25%, transparent); font-variant-numeric: tabular-nums; }
+#growth .g-ca { grid-column: 2 / -1; margin-top: -4px; font-size: 13px; }
 #growth .g-cn { display: flex; flex-direction: column; line-height: 1.3; }
 #growth .g-cb { height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--acc) 12%, transparent); }
 #growth .g-cb i { display: block; height: 100%; border-radius: 3px; background: var(--acc); }

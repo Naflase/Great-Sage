@@ -38,6 +38,7 @@ export const fr_ui = {
   "ui.growth.code.level": "niv. {level}",
   "ui.growth.code.noLevel": "sans niveau",
   "ui.growth.code.week": "sem. {week}",
+  "ui.growth.code.agents": "dont agents {total} ({detail})",
   "ui.growth.code.empty": "Pas encore de temps de code mesuré.",
   "ui.growth.memory.title": "Ce que le Sage retient de toi",
   "ui.growth.memory.empty": "Le Sage ne sait encore rien de toi.",

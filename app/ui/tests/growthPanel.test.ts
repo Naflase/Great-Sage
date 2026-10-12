@@ -259,6 +259,20 @@ describe("Croissance panel", () => {
     expect($("growth-sheet").hidden).toBe(false);
     expect($("growth-sheet-body").firstChild).toBe(body); // nothing rebuilt
   });
+
+  it("the Code tab shows « dont agents » with the tools, only where agents worked", () => {
+    const g = growthView(owning([]), 1000, { total: 7_200, semaine: 7_200, frameworks: {}, agents: { "claude-code": 1_800 },
+      langages: { typescript: { total: 3_600, semaine: 3_600, agents: { "claude-code": 1_800 } }, python: { total: 3_600, semaine: 3_600, agents: {} } } });
+    render(document, open(g));
+    const ts = document.querySelector('#code-time-list li[data-lang="typescript"] .g-ca') as HTMLElement;
+    expect(ts.textContent).toContain("dont agents");
+    expect(ts.textContent).toContain("Claude Code");
+    expect(ts.dataset.agents).toBe("claude-code");
+    expect(document.querySelector('#code-time-list li[data-lang="python"] .g-ca')).toBeNull();
+    setLanguage("en");
+    render(document, open(growthView(owning([]), 1000, { total: 600, semaine: 600, frameworks: {}, langages: { typescript: { total: 600, semaine: 600, agents: { codex: 600 } } } })));
+    expect(document.querySelector('#code-time-list li[data-lang="typescript"] .g-ca')!.textContent).toContain("incl. agents");
+  });
 });
 
 describe("Croissance styles", () => {
