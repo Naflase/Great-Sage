@@ -59,6 +59,11 @@ describe("locate", () => {
     expect(locate(`${HOME}/notes/a.ts`, HOME, probe(HOME), `${HOME}/`)).toBeNull();
     expect(locate(`${HOME}/a.ts`, HOME, probe(HOME), "")).toBeNull();
   });
+  it("home guard matches an NFD path against an NFC home", () => {
+    const homeNfc = "/Users/rené";
+    const homeNfd = "/Users/rené";
+    expect(locate(`${homeNfd}/notes/a.ts`, homeNfd, probe(homeNfd), homeNfc)).toBeNull();
+  });
   it("refuses paths escaping the project to a folder without .git, protected files and folders without .git", () => {
     expect(locate(`${PROJ}/../other/a.ts`, PROJ, probe(PROJ), HOME)).toBeNull();
     for (const f of [`${PROJ}/.env`, `${PROJ}/.git/config`, `${PROJ}/keys/id_rsa`, `${PROJ}/secret/a.ts`]) expect(locate(f, PROJ, probe(PROJ), HOME)).toBeNull();
