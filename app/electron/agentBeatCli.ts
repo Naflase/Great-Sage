@@ -11,6 +11,8 @@ export const MAX_STDIN = 1_048_576;
 export const DEADLINE_MS = 2_000;
 const MAX_RECENTS = 20;
 const MAX_RECENTS_BYTES = 16_384;
+/** A recent dated further ahead than this (a clock set back) is dropped, never kept forever. */
+const MAX_FUTURE_MS = 60_000;
 
 export interface RecentStore { get(key: string): Recent | undefined; set(key: string, r: Recent): void }
 /** `real`: the path with every link resolved (realpath), null when it does not exist. Absent: paths are taken as written (tests). */
@@ -69,12 +71,13 @@ export async function runAgentBeat(argv: string[], d: CliDeps): Promise<void> {
       beats = real
         ? beatsFor(agent, { ...ev, files: ev.files.flatMap((f) => resolvedFile(f, ev.cwd, real) ?? []) }, d.probe, real(d.home) ?? d.home, now)
         : beatsFor(agent, ev, d.probe, d.home, now);
-      const last = beats.at(-1);
-      if (last && ev.session) d.recents.set(recentKey(agent, ev.session), { project: last.project, file: last.file, language: last.language, at: now });
     }
     if (!beats.length) return;
     const t = await d.readToken();
     if (!t || !Number.isInteger(t.port) || t.port < 1 || t.port > 65_535) return; // port 0: the Sage is off, the token goes nowhere
+    // Only once the Sage is known to be on: with the Sage off, no project path or file name is kept on disk.
+    const last = beats.at(-1);
+    if (ev.kind !== "stop" && last && ev.session) d.recents.set(recentKey(agent, ev.session), { project: last.project, file: last.file, language: last.language, at: now });
     await d.post(`http://127.0.0.1:${t.port}/battement`, t.jeton, JSON.stringify({ battements: beats }));
   } catch {
     // silent by design
@@ -138,14 +141,15 @@ export function fileRecents(file: string, now: () => number = Date.now): RecentS
       if (text === null) return {};
       const raw = JSON.parse(text) as { version?: unknown; recents?: unknown };
       if (raw.version !== 1 || typeof raw.recents !== "object" || raw.recents === null) return {};
-      return Object.fromEntries(Object.entries(raw.recents).filter((e): e is [string, Recent] => /^[0-9a-f]{32}$/.test(e[0]) && validRecent(e[1])));
+      const limit = now() + MAX_FUTURE_MS;
+      return Object.fromEntries(Object.entries(raw.recents).filter((e): e is [string, Recent] => /^[0-9a-f]{32}$/.test(e[0]) && validRecent(e[1]) && e[1].at <= limit));
     } catch { return {}; }
   };
   return {
     get: (key) => { const all = read(); return Object.hasOwn(all, key) ? all[key] : undefined; },
     set: (key, r) => {
       const t = now();
-      const kept = Object.entries({ ...read(), [key]: r }).filter(([, v]) => t - v.at < GAP_MS).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_RECENTS);
+      const kept = Object.entries({ ...read(), [key]: r }).filter(([, v]) => t - v.at < GAP_MS && v.at <= t + MAX_FUTURE_MS).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_RECENTS);
       const tmp = `${file}.${process.pid}.tmp`;
       try {
         rmSync(tmp, { force: true });

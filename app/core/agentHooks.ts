@@ -29,7 +29,7 @@ export type HookRefusal = "json" | "forme" | "taille" | "profondeur" | "perte" |
 
 /**
  * One pass over the raw text: nesting depth, duplicate keys and numbers JSON.parse would change
- * (unsafe integers, overflow to Infinity, -0). Never throws, iterative (no recursion on hostile nesting).
+ * (unsafe integers in any spelling, 1.0e16 included, overflow to Infinity, -0). Never throws, iterative (no recursion on hostile nesting).
  */
 function scan(text: string): { deep: boolean; lossy: boolean } {
   const stack: Array<Set<string> | null> = [];
@@ -62,7 +62,7 @@ function scan(text: string): { deep: boolean; lossy: boolean } {
       while (j < text.length && /[-+0-9.eE]/.test(text[j])) j++;
       const tok = text.slice(i, j);
       const n = Number(tok);
-      if (!Number.isFinite(n) || Object.is(n, -0) || (!/[.eE]/.test(tok) && !Number.isSafeInteger(n))) lossy = true;
+      if (!Number.isFinite(n) || Object.is(n, -0) || (Number.isInteger(n) && !Number.isSafeInteger(n))) lossy = true;
       i = j - 1;
     }
   }
@@ -86,11 +86,11 @@ function parse(text: string | null): Parsed {
 }
 
 /** Every hook entry of ours under one event, with the matcher of its group. */
-function ourEntries(hooks: Json, ev: string): Array<{ matcher: unknown; command: string }> {
+function ourEntries(hooks: Json, ev: string): Array<{ matcher: unknown; command: string; type: unknown; timeout: unknown }> {
   const groups = hooks[ev];
   if (!Array.isArray(groups)) return [];
   return groups.flatMap((g) => (isObj(g) && Array.isArray(g.hooks)
-    ? g.hooks.filter((h) => isObj(h) && isOurs(h.command)).map((h) => ({ matcher: g.matcher, command: (h as Json).command as string }))
+    ? g.hooks.filter((h): h is Json => isObj(h) && isOurs(h.command)).map((h) => ({ matcher: g.matcher, command: h.command as string, type: h.type, timeout: h.timeout }))
     : []));
 }
 
@@ -139,13 +139,17 @@ export function addOurHooks(kind: HookFileKind, text: string | null, command: st
   if (!p.ok) return p;
   const post = ourEntries(p.hooks, "PostToolUse");
   const stop = ourEntries(p.hooks, "Stop");
-  if (text !== null && post.length === 1 && stop.length === 1 && post[0].command === command && post[0].matcher === MATCHER[kind] && stop[0].command === command) {
+  const same = (e: { command: string; type: unknown; timeout: unknown }): boolean => e.command === command && e.type === "command" && e.timeout === HOOK_TIMEOUT_S;
+  if (text !== null && post.length === 1 && stop.length === 1 && same(post[0]) && post[0].matcher === MATCHER[kind] && same(stop[0])) {
     return { ok: true, text, changed: false };
   }
   const base = strip(p.hooks).hooks;
   const entry = { type: "command", command, timeout: HOOK_TIMEOUT_S };
   const list = (ev: string): unknown[] => (Array.isArray(base[ev]) ? (base[ev] as unknown[]) : []);
-  const hooks: Json = { ...base, PostToolUse: [...list("PostToolUse"), { matcher: MATCHER[kind], hooks: [entry] }], Stop: [...list("Stop"), { hooks: [entry] }] };
+  // The user's key order is kept, an event our strip emptied included (fromEntries defines keys: an own "__proto__" stays data).
+  const hooks: Json = Object.fromEntries(Object.keys(p.hooks).filter((k) => Object.hasOwn(base, k) || (EVENTS as readonly string[]).includes(k)).map((k) => [k, base[k]]));
+  hooks.PostToolUse = [...list("PostToolUse"), { matcher: MATCHER[kind], hooks: [entry] }];
+  hooks.Stop = [...list("Stop"), { hooks: [entry] }];
   return edited(text, { ...p.root, hooks });
 }
 

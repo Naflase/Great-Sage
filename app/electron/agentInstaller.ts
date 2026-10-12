@@ -22,7 +22,8 @@ export interface ApplyHooks { beforeRename?: () => void }
 export type AgentStatus = boolean | null | { error: PlanError };
 /** empreinte: hash of what we wrote; sauvegarde: hash of the backup this connection made (never set for a backup we did not create). */
 interface Written { empreinte: string; absentAvant: boolean; sauvegarde?: string }
-interface State { version: 1; ecrit: Partial<Record<HookFileKind, Written>> }
+/** sauvegardeDe: hash of the file each existing backup was taken from; kept after a disconnect that did not restore it. */
+interface State { version: 1; ecrit: Partial<Record<HookFileKind, Written>>; sauvegardeDe: Partial<Record<HookFileKind, string>> }
 
 const MAX_FILE = 1_048_576;
 const MAX_STATE = 16_384;
@@ -79,20 +80,24 @@ function readTarget(file: string): Read {
 }
 
 function readState(file: string): State {
-  const empty = (): State => ({ version: 1, ecrit: {} });
+  const empty = (): State => ({ version: 1, ecrit: {}, sauvegardeDe: {} });
+  if (!supportOk(file)) return empty();
   const r = readFile(file, MAX_STATE, true);
   if ("error" in r || r.text === null) return empty();
   try {
     const raw = JSON.parse(r.text) as Partial<State>;
     if (raw.version !== 1 || typeof raw.ecrit !== "object" || raw.ecrit === null || Array.isArray(raw.ecrit)) return empty();
     const ecrit: State["ecrit"] = {};
+    const sauvegardeDe: State["sauvegardeDe"] = {};
+    const de = (raw as { sauvegardeDe?: unknown }).sauvegardeDe as Record<string, unknown> | undefined;
     for (const kind of ["claude", "codex"] as const) {
+      if (typeof de === "object" && de !== null && typeof de[kind] === "string") sauvegardeDe[kind] = de[kind] as string;
       const w = (raw.ecrit as Record<string, unknown>)[kind] as Partial<Written> | undefined;
       if (w && typeof w.empreinte === "string" && typeof w.absentAvant === "boolean") {
         ecrit[kind] = { empreinte: w.empreinte, absentAvant: w.absentAvant, ...(typeof w.sauvegarde === "string" ? { sauvegarde: w.sauvegarde } : {}) };
       }
     }
-    return { version: 1, ecrit };
+    return { version: 1, ecrit, sauvegardeDe };
   } catch {
     return empty();
   }
@@ -130,6 +135,25 @@ function commit(file: string, text: string, mode: number, check: () => void = ()
     rmSync(tmp, { force: true });
     throw e;
   }
+}
+
+/** The support folder (dirname of agents.json) is checked like the agents' folders: this user's, not writable by group or others. */
+function supportOk(state: string): boolean {
+  try {
+    const d = statSync(dirname(state));
+    const me = uid();
+    return d.isDirectory() && (me === undefined || d.uid === me) && (d.mode & 0o022) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Replaces a backup this app recorded (sauvegardeDe) and that is still intact, atomically (temp file then rename). */
+function replaceBackup(path: string, recorded: string | undefined, text: string): boolean {
+  if (recorded === undefined || !backupDirOk(dirname(path))) return false;
+  const old = readFile(path, MAX_FILE, true);
+  if ("error" in old || old.text === null || sha(old.text) !== recorded || recorded === sha(text)) return false;
+  try { commit(path, text, 0o600); return true; } catch { return false; }
 }
 
 /** The backup folder must be a private directory of this user (a link is refused): settings files may hold secrets. */
@@ -185,7 +209,7 @@ export function planDisconnect(kind: HookFileKind, files: AgentFiles): Plan | nu
     else if (mine.sauvegarde !== undefined) {
       // Restored only when it is the backup this connection made and holds none of our entries. A missing backup is
       // never « the file did not exist » (that would delete the user's settings); a stale one would overwrite their edits.
-      const backup = readFile(backupPath(files, kind), MAX_FILE, true);
+      const backup = supportOk(files.state) ? readFile(backupPath(files, kind), MAX_FILE, true) : { error: "lecture" as const };
       if (!("error" in backup) && backup.text !== null && mine.sauvegarde === sha(backup.text) && !hasOurHooks(backup.text)) original = backup.text;
     }
     const diff = original === undefined ? null : safeDiff(t.text, original ?? "");
@@ -216,6 +240,7 @@ export function applyPlan(plan: Plan, files: AgentFiles, test: ApplyHooks = {}):
   const now = readTarget(plan.file);
   if ("error" in now || sha(now.text) !== sha(plan.before)) throw new Error("change");
   const state = readState(files.state);
+  const support = supportOk(files.state);
   const backup = backupPath(files, plan.kind);
   if (plan.op === "connecter") {
     if (plan.after === null) throw new Error("change");
@@ -226,8 +251,11 @@ export function applyPlan(plan: Plan, files: AgentFiles, test: ApplyHooks = {}):
     if (prev && prev.empreinte === sha(plan.before)) entry = { ...prev, empreinte: after }; // refreshing our untouched write: same original
     else if (plan.before === null) entry = { empreinte: after, absentAvant: true };
     else {
-      // Never over an existing backup, never a text that already holds our entries (it would not be the user's original).
-      made = !hasOurHooks(plan.before) && createBackup(backup, plan.before);
+      // Never a text that already holds our entries (it would not be the user's original). An existing backup is replaced
+      // only when it is one we recorded, intact, taken from another content (a disconnect that did not restore left it).
+      made = support && !hasOurHooks(plan.before)
+        && (createBackup(backup, plan.before) || replaceBackup(backup, state.sauvegardeDe[plan.kind], plan.before));
+      if (made) state.sauvegardeDe[plan.kind] = sha(plan.before);
       entry = { empreinte: after, absentAvant: false, ...(made ? { sauvegarde: sha(plan.before) } : {}) };
     }
     try {
@@ -246,11 +274,12 @@ export function applyPlan(plan: Plan, files: AgentFiles, test: ApplyHooks = {}):
       rmSync(plan.file, { force: true });
     } else {
       commit(plan.file, plan.after, now.mode, lastCheck);
-      if (plan.restore) rmSync(backup, { force: true });
+      if (plan.restore) { rmSync(backup, { force: true }); delete state.sauvegardeDe[plan.kind]; }
     }
     delete state.ecrit[plan.kind];
   }
   const hooks = hasOurHooks(plan.after);
+  if (!support) return { hooks, etat: "a-reecrire" }; // a support folder others can write to: nothing of ours is kept there
   try {
     commit(files.state, JSON.stringify(state) + "\n", 0o600);
     return { hooks, etat: "ok" };

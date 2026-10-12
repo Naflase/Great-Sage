@@ -252,6 +252,48 @@ describe("agent installer", () => {
     expect(planConnect("claude", files2, CMD)).toEqual({ error: "lecture" });
     expect(agentStatus(files2).claude).toEqual({ error: "lecture" });
   });
+  it("fix batch: a stale backup from an earlier connection is replaced by a new one for the new content", () => {
+    const { files } = home();
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    writeFileSync(files.claude, readFileSync(files.claude, "utf8").replace("{", '{"theme":"dark",'));
+    applyPlan(plan(planDisconnect("claude", files)), files); // not restored: the stale backup of ORIGINAL stays
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
+    const NEW = '{\n  "model": "opus"\n}\n';
+    writeFileSync(files.claude, NEW);
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(NEW);
+    expect(statSync(backupPath(files, "claude")).mode & 0o777).toBe(0o600);
+    const d = plan(planDisconnect("claude", files));
+    expect(d.restore).toBe(true);
+    applyPlan(d, files);
+    expect(readFileSync(files.claude, "utf8")).toBe(NEW);
+  });
+  it("fix batch: never replaces a backup it did not record, nor from a text that holds our hooks", () => {
+    const { files } = home();
+    mkdirSync(dirname(backupPath(files, "claude")), { mode: 0o700 });
+    writeFileSync(backupPath(files, "claude"), '{"foreign":true}\n', { mode: 0o600 });
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe('{"foreign":true}\n');
+    const second = home();
+    applyPlan(plan(planConnect("claude", second.files, CMD)), second.files);
+    const ours = readFileSync(second.files.claude, "utf8");
+    const state = JSON.parse(readFileSync(second.files.state, "utf8"));
+    delete state.ecrit.claude; // our entries in the file, but not recorded as our write
+    writeFileSync(second.files.state, JSON.stringify(state), { mode: 0o600 });
+    writeFileSync(second.files.claude, ours.replace("{", '{"theme":"dark",'));
+    applyPlan(plan(planConnect("claude", second.files, CMD2)), second.files);
+    expect(readFileSync(backupPath(second.files, "claude"), "utf8")).toBe(ORIGINAL);
+  });
+  it("fix batch: a support folder writable by others gets no backup and no state", () => {
+    const { h, files } = home();
+    chmodSync(join(h, "support"), 0o777);
+    try {
+      const r = applyPlan(plan(planConnect("claude", files, CMD)), files);
+      expect(r).toEqual({ hooks: true, etat: "a-reecrire" });
+      expect(existsSync(backupPath(files, "claude"))).toBe(false);
+      expect(existsSync(files.state)).toBe(false);
+    } finally { chmodSync(join(h, "support"), 0o700); }
+  });
   it("a symlinked file is reported as a link by the status too", () => {
     const { h, files } = home();
     const files2 = { ...files, claude: join(h, ".claude", "lien.json") };

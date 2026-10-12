@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -149,6 +149,29 @@ describe("grand-sage-beat review fixes", () => {
     writeFileSync(big, JSON.stringify({ version: 1, recents: { [k]: r }, pad: "x".repeat(20_000) }), { mode: 0o600 });
     expect(fileRecents(big, () => NOW).get(k)).toBeUndefined();
     expect(Date.now() - t0).toBeLessThan(1_000);
+  });
+
+  it("fileRecents drops an entry dated more than a minute in the future", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sage-rec-"));
+    const file = join(dir, "agents-recents.json");
+    const k = recentKey("claude-code", "s1"), k2 = recentKey("claude-code", "s2"), k3 = recentKey("claude-code", "s3");
+    const r = (at: number): Recent => ({ project: PROJ, file: "src/a.ts", language: "typescript", at });
+    writeFileSync(file, JSON.stringify({ version: 1, recents: { [k]: r(NOW + 3_600_000), [k3]: r(NOW + 30_000) } }), { mode: 0o600 });
+    const store = fileRecents(file, () => NOW);
+    expect(store.get(k)).toBeUndefined();
+    store.set(k2, r(NOW));
+    const kept = JSON.parse(readFileSync(file, "utf8")).recents;
+    expect(Object.keys(kept).sort()).toEqual([k2, k3].sort());
+  });
+  it("stores no recent when the Sage is off", async () => {
+    for (const over of [{ readToken: async () => null }, { readToken: async () => ({ port: 0, jeton: J }) }]) {
+      const f = fake(edit(), over);
+      await runAgentBeat(["--agent", "claude-code"], f.d);
+      expect(f.store.size).toBe(0);
+    }
+    const on = fake(edit());
+    await runAgentBeat(["--agent", "claude-code"], on.d);
+    expect(on.store.size).toBe(1);
   });
 
   describe("paths through a link", () => {

@@ -111,3 +111,36 @@ describe("agent hooks (fix round 1)", () => {
     expect(parsed(removeOurHooks(withEmptyStop)).hooks).toEqual({ Stop: [] });
   });
 });
+
+describe("agent hooks (fix batch)", () => {
+  const user = (command: string) => ({ type: "command", command });
+  const parsed = (r: ReturnType<typeof addOurHooks>) => JSON.parse((r as { text: string }).text);
+
+  it("refuses an unsafe integer written with a fraction or an exponent", () => {
+    for (const t of ['{"id":9007199254740993.0}', '{"id":9007199254740993e0}', '{"id":-9007199254740993.00}', '{"x":1e400}', '{"x":1E400}']) {
+      expect(addOurHooks("claude", t, CMD), t).toEqual({ ok: false, reason: "perte" });
+    }
+    for (const t of ['{"x":1.0}', '{"x":2.5e3}', '{"x":9007199254740991.0}', '{"x":0.1}']) expect(addOurHooks("claude", t, CMD).ok, t).toBe(true);
+  });
+  it("refreshes an entry of ours with another timeout or type", () => {
+    const once = (addOurHooks("claude", "{}", CMD) as { text: string }).text;
+    const slow = once.split('"timeout": 5').join('"timeout": 60');
+    expect(slow).not.toBe(once);
+    const r = addOurHooks("claude", slow, CMD);
+    expect(r.ok && r.changed).toBe(true);
+    expect(parsed(r).hooks.Stop).toEqual([{ hooks: [{ ...user(CMD), timeout: 5 }] }]);
+    expect(parsed(r).hooks.PostToolUse[0].hooks).toEqual([{ ...user(CMD), timeout: 5 }]);
+    const typed = once.split('"type": "command"').join('"type": "prompt"');
+    const s = addOurHooks("claude", typed, CMD);
+    expect(s.ok && s.changed).toBe(true);
+    expect(parsed(s).hooks.Stop[0].hooks[0].type).toBe("command");
+  });
+  it("keeps the position of an event emptied by the refresh", () => {
+    const text = JSON.stringify({ hooks: { Stop: [{ hooks: [{ ...user("/old"), timeout: 5 }] }], PreToolUse: [{ hooks: [user("graphify")] }], PostToolUse: [] } })
+      .replace('"/old"', JSON.stringify(commandLine("/Old/Grand Sage", "/Old/grand-sage-beat.cjs", "claude-code")));
+    expect(Object.keys(parsed(addOurHooks("claude", text, CMD)).hooks)).toEqual(["Stop", "PreToolUse", "PostToolUse"]);
+    const proto = '{"hooks":{"__proto__":{"x":1},"Stop":[]}}';
+    const j = parsed(addOurHooks("claude", proto, CMD));
+    expect(Object.keys(j.hooks)).toEqual(["__proto__", "Stop", "PostToolUse"]);
+  });
+});
