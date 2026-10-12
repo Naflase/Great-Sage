@@ -30,7 +30,8 @@ export interface TimeSummary {
   total: number;
   semaine: number;
   frameworks: Record<string, { total: number; semaine: number }>;
-  langages: Record<string, { total: number; semaine: number }>;
+  langages: Record<string, { total: number; semaine: number; agents?: Record<string, number> }>;
+  agents?: Record<string, number>;
 }
 
 function addTo(rec: Record<string, number>, key: string, s: number): void {
@@ -117,12 +118,14 @@ export function timeSummary(anciens: Record<string, KeptTotals>, beats: Beat[], 
   const to = dayKey(now);
   const all = sumTotals([...Object.values(anciens), ...Object.values(raw)]);
   const week = sumTotals([dayRange(from, to, anciens), dayRange(from, to, raw)]);
+  const agentsOf = (key: string): Record<string, number> => (Object.hasOwn(all.agentsLangages ?? {}, key) ? { ...all.agentsLangages![key] } : {});
   return {
     frameworks: Object.fromEntries(Object.entries(all.frameworks ?? {}).map(([key,total]) => [key,{total,semaine: week.frameworks?.[key] ?? 0}])),
     total: all.total,
     semaine: week.total,
+    agents: { ...all.agents },
     langages: Object.fromEntries(Object.entries(all.langages).map(([key, total]) => [key, {
-      total, semaine: Object.hasOwn(week.langages, key) ? week.langages[key] : 0,
+      total, semaine: Object.hasOwn(week.langages, key) ? week.langages[key] : 0, agents: agentsOf(key),
     }])),
   };
 }

@@ -106,6 +106,16 @@ describe("work", () => {
       [dayKey(new Date(old[0].time))]: { total: 300, langages: { typescript: 300 }, projets: { "/p": 300 }, frameworks: {}, agents: {}, agentsLangages: {} },
     });
   });
+  it("freezes the agent seconds of pruned beats", () => {
+    const now = new Date(2026, 8, 29, 10, 0);
+    const old = now.getTime() - 20 * 86_400_000;
+    const beat = (time: number, over: Partial<Beat> = {}): Beat => ({ time, project: "/p", file: "src/a.ts", language: "typescript", branch: null, isWrite: true, editor: "codex", acteur: "agent", ...over });
+    const human: Beat = { ...beat(old + 300_000), editor: "vscode" };
+    delete human.acteur;
+    const d = prune({ ...EMPTY_WORK, battements: [beat(old), human] }, now);
+    expect(d.battements).toEqual([]);
+    expect(Object.values(d.anciens)[0]).toMatchObject({ total: 300, agents: { codex: 300 }, agentsLangages: { typescript: { codex: 300 } } });
+  });
   it("sets and removes dependencies without changing input", () => {
     const result = setDependencies(EMPTY_WORK, { project: "/p", actif: true, noms: ["react"] }, now);
     expect(result.dependances["/p"]).toEqual({ noms: ["react"], date: now.toISOString() });

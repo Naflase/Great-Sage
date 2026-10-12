@@ -122,18 +122,25 @@ describe("retained totals", () => {
 });
 
 describe("timeSummary", () => {
+  it("reports agent seconds per language and per tool, old days included", () => {
+    const s = timeSummary({ "2026-09-01": { total: 100, langages: { python: 100 }, projets: {}, agents: { codex: 40 }, agentsLangages: { python: { codex: 40 } } } },
+      [b(0, { acteur: "agent", editor: "claude-code" }), b(5)], new Date(T0 + 3_600_000));
+    expect(s.agents).toEqual({ codex: 40, "claude-code": 300 });
+    expect(s.langages.typescript).toEqual({ total: 300, semaine: 300, agents: { "claude-code": 300 } });
+    expect(s.langages.python).toEqual({ total: 100, semaine: 0, agents: { codex: 40 } });
+  });
   it("combines old and raw time", () => {
     expect(timeSummary({ "2026-09-01": totals(3600) }, [b(0), b(10)], new Date(T0 + 3_600_000))).toEqual({
-      total: 4200, semaine: 600, frameworks: {}, langages: { typescript: { total: 4200, semaine: 600 } } });
+      total: 4200, semaine: 600, frameworks: {}, agents: {}, langages: { typescript: { total: 4200, semaine: 600, agents: {} } } });
   });
   it("counts a pair eight days ago only in total", () => {
     expect(timeSummary({}, [b(-8 * 1440), b(-8 * 1440 + 10)], new Date(T0))).toEqual({
-      total: 600, semaine: 0, frameworks: {}, langages: { typescript: { total: 600, semaine: 0 } } });
+      total: 600, semaine: 0, frameworks: {}, agents: {}, langages: { typescript: { total: 600, semaine: 0, agents: {} } } });
   });
   it("uses seven local calendar days across DST and excludes future days from semaine", () => {
     const now = new Date(2026, 2, 31, 0, 30);
     const old = { "2026-03-24": totals(1), "2026-03-25": totals(2), "2026-03-31": totals(4), "2026-04-01": totals(8) };
-    expect(timeSummary(old, [], now)).toEqual({ total: 15, semaine: 6, frameworks: {}, langages: { typescript: { total: 15, semaine: 6 } } });
+    expect(timeSummary(old, [], now)).toEqual({ total: 15, semaine: 6, frameworks: {}, agents: {}, langages: { typescript: { total: 15, semaine: 6, agents: {} } } });
     expect(now).toEqual(new Date(2026, 2, 31, 0, 30));
   });
   it("adds retained and raw credits on the same day and preserves inputs", () => {
@@ -141,9 +148,9 @@ describe("timeSummary", () => {
     const beats = [b(0, { language: "python" }), b(10)];
     const before = structuredClone({ old, beats });
     expect(timeSummary(old, beats, new Date(T0))).toEqual({ total: 660, semaine: 660,
-      frameworks: {}, langages: { typescript: { total: 60, semaine: 60 }, python: { total: 600, semaine: 600 } } });
+      frameworks: {}, agents: {}, langages: { typescript: { total: 60, semaine: 60, agents: {} }, python: { total: 600, semaine: 600, agents: {} } } });
     expect({ old, beats }).toEqual(before);
-    expect(timeSummary({}, [], new Date(T0))).toEqual({ total: 0, semaine: 0, frameworks: {}, langages: {} });
+    expect(timeSummary({}, [], new Date(T0))).toEqual({ total: 0, semaine: 0, frameworks: {}, agents: {}, langages: {} });
   });
 });
 

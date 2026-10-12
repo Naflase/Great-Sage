@@ -86,6 +86,16 @@ describe("work store", () => {
     const p = path(); writeFileSync(p, JSON.stringify({ version: 1, battements: value, anciens: value, dependances: value }));
     expect(loadWork(p, now)).toEqual({ data: EMPTY_WORK, warning: null });
   });
+  it("reads frozen agent totals and drops malformed keys", () => {
+    const p = path();
+    writeFileSync(p, JSON.stringify({ version: 1, battements: [], dependances: {}, anciens: {
+      "2026-09-01": { ...totals, agents: { codex: 40, "Bad Tool": 5, "claude-code": -1 }, agentsLangages: { typescript: { codex: 40 }, "!!": { codex: 1 } } },
+      "2026-09-02": totals,
+    } }));
+    const a = loadWork(p, now).data.anciens;
+    expect(a["2026-09-01"]).toEqual({ ...totals, agents: { codex: 40 }, agentsLangages: { typescript: { codex: 40 } } });
+    expect(a["2026-09-02"]).toEqual(totals); // an old day stays exactly as it was
+  });
   it("rejects non-finite totals from JSON numeric overflow", () => {
     const p = path(); writeFileSync(p, '{"version":1,"anciens":{"2026-09-01":{"total":1e400}}}');
     expect(loadWork(p, now)).toEqual({ data: EMPTY_WORK, warning: null });

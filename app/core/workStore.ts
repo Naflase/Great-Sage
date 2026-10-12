@@ -1,7 +1,7 @@
 import { t } from "./i18n.js";
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
-import { FUTURE_MS, LANGUAGE_ID, safeProject } from "./beatRules.js";
+import { EDITOR, FUTURE_MS, LANGUAGE_ID, safeProject } from "./beatRules.js";
 import { validateBeat, validateDependencies, type Beat } from "./beats.js";
 import { FRAMEWORKS } from "./languages.js";
 import { EMPTY_WORK, prune, type WorkData } from "./work.js";
@@ -41,9 +41,16 @@ function coerce(raw: unknown, now: Date): WorkData | null {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !isObject(value)) continue;
       const total = own(value, "total");
       if (!seconds(total)) continue;
+      const tool = (key: string): boolean => EDITOR.test(key);
+      const agents = own(value, "agents");
+      const agentsLangages = own(value, "agentsLangages");
       data.anciens[day] = { total, langages: numbers(own(value, "langages"), key => LANGUAGE_ID.test(key)),
         projets: numbers(own(value, "projets"), safeProject),
-        frameworks: numbers(own(value, "frameworks"), key => FRAMEWORKS.some(f => f.id === key)) };
+        frameworks: numbers(own(value, "frameworks"), key => FRAMEWORKS.some(f => f.id === key)),
+        ...(isObject(agents) ? { agents: numbers(agents, tool) } : {}),
+        ...(isObject(agentsLangages) ? { agentsLangages: Object.fromEntries(Object.entries(agentsLangages)
+          .filter((e): e is [string, Record<string, unknown>] => LANGUAGE_ID.test(e[0]) && isObject(e[1]))
+          .map(([lang, v]) => [lang, numbers(v, tool)])) } : {}) };
     }
   }
   const dependances = own(raw, "dependances");
