@@ -138,7 +138,7 @@ describe("Croissance panel", () => {
     pick("naissance-eveil-eclair");
     const sheet = $("growth-sheet");
     expect(sheet.querySelector(".g-eff")!.textContent).toBe("Bonus permanent : annonces de compétence 25 % plus rapides.");
-    expect([...sheet.querySelectorAll(".g-demo .g-dv")].map((x) => x.textContent)).toEqual(["4,2 s", "3,15 s"]);
+    expect([...sheet.querySelectorAll(".g-demo .g-dv")].map((x) => x.textContent)).toEqual(["3 s", "2,25 s"]);
     pick("memoire-etendue");
     expect([...sheet.querySelectorAll(".g-demo .g-dv")].map((x) => x.textContent)).toEqual(["100", "150"]);
     pick("naissance-perseverance");

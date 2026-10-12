@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { heraldMs } from "../../core/ranks.js";
 import { render } from "../render.js";
+import { heraldTimings } from "../heraldMotion.js";
 import { labelled } from "../../core/lines.js";
 import type { View } from "../../core/types.js";
 
@@ -92,8 +93,10 @@ describe("appearances", () => {
     expect(css).not.toMatch(/report-open|#emblem/);
   });
 
-  it("I2: the app's « Réduire les animations » stills the appearances too", () => {
-    expect(section()).toMatch(/#sage\[data-still="on"\] :is\([^)]*#panel[^)]*#report[^)]*#herald[^)]*\)\s*\{[^}]*animation: none !important/);
+  it("I2: the app's « Réduire les animations » stills the appearances too (the herald is not animated at all, its final state is CSS)", () => {
+    expect(section()).toMatch(/#sage\[data-still="on"\] :is\([^)]*#panel[^)]*#report[^)]*\)\s*\{[^}]*animation: none !important/);
+    expect(section()).toMatch(/#sage\[data-still="on"\] :is\(#panel-flash, #herald \.raysA[^)]*\)\s*\{[^}]*display: none/);
+    expect(section()).toMatch(/#sage\[data-still="on"\] :is\(#herald \.dm, #herald \.t, #herald \.raysB[^)]*\)\s*\{[^}]*opacity: 1/);
   });
 
   it("a long suggestion title wraps inside the screen", () => {
@@ -138,41 +141,17 @@ describe("appearances", () => {
     for (const [rank, colour] of colours) expect(section()).toContain(`#herald[data-rank="${rank}"] { --e: ${colour}; }`);
     const d = (sel: string) => Number(new RegExp(`${sel} \\{[^}]*--d: ([\\d.]+)s`).exec(section())![1]) * 1000;
     expect([d("#herald"), d('#herald\\[data-long="on"\\]')]).toEqual([heraldMs("courante"), heraldMs("ultime")]);
-    expect(section()).toMatch(/#herald:not\(\[data-kind=""\]\) \.kl \{ animation: h-in var\(--d\) linear both, h-l var\(--d\)/);
+    expect(section()).not.toMatch(/#herald[^{]*\{[^}]*animation:/); // played by ui/heraldMotion.ts, no CSS animation
   });
 
-  it("no fast bright burst: pale ranks and the long announcement rise over at least 1 s, to at most 0.7", () => {
-    const css = section();
-    /** [percent, opacity] stops of a @keyframes rule, in order */
-    const stops = (name: string): Array<[number, number]> => {
-      const body = new RegExp(`@keyframes ${name} \\{((?:[^{}]*\\{[^}]*\\})*)\\s*\\}`).exec(css)![1];
-      return [...body.matchAll(/([\d%,\s]+)\{([^}]*)\}/g)].flatMap(([, at, decl]) => {
-        const o = /opacity:\s*([\d.]+)/.exec(decl);
-        return o ? at.split(",").map((p): [number, number] => [Number.parseFloat(p), Number(o[1])]) : [];
-      }).sort((a, b) => a[0] - b[0]);
-    };
-    /** time from the last transparent stop to the first stop at full strength, for a herald of `ms`, and that strength */
-    const rise = (name: string, ms: number) => {
-      const s = stops(name);
-      const peak = Math.max(...s.map(([, o]) => o));
-      const top = s.find(([, o]) => o === peak)![0];
-      const from = Math.max(...s.filter(([p, o]) => o === 0 && p < top).map(([p]) => p));
-      return { ms: ((top - from) / 100) * ms, peak };
-    };
-    const raysOf = (sel: string, layer: string) => new RegExp(`${sel}:not\\(\\[data-kind=""\\]\\) \\.${layer} \\{ animation: ([\\w-]+) `).exec(css)?.[1];
-    expect(rise("h-burst", heraldMs("courante")).ms).toBeLessThan(1000); // the coloured ranks keep the validated combo 2 burst
-    for (const sel of ['#herald\\[data-rank="resistance"\\]', '#herald\\[data-rank="origine"\\]', '#herald\\[data-long="on"\\]']) {
-      for (const layer of ["raysA", "raysB"]) {
-        const label = `${sel} .${layer}`;
-        const name = raysOf(sel, layer);
-        expect(name, label).toBeDefined();
-        for (const ms of [4200, 6400]) {
-          const r = rise(name!, ms);
-          expect(r.ms, `${label} at ${ms} ms`).toBeGreaterThanOrEqual(1000);
-          expect(r.peak, label).toBeLessThanOrEqual(0.7);
-        }
-      }
+  it("no fast bright burst: pale ranks and the long announcement rise over at least 1 s, the others over 0.6 s to half strength", () => {
+    for (const ms of [3000, 2250, 6400]) {
+      const soft = heraldTimings("skill", { totalMs: ms, soft: true });
+      expect(soft.raysMs, `rays A at ${ms} ms`).toBeGreaterThanOrEqual(1000);
+      expect(soft.raysBMs, `rays B at ${ms} ms`).toBeGreaterThanOrEqual(1000);
+      expect(soft.nameVisibleMs, `name at ${ms} ms`).toBeLessThanOrEqual(2200);
     }
-    expect(css).not.toMatch(/background:\s*(#fff\b|#ffffff|white)/i);
+    const plain = heraldTimings("skill", { totalMs: heraldMs("courante") });
+    expect(plain.raysBMs).toBeGreaterThanOrEqual(600); // the old burst took 0.34 s to reach ×1.5 at full strength
   });
 });

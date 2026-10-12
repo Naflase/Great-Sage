@@ -24,7 +24,7 @@ describe("skill sheet (the Croissance fiche)", () => {
     expect(card(d, "memoire-etendue").fiche).toMatchObject({ n: 39, effet: "Bonus permanent : 150 faits retenus (au lieu de 100).",
       obtention: "Mémoire + 25 faits appris", progression: { count: 0, target: 25 }, demo: { kind: "barres", mesure: "faits", base: 100, avec: 150 } });
     const birth = owning("naissance-eveil-eclair", "naissance-contemplation", "naissance-perseverance", "naissance-aube", "naissance-nom-recu");
-    expect(card(birth, "naissance-eveil-eclair").fiche.demo).toEqual({ kind: "barres", mesure: "annonce", base: 4.2, avec: 3.15 });
+    expect(card(birth, "naissance-eveil-eclair").fiche.demo).toEqual({ kind: "barres", mesure: "annonce", base: 3, avec: 2.25 });
     expect(card(birth, "naissance-eveil-eclair").fiche.obtention).toBe("reçue à l'éveil : configuration en moins de 90 s");
     expect(card(birth, "naissance-contemplation").fiche.demo).toEqual({ kind: "barres", mesure: "sousTitres", base: 1, avec: 1.3 });
     expect(card(birth, "naissance-perseverance").fiche.demo).toEqual({ kind: "tentatives", base: 3, avec: 4 });

@@ -128,9 +128,9 @@ describe("ranks", () => {
     expect(RANK_ORDER).toEqual(["origine", "ultime", "unique", "extraordinaire", "courante", "resistance", "intrinseque"]);
   });
 
-  it("says how long each herald lasts: 4.2 s, 6.4 s for an Ultime or the Origine", () => {
+  it("says how long each herald lasts: 3 s, 6.4 s for an Ultime or the Origine", () => {
     expect([heraldMs("courante"), heraldMs("resistance"), heraldMs("unique"), heraldMs("ultime"), heraldMs("origine"), heraldMs()])
-      .toEqual([4200, 4200, 4200, 6400, 6400, 4200]);
+      .toEqual([3000, 3000, 3000, 6400, 6400, 3000]);
   });
 });
 

@@ -1544,12 +1544,12 @@ describe("compétences — bonus", () => {
 
   it("Éveil éclair shortens the herald hold by 25 %, only when owned", async () => {
     const herald = async (ids: string[]) => {
-      const t = withOwned(ids, { heraldScale: 0.05 }); // 210 ms; 157.5 ms with Éveil éclair
+      const t = withOwned(ids, { heraldScale: 0.1 }); // 300 ms; 225 ms with Éveil éclair
       t.orch.dispatch({ type: "announce", line: { jp: "獲得。解析者。", fr: "Compétence acquise : Analyste." },
         celebration: { kind: "skill", nom: "解析者 · Analyste", rang: "courante", motif: "acquisition" } });
       await tick();
       t.orch.speechDone(t.plays.at(-1)!.id);
-      await tick(185);
+      await tick(260);
       return t.orch.phase;
     };
     expect(await herald(["naissance-eveil-eclair"])).toBe("veille");
@@ -2021,8 +2021,8 @@ describe("compétences — the herald plays to its end", () => {
   const announce = (t: ReturnType<typeof setup>, rang: Rank) => t.orch.dispatch({ type: "announce",
     line: { jp: "獲得。解析者。", fr: "Compétence acquise : Analyste." }, celebration: { kind: "skill", nom: "解析者 · Analyste", rang, motif: "acquisition" } });
 
-  it("an announcement lasts at least its herald (4.2 s; 6.4 s for an Ultime), even when its line is shorter", async () => {
-    const t = setup({ heraldScale: 0.02 }); // 84 ms and 128 ms
+  it("an announcement lasts at least its herald (3.0 s; 6.4 s for an Ultime), even when its line is shorter", async () => {
+    const t = setup({ heraldScale: 0.02 }); // 60 ms and 128 ms
     announce(t, "courante");
     await tick();
     t.orch.speechDone(t.plays.at(-1)!.id); // the spoken line (1.5 s) ends before the herald

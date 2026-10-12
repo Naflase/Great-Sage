@@ -24,7 +24,7 @@ describe.skipIf(!process.env.RUN_E2E)("compétences (fake mode)", () => {
     await page.waitForSelector('#herald[data-kind="skill"][data-rank="extraordinaire"]', { state: "attached", timeout: 30_000 });
     expect(await page.textContent("#herald .kl")).toBe("進");
     expect(await page.textContent("#herald .t")).toBe("高速解析 · Analyse rapide — effet à venir");
-    await page.waitForTimeout(3300); // ≈ 79 % of the 4.2 s herald: diamond, rays and name all shown (the phase is held that long, Task 5)
+    await page.waitForTimeout(2300); // the name is readable at 1.6 s and the 3.0 s herald fades from 2.6 s: diamond, rays and name all shown (the phase is held that long, Task 5)
     await page.screenshot({ path: join(OUT, "competence-1-evolution.png") });
     expect(await page.getAttribute("#herald", "data-kind")).toBe("skill"); // the capture really holds the herald
     await resources.close(app);

@@ -6,6 +6,7 @@ import { showRetry } from "./panels.js";
 import { showEvolution } from "./evolution.js";
 import { showMenu } from "./menu.js";
 import { renderGrowth } from "./growthPanel.js";
+import { playHerald, stopHerald } from "./heraldMotion.js";
 
 const RESULT_TITLES = {
   analyse: ["解析完了。", "Analysis complete."],
@@ -130,20 +131,23 @@ export function render(doc: Document, v: View): void {
       h = { kind: "suggestion", l: "提", r: "案", mid: t("ui.render.suggestionMid"), t: v.confirm.detail, rank: "", long: false };
     }
     const kind = h?.kind ?? "";
-    if (herald.dataset.kind !== kind) {
-      herald.dataset.kind = "";
-      void (herald as HTMLElement).offsetWidth; // replay for a new announcement
-      herald.dataset.kind = kind;
-    }
-    // the annonce bonus (Éveil éclair): the animation lasts as long as the orchestrator's hold; without it the stylesheet's --d applies
+    const changed = herald.dataset.kind !== kind;
+    herald.dataset.kind = kind;
+    // the annonce bonus (Éveil éclair): the herald lasts as long as the orchestrator's hold; --d records it
     const factor = v.heraldFactor ?? 1;
-    if (h && factor !== 1) (herald as HTMLElement).style.setProperty("--d", `${heraldMs(h.long ? "ultime" : undefined, factor) / 1000}s`);
+    const skillMs = h ? heraldMs(h.long ? "ultime" : undefined, factor) : 0;
+    if (h?.kind === "skill" && factor !== 1) (herald as HTMLElement).style.setProperty("--d", `${skillMs / 1000}s`);
     else (herald as HTMLElement).style.removeProperty("--d");
     herald.dataset.rank = h?.rank ?? "";
     herald.dataset.long = h?.long ? "on" : "off";
     for (const [sel, text] of [[".kl", h?.l], [".kr", h?.r], [".mid", h?.mid], [".t", h?.t]] as const) {
       const e = herald.querySelector(sel);
       if (e) e.textContent = text ?? ""; // always as text, never HTML
+    }
+    if (changed) { // one scene per announcement (ui/heraldMotion.ts), cancelled when it ends
+      if (h?.kind === "skill") void playHerald(herald as HTMLElement, "skill", { totalMs: skillMs, soft: h.long || h.rank === "resistance" || h.rank === "origine" });
+      else if (h) void playHerald(herald as HTMLElement, h.kind === "croissance" ? "growth" : "suggestion", {});
+      else stopHerald(herald);
     }
   }
   showRetry(doc, v.retry ?? null, v.animations === "reduit");

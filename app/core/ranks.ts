@@ -14,9 +14,12 @@ export const RANK_TITLES: Record<Rank, string> = {
 /** Ranks the Grand Sage can neither obtain nor analyse: they wait for the evolution into Raphael (spec §3, §3 bis). */
 export const RAPHAEL_RANKS: ReadonlySet<Rank> = new Set<Rank>(["ultime", "origine"]);
 
-/** How long the herald of an announcement lasts on screen (app/ui/sage.css `--d`); the phase `annonce` lasts at least this. */
-export const HERALD_MS = 4200;
+/** How long the herald of an announcement lasts on screen (app/ui/heraldMotion.ts plays it; the name is readable at 1.6 s);
+ *  the phase `annonce` lasts at least this. The long one is for an Ultime or the Origine. */
+export const HERALD_MS = 3000;
 export const HERALD_LONG_MS = 6400;
+/** The suggestion herald (the question appears under it): same scene, a shorter hold. */
+export const HERALD_SUGGESTION_MS = 2600;
 /** `factor`: the `annonce` bonus (Éveil éclair 0.75), 1 without it. */
 export const heraldMs = (rang?: Rank, factor = 1): number =>
   (rang !== undefined && RAPHAEL_RANKS.has(rang) ? HERALD_LONG_MS : HERALD_MS) * factor;

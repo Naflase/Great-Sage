@@ -37,7 +37,7 @@ describe("render", () => {
     render(document, v);
     expect($("herald").style.getPropertyValue("--d")).toBe("");
     render(document, { ...v, heraldFactor: 0.75 });
-    expect($("herald").style.getPropertyValue("--d")).toBe("3.15s");
+    expect($("herald").style.getPropertyValue("--d")).toBe("2.25s");
     render(document, { ...v, heraldFactor: 0.75, celebration: { ...skill, rang: "ultime" } });
     expect($("herald").style.getPropertyValue("--d")).toBe("4.8s");
     render(document, { ...v, heraldFactor: undefined });

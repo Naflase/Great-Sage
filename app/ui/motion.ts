@@ -1,7 +1,7 @@
 // Motion kit: WAAPI helpers, no dependency. Reduced motion (data-still on #sage, or the OS setting)
 // applies the final state at once: nothing is animated and every promise resolves immediately.
 type Anim = Animation;
-const running = new Set<Anim>();
+const running = new Map<Anim, Element>();
 let clock: HTMLElement | null = null;
 
 export function reduced(): boolean {
@@ -13,7 +13,7 @@ export function reduced(): boolean {
 function start(el: Element | null, kf: Keyframe[], o: KeyframeAnimationOptions): Anim | null {
   if (!el || typeof el.animate !== "function" || reduced()) return null;
   const a = el.animate(kf, o);
-  running.add(a);
+  running.set(a, el);
   const drop = () => { running.delete(a); };
   a.finished.then(drop, drop);
   return a;
@@ -45,8 +45,17 @@ export function all(list: Array<Promise<void> | null | undefined>): Promise<void
 
 /** Finishes every running animation immediately (infinite ones cannot finish: cancelled). */
 export function skip(): void {
-  for (const a of [...running]) {
+  for (const a of [...running.keys()]) {
     try { a.finish(); } catch { try { a.cancel(); } catch { /* already gone */ } }
   }
   running.clear();
+}
+
+/** Cancels the running animations on root and its descendants: their effects are gone, the promises resolve. */
+export function cancelWithin(root: Element): void {
+  for (const [a, el] of [...running]) {
+    if (el !== root && !root.contains(el)) continue;
+    running.delete(a);
+    try { a.cancel(); } catch { /* already gone */ }
+  }
 }

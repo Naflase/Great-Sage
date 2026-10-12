@@ -285,7 +285,7 @@ export class Orchestrator {
   /** A voice suggestion answered by Escape, « stop » or silence is put off, not refused. */
   private dismissed = new Set<string>();
   private inputType: Input["type"] | null = null;
-  /** The phrase of a skill announcement and when its herald ends (app/ui/sage.css: 4.2 s, 6.4 s for an Ultime or the Origine). */
+  /** The phrase of a skill announcement and when its herald ends (app/ui/heraldMotion.ts: 3.0 s, 6.4 s for an Ultime or the Origine). */
   private hold: { id: string; until: number } | null = null;
   /** Counters, skills and namings earned by use: the orchestrator keeps the data, announces and notes what they bring. */
   private readonly growth: GrowthTracker;
