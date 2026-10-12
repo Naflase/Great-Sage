@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { commandLine } from "../../core/agentHooks.js";
-import { agentStatus, applyPlan, backupPath, defaultAgentFiles, planConnect, planDisconnect, type Plan } from "../agentInstaller.js";
+import type { Beat } from "../../core/beats.js";
+import { agentStatus, applyPlan, backupPath, defaultAgentFiles, makeIngestGate, planConnect, planDisconnect, type Plan } from "../agentInstaller.js";
 
 const CMD = commandLine("/Applications/Grand Sage.app/Contents/MacOS/Grand Sage", "/Applications/Grand Sage.app/Contents/Resources/app/dist/bin/grand-sage-beat.cjs", "claude-code")!;
 const ORIGINAL = '{\n    "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "graphify hook-guard search" } ] } ] }\n}\n';
@@ -293,6 +294,52 @@ describe("agent installer", () => {
       expect(existsSync(backupPath(files, "claude"))).toBe(false);
       expect(existsSync(files.state)).toBe(false);
     } finally { chmodSync(join(h, "support"), 0o700); }
+  });
+  it("final fix batch: an aborted reconnect never deletes the older backup", () => {
+    const { files } = home();
+    applyPlan(plan(planConnect("claude", files, CMD)), files); // backup A = ORIGINAL
+    writeFileSync(files.claude, readFileSync(files.claude, "utf8").replace("{", '{"theme":"dark",'));
+    applyPlan(plan(planDisconnect("claude", files)), files); // edited: not restored, backup A stays
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
+    const B = '{\n  "model": "opus"\n}\n';
+    writeFileSync(files.claude, B);
+    const p = plan(planConnect("claude", files, CMD));
+    expect(() => applyPlan(p, files, { beforeRename: () => writeFileSync(files.claude, '{"model":"x"}') })).toThrow("change");
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL); // A is still there, intact
+    expect(readdirSync(dirname(backupPath(files, "claude")))).toEqual(["claude.grand-sage-backup"]); // no temp left behind
+    // and the state still records A: a later, complete reconnect replaces it for the new content
+    writeFileSync(files.claude, B);
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(B);
+  });
+  it("final fix batch: a first backup is only put in place once the last check passed", () => {
+    const { files } = home();
+    let seen: boolean | null = null;
+    const p = plan(planConnect("claude", files, CMD));
+    expect(() => applyPlan(p, files, { beforeRename: () => { seen = existsSync(backupPath(files, "claude")); writeFileSync(files.claude, "{}"); } })).toThrow("change");
+    expect(seen).toBe(false);
+    expect(existsSync(backupPath(files, "claude"))).toBe(false);
+  });
+  it("final fix batch: after Disconnect, the app drops that agent's beats within seconds (ingestion revoked)", () => {
+    const { h, files } = home();
+    let now = 1_000;
+    const gate = makeIngestGate(files, () => now, 3_000);
+    const beat = (editor: string, acteur?: "agent"): Beat => ({ time: 1, project: "/p", file: "a.ts", language: "typescript", branch: null, isWrite: true, editor, ...(acteur ? { acteur } : {}) });
+    const all = [beat("claude-code", "agent"), beat("codex", "agent"), beat("aider", "agent"), beat("vscode"), beat("fichiers")];
+    expect(gate(all).map((b) => b.editor)).toEqual(["aider", "vscode", "fichiers"]); // neither connected (Codex: no file)
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    now += 3_000;
+    expect(gate(all).map((b) => b.editor)).toEqual(["claude-code", "aider", "vscode", "fichiers"]);
+    applyPlan(plan(planDisconnect("claude", files)), files);
+    now += 1_000;
+    expect(gate(all).map((b) => b.editor)).toContain("claude-code"); // cached a few seconds
+    now += 2_000;
+    expect(gate(all).map((b) => b.editor)).toEqual(["aider", "vscode", "fichiers"]);
+    // a configuration the app cannot read (a link: wired by hand) is not a disconnection
+    const files2 = { ...files, claude: join(h, ".claude", "lien.json") };
+    symlinkSync(files.claude, files2.claude);
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    expect(makeIngestGate(files2, () => 0)(all).map((b) => b.editor)).toContain("claude-code");
   });
   it("a symlinked file is reported as a link by the status too", () => {
     const { h, files } = home();

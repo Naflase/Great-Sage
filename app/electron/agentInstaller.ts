@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeSync,
+  closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { addOurHooks, hasOurHooks, lineDiff, removeOurHooks, type HookFileKind, type HookRefusal } from "../core/agentHooks.js";
+import { actorOf, type Beat } from "../core/beats.js";
 
 export interface AgentFiles { claude: string; codex: string; state: string }
 export const defaultAgentFiles = (home: string, supportDir: string): AgentFiles =>
@@ -18,8 +19,12 @@ export interface Plan { kind: HookFileKind; op: "connecter" | "deconnecter"; fil
 export interface ApplyResult { hooks: boolean; etat: "ok" | "a-reecrire" }
 /** Test seam: runs after the new text is written and synced, right before the last check and the rename. */
 export interface ApplyHooks { beforeRename?: () => void }
-/** true / false: our entries are (not) in the file; null: the agent is not installed (folder missing); error: the file cannot be connected. */
-export type AgentStatus = boolean | null | { error: PlanError };
+/**
+ * true / false: our entries are (not) in the file; "rafraichir": ours are there but not what Connect would write now
+ * (another app path, an event missing): Connect refreshes them; null: the agent is not installed (folder missing);
+ * error: the file cannot be connected.
+ */
+export type AgentStatus = boolean | null | "rafraichir" | { error: PlanError };
 /** empreinte: hash of what we wrote; sauvegarde: hash of the backup this connection made (never set for a backup we did not create). */
 interface Written { empreinte: string; absentAvant: boolean; sauvegarde?: string }
 /** sauvegardeDe: hash of the file each existing backup was taken from; kept after a disconnect that did not restore it. */
@@ -148,18 +153,11 @@ function supportOk(state: string): boolean {
   }
 }
 
-/** Replaces a backup this app recorded (sauvegardeDe) and that is still intact, atomically (temp file then rename). */
-function replaceBackup(path: string, recorded: string | undefined, text: string): boolean {
-  if (recorded === undefined || !backupDirOk(dirname(path))) return false;
-  const old = readFile(path, MAX_FILE, true);
-  if ("error" in old || old.text === null || sha(old.text) !== recorded || recorded === sha(text)) return false;
-  try { commit(path, text, 0o600); return true; } catch { return false; }
-}
-
-/** The backup folder must be a private directory of this user (a link is refused): settings files may hold secrets. */
-function backupDirOk(dir: string): boolean {
+/** The backup folder must be a private directory of this user (a link is refused): settings files may hold secrets. `create`: false only checks. */
+function backupDirOk(dir: string, create = true): boolean {
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (create) mkdirSync(dir, { recursive: true, mode: 0o700 });
+    else if (!existsSync(dir)) return true; // made 0700 when the backup is
     const st = lstatSync(dir);
     const me = uid();
     return st.isDirectory() && (me === undefined || st.uid === me) && (st.mode & 0o077) === 0;
@@ -168,19 +166,65 @@ function backupDirOk(dir: string): boolean {
   }
 }
 
-/** Creates the backup only if none exists (hard link of our temp file: atomic, never overwrites); true when this call made it. */
-function createBackup(path: string, text: string): boolean {
-  if (!backupDirOk(dirname(path))) return false;
-  let tmp: string;
-  try { tmp = writeTemp(path, text, 0o600); } catch { return false; }
+/**
+ * Whether connecting `plan` makes a backup, and of what: never when refreshing our own untouched write, for a new file,
+ * with a support folder others can write to, or from a text that already holds our entries (not the user's original);
+ * an existing backup only when it is one we recorded (sauvegardeDe), intact, taken from another content.
+ */
+function backupFor(plan: Plan, files: AgentFiles, state: State, create: boolean): { path: string; recorded?: string; replace: boolean } | null {
+  const prev = state.ecrit[plan.kind];
+  if (plan.op !== "connecter" || plan.before === null || (prev && prev.empreinte === sha(plan.before))) return null;
+  if (!supportOk(files.state) || hasOurHooks(plan.before)) return null;
+  const path = backupPath(files, plan.kind);
+  if (!backupDirOk(dirname(path), create)) return null;
+  const old = readFile(path, MAX_FILE, true);
+  if ("error" in old) return null;
+  const recorded = state.sauvegardeDe[plan.kind];
+  const replace = old.text !== null;
+  if (replace && (recorded === undefined || sha(old.text) !== recorded || recorded === sha(plan.before))) return null;
+  return { path, recorded, replace };
+}
+
+/** For the confirmation text: « a copy is kept » is said only when this connection really makes one. */
+export const backupWillBeMade = (plan: Plan, files: AgentFiles): boolean => backupFor(plan, files, readState(files.state), false) !== null;
+
+/**
+ * A backup prepared before the write: our text in a private temp file of the backups folder, put in place only at the
+ * commit step (placeBackup, after the last check), so an aborted write never touches an older backup.
+ * replace: an existing backup this app recorded (sauvegardeDe) and still intact is to be replaced; aside: a hard link to
+ * it, kept until the write succeeded so a failure can put it back.
+ */
+interface PendingBackup { path: string; tmp: string; text: string; recorded?: string; replace: boolean; aside?: string; placed: boolean }
+
+/** Writes our text to a private temp file next to the backup; null when no backup is to be made (backupFor). */
+function prepareBackup(plan: Plan, files: AgentFiles, state: State): PendingBackup | null {
+  const b = backupFor(plan, files, state, true);
+  if (!b || plan.before === null) return null;
+  try { return { ...b, tmp: writeTemp(b.path, plan.before, 0o600), text: plan.before, placed: false }; } catch { return null; }
+}
+
+/** Puts the prepared backup in place: a new one by hard link (atomic, never overwrites), a replaced one by rename once the old one is set aside. */
+function placeBackup(b: PendingBackup): void {
   try {
-    linkSync(tmp, path);
-    return true;
-  } catch {
-    return false;
-  } finally {
-    rmSync(tmp, { force: true });
-  }
+    if (!b.replace) { linkSync(b.tmp, b.path); b.placed = true; return; }
+    const old = readFile(b.path, MAX_FILE, true); // the old one again, right before: still the one we recorded
+    if ("error" in old || old.text === null || sha(old.text) !== b.recorded) return;
+    const aside = `${b.path}.grand-sage-${process.pid}-${randomBytes(6).toString("hex")}.old`;
+    linkSync(b.path, aside);
+    b.aside = aside;
+    renameSync(b.tmp, b.path);
+    b.placed = true;
+  } catch { /* not placed: no backup made, nothing of the older one changed */ }
+}
+
+/** The write failed after the backup was placed: removes only what this call made, and puts the older backup back. */
+function undoBackup(b: PendingBackup): void {
+  if (!b.placed) return;
+  try {
+    if (b.replace && b.aside) { renameSync(b.aside, b.path); b.aside = undefined; return; }
+    const now = readFile(b.path, MAX_FILE, true);
+    if (!("error" in now) && sha(now.text) === sha(b.text)) rmSync(b.path, { force: true });
+  } catch { /* best effort: the older backup is still under its aside name */ }
 }
 
 /** Exact diff or nothing: a pair the planner did not check (a restore) falls back to the caller's other path. */
@@ -224,7 +268,8 @@ export function planDisconnect(kind: HookFileKind, files: AgentFiles): Plan | nu
 /**
  * Writes the plan. Throws Error("change") if the file moved since the plan, checked on entry and again as late as possible,
  * right before the rename (nothing is overwritten then). Other I/O failures (EACCES, ENOSPC) throw as is: the UI shows
- * ui.agents.erreur. The backup is made once, before our first write, and removed only once it has been restored.
+ * ui.agents.erreur. The backup is prepared before the write and put in place only after the last check (an aborted write
+ * leaves an older backup untouched); it is removed only once it has been restored.
  */
 export function applyPlan(plan: Plan, files: AgentFiles, test: ApplyHooks = {}): ApplyResult {
   // The plan must be for the file this kind really maps to: a forged or stale plan writes nothing.
@@ -246,27 +291,21 @@ export function applyPlan(plan: Plan, files: AgentFiles, test: ApplyHooks = {}):
     if (plan.after === null) throw new Error("change");
     const prev = state.ecrit[plan.kind];
     const after = sha(plan.after);
-    let entry: Written;
-    let made = false;
-    if (prev && prev.empreinte === sha(plan.before)) entry = { ...prev, empreinte: after }; // refreshing our untouched write: same original
-    else if (plan.before === null) entry = { empreinte: after, absentAvant: true };
-    else {
-      // Never a text that already holds our entries (it would not be the user's original). An existing backup is replaced
-      // only when it is one we recorded, intact, taken from another content (a disconnect that did not restore left it).
-      made = support && !hasOurHooks(plan.before)
-        && (createBackup(backup, plan.before) || replaceBackup(backup, state.sauvegardeDe[plan.kind], plan.before));
-      if (made) state.sauvegardeDe[plan.kind] = sha(plan.before);
-      entry = { empreinte: after, absentAvant: false, ...(made ? { sauvegarde: sha(plan.before) } : {}) };
-    }
+    const refresh = prev !== undefined && prev.empreinte === sha(plan.before); // refreshing our untouched write: same original
+    const pending = prepareBackup(plan, files, state); // the rules: backupFor
     try {
-      commit(plan.file, plan.after, now.text === null ? 0o600 : now.mode, lastCheck);
+      commit(plan.file, plan.after, now.text === null ? 0o600 : now.mode, () => { lastCheck(); if (pending) placeBackup(pending); });
     } catch (e) {
-      if (made) { // withdraw only the backup this call made, if it is still ours
-        const b = readFile(backup, MAX_FILE, true);
-        if (!("error" in b) && sha(b.text) === sha(plan.before)) rmSync(backup, { force: true });
-      }
+      if (pending) undoBackup(pending); // withdraw only what this call made; an older backup goes back in place
       throw e;
+    } finally {
+      if (pending) { rmSync(pending.tmp, { force: true }); if (pending.aside) rmSync(pending.aside, { force: true }); }
     }
+    const made = pending?.placed === true;
+    if (made) state.sauvegardeDe[plan.kind] = sha(plan.before);
+    const entry: Written = refresh ? { ...prev, empreinte: after }
+      : plan.before === null ? { empreinte: after, absentAvant: true }
+      : { empreinte: after, absentAvant: false, ...(made ? { sauvegarde: sha(plan.before) } : {}) };
     state.ecrit[plan.kind] = entry;
   } else {
     if (plan.after === null) {
@@ -288,12 +327,44 @@ export function applyPlan(plan: Plan, files: AgentFiles, test: ApplyHooks = {}):
   }
 }
 
-/** Read from the files themselves, never from agents.json, so a lost state cannot misreport a connection. */
-export function agentStatus(files: AgentFiles): Record<HookFileKind, AgentStatus> {
+/**
+ * Read from the files themselves, never from agents.json, so a lost state cannot misreport a connection. `commands`:
+ * the line Connect would write now per kind; ours present but different (another app path) is "rafraichir".
+ */
+export function agentStatus(files: AgentFiles, commands: Partial<Record<HookFileKind, string>> = {}): Record<HookFileKind, AgentStatus> {
   const one = (kind: HookFileKind): AgentStatus => {
     const t = readTarget(files[kind]);
     if ("error" in t) return t.error === "absent" ? null : { error: t.error };
-    return hasOurHooks(t.text);
+    if (!hasOurHooks(t.text)) return false;
+    const command = commands[kind];
+    if (command === undefined) return true;
+    const r = addOurHooks(kind, t.text, command);
+    return r.ok && r.changed ? "rafraichir" : true;
   };
   return { claude: one("claude"), codex: one("codex") };
+}
+
+const KIND_OF_EDITOR: Readonly<Record<string, HookFileKind>> = { "claude-code": "claude", codex: "codex" };
+
+/**
+ * Disconnect revokes ingestion: an agent beat from Claude Code or Codex is dropped when that agent's hooks are not in its
+ * real configuration (status false or null), read at most every `ttlMs`. A configuration the app cannot read (a link,
+ * a shared folder: wired by hand) is not a disconnection. Other agents (wired by hand, docs/agents.md) and human beats pass.
+ */
+export function makeIngestGate(files: AgentFiles, now: () => number = Date.now, ttlMs = 3_000): (beats: Beat[]) => Beat[] {
+  let cache: { at: number; status: Record<HookFileKind, AgentStatus> } | null = null;
+  const status = (): Record<HookFileKind, AgentStatus> => {
+    const t = now();
+    if (!cache || t - cache.at >= ttlMs || t < cache.at) {
+      let s: Record<HookFileKind, AgentStatus>;
+      try { s = agentStatus(files); } catch { s = { claude: false, codex: false }; }
+      cache = { at: t, status: s };
+    }
+    return cache.status;
+  };
+  return (beats) => beats.filter((b) => {
+    if (actorOf(b) !== "agent" || !Object.hasOwn(KIND_OF_EDITOR, b.editor)) return true;
+    const s = status()[KIND_OF_EDITOR[b.editor]];
+    return s !== false && s !== null;
+  });
 }
