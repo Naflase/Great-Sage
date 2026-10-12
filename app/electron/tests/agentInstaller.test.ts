@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { commandLine } from "../../core/agentHooks.js";
-import { BACKUP_SUFFIX, agentStatus, applyPlan, defaultAgentFiles, planConnect, planDisconnect, type Plan } from "../agentInstaller.js";
+import { agentStatus, applyPlan, backupPath, defaultAgentFiles, planConnect, planDisconnect, type Plan } from "../agentInstaller.js";
 
 const CMD = commandLine("/Applications/Grand Sage.app/Contents/MacOS/Grand Sage", "/Applications/Grand Sage.app/Contents/Resources/app/dist/bin/grand-sage-beat.cjs", "claude-code")!;
 const ORIGINAL = '{\n    "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "graphify hook-guard search" } ] } ] }\n}\n';
@@ -23,7 +24,7 @@ describe("agent installer", () => {
     expect(p.diff).toContain("+ ");
     expect(p.diff).toContain("grand-sage-beat");
     applyPlan(p, files);
-    expect(readFileSync(files.claude + BACKUP_SUFFIX, "utf8")).toBe(ORIGINAL);
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
     expect(statSync(files.claude).mode & 0o777).toBe(0o644);
     expect(agentStatus(files)).toEqual({ claude: true, codex: false });
     expect(planConnect("claude", files, CMD)).toBeNull(); // already connected
@@ -35,7 +36,7 @@ describe("agent installer", () => {
     expect(d.restore).toBe(true);
     applyPlan(d, files);
     expect(readFileSync(files.claude, "utf8")).toBe(ORIGINAL);
-    expect(existsSync(files.claude + BACKUP_SUFFIX)).toBe(false);
+    expect(existsSync(backupPath(files, "claude"))).toBe(false);
   });
   it("after a user edit, removes only our entries", () => {
     const { files } = home();
@@ -54,7 +55,7 @@ describe("agent installer", () => {
   it("backup removed by the user: removes only our entries, never deletes the file", () => {
     const { files } = home();
     applyPlan(plan(planConnect("claude", files, CMD)), files);
-    rmSync(files.claude + BACKUP_SUFFIX);
+    rmSync(backupPath(files, "claude"));
     const d = plan(planDisconnect("claude", files));
     expect(d.restore).toBe(false);
     applyPlan(d, files);
@@ -104,7 +105,7 @@ describe("agent installer", () => {
     applyPlan(plan(planConnect("claude", files, CMD)), files);
     const other = commandLine("/Applications/Grand Sage 2.app/Contents/MacOS/Grand Sage", "/Applications/Grand Sage 2.app/Contents/Resources/app/dist/bin/grand-sage-beat.cjs", "claude-code")!;
     applyPlan(plan(planConnect("claude", files, other)), files);
-    expect(readFileSync(files.claude + BACKUP_SUFFIX, "utf8")).toBe(ORIGINAL);
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
     const d = plan(planDisconnect("claude", files));
     expect(d.restore).toBe(true);
     applyPlan(d, files);
@@ -113,7 +114,7 @@ describe("agent installer", () => {
   it("a backup edited since the connection is never restored: only our entries go", () => {
     const { files } = home();
     applyPlan(plan(planConnect("claude", files, CMD)), files);
-    writeFileSync(files.claude + BACKUP_SUFFIX, '{"stale":true}\n');
+    writeFileSync(backupPath(files, "claude"), '{"stale":true}\n');
     const d = plan(planDisconnect("claude", files));
     expect(d.restore).toBe(false);
     applyPlan(d, files);
@@ -123,10 +124,10 @@ describe("agent installer", () => {
     const { h, files } = home();
     applyPlan(plan(planConnect("claude", files, CMD)), files);
     expect(statSync(files.state).mode & 0o777).toBe(0o600);
-    rmSync(files.claude + BACKUP_SUFFIX);
+    rmSync(backupPath(files, "claude"));
     const decoy = join(h, "decoy.json");
     writeFileSync(decoy, '{"decoy":true}\n');
-    symlinkSync(decoy, files.claude + BACKUP_SUFFIX);
+    symlinkSync(decoy, backupPath(files, "claude"));
     const d = plan(planDisconnect("claude", files));
     expect(d.restore).toBe(false);
     applyPlan(d, files);
@@ -136,5 +137,116 @@ describe("agent installer", () => {
     const { h } = home();
     const files = defaultAgentFiles(join(h, "nobody"), join(h, "support"));
     expect(agentStatus(files)).toEqual({ claude: null, codex: null });
+  });
+
+  // Fix round 1 (reviews of 91b9de4)
+  const CMD2 = commandLine("/Applications/Grand Sage 2.app/Contents/MacOS/Grand Sage", "/Applications/Grand Sage 2.app/Contents/Resources/app/dist/bin/grand-sage-beat.cjs", "claude-code")!;
+  const leftovers = (dir: string) => readdirSync(dir).filter((n) => n.includes(".grand-sage-") && n.endsWith(".tmp"));
+
+  it("follows a linked agent folder (stow) and writes into the real folder", () => {
+    const { h, files } = home();
+    const real = join(h, "dotfiles", "codex");
+    mkdirSync(real, { recursive: true });
+    rmSync(join(h, ".codex"), { recursive: true });
+    symlinkSync(real, join(h, ".codex"));
+    applyPlan(plan(planConnect("codex", files, CMD)), files);
+    expect(readFileSync(join(real, "hooks.json"), "utf8")).toContain("grand-sage-beat");
+  });
+  it("refuses an agent folder writable by group or others and writes nothing", () => {
+    const { h, files } = home();
+    chmodSync(join(h, ".claude"), 0o777);
+    expect(planConnect("claude", files, CMD)).toEqual({ error: "lecture" });
+    expect(agentStatus(files).claude).toEqual({ error: "lecture" });
+    expect(readFileSync(files.claude, "utf8")).toBe(ORIGINAL);
+    expect(existsSync(backupPath(files, "claude"))).toBe(false);
+  });
+  it("keeps backups in the app support folder, private, never next to the dotfile", () => {
+    const { h, files } = home();
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    expect(backupPath(files, "claude").startsWith(join(h, "support"))).toBe(true);
+    expect(statSync(backupPath(files, "claude")).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(h, ".claude"))).toEqual(["settings.json"]);
+  });
+  it("connect, user edit, reconnect with a new path, disconnect: the edit stays, the first backup is never overwritten", () => {
+    const { files } = home();
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    const edited = JSON.parse(readFileSync(files.claude, "utf8"));
+    edited.theme = "dark";
+    writeFileSync(files.claude, JSON.stringify(edited, null, 2));
+    applyPlan(plan(planConnect("claude", files, CMD2)), files);
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
+    const d = plan(planDisconnect("claude", files));
+    expect(d.restore).toBe(false);
+    applyPlan(d, files);
+    const j = JSON.parse(readFileSync(files.claude, "utf8"));
+    expect(j.theme).toBe("dark");
+    expect(JSON.stringify(j)).not.toContain("grand-sage-beat");
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL); // kept: not restored
+  });
+  it("never restores a backup that holds our hooks", () => {
+    const { files } = home();
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    const ours = readFileSync(files.claude, "utf8");
+    rmSync(backupPath(files, "claude"));
+    // a backup that already contains our entries, with a state claiming it is the original
+    writeFileSync(backupPath(files, "claude"), ours, { mode: 0o600 });
+    const state = JSON.parse(readFileSync(files.state, "utf8"));
+    state.ecrit.claude.sauvegarde = createHash("sha256").update(ours).digest("hex");
+    writeFileSync(files.state, JSON.stringify(state), { mode: 0o600 });
+    const d = plan(planDisconnect("claude", files));
+    expect(d.restore).toBe(false);
+    applyPlan(d, files);
+    expect(readFileSync(files.claude, "utf8")).not.toContain("grand-sage-beat");
+  });
+  it("aborts when the file changes right before the rename, connect and disconnect alike", () => {
+    const { files } = home();
+    const p = plan(planConnect("claude", files, CMD));
+    expect(() => applyPlan(p, files, { beforeRename: () => writeFileSync(files.claude, '{"model":"x"}') })).toThrow("change");
+    expect(readFileSync(files.claude, "utf8")).toBe('{"model":"x"}');
+    expect(existsSync(backupPath(files, "claude"))).toBe(false); // the backup made for this aborted write is withdrawn
+    expect(leftovers(join(files.claude, ".."))).toEqual([]);
+    writeFileSync(files.claude, ORIGINAL);
+    applyPlan(plan(planConnect("claude", files, CMD)), files);
+    const d = plan(planDisconnect("claude", files));
+    expect(() => applyPlan(d, files, { beforeRename: () => writeFileSync(files.claude, '{"model":"y"}') })).toThrow("change");
+    expect(readFileSync(files.claude, "utf8")).toBe('{"model":"y"}');
+    expect(existsSync(backupPath(files, "claude"))).toBe(true);
+  });
+  it("two apps at once: unique temp files, the late one refuses, a planted fixed-name temp is never touched", () => {
+    const { files } = home();
+    const planted = `${files.claude}.grand-sage-tmp`;
+    writeFileSync(planted, "someone else's");
+    const a = plan(planConnect("claude", files, CMD));
+    const b = plan(planConnect("claude", files, CMD2));
+    expect(() => applyPlan(a, files, { beforeRename: () => { applyPlan(b, files); } })).toThrow("change");
+    expect(readFileSync(files.claude, "utf8")).toContain("Grand Sage 2.app");
+    expect(readFileSync(planted, "utf8")).toBe("someone else's");
+    expect(leftovers(join(files.claude, ".."))).toEqual([]);
+  });
+  it("a state that cannot be written: a structured answer and a truthful status", () => {
+    const { files } = home();
+    mkdirSync(files.state);
+    const r = applyPlan(plan(planConnect("claude", files, CMD)), files);
+    expect(r).toEqual({ hooks: true, etat: "a-reecrire" });
+    expect(agentStatus(files).claude).toBe(true);
+    // a missing state never destroys the existing backup nor restores it
+    const d = plan(planDisconnect("claude", files));
+    expect(d.restore).toBe(false);
+    expect(applyPlan(d, files)).toEqual({ hooks: false, etat: "a-reecrire" });
+    expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
+    expect(agentStatus(files).claude).toBe(false);
+  });
+  it("a directory in place of the file is a read refusal, not a link", () => {
+    const { h, files } = home();
+    const files2 = { ...files, claude: join(h, ".claude", "dossier.json") };
+    mkdirSync(files2.claude);
+    expect(planConnect("claude", files2, CMD)).toEqual({ error: "lecture" });
+    expect(agentStatus(files2).claude).toEqual({ error: "lecture" });
+  });
+  it("a symlinked file is reported as a link by the status too", () => {
+    const { h, files } = home();
+    const files2 = { ...files, claude: join(h, ".claude", "lien.json") };
+    symlinkSync(files.claude, files2.claude);
+    expect(agentStatus(files2).claude).toEqual({ error: "lien" });
   });
 });
