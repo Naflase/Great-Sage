@@ -447,6 +447,22 @@ describe("ring menu", () => {
     expect(say(c, "retour").state.menu).toEqual({ page: "main" });
   });
 
+  describe("« Agents » page", () => {
+    it("agents opens the page; each entry is an action that stays on the page; retour goes back", () => {
+      const r = say(open(), "agents");
+      expect(r.state.menu).toEqual({ page: "agents" });
+      expect(r.effects[0]).toMatchObject({ type: "say", fr: "Quel agent ?" });
+      const a = r.state;
+      for (const [text, key] of [["claude", "agentClaude"], ["Claude Code", "agentClaude"], ["codex", "agentCodex"], ["générique", "agentGenerique"],
+        ["other agent", "agentGenerique"], ["pause", "agentsPause"], ["surveillance", "surveillance"], ["watch", "surveillance"]] as const) {
+        const w = say(a, text);
+        expect(w.effects, text).toEqual([{ type: "menuAction", action: "agents", key }]);
+        expect(w.state.menu).toEqual({ page: "agents" });
+      }
+      expect(say(a, "retour").state.menu).toEqual({ page: "main" });
+    });
+  });
+
   describe("« Voix » page (Voix choisie)", () => {
     const can = { abilities: new Set(["reglages-voix"] as const) };
     const sayCan = (s: SageState, text: string) => reduce({ ...s, asked: true }, { type: "heard", heard: { text, wake: false, command: "", stop: false, confirm: null } }, can);

@@ -1,3 +1,4 @@
+import { agentLabel, type AgentsPort } from "./agents.js";
 import type { WorkPort } from "../electron/workPort.js";
 import type { BirthSkillId } from "./onboarding.js";
 import { timeSummary } from "./workTime.js";
@@ -222,6 +223,8 @@ export interface OrchestratorOptions {
   nameSkill?: (req: { lignes: string[]; consigne: string }) => Promise<unknown>;
   /** The user's name for the greeting when listening starts (birth skill Nom reçu); main reads the protected identity store, nothing else does. */
   nameCall?: () => NameCall;
+  /** The « Agents » page of the ring menu (connect, pause, watch); absent: the entry is hidden. */
+  agents?: AgentsPort;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -969,6 +972,20 @@ export class Orchestrator {
       return { page: m.page, items: [...(["toujours", "risque", "auto"] as const).map((key) => ({ key, k: KANJI[key], fr: CONFIRMATION_LABELS[key],
         ...(current === key ? { v: "✓", sel: true } : {}) })), { key: "retour" as const, k: "戻る", fr: t("menu.back") }] };
     }
+    if (m.page === "agents") {
+      const st = this.opts.agents?.status();
+      const state = (v: boolean | null | undefined): string => (v === null || v === undefined ? t("menu.agents.absent") : v ? t("menu.agents.connected") : t("menu.agents.disconnected"));
+      const name = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
+      return { page: m.page, items: [
+        { key: "agentClaude", k: "接", fr: agentLabel("claude-code"), v: state(st?.claude) },
+        { key: "agentCodex", k: "接", fr: agentLabel("codex"), v: state(st?.codex) },
+        { key: "agentGenerique", k: "汎", fr: t("menu.agents.generic") },
+        { key: "agentsPause", k: "休", fr: t("menu.agents.pause"), ...(st?.pause ? { v: "✓", sel: true } : {}) },
+        ...(st?.surveillance ? [{ key: "surveillance" as const, k: "監", fr: t("menu.agents.watch", { project: name(st.surveillance.projet) }),
+          ...(st.surveillance.actif ? { v: "✓", sel: true } : {}) }] : []),
+        { key: "retour", k: "戻る", fr: t("menu.back") },
+      ] };
+    }
     const feel = this.opts.self?.voiceFeel?.() ?? DEFAULT_FEEL;
     if (m.page === "voix") {
       return { page: m.page, items: [
@@ -987,6 +1004,7 @@ export class Orchestrator {
       { key: "intro", k: "序", fr: t("menu.intro") },
       { key: "export", k: "出", fr: t("menu.export") },
       ...(this.opts.self?.setLanguage ? [{ key: "langue" as const, k: "言語", fr: t("menu.language"), v: languageLabel(language) }] : []),
+      ...(this.opts.agents ? [{ key: "agents" as const, k: "代理", fr: t("menu.agents") }] : []),
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
         ? [{ key: "theme" as const, k: "色", fr: t("menu.theme"), v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
       ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: t("menu.voice"), v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
@@ -1373,6 +1391,10 @@ export class Orchestrator {
         } else if (e.action === "langue" && this.opts.self?.setLanguage) {
           safely(() => this.opts.self!.setLanguage!(e.language));
           this.opts.onSettingsChanged?.();
+        } else if (e.action === "agents" && this.opts.agents) {
+          const agents = this.opts.agents;
+          safely(() => agents.act(e.key));
+          this.refresh();
         } else if (e.action === "confirmation" && e.value && this.opts.self) {
           const value = e.value;
           safely(() => this.opts.self!.setConfirmation(value));

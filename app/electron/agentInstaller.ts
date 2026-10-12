@@ -203,6 +203,8 @@ export function planDisconnect(kind: HookFileKind, files: AgentFiles): Plan | nu
  * ui.agents.erreur. The backup is made once, before our first write, and removed only once it has been restored.
  */
 export function applyPlan(plan: Plan, files: AgentFiles, test: ApplyHooks = {}): ApplyResult {
+  // The plan must be for the file this kind really maps to: a forged or stale plan writes nothing.
+  if (plan.file !== files[plan.kind]) throw new Error("change");
   const unchanged = (): boolean => {
     const n = readTarget(plan.file);
     return !("error" in n) && sha(n.text) === sha(plan.before);

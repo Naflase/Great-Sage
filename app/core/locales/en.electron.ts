@@ -114,4 +114,18 @@ export const en_electron = {
   "fake.skill.language.description": "Writes your everyday language.",
   "fake.skill.project.name": "Project Scout",
   "fake.skill.project.description": "Reruns your usual analysis.",
+
+  // Agents page: native dialogs (electron/agentsMenu.ts); refusals are ui.agents.* in en.ui.ts
+  "agents.dialog.connectTitle": "Connect {agent}",
+  "agents.dialog.connectMessage": "The {name} will change {file}. A copy is kept in {backup}.",
+  "agents.dialog.createMessage": "The {name} will create {file}.",
+  "agents.dialog.disconnectTitle": "Disconnect {agent}",
+  "agents.dialog.disconnectMessage": "The {name} will remove its entries from {file}.",
+  "agents.dialog.ok": "Apply",
+  "agents.dialog.cancel": "Cancel",
+  "agents.done.claude": "Claude Code is connected. New sessions will send their beats.",
+  "agents.done.codex": "Codex is connected. Codex may ask you to approve the new hook the next time it starts.",
+  "agents.done.disconnect": "{agent} is disconnected.",
+  "agents.generic.title": "Connect another agent",
+  "agents.generic.detail": "After each changed file, your agent runs this command with {\"cwd\": \"/path/to/project\", \"file_path\": \"src/file.ts\"} on standard input:\n\n{command}\n\nDetails: {doc}",
 };

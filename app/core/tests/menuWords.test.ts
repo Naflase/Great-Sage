@@ -16,6 +16,9 @@ it.each([
     }
   } finally { setLanguage("fr"); }
 });
+it("has an Agents entry on the main page", () => {
+  expect(menuKey("main", "agents")).toBe("agents");
+});
 it.each(["menu", "options"])("opens the menu with %s", word => {
   expect(matchGrowthCommand(word)).toEqual({ kind: "menu" });
 });

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { effectiveAnimations, loadAppSettings, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveAgents, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -45,6 +45,9 @@ import { findApp } from "./apps.js";
 import { withToolPaths } from "./macos.js";
 import { sendTo } from "./send.js";
 import { goldCrystalPng } from "./trayIcon.js";
+import { dropPausedAgents } from "../core/agents.js";
+import { defaultAgentFiles } from "./agentInstaller.js";
+import { makeAgentsPort, makePickGuard } from "./agentsMenu.js";
 import { TOKEN_PATH, startBeatServer } from "./beatServer.js";
 import { WorkHolder, startBeatsSafely } from "./workPort.js";
 
@@ -512,9 +515,10 @@ async function main(): Promise<void> {
   if (work.warning) log("[battements] données indisponibles ou mises de côté\n"); // announced from plan 13 on (F10)
   // The token file lives outside data/: it never goes into the backup. Fake mode starts the server only when asked.
   const beatTokenFile = FAKE ? process.env.SAGE_BEAT_TOKEN_FILE ?? join(tmpdir(), "sage-fake-battements.json") : TOKEN_PATH;
+  let agentsNow = { agentsPause: settings.agentsPause, surveillance: settings.surveillance };
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
     ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
-      onBeats: (b) => void work.beats(b), onDependencies: (d) => work.dependencies(d), log }), log)
+      onBeats: (b) => { const kept = dropPausedAgents(b, agentsNow.agentsPause); if (kept.length) void work.beats(kept); }, onDependencies: (d) => work.dependencies(d), log }), log)
     : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
@@ -541,7 +545,21 @@ async function main(): Promise<void> {
   };
   const improve = makeImprover({ repo: ROOT, base: join(app.getPath("userData"), "ameliorations") });
   if (!FAKE) await improve.cleanupAll().catch((e) => log(`[amelioration] nettoyage impossible : ${e}\n`)); // copies left by a crash or a quit
+  // Fake mode never touches the user's ~/.claude or ~/.codex: the e2e give their own home.
+  const agentsHome = FAKE ? process.env.SAGE_AGENTS_HOME ?? join(tmpdir(), "sage-fake-agents") : homedir();
+  const agents = makeAgentsPort({
+    files: defaultAgentFiles(agentsHome, dirname(beatTokenFile)),
+    runtime: process.execPath, script: join(app.getAppPath(), "dist", "bin", "grand-sage-beat.cjs"),
+    confirm: async (o) => (await dialog.showMessageBox({ type: "question", title: o.title, message: o.message, detail: o.detail,
+      buttons: [o.ok, t("agents.dialog.cancel")], defaultId: 1, cancelId: 1, noLink: true })).response === 0,
+    inform: (message, detail) => { void dialog.showMessageBox({ type: "info", title: t("app.name"), message, detail, buttons: ["OK"], noLink: true }); },
+    settings: () => agentsNow,
+    saveAgents: (v) => { saveAgents(v, settingsFile); agentsNow = { agentsPause: v.pause ?? agentsNow.agentsPause, surveillance: v.surveillance ?? agentsNow.surveillance }; },
+    currentProject: () => work.data().battements.at(-1)?.project ?? null,
+    refresh: () => orchRef?.refresh(),
+  });
   const orch = new Orchestrator(voice, ui, brain, {
+    agents,
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
@@ -740,7 +758,8 @@ async function main(): Promise<void> {
   ipcMain.on("suggestions-accept", (_e, id) => orch.acceptSuggestion(String(id)));
   ipcMain.on("suggestions-refuse", (_e, id) => orch.refuseSuggestion(String(id)));
   ipcMain.on("ameliore-prochaine", () => orch.improveNext());
-  ipcMain.on("menu-pick", (_e, key) => orch.dispatch({ type: "menuPick", key: String(key) as MenuKey })); // unknown keys change nothing
+  const agentPickOk = makePickGuard(win); // agent keys: main window only, rate-limited
+  ipcMain.on("menu-pick", (e, key) => agentPickOk(e, key) && orch.dispatch({ type: "menuPick", key: String(key) as MenuKey })); // unknown keys change nothing
   ipcMain.on("amelioration-accept", (_e, id) => void orch.acceptImprovement(String(id)).then((r) => setImprovementState(r.ok ? "applique" : "echec")));
   ipcMain.on("amelioration-refuse", (_e, id) => void orch.rejectImprovement(String(id)).then(() => improvementWin?.close()));
   ipcMain.on("amelioration-publish", () => void orch.publishImprovement().then((r) => setImprovementState(r.ok ? "publie" : "nonpublie")));

@@ -1,7 +1,7 @@
 import { t, translate } from "./i18n.js";
 import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
-import { CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, languageQuestion,
+import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, languageQuestion,
   menuKey } from "./menu.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
@@ -93,6 +93,16 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "vitesse":
     case "intonation": // cycles and stays on the page: the new value shows in the node
       return { state: s, effects: [{ type: "menuAction", action: key }] };
+    case "agents": {
+      const [state, eff] = say({ ...s, menu: { page: "agents" } }, AGENTS_QUESTION);
+      return { state, effects: [eff] };
+    }
+    case "agentClaude":
+    case "agentCodex":
+    case "agentGenerique":
+    case "agentsPause":
+    case "surveillance": // stays on the page: the node shows the new state once the action is done
+      return { state: s, effects: [{ type: "menuAction", action: "agents", key }] };
     case "langue": {
       const [state, eff] = say({ ...s, menu: { page: "langue" } }, languageQuestion());
       return { state, effects: [eff] };

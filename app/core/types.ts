@@ -1,3 +1,4 @@
+import type { AgentMenuKey } from "./agents.js";
 import type { MenuKey, MenuPage } from "./menu.js";
 import type { Language, LanguageSetting } from "./i18n.js";
 import type { ThemeSetting } from "./themes.js";
@@ -102,7 +103,8 @@ export type Effect =
   | { type: "withdrawEvolution" }
   | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation";
       value?: Confirmation }
-  | { type: "menuAction"; action: "langue"; language: LanguageSetting };
+  | { type: "menuAction"; action: "langue"; language: LanguageSetting }
+  | { type: "menuAction"; action: "agents"; key: AgentMenuKey };
 
 /** Everything the screen needs. */
 export interface View {

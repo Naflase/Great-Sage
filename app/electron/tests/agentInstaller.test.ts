@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { commandLine } from "../../core/agentHooks.js";
 import { agentStatus, applyPlan, backupPath, defaultAgentFiles, planConnect, planDisconnect, type Plan } from "../agentInstaller.js";
@@ -18,6 +18,15 @@ function home() {
 const plan = (p: ReturnType<typeof planConnect>): Plan => { if (!p || "error" in p) throw new Error(String(p && "error" in p ? p.error : p)); return p; };
 
 describe("agent installer", () => {
+  it("refuses a plan whose file is not the one of its kind and writes nothing", () => {
+    const { files } = home();
+    const p = plan(planConnect("claude", files, CMD));
+    const before = readFileSync(files.claude, "utf8");
+    const other = join(dirname(files.claude), "elsewhere.json");
+    expect(() => applyPlan({ ...p, file: other }, files)).toThrow("change");
+    expect(existsSync(other)).toBe(false);
+    expect(readFileSync(files.claude, "utf8")).toBe(before);
+  });
   it("connects with a backup and an exact diff, keeping the file mode", () => {
     const { files } = home();
     const p = plan(planConnect("claude", files, CMD));

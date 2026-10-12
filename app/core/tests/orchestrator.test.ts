@@ -19,6 +19,7 @@ import type { MemoryContext } from "../../brain/prompt.js";
 import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
 import { EMPTY_JOURNAL, type JournalData } from "../journal.js";
 import type { Mode } from "../../brain/policy.js";
+import type { AgentsPort } from "../agents.js";
 import { EMPTY_SUGGESTIONS, type Suggestion, type SuggestionsData } from "../suggestions.js";
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -1049,6 +1050,23 @@ describe("suggestions", () => {
     t.hear({ wake: true, command: "menu" });
     t.orch.dispatch({ type: "menuPick", key: "amelioration" });
     expect([memoire, ameliorations]).toEqual([1, 1]);
+  });
+
+  it("the Agents page shows each agent's state and forwards the choice", async () => {
+    const acts: string[] = [];
+    const t = setup({});
+    (t.orch as unknown as { opts: { agents?: AgentsPort } }).opts.agents = {
+      status: () => ({ claude: true, codex: null, pause: false, surveillance: { projet: "/Users/u/proj", actif: true } }),
+      act: (k) => { acts.push(k); },
+    };
+    t.hear({ wake: true, command: "menu" });
+    t.hear({ text: "agents" });
+    const items = t.views.at(-1)?.menu?.items ?? [];
+    expect(items.map((i) => [i.key, i.v ?? ""])).toEqual([["agentClaude", "connecté"], ["agentCodex", "absent"], ["agentGenerique", ""],
+      ["agentsPause", ""], ["surveillance", "✓"], ["retour", ""]]);
+    expect(items.find((i) => i.key === "surveillance")!.fr).toBe("Surveiller proj");
+    t.hear({ text: "codex" });
+    expect(acts).toEqual(["agentCodex"]);
   });
 
   it("« Exporter mes données » reaches the export option and nothing else", async () => {

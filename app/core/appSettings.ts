@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Confirmation, ROOT } from "../brain/settings.js";
+import { safeProject } from "./beatRules.js";
 import { isLanguageSetting, type LanguageSetting } from "./i18n.js";
 import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voiceFeel.js";
 
@@ -25,6 +26,10 @@ export interface AppSettings {
   themeAuto: boolean;
   /** settings.json app.language: "auto" (the system's language, French otherwise), "fr" or "en". */
   language: LanguageSetting;
+  /** settings.json app.agents.pause: agent beats are dropped on arrival. */
+  agentsPause: boolean;
+  /** settings.json app.agents.surveillance: projects whose files are watched (off by default, at most 50 safe projects). */
+  surveillance: string[];
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -41,6 +46,8 @@ export const APP_DEFAULTS: AppSettings = {
   theme: "defaut",
   themeAuto: true,
   language: "auto",
+  agentsPause: false,
+  surveillance: [],
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -76,6 +83,9 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
   if (typeof a.theme === "string" && /^[a-z-]{1,20}$/.test(a.theme)) s.theme = a.theme;
   if (typeof a.themeAuto === "boolean") s.themeAuto = a.themeAuto;
   if (isLanguageSetting(a.language)) s.language = a.language;
+  const ag = a.agents ?? {};
+  if (typeof ag.pause === "boolean") s.agentsPause = ag.pause;
+  if (Array.isArray(ag.surveillance)) s.surveillance = ag.surveillance.filter((p: unknown): p is string => typeof p === "string" && safeProject(p)).slice(0, 50);
   const c = data.croissance ?? {};
   if (typeof c.objectif === "number" && c.objectif > 0) s.objectif = c.objectif;
   return s;
@@ -112,6 +122,16 @@ export function saveVoiceFeel(feel: Partial<VoiceFeel>, path: string = SETTINGS)
 export function saveLanguage(value: LanguageSetting, path: string = SETTINGS): void {
   if (!isLanguageSetting(value)) throw new RangeError("language: must be auto, fr or en");
   update(path, (data) => { data.app = { ...(data.app ?? {}), language: value }; });
+}
+
+/** Changes only app.agents.pause and/or app.agents.surveillance; RangeError (nothing written) for an unsafe project or more than 50. */
+export function saveAgents(value: { pause?: boolean; surveillance?: string[] }, path: string = SETTINGS): void {
+  if (value.surveillance && (value.surveillance.length > 50 || !value.surveillance.every(safeProject))) throw new RangeError("agents: unsafe watched project");
+  update(path, (data) => {
+    const app = data.app ?? {};
+    data.app = { ...app, agents: { ...(app.agents ?? {}), ...(value.pause !== undefined ? { pause: value.pause === true } : {}),
+      ...(value.surveillance ? { surveillance: [...value.surveillance] } : {}) } };
+  });
 }
 
 /** The night theme switching on by itself (app.themeAuto); chosen « défaut » turns it off so the look really changes. */

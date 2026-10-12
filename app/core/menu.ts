@@ -1,14 +1,15 @@
 import type { Confirmation } from "../brain/settings.js";
 import type { Line } from "./lines.js";
+import type { AgentMenuKey } from "./agents.js";
 import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
 import { type LanguageSetting, t } from "./i18n.js";
 
 /** The ring menu (« Grand Sage, menu »): what can be chosen, by voice or by click. */
-export type MenuPage = "main" | "confirmations" | "voix" | "langue";
+export type MenuPage = "main" | "confirmations" | "voix" | "langue" | "agents";
 export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration" | "intro" | "export" | "recharger" | "majour"
   | "toujours" | "risque" | "auto" | "retour" | "theme" | "voix" | "vitesse" | "intonation"
-  | "langue" | "langAuto" | "francais" | "english";
+  | "langue" | "langAuto" | "francais" | "english" | "agents" | AgentMenuKey;
 
 export const MENU_QUESTION: Line = { jp: "問。どれを開きますか？", get fr() { return t("menu.question"); } };
 export const CONFIRMATION_QUESTION: Line = { jp: "問。確認の方法は？", get fr() { return t("menu.confirmationQuestion"); } };
@@ -17,6 +18,8 @@ export const VOIX_QUESTION: Line = { jp: "問。声のどの設定ですか？",
 
 /** The « Langue / Language » page question; the subtitle follows the active language (read when asked). */
 export const languageQuestion = (): Line => ({ jp: "問。言語は？", fr: t("menu.language.question") });
+
+export const AGENTS_QUESTION: Line = { jp: "問。どのエージェントですか？", get fr() { return t("menu.agentsQuestion"); } };
 
 /** Entries that exist only once the matching ability is owned (« Voix choisie »): hidden and unparsed otherwise. */
 export const NEEDS: Partial<Record<MenuKey, Ability>> = { voix: "reglages-voix", vitesse: "reglages-voix", intonation: "reglages-voix" };
@@ -28,6 +31,11 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["theme", /\btheme\b/],
     ["voix", /\b(?:voix|voice)\b|\breglages? de la voix\b|\b(?:vitesse|speed)\b/],
     ["langue", /\blangues?\b|\blanguages?\b/],
+    ["agents", /\bagents?\b/],
+  ],
+  agents: [
+    ["agentClaude", /\bclaude(?: code)?\b/], ["agentCodex", /\bcodex\b/], ["agentGenerique", /\bgeneri(?:que|c)\b|\bautre agent\b|\bother agent\b/],
+    ["agentsPause", /\bpause\b/], ["surveillance", /\bsurveill\w*\b|\bwatch\w*\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
   // both languages always parse here, whatever is shown, so a wrong choice can be undone by voice
   langue: [
