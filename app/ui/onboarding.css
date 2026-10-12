@@ -78,14 +78,17 @@ body { background: #04080f; color: #eef6ff; font-family: "Hiragino Mincho ProN",
 .sw.on i { left: 23px; background: #9cc3ff; box-shadow: 0 0 8px #9cc3ff; }
 .err { margin: 8px 0 0; min-height: 1em; font: 12px Georgia, serif; color: #ff9aa8; text-align: center; }
 
-/* intro (13 s, one shot) */
+/* intro (about 4 s, one shot): sequenced by onboardingView.ts on the motion kit. The elements are only hidden while
+   .seq plays; without it (reduced motion, no WAAPI) the intro is its final state at once. */
 .intro { inset: 0; cursor: pointer; font-family: "Hiragino Mincho ProN", Georgia, serif; color: #fff; }
 .intro > * { position: absolute; }
-.intro .dia.big { left: 50%; top: 46%; width: 190px; height: 190px; translate: -50% -50%; border-width: 3px; opacity: 0; animation: dia 13s both; }
-.intro .kj { left: 0; right: 0; top: 46%; translate: 0 -50%; text-align: center; font-size: 110px; font-weight: 800; color: #eef6ff; text-shadow: 0 0 24px rgba(120,180,255,.8); opacity: 0; animation: kj 13s both; }
-.intro .bottom { left: 0; right: 0; bottom: 14%; text-align: center; font: 700 28px Georgia, serif; color: #eef6ff; text-shadow: 0 0 12px rgba(120,180,255,.8); opacity: 0; animation: bottom 13s both; }
-.intro .white { inset: 0; background: radial-gradient(circle, #fff 0%, rgba(255,255,255,.9) 45%, rgba(223,248,255,.7) 100%); opacity: 0; animation: white 13s both; pointer-events: none; }
-.intro #mini { left: 50%; top: 44%; width: 250px; height: 250px; margin: -125px 0 0 -125px; perspective: 600px; opacity: 0; scale: .2; animation: orbIn 13s both; }
+.intro .dia.big { left: 50%; top: 46%; width: 190px; height: 190px; translate: -50% -50%; border-width: 3px; }
+.intro .kj { left: 0; right: 0; top: 46%; translate: 0 -50%; text-align: center; font-size: 110px; font-weight: 800; color: #eef6ff; text-shadow: 0 0 24px rgba(120,180,255,.8); }
+.intro .bottom { left: 0; right: 0; bottom: 14%; text-align: center; font: 700 28px Georgia, serif; color: #eef6ff; text-shadow: 0 0 12px rgba(120,180,255,.8); }
+/* local glow where the orb is born (replaces the full-screen white layer) */
+.intro .glow { left: 50%; top: 44%; width: 420px; height: 420px; margin: -210px 0 0 -210px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(223,248,255,.8) 0, rgba(127,240,228,.35) 35%, transparent 70%); opacity: 0; }
+.intro #mini { left: 50%; top: 44%; width: 250px; height: 250px; margin: -125px 0 0 -125px; perspective: 600px; }
 #mini .orb, #mini .layer { position: absolute; inset: 0; }
 #mini svg { width: 100%; height: 100%; overflow: visible; display: block; }
 #mini .spin { animation: mini-spin var(--t, 20s) linear infinite; }
@@ -96,35 +99,33 @@ body { background: #04080f; color: #eef6ff; font-family: "Hiragino Mincho ProN",
 @keyframes mini-spin { to { transform: rotate(360deg); } }
 @keyframes mini-gyro { 50% { transform: scaleY(var(--m, .35)); } }
 @keyframes mini-breathe { 50% { transform: scale(1.08); opacity: .85; } }
-.intro .speaker { left: 48px; top: 30px; font: 16px Menlo, monospace; letter-spacing: 8px; color: rgba(200,255,250,.8); opacity: 0; animation: spk 13s both; }
-.intro .ok { left: 0; right: 0; bottom: 15%; text-align: center; font-size: 30px; font-weight: 800; color: #f2f7ff; text-shadow: 0 0 14px rgba(120,180,255,.8); opacity: 0; animation: okk 13s both; }
+.intro .speaker { left: 48px; top: 30px; font: 16px Menlo, monospace; letter-spacing: 8px; color: rgba(200,255,250,.8); }
+.intro .ok { left: 0; right: 0; bottom: 15%; text-align: center; font-size: 30px; font-weight: 800; color: #f2f7ff; text-shadow: 0 0 14px rgba(120,180,255,.8); }
 .intro .oksub { display: block; font: normal 16px Georgia, serif; color: #9cc3ff; }
 .intro .card { left: 50%; bottom: 12%; width: min(76%, 640px); translate: -50% 0; padding: 12px 18px; box-sizing: border-box; border: 1px solid rgba(127,240,228,.6);
-  background: rgba(6,16,31,.88); text-align: center; opacity: 0; animation: card 13s both; box-shadow: 0 0 22px rgba(127,240,228,.25); }
+  background: rgba(6,16,31,.88); text-align: center; box-shadow: 0 0 22px rgba(127,240,228,.25); }
 .intro .card b { display: block; font-size: 19px; color: #e1fffa; letter-spacing: 1px; }
 .intro .card span { display: block; font-size: 14px; color: #bcd0d8; margin-top: 4px; }
-.intro .intro-actions { right: 24px; bottom: 18px; display: flex; gap: 10px; align-items: center; opacity: 0; animation: act 13s both; }
-@keyframes dia { 0%,12% { opacity: 0; scale: .3 } 18% { opacity: 1; scale: 1 } 42% { opacity: 1; scale: 1 } 46%,100% { opacity: 0; scale: 1.15 } }
-@keyframes kj { 0%,13% { opacity: 0; scale: 1.25; filter: blur(8px) } 20% { opacity: 1; scale: 1; filter: none } 42% { opacity: 1 } 46%,100% { opacity: 0 } }
-@keyframes bottom { 0%,20% { opacity: 0 } 25%,42% { opacity: 1 } 46%,100% { opacity: 0 } }
-@keyframes white { 0%,43% { opacity: 0 } 47% { opacity: 1 } 56%,100% { opacity: 0 } }
-@keyframes orbIn { 0%,46% { opacity: 0; scale: .2 } 52% { opacity: 1; scale: 1.2 } 57% { scale: .96 } 60%,100% { opacity: 1; scale: 1 } }
-@keyframes spk { 0%,58% { opacity: 0 } 64%,100% { opacity: 1 } }
-@keyframes okk { 0%,60% { opacity: 0 } 64%,74% { opacity: 1 } 78%,100% { opacity: 0 } }
-@keyframes card { 0%,74% { opacity: 0; translate: -50% 14px } 80%,100% { opacity: 1; translate: -50% 0 } }
-@keyframes act { 0%,60% { opacity: 0 } 70%,100% { opacity: 1 } }
+.intro .intro-actions { right: 24px; bottom: 18px; display: flex; gap: 10px; align-items: center; }
+.intro .pass { right: 24px; top: 20px; margin-left: 0; }
+/* playing: the revealed elements start hidden (the motion kit fills them in), the buttons stay out of reach until shown */
+.intro.seq :is(.dia.big, .kj, .bottom, #mini, .speaker, .ok, .card, .intro-actions) { opacity: 0; }
+.intro.seq :is(.dia.big, #mini) { scale: .2; }
+.intro.seq:not(.ready) .intro-actions { visibility: hidden; }
+.intro.ready .pass { display: none; }
+/* final state: no transient layer */
+.intro:not(.seq) :is(.dia.big, .kj, .bottom, .ok, .glow, .pass) { display: none; }
 
 .fin-host { inset: 0; }
 
 /* reduced motion: final state, same texts, no animation */
 .ob.reduced *, .ob.reduced { animation: none !important; transition: none !important; }
-.ob.reduced .intro .dia.big, .ob.reduced .intro .kj, .ob.reduced .intro .bottom, .ob.reduced .intro .white, .ob.reduced .intro .ok { display: none; }
-.ob.reduced .intro #mini, .ob.reduced .intro .speaker, .ob.reduced .intro .card, .ob.reduced .intro .intro-actions { opacity: 1; scale: 1; }
+.ob.reduced .intro .dia.big, .ob.reduced .intro .kj, .ob.reduced .intro .bottom, .ob.reduced .intro .glow, .ob.reduced .intro .pass, .ob.reduced .intro .ok { display: none; }
 .ob.reduced .stamp.on { scale: 1; }
 @media (prefers-reduced-motion: reduce) {
   .ob *, .ob { animation: none !important; transition: none !important; }
-  .intro .dia.big, .intro .kj, .intro .bottom, .intro .white, .intro .ok { display: none; }
-  .intro #mini, .intro .speaker, .intro .card, .intro .intro-actions { opacity: 1; scale: 1; }
+  .intro .dia.big, .intro .kj, .intro .bottom, .intro .glow, .intro .pass, .intro .ok { display: none; }
+  .intro.seq :is(#mini, .speaker, .card, .intro-actions) { opacity: 1; scale: 1; visibility: visible; }
 }
 
 /* First-launch language choice: two large buttons, the preselected one filled. */

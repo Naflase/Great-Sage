@@ -1,8 +1,9 @@
 import { t } from '../core/i18n.js';
 import { BIRTH_SKILLS, type BirthSkillId } from '../core/onboarding.js';
 import { SKILL_SCHEMAS } from './assets/skills/index.js';
-import { skillCardSvg } from './skillCard.js';
+import { playCard, skillCardSvg, type CardPlayback } from './skillCard.js';
 import { FIN_CSS } from './onboardingFinCss.js';
+import { cancelWithin, play } from './motion.js';
 import { FIN_ENTRIES, FIN_LABELS, MAX_CARDS, countLabel, effectsLabel, realEffects, type Demo } from './onboardingFinText.js';
 
 export interface FinOptions {
@@ -152,11 +153,10 @@ function skillCard(doc: Document, id: BirthSkillId, index: number): HTMLElement 
 
 function grandSage(doc: Document, reduced: boolean): HTMLElement {
   const gs = h(doc, 'div', 'gs');
-  if (!reduced) gs.append(h(doc, 'div', 'neb'), h(doc, 'div', 'rays'));
+  if (!reduced) gs.append(h(doc, 'div', 'neb'), h(doc, 'div', 'rays'), h(doc, 'div', 'burst'));
   const plate = h(doc, 'div', 'plate');
   plate.append(trustedSvg(doc, SKILL_SCHEMAS['grand-sage']));
   gs.append(plate, h(doc, 'div', 'kj', FIN_LABELS.grandSageKanji), h(doc, 'div', 'fr', FIN_LABELS.grandSage));
-  if (!reduced) gs.append(h(doc, 'div', 'flash'));
   return gs;
 }
 
@@ -192,6 +192,20 @@ export function playFin(host: HTMLElement, opts: FinOptions): FinHandle {
   const live = h(doc, 'span', 'fin-live');
   const stage = h(doc, 'div', 'sc', undefined, { 'aria-hidden': 'true' });
   host.append(live, stage);
+  // Two ghost bands (red, cyan) that cross once at every change of screen; none in reduced motion.
+  const bands = reduced ? null : { r: h(doc, 'i', 'r'), c: h(doc, 'i', 'c') };
+  if (bands) { const gl = h(doc, 'div', 'gl', undefined, { 'aria-hidden': 'true' }); gl.append(bands.r, bands.c); host.append(gl); }
+  /** Glitch hook: the leaving screen slides and fades out, the next one slides in; at most two soft changes per half second. */
+  const glitch = (out: boolean): void => {
+    if (!bands) return;
+    const o: KeyframeAnimationOptions = { duration: T.glitch, easing: 'linear', fill: out ? 'forwards' : 'none' };
+    const kf: Keyframe[] = out
+      ? [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0.85, transform: 'translateX(-10px)', offset: 0.45 }, { opacity: 0, transform: 'translateX(8px)' }]
+      : [{ opacity: 0, transform: 'translateX(12px)' }, { opacity: 1, transform: 'translateX(-4px)', offset: 0.6 }, { opacity: 1, transform: 'none' }];
+    for (const child of Array.from(stage.children)) void play(child, kf, o);
+    void play(bands.r, [{ opacity: 0, transform: 'translateX(-30%)' }, { opacity: 0.8, offset: 0.5 }, { opacity: 0, transform: 'translateX(30%)' }], { duration: T.glitch, fill: 'none' });
+    void play(bands.c, [{ opacity: 0, transform: 'translateX(30%)' }, { opacity: 0.8, offset: 0.5 }, { opacity: 0, transform: 'translateX(-30%)' }], { duration: T.glitch, fill: 'none' });
+  };
 
   const phases: Phase[] = [];
   phases.push({ name: 'reussite', summary: S.reussite, ms: dur(T.reussite),
@@ -223,9 +237,15 @@ export function playFin(host: HTMLElement, opts: FinOptions): FinHandle {
   let token = 0, dead = false, doneCalled = false;
   const live_ = (t: number): boolean => !dead && t === token;
 
+  let card: CardPlayback | null = null;
+  const stopCard = (): void => { card?.stop(); card = null; };
   const show = (p: Phase): void => {
     stage.classList.remove('gl-out', 'gl-in');
+    stopCard();
     stage.replaceChildren(p.build());
+    // The card plays its entrance once, after it is in the DOM; reduced motion keeps the final state.
+    const svg = p.name === 'competence' && !reduced ? stage.querySelector('svg[data-skill-id]') : null;
+    if (svg) card = playCard(svg);
     stage.dataset.phase = p.name;
     if (p.skill) stage.dataset.skill = p.skill; else delete stage.dataset.skill;
     host.dataset.phase = p.name;
@@ -242,12 +262,14 @@ export function playFin(host: HTMLElement, opts: FinOptions): FinHandle {
       const p = phases[i];
       if (i > 0 && !reduced) {
         stage.classList.add('gl-out');
+        glitch(true);
         await wait(T.glitch);
         if (!live_(t)) return;
       }
       show(p);
       if (i > 0 && !reduced) {
         stage.classList.add('gl-in');
+        glitch(false);
         void wait(T.glitch).then(() => { if (live_(t)) stage.classList.remove('gl-in'); });
       }
       await wait(p.ms);
@@ -272,6 +294,8 @@ export function playFin(host: HTMLElement, opts: FinOptions): FinHandle {
       for (const x of timers) clearTimeout(x);
       timers.clear();
       stage.classList.remove('gl-out', 'gl-in');
+      stopCard();
+      cancelWithin(host);
     },
   };
 }

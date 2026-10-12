@@ -1,5 +1,6 @@
 import { LANGUAGES, type Language, translate, t } from "../core/i18n.js";
 import { miniMarkup } from "./mini.js";
+import { all, hold, play, reduced as motionReduced, skip as motionSkip } from "./motion.js";
 import { ONBOARDING_TEXT as T } from "./onboardingText.js";
 import type { OnboardingState } from "./onboardingState.js";
 
@@ -61,8 +62,61 @@ function stage(doc: Document): El[] {
   return [decor(el(doc, "div", "stars")), decor(el(doc, "div", "col"))];
 }
 
-function intro(doc: Document, act: OnboardingActions): El[] {
-  const root = el(doc, "div", "intro");
+type Kf = Keyframe[];
+interface IntroPlay { sel: string; kf: Kf; ms: number }
+/** One step of the intro: its animations start together, then the step waits for the longest. */
+interface IntroStep { plays: IntroPlay[]; pause?: number; ready?: boolean }
+
+const fade = (from: number, to: number): Kf => [{ opacity: from }, { opacity: to }];
+/** The intro in about 4 s: motif, local glow then orb, success line, card and buttons (no full-screen layer). */
+export const INTRO_STEPS: IntroStep[] = [
+  { plays: [
+    { sel: ".dia.big", kf: [{ opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1 }], ms: 600 },
+    { sel: ".kj", kf: [{ opacity: 0, scale: 1.25 }, { opacity: 1, scale: 1 }], ms: 600 },
+    { sel: ".bottom", kf: fade(0, 1), ms: 500 },
+  ], pause: 700 },
+  { plays: [
+    { sel: ".dia.big", kf: [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 1.15 }], ms: 350 },
+    { sel: ".kj", kf: fade(1, 0), ms: 350 },
+    { sel: ".bottom", kf: fade(1, 0), ms: 350 },
+  ] },
+  { plays: [
+    { sel: ".glow", kf: [{ opacity: 0, scale: 0.6 }, { opacity: 0.7, scale: 1, offset: 0.45 }, { opacity: 0, scale: 1.15 }], ms: 900 },
+    { sel: "#mini", kf: [{ opacity: 0, scale: 0.2 }, { opacity: 1, scale: 1.08, offset: 0.7 }, { opacity: 1, scale: 1 }], ms: 600 },
+  ] },
+  { plays: [{ sel: ".speaker", kf: fade(0, 1), ms: 400 }, { sel: ".ok", kf: fade(0, 1), ms: 400 }], pause: 600 },
+  { plays: [{ sel: ".ok", kf: fade(1, 0), ms: 300 }] },
+  { ready: true, plays: [
+    { sel: ".card", kf: [{ opacity: 0, translate: "-50% 14px" }, { opacity: 1, translate: "-50% 0" }], ms: 400 },
+    { sel: ".intro-actions", kf: fade(0, 1), ms: 400 },
+  ] },
+];
+/** Time before the « Suivant » / « Passer » buttons are usable (the start of the last step). */
+export function introButtonsMs(steps: IntroStep[] = INTRO_STEPS): number {
+  let t = 0;
+  for (const st of steps) {
+    if (st.ready) return t;
+    t += Math.max(0, ...st.plays.map((p) => p.ms)) + (st.pause ?? 0);
+  }
+  return t;
+}
+
+/** Plays the intro on the motion kit; stops by itself when the intro leaves the document. */
+async function runIntro(node: El): Promise<void> {
+  const q = (sel: string) => node.querySelector(sel);
+  for (const st of INTRO_STEPS) {
+    if (!node.isConnected) return;
+    if (st.ready) {
+      node.classList.add("ready");
+      node.querySelector<HTMLButtonElement>(".intro-actions .yes")?.focus();
+    }
+    await all(st.plays.map((p) => play(q(p.sel), p.kf, { duration: p.ms, easing: "ease-out", fill: "both" })));
+    if (st.pause) await hold(st.pause);
+  }
+}
+
+function intro(doc: Document, act: OnboardingActions, animate: boolean): El[] {
+  const root = el(doc, "div", animate ? "intro seq" : "intro");
   root.addEventListener("click", () => act.introSkip());
   const orb = el(doc, "div", "orbwrap");
   orb.id = "mini";
@@ -78,9 +132,11 @@ function intro(doc: Document, act: OnboardingActions): El[] {
     button(doc, T.intro.next, T.intro.nextLabel, "yes", () => act.introDone()),
     button(doc, T.intro.skip, T.intro.skipLabel, "skip", () => act.introSkip()),
   );
+  // Available from the first frame: ends the running animations at once, then leaves the intro.
+  const pass = button(doc, T.intro.skip, T.intro.skipLabel, "skip pass", () => { motionSkip(); act.introSkip(); });
   root.append(
     decor(el(doc, "div", "dia big")), decor(el(doc, "div", "kj", "告")), decor(el(doc, "div", "bottom", T.intro.notice)),
-    decor(el(doc, "div", "white")), orb, decor(el(doc, "div", "speaker", T.intro.speaker)), ok, card, actions,
+    decor(el(doc, "div", "glow")), orb, decor(el(doc, "div", "speaker", T.intro.speaker)), ok, card, actions, pass,
   );
   return [...stage(doc), root];
 }
@@ -285,8 +341,9 @@ export function render(doc: Document, state: OnboardingState, act: OnboardingAct
   if (same && state.step === "name") { patchName(root, state); return; }
   if (same && state.step === "fin") return; // the fin host is driven by playFin, never rebuilt
   root.dataset.step = state.step;
+  const animateIntro = !opts.reduced && !motionReduced() && typeof root.animate === "function";
   const nodes = state.step === "lang" ? langStep(doc, state, act)
-    : state.step === "intro" ? intro(doc, act)
+    : state.step === "intro" ? intro(doc, act, animateIntro)
     : state.step === "voice" ? voice(doc, state, act)
     : state.step === "name" ? nameStep(doc, state, act)
     : fin(doc);
@@ -299,6 +356,8 @@ export function render(doc: Document, state: OnboardingState, act: OnboardingAct
   } else if (state.step === "lang") {
     root.querySelector<HTMLButtonElement>(".langs .btn.sel")?.focus();
   } else if (state.step === "intro") {
-    root.querySelector<HTMLButtonElement>(".btn.yes")?.focus();
+    const node = root.querySelector<HTMLElement>(".intro");
+    if (node && animateIntro) void runIntro(node); // the buttons take focus when they appear
+    else root.querySelector<HTMLButtonElement>(".btn.yes")?.focus();
   }
 }

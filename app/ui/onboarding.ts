@@ -6,13 +6,10 @@ import { isLanguage, type Language, setLanguage, t } from "../core/i18n.js";
 import { initialState, reduce, type OnboardingAction, type OnboardingState } from "./onboardingState.js";
 import { render, type OnboardingActions } from "./onboardingView.js";
 
-const INTRO_AUTO_MS = 11_000;
-
 const mediaReduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** The media query, or app.animations « reduit » told by main with the first state() answer (read before anything animates). */
 let reduced = mediaReduced;
 let state: OnboardingState = initialState();
-let introTimer: ReturnType<typeof setTimeout> | undefined;
 let finHandle: { skip(): void; stop(): void } | null = null;
 let finStarted = false;
 /** A language choice is on its way to main: a second click or Escape does not send another. */
@@ -76,8 +73,6 @@ const actions: OnboardingActions = {
 };
 
 function onStep(): void {
-  if (introTimer) { clearTimeout(introTimer); introTimer = undefined; }
-  if (state.step === "intro" && !reduced) introTimer = setTimeout(() => dispatch({ type: "introDone" }), INTRO_AUTO_MS);
   if (state.step === "voice" && state.voice === null) void window.onboarding.state().then((s) => dispatch({ type: "voiceStatus", voice: s.voice }), () => {});
   if (state.step === "fin") void startFin();
 }

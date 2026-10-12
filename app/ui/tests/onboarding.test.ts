@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, type OnboardingState } from "../onboardingState.js";
-import { render, type OnboardingActions } from "../onboardingView.js";
+import { INTRO_STEPS, introButtonsMs, render, type OnboardingActions } from "../onboardingView.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../onboarding.html"), "utf8");
 
@@ -28,6 +28,38 @@ describe("onboarding view", () => {
     document.querySelector<HTMLElement>(".intro-actions .skip")!.click();
     expect(a.introSkip).toHaveBeenCalledTimes(1);
     expect(a.introDone).not.toHaveBeenCalled();
+  });
+
+  it("intro: no full-screen white layer, a local glow instead", () => {
+    render(document, st({}), acts());
+    expect(document.querySelector(".intro .white")).toBeNull();
+    expect(document.querySelector(".intro .glow")).not.toBeNull();
+    const css = readFileSync(join(import.meta.dirname, "../onboarding.css"), "utf8");
+    expect(css).not.toMatch(/\.white|@keyframes white|filter:\s*blur/);
+  });
+
+  it("intro: a « Passer » button is there from the first frame and leaves the intro", () => {
+    const a = acts();
+    render(document, st({}), a);
+    const pass = document.querySelector<HTMLButtonElement>(".intro > .btn.pass")!;
+    expect(pass.textContent).toBe("PASSER");
+    expect(pass.disabled).toBe(false);
+    pass.click();
+    expect(a.introSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it("intro: the buttons are usable within 5 s and the sequence has no hold over a second", () => {
+    expect(introButtonsMs()).toBeLessThanOrEqual(5000);
+    expect(INTRO_STEPS.at(-1)!.ready).toBe(true);
+    for (const step of INTRO_STEPS) expect(step.pause ?? 0).toBeLessThanOrEqual(1000);
+  });
+
+  it("intro: reduced motion shows the final state at once (no hidden step, no « Passer »)", () => {
+    render(document, st({}), acts(), { reduced: true });
+    const intro = document.querySelector(".intro")!;
+    expect(intro.classList.contains("seq")).toBe(false);
+    expect(document.getElementById("ob")!.classList.contains("reduced")).toBe(true);
+    expect(intro.querySelector(".intro-actions .yes")).not.toBeNull();
   });
 
   it("intro: Escape skips it", () => {

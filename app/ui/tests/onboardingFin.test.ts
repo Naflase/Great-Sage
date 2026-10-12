@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { playFin } from '../onboardingFin.js';
+import { FIN_CSS } from '../onboardingFinCss.js';
 
 const flush = async (n = 60): Promise<void> => { for (let i = 0; i < n; i++) await Promise.resolve(); };
 let host: HTMLElement;
@@ -172,7 +173,7 @@ describe('playFin', () => {
     const waits: number[] = [];
     playFin(host, { skills: ['aube'], reduced: true, onDone: () => {}, waitMs: async ms => { waits.push(ms); await t.waitMs(); host.querySelectorAll('*').forEach(e => e.classList.forEach(c => seenClasses.add(c))); } });
     await flush();
-    for (const c of ['gl-out', 'gl-in', 'rays', 'neb', 'flash']) expect(seenClasses.has(c)).toBe(false);
+    for (const c of ['gl-out', 'gl-in', 'rays', 'neb', 'flash', 'burst', 'gl']) expect(seenClasses.has(c)).toBe(false);
     expect(host.classList.contains('fin-reduced')).toBe(true);
     expect(waits.every(ms => ms === 1500)).toBe(true);
     expect(t.phases).toContain('grand-sage');
@@ -187,5 +188,87 @@ describe('playFin', () => {
     expect(host.querySelector('.sc')!.classList.contains('gl-out')).toBe(true);
     await m.release();
     expect(host.querySelector('.sc')!.classList.contains('gl-in')).toBe(true);
+  });
+
+  it('Grand Sage: a bounded local burst replaces the full-screen white flash', async () => {
+    const m = manual();
+    playFin(host, { skills: [], reduced: false, onDone: () => {}, waitMs: m.waitMs });
+    await flush();
+    await m.release(); await m.release(); // Réussite, glitch out, Grand Sage shown
+    expect(host.dataset.phase).toBe('grand-sage');
+    const gs = host.querySelector('.gs')!;
+    expect(gs).not.toBeNull();
+    expect(gs.querySelector('.burst')).not.toBeNull();
+    expect(gs.querySelector('.flash')).toBeNull();
+    expect(FIN_CSS).not.toMatch(/\.flash|finFlash|background: #fff;/);
+    expect(FIN_CSS).toMatch(/\.gs \.burst \{[^}]*width: 46vmin[^}]*border-radius: 50%/);
+  });
+
+  it('glitch hook: once per half screen change, soft (translate + opacity), same red / cyan, no steps(1)', async () => {
+    const calls: Array<{ kf: Keyframe[]; ms: number }> = [];
+    const proto = HTMLElement.prototype as unknown as { animate: unknown };
+    const prev = proto.animate;
+    proto.animate = function (kf: Keyframe[], o: { duration: number }) {
+      calls.push({ kf, ms: o.duration });
+      return { finished: Promise.resolve(), finish() {}, cancel() {}, playState: 'running' };
+    };
+    try {
+      const m = manual();
+      playFin(host, { skills: ['aube'], reduced: false, onDone: () => {}, waitMs: m.waitMs });
+      await flush();
+      expect(host.querySelector('.gl i.r')).not.toBeNull();
+      expect(host.querySelector('.gl i.c')).not.toBeNull();
+      expect(calls).toHaveLength(0); // the first screen does not glitch
+      await m.release(); // leaves screen 1: out
+      expect(calls.length).toBe(1 + 2); // the screen + the two bands
+      await m.release(); // screen 2 shown: in
+      expect(calls.length).toBe(2 * 3);
+      for (const c of calls) {
+        expect(c.ms).toBe(500);
+        expect(c.kf.length).toBeLessThanOrEqual(3); // at most 2 changes in 0.5 s
+        for (const f of c.kf) expect(Object.keys(f).every(k => ['opacity', 'transform', 'offset'].includes(k))).toBe(true);
+      }
+    } finally { proto.animate = prev; }
+    expect(FIN_CSS).not.toMatch(/steps\(1\)|glOut|glIn/);
+    expect(FIN_CSS).toMatch(/\.gl i\.r \{[^}]*255,77,109/);
+    expect(FIN_CSS).toMatch(/\.gl i\.c \{[^}]*77,216,255/);
+  });
+
+  it('reduced: no ghost bands and the glitch never plays', async () => {
+    const t = instant();
+    playFin(host, { skills: ['aube'], reduced: true, onDone: () => {}, waitMs: t.waitMs });
+    await flush();
+    expect(host.querySelector('.gl')).toBeNull();
+  });
+
+  it('plays the skill card entrance once after it is in the DOM, never in reduced motion, and stops it on leaving', async () => {
+    const seen: Array<{ inDom: boolean; stopped: boolean }> = [];
+    const proto = HTMLElement.prototype as unknown as { animate: unknown };
+    const sproto = (SVGElement.prototype as unknown as { animate: unknown });
+    const prevH = proto.animate, prevS = sproto.animate;
+    let cancels = 0;
+    const fake = function (this: Element) {
+      if (this.closest('svg[data-skill-id]')) seen.push({ inDom: document.body.contains(this), stopped: false });
+      return { finished: new Promise(() => {}), finish() {}, cancel() { cancels++; }, playState: 'running' };
+    };
+    proto.animate = fake; sproto.animate = fake;
+    try {
+      const m = manual();
+      const h = playFin(host, { skills: ['aube'], reduced: false, onDone: () => {}, waitMs: m.waitMs });
+      await flush();
+      await m.release(); await m.release(); // Réussite, glitch out, card shown
+      expect(host.dataset.phase).toBe('competence');
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every(s => s.inDom)).toBe(true);
+      const before = cancels;
+      h.skip(); // « Passer »: the card animation is stopped
+      expect(cancels).toBeGreaterThan(before);
+    } finally { proto.animate = prevH; sproto.animate = prevS; }
+    seen.length = 0;
+    document.body.innerHTML = '<div id="h"></div>'; host = document.getElementById('h')!;
+    const r = instant();
+    playFin(host, { skills: ['aube'], reduced: true, onDone: () => {}, waitMs: r.waitMs });
+    await flush();
+    expect(seen).toHaveLength(0);
   });
 });

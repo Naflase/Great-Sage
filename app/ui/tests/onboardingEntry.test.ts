@@ -34,6 +34,7 @@ describe("onboarding entry: reduced motion", () => {
     await boot({ reducedFromMain: true });
     expect(isReduced()).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+    expect(document.querySelector(".intro")!.classList.contains("seq")).toBe(false); // final state at once
   });
 
   it("honours the media query alone", async () => {
@@ -45,7 +46,9 @@ describe("onboarding entry: reduced motion", () => {
   it("stays animated when neither asks for reduced motion", async () => {
     await boot({ reducedFromMain: false });
     expect(isReduced()).toBe(false);
-    expect(vi.getTimerCount()).toBe(1); // the intro runs by itself
+    expect(vi.getTimerCount()).toBe(0); // the intro is sequenced on the motion kit and never leaves by itself
+    expect(document.querySelector(".intro")!.classList.contains("seq")).toBe(true);
+    expect(document.querySelector(".intro .pass")).not.toBeNull(); // « Passer » from the first frame
   });
 
   it("falls back to the media query when main does not answer", async () => {
@@ -108,7 +111,8 @@ describe("onboarding entry: language step", () => {
     expect(step()).toBe("intro");
     expect(document.documentElement.lang).toBe("en");
     expect((await import("../../core/i18n.js")).getLanguage()).toBe("en");
-    expect(vi.getTimerCount()).toBe(1); // now the intro runs
+    expect(vi.getTimerCount()).toBe(0); // now the intro plays (on the motion kit, no timer, no auto-advance)
+    expect(document.querySelector(".intro")!.classList.contains("seq")).toBe(true);
   });
 
   it("a refusal (or a failed call) keeps the step with the error, and a retry works", async () => {

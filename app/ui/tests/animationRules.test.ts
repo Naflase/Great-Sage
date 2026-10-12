@@ -18,14 +18,6 @@ const UI = resolve(import.meta.dirname, '..');
 
 // Key: "<source> | <selector> | <animation>" for steps(1) cases, "<source> | <selector>" for delays (value.n = number of uses).
 const ALLOWED_STEPS1: Record<string, string> = {
-  'onboardingFinCss.ts | .fin-root .rs .k0 | rsK': 'lot 3 (onboarding, onboardingFinCss.ts) replaces the hard cuts',
-  'onboardingFinCss.ts | .fin-root .rs .k1 | rsKr': 'lot 3 (onboarding, onboardingFinCss.ts) replaces the hard cuts',
-  'onboardingFinCss.ts | .fin-root .rs .k2 | rsKc': 'lot 3 (onboarding, onboardingFinCss.ts) replaces the hard cuts',
-  'onboardingFinCss.ts | .fin-root .sc.gl-out > * | glOut': 'lot 3 (onboarding) removes glOut/glIn and uses the glitch hook in playFin',
-  'onboardingFinCss.ts | .fin-root .sc.gl-in > * | glIn': 'lot 3 (onboarding) removes glOut/glIn and uses the glitch hook in playFin',
-  'skillCard.ts | #skill-card .k-main | skill-card-main': 'lot 4 (skill card) plays the glitch in WAAPI, no steps(1)',
-  'skillCard.ts | #skill-card .k-r | skill-card-red': 'lot 4 (skill card) plays the glitch in WAAPI, no steps(1)',
-  'skillCard.ts | #skill-card .k-c | skill-card-cyan': 'lot 4 (skill card) plays the glitch in WAAPI, no steps(1)',
 };
 // Infinite animations under 333 ms: none today, so nothing is allowed.
 const ALLOWED_FAST: Record<string, string> = {};
@@ -33,8 +25,6 @@ const RETRY = 'retry panel choreography (not in the lot plan): sequenced delays 
 const ALLOWED_DELAYS: Record<string, { n: number; reason: string }> = {
   'sage.css | #sage[data-phase="ecoute"] #mini .ripple.late': { n: 1, reason: 'listening ripple offset, not in the lot plan; kept (small, dark)' },
   'sage.css | #ring-menu .node': { n: 1, reason: 'menu stagger of 70 ms per node; kept (not a flash)' },
-  'sage.css | #evo .fxl .banner.t': { n: 1, reason: 'lot 6 (evolution) sequences the banners with the step list' },
-  'sage.css | #evo .fxl .banner.b': { n: 1, reason: 'lot 6 (evolution) sequences the banners with the step list' },
   'sage.css | .panels[data-stage="failed"] .shut': { n: 1, reason: RETRY },
   'sage.css | .panels[data-stage="failed"] .attempt': { n: 1, reason: RETRY },
   'sage.css | .panels[data-stage="failed"] .failed': { n: 1, reason: RETRY },
@@ -56,15 +46,6 @@ const ALLOWED_DELAYS: Record<string, { n: number; reason: string }> = {
   'sage.css | .panels[data-stage="retrying"] .attempt .wave': { n: 1, reason: RETRY },
   'sage.css | .panels[data-stage="retrying"] .attempt .speed': { n: 1, reason: RETRY },
   'sage.css | .panels[data-still="on"][data-stage="retrying"]': { n: 1, reason: RETRY },
-  'onboardingFinCss.ts | .fin-root .rs .fr2': { n: 1, reason: 'lot 3 (onboarding) removes the delayed second ring' },
-  'onboardingFinCss.ts | .fin-root .eff .tag': { n: 1, reason: 'lot 3 (onboarding) sequences the effect lines with the motion kit' },
-  'onboardingFinCss.ts | .fin-root .eff h3': { n: 1, reason: 'lot 3 (onboarding) sequences the effect lines with the motion kit' },
-  'onboardingFinCss.ts | .fin-root .eff p': { n: 1, reason: 'lot 3 (onboarding) sequences the effect lines with the motion kit' },
-  'onboardingFinCss.ts | .fin-root .eff .src': { n: 1, reason: 'lot 3 (onboarding) sequences the effect lines with the motion kit' },
-  'onboardingFinCss.ts | .fin-root .dm .ret i:nth-child(1)': { n: 1, reason: 'lot 3 (onboarding demo) sequences the four dots with the motion kit' },
-  'onboardingFinCss.ts | .fin-root .dm .ret i:nth-child(2)': { n: 1, reason: 'lot 3 (onboarding demo) sequences the four dots with the motion kit' },
-  'onboardingFinCss.ts | .fin-root .dm .ret i:nth-child(3)': { n: 1, reason: 'lot 3 (onboarding demo) sequences the four dots with the motion kit' },
-  'onboardingFinCss.ts | .fin-root .dm .ret i:nth-child(4)': { n: 1, reason: 'lot 3 (onboarding demo) sequences the four dots with the motion kit' },
 };
 
 function sources(): Array<{ name: string; css: string }> {
