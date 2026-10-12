@@ -54,7 +54,12 @@ describe("locate", () => {
     expect(locate(`${HOME}/notes/a.ts`, HOME, probe(HOME), HOME)).toBeNull();
     expect(locate(`${HOME}/a.ts`, HOME, probe(HOME), HOME)).toBeNull();
   });
-  it("refuses paths escaping the project, protected files and folders without .git", () => {
+  it("home guard ignores case, Unicode form and a trailing slash", () => {
+    expect(locate("/users/U/notes/a.ts", "/", probe("/users/U"), HOME)).toBeNull();
+    expect(locate(`${HOME}/notes/a.ts`, HOME, probe(HOME), `${HOME}/`)).toBeNull();
+    expect(locate(`${HOME}/a.ts`, HOME, probe(HOME), "")).toBeNull();
+  });
+  it("refuses paths escaping the project to a folder without .git, protected files and folders without .git", () => {
     expect(locate(`${PROJ}/../other/a.ts`, PROJ, probe(PROJ), HOME)).toBeNull();
     for (const f of [`${PROJ}/.env`, `${PROJ}/.git/config`, `${PROJ}/keys/id_rsa`, `${PROJ}/secret/a.ts`]) expect(locate(f, PROJ, probe(PROJ), HOME)).toBeNull();
     expect(locate("/tmp/x/a.ts", "/tmp/x", probe(), HOME)).toBeNull();

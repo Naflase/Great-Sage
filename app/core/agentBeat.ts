@@ -19,6 +19,8 @@ type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : null);
 const field = (o: Obj, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
 const str = (v: unknown, max = MAX_PATH_IN): string | null => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
+/** A folder as APFS compares it: case-insensitive, Unicode form insensitive, no trailing slash. */
+const key = (p: string) => posix.normalize(p).replace(/(.)\/+$/, "$1").normalize("NFC").toLowerCase();
 
 export function agentName(raw: string | undefined): string | null {
   return raw !== undefined && EDITOR.test(raw) && !RESERVED_EDITORS.has(raw) ? raw : null;
@@ -77,11 +79,12 @@ export function readHook(agent: string, payload: unknown): HookEvent | null {
 
 /** The closest folder up with a .git (never home itself, never past it), safe; and the safe path relative to it. */
 export function locate(file: string, cwd: string, probe: PathProbe, home: string): { project: string; rel: string } | null {
+  if (!home.startsWith("/") || key(home) === "/") return null;
   const abs = posix.normalize(file.startsWith("/") ? file : posix.join(cwd, file));
   if (!abs.startsWith("/")) return null;
   let dir = posix.dirname(abs);
   for (let i = 0; i < MAX_LEVELS && dir !== "/"; i++, dir = posix.dirname(dir)) {
-    if (dir === home) return null; // a dotfiles repository makes home a git root: home is never a project
+    if (key(dir) === key(home)) return null; // a dotfiles repository makes home a git root: home is never a project
     if (probe.hasGit(dir)) {
       const rel = abs.slice(dir.length + 1);
       return safeProject(dir) && safeRelPath(rel) ? { project: dir, rel } : null;
