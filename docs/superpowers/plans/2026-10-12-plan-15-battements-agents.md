@@ -35,22 +35,23 @@ Statut : proposé, en attente de validation par l'utilisateur.
 ### Règles transverses
 
 - **Worktree dédié** : `git worktree add /private/tmp/sage-agents -b feat/battements-agents main`, puis `cd /private/tmp/sage-agents/app && npm ci` et `cd /private/tmp/sage-agents/editors/vscode && npm ci`. **Jamais de lien symbolique vers `node_modules`.** Préparé par le coordinateur (Codex n'a pas de réseau).
-- **Commits** : `<type>(<scope>): <description>`, types `feat fix refactor test docs ci`, scopes `voice brain orchestrator ui skills memory heartbeat extension electron security`, anglais, impératif, sans point final, un changement logique par commit, **aucune mention de Claude ni co-signature**. Les agents ne commitent pas ; le coordinateur commite avec le message indiqué.
+- **Commits** : `<type>(<scope>): <description>`, types `feat fix refactor test docs ci`, scopes `voice brain orchestrator ui skills memory heartbeat extension electron security`, anglais, impératif, sans point final, un changement logique par commit, **aucune mention de Claude ni co-signature**. Les agents ne commitent pas ; le coordinateur commite avec le message indiqué. Les étapes « commit (coordinateur) » sont **retirées des extraits envoyés aux exécutants**.
 - **Jamais de staging** du `.gitignore` racine ni du `settings.json` racine (`git add` avec chemins explicites uniquement).
 - **Interface fr + en** par les dictionnaires `app/core/locales/{fr,en}*.ts` ; garde `core/tests/noFrenchLiterals.test.ts` verte (identifiants internes sans accent : `humain`, `agent`, `generique`, `fichiers`).
 - **E2E Electron uniquement via `app/e2e/resources.ts`** (`fakeEnv` pose `SAGE_E2E_QUIET=1` : fenêtres masquées, jamais sur l'écran de l'utilisateur) ; lancés par le coordinateur hors bac à sable : `cd /private/tmp/sage-agents/app && npm run build && RUN_E2E=1 npx vitest run e2e/<fichier>`. Les e2e ne touchent jamais les vrais `~/.claude` ni `~/.codex` (`SAGE_AGENTS_HOME` en mode factice).
 - Orientation : chaque brief commence par `graphify query` / `graphify affected` sur les fichiers de la tâche ; chaque rapport se termine par « graphify: N queries ». Après modification de code : `graphify update .`.
 - **Codex** : lancé via un agent haiku titré, `codex exec -s workspace-write -C /private/tmp/sage-agents -o <rapport> "<brief>" < /dev/null` ; sans réseau (pas de `npm ci`, pas de `pip install`) et sans Electron (SIGABRT) : tout ce qui exige un e2e ou une installation est vérifié par le coordinateur, jamais accepté sur la seule parole de Codex. Reprise : 2 essais Codex, puis le coordinateur corrige.
 - Chaque tâche : `npm run typecheck` (dans `app/`) et les tests ciblés ; suite complète `npx vitest run` à chaque fin de lot par le coordinateur.
+- Tâches parallèles dans un seul worktree : `npm run typecheck` compile tout le projet, et un fichier à moitié écrit par une autre tâche peut le faire échouer. **Pour un exécutant, seules les erreurs dans ses propres fichiers comptent** ; le coordinateur relance `npm run typecheck` entre deux tâches et avant chaque commit.
 - **Revue de sécurité opus** de la commande, de l'installateur de hooks et du serveur avant fusion ; **réinstallation de l'app après fusion** (`cd app && npm run package`), puis relecture visuelle par l'utilisateur.
 
 ### Review Focus (entrées et échecs que la spécification n'exerce pas)
 
 1. **Dépôt de dotfiles dans le dossier personnel** (`~/.git`, fréquent) ou hook lancé avec `cwd = ~` : sans garde, tout fichier sous `~` deviendrait un « projet » égal au dossier personnel. → `locate` s'arrête au dossier personnel et ne le prend jamais pour projet. Test : T6 « never takes home as a project, even with a dotfiles repository ».
 2. **`~/.claude/settings.json` en lien symbolique** (gestionnaires de dotfiles) ou JSON invalide : suivre le lien écrirait ailleurs, réécrire un JSON cassé perdrait des réglages. → refus, aucune écriture, le menu affiche les entrées à coller à la main. Tests : T11 « refuses a symlinked file and writes nothing », « refuses invalid JSON ».
-3. **Fichier modifié entre l'affichage du diff et l'écriture** (Claude Code réécrit ses réglages via `/config`) ou **modifié par l'utilisateur après la connexion** : écraser ferait perdre ses changements. → `applyPlan` relit et refuse (`change`) ; « Déconnecter » ne restaure la sauvegarde que si l'empreinte est identique, sinon retire seulement nos entrées. Tests : T11 « aborts when the file changed after the diff was shown », « after a user edit, removes only our entries ».
+3. **Fichier modifié entre l'affichage du diff et l'écriture** (Claude Code réécrit ses réglages via `/config`) ou **modifié par l'utilisateur après la connexion** : écraser ferait perdre ses changements. → `applyPlan` relit et refuse (`change`) ; « Déconnecter » ne restaure la sauvegarde que si l'empreinte est identique, sinon retire seulement nos entrées. Tests : T11 « aborts when the file changed after the diff was shown », « after a user edit, removes only our entries ». Sauvegarde supprimée par l'utilisateur : une sauvegarde absente n'est jamais prise pour « fichier absent avant » (cela effacerait `~/.claude/settings.json`) ; on retire seulement nos entrées. Test : T11 « backup removed by the user: removes only our entries, never deletes the file ».
 4. **Le Sage éteint, port périmé, serveur lent ou entrée énorme** : un hook ne doit ni bloquer l'agent, ni écrire, ni envoyer le jeton au port 0. → délai total 2 s, entrée plafonnée à 1 Mio, sortie 0, aucune sortie. Tests : T9 « stays silent and exits when the Sage is off, slow or fed too much », e2e T18 (stdout et stderr vides).
-5. **Rafale d'événements fichiers** (`git checkout`, `npm install`, sortie de build) avec la surveillance active : des milliers de battements fictifs, ou une chaîne d'attributions qui prolonge indéfiniment un agent. → dossiers ignorés, un battement par fichier par 10 s, 30 par minute et par projet, attribution seulement d'après un battement **de hook**. Tests : T13 « caps a burst of 10 000 events », « never chains attribution from a fallback beat ».
+5. **Rafale d'événements fichiers** (`git checkout`, `npm install`, sortie de build) avec la surveillance active : des milliers de battements fictifs, ou une chaîne d'attributions qui prolonge indéfiniment un agent. → dossiers ignorés, un battement par fichier par 10 s, 30 par minute et par projet, attribution seulement d'après un battement **de hook**. L'absence de chaîne est structurelle : seul `onBeats` (le serveur de battements) appelle `HookRecency.note`, le `sink` du watcher n'y passe jamais (`HookRecency.note` ne peut pas distinguer un battement de repli attribué à un agent d'un battement de hook). Tests : T13 « caps a burst of 10 000 events », « the agent window runs from the hook beat, never from a fallback beat » ; T14 « never feeds its own beats back into the hook recency (no chain) ».
 
 ## Faits relevés (code et outils réels, 2026-10-12)
 
@@ -71,22 +72,28 @@ Statut : proposé, en attente de validation par l'utilisateur.
 | Fichier | Rôle | Tâches |
 |---|---|---|
 | `app/core/beats.ts` (modifié) | `acteur?`, `Actor`, `OPTIONAL_BEAT_KEYS`, `actorOf`, validation | T1 |
+| T3 : fusionnée dans T1 (pas de renumérotation) | normalisation des anciens battements (spec §8), couverte par le test `workStore` « loads an old file without actor » de T1 ; le registre et les briefs citent T4 à T18 | — |
 | `app/core/languages.ts` (modifié) | `languageOfFile` | T2 |
-| `app/core/workTime.ts` (modifié) | `agents`, `agentsLangages`, `TimeSummary.agents` | T4, T5 |
+| `app/core/beatRules.ts` (modifié) | `GAP_MS` déplacé ici (la commande ne tire plus `workTime.ts` et ses dépendances) | T2 |
+| `app/core/workTime.ts` (modifié) | réexporte `GAP_MS` ; `agents`, `agentsLangages`, `TimeSummary.agents` | T2, T4, T5 |
+| `app/core/tests/work.test.ts`, `workStore.test.ts`, `workTime.test.ts` (modifiés) | attentes existantes : `agents: {}`, `agentsLangages: {}` | T4, T5 |
 | `app/core/workStore.ts` (modifié) | relecture des totaux agents figés | T5 |
 | `app/core/agentBeat.ts` (nouveau) | charge utile de hook → battements sûrs | T6, T7 |
 | `app/core/beatTransport.ts` (nouveau) | `readTokenFile`, `postLocal` partagés app + extension | T8 |
 | `editors/vscode/src/client.ts` (modifié) | importe le transport partagé | T8 |
 | `app/electron/agentBeatCli.ts`, `agentBeatEntry.ts` (nouveaux) | commande `grand-sage-beat` | T9 |
 | `app/package.json` (modifié) | étape esbuild `dist/bin/grand-sage-beat.cjs` | T9 |
+| `app/tsconfig.build.json` (modifié) | exclut `electron/agentBeatEntry.ts` (module à effet de bord) | T9 |
 | `app/core/agentHooks.ts` (nouveau) | ajout/retrait de nos entrées, ligne de commande, diff | T10 |
 | `app/electron/agentInstaller.ts` (nouveau) | lecture `lstat`, sauvegarde, écriture atomique, état, restauration | T11 |
 | `app/core/agents.ts` (nouveau) | `AgentsPort`, `agentLabel`, `dropPausedAgents` | T12 |
 | `app/core/appSettings.ts`, `menu.ts`, `state.ts`, `types.ts`, `orchestrator.ts` (modifiés) | réglages `app.agents`, page « Agents » | T12 |
 | `app/electron/agentsMenu.ts` (nouveau), `main.ts` (modifié) | actions du menu, dialogues, câblage | T12, T14 |
+| `app/e2e/menu.test.ts` (modifié) | page principale du menu : 10 nœuds au lieu de 9 | T12 |
 | `app/core/fallbackBeats.ts` (nouveau) | filtre, débit, attribution du repli | T13 |
 | `app/electron/fileWatcher.ts` (nouveau) | `fs.watch` récursif des projets surveillés | T14 |
 | `app/core/growth.ts`, `app/ui/growthPanel.ts`, `app/ui/sage.css` (modifiés) | « dont agents » par langage | T15, T16 |
+| `app/core/tests/growth.test.ts` (modifié) | attente existante l. 314 : `agentsTotal: 0, agents: []` | T15 |
 | `app/core/locales/{fr,en}.ts`, `{fr,en}.electron.ts`, `{fr,en}.ui.ts` (modifiés) | textes fr + en | T12, T16 |
 | `docs/PRIVACY.md`, `docs/PRIVACY.fr.md`, `docs/agents.md`, `docs/agents.fr.md` (nouveaux pour agents), `README.md`, `README.fr.md` | documentation | T17 |
 | `app/e2e/agents.test.ts` (nouveau) | e2e masqués | T18 |
@@ -96,12 +103,13 @@ Statut : proposé, en attente de validation par l'utilisateur.
 ```
 A : T1 ‖ T2
       ↓
-B : T4 → T5            ‖   C : T6 → T7 ; T8 → T9 ; T10 → T11 ; (T9, T11) → T12   ‖   D : T13
+B : T4 → T5            ‖   C : T6 → (T7 ‖ T10 → T11) ; T8 → T9 (T9 après T6) ; (T9, T11) → T12   ‖   D : T13
       ↓                                            ↓                                    ↓
-E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, partage main.ts) → T18 (en dernier)
+E : T15 (après T5 et T12) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, partage main.ts) → T18 (en dernier)
 ```
 
-- B, C et D démarrent ensemble après A (types `Beat` et `languageOfFile` partagés). Dans C, les trois chaînes T6→T7, T8→T9, T10→T11 sont parallèles ; T9 dépend aussi de T6 ; T12 attend T9 et T11.
+- B, C et D démarrent ensemble après A (types `Beat`, `languageOfFile` et `GAP_MS` dans `beatRules.ts` partagés). Dans C, T8 → T9 démarre en parallèle de T6 ; après T6, T7 et la chaîne T10 → T11 sont parallèles (T10 importe `agentName` de T6) ; T9 dépend aussi de T6 ; T12 attend T9 et T11.
+- T15 importe `agentLabel` (`core/agents.ts`, T12) : il attend T5 **et** T12.
 - T14 touche `main.ts` et le menu : il passe **après** T12 (pas de conflit de fusion).
 - Fin de chaque lot : suite complète, puis fusion du lot dans la branche (un seul worktree, tâches parallèles de fichiers disjoints).
 
@@ -194,19 +202,19 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   return { time, project, file, language: language.toLowerCase(), branch: keptBranch, isWrite, editor, ...(acteur === "agent" ? { acteur: "agent" as const } : {}) };
   ```
 - [ ] **Étape 4 : relancer** la même commande → attendu : tous verts. Puis `npm run typecheck` → 0 erreur, et `cd ../editors/vscode && npx vitest run` → vert (l'extension n'envoie toujours que 7 champs).
-- [ ] **Étape 5 : commit.** `git add app/core/beats.ts app/core/tests/beats.test.ts app/core/tests/workStore.test.ts && git commit -m "feat(heartbeat): accept an optional agent actor on beats"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/beats.ts app/core/tests/beats.test.ts app/core/tests/workStore.test.ts && git commit -m "feat(heartbeat): accept an optional agent actor on beats"`
 
 ### T2 : langage déduit de l'extension du fichier · [Feature][Test] · Codex low
 
 **Exécutant :** Codex — utilitaire pur et isolé, table de cas fermée.
 
 **Files**
-- Modify : `app/core/languages.ts` (après `LANGUAGES`, l. 21)
+- Modify : `app/core/languages.ts` (après `LANGUAGES`, l. 17), `app/core/beatRules.ts` (après `MAX_PATH`), `app/core/workTime.ts` (l. 7, `GAP_MS`)
 - Test : `app/core/tests/languages.test.ts`
 
 **Interfaces**
 - Consumes : `LANGUAGES` (`exts` par langage).
-- Produces : `export function languageOfFile(rel: string): string | null;`
+- Produces : `export function languageOfFile(rel: string): string | null;` ; `export const GAP_MS = 15 * 60_000;` déplacé dans `beatRules.ts` et réexporté par `workTime.ts` (importeurs existants inchangés). La commande `grand-sage-beat` (T6, T9) l'importe de `beatRules.ts` : sans cela, son bundle embarquerait `workTime.ts` → `emergent` → `growth` → `catalogue` → `memory`…
 
 - [ ] **Étape 1 : test qui échoue** (ajouter à `app/core/tests/languages.test.ts`, importer `languageOfFile`) :
   ```ts
@@ -228,8 +236,19 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   }
   ```
   (`.env` : le nom entier est l'extension `.env`, absente de la table → `null`.)
-- [ ] **Étape 4 : relancer** → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/languages.ts app/core/tests/languages.test.ts && git commit -m "feat(heartbeat): derive the language of a file from its extension"`
+  Déplacer `GAP_MS` (refactor sans changement de comportement). Dans `app/core/beatRules.ts`, après `export const MAX_PATH = 300;` :
+  ```ts
+  /** Two beats less than this apart are one stretch of work (credited to the first); also the window of an agent Stop beat. */
+  export const GAP_MS = 15 * 60_000;
+  ```
+  Dans `app/core/workTime.ts`, remplacer `export const GAP_MS = 15 * 60_000;` par :
+  ```ts
+  import { GAP_MS } from "./beatRules.js";
+
+  export { GAP_MS }; // moved to beatRules.ts: the hook command imports it without the growth and memory modules
+  ```
+- [ ] **Étape 4 : relancer** `npx vitest run core/tests/languages.test.ts core/tests/workTime.test.ts core/tests/beatSignals.test.ts` → vert (`workTime.test.ts` vérifie toujours `GAP_MS === 15 * 60_000` par la réexportation) ; `npm run typecheck` → 0 erreur.
+- [ ] **Étape 5 : commit (coordinateur), deux changements logiques.** `git add app/core/languages.ts app/core/tests/languages.test.ts && git commit -m "feat(heartbeat): derive the language of a file from its extension"`, puis `git add app/core/beatRules.ts app/core/workTime.ts && git commit -m "refactor(heartbeat): move the beat gap to the shared beat rules"`
 
 ---
 
@@ -241,7 +260,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
 **Files**
 - Modify : `app/core/workTime.ts` (l. 10-21 types, l. 30-37 aides, l. 42-83 `creditTotals`, `keep`, `sumTotals`)
-- Test : `app/core/tests/workTime.test.ts`
+- Test : `app/core/tests/workTime.test.ts`, `app/core/tests/work.test.ts` et `app/core/tests/workStore.test.ts` (attentes existantes à mettre à jour, voir étape 1)
 
 **Interfaces**
 - Consumes : `actorOf` (T1).
@@ -294,7 +313,12 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
     });
   });
   ```
-  Mettre à jour les attentes existantes : l'aide `totals` devient `({ total, langages: { typescript: total }, projets: { "/p": total }, frameworks: {}, agents: {}, agentsLangages: {} })` ; toute attente `toEqual` d'un `DayTotals` ou d'un résultat de `keep`/`sumTotals`/`dayRange` gagne `agents: {}, agentsLangages: {}`.
+  Mettre à jour les attentes existantes de `workTime.test.ts` : l'aide `totals` (l. 11) devient `({ total, langages: { typescript: total }, projets: { "/p": total }, frameworks: {}, agents: {}, agentsLangages: {} })` ; toute attente `toEqual` d'un `DayTotals` ou d'un résultat de `keep`/`sumTotals`/`dayRange` gagne `agents: {}, agentsLangages: {}` (l. 76, 78 et 84).
+  Mettre à jour les attentes existantes de `app/core/tests/work.test.ts` (`keep` et `sumTotals` ajoutent toujours les deux champs) :
+  - l. 83-85 : `{ total: 1000, langages: { typescript: 1000 }, projets: { "/p": 1000 }, frameworks: {}, agents: {}, agentsLangages: {} }` ;
+  - l. 95 : `{ total: 60, langages: { typescript: 60 }, projets: { "/p": 60 }, frameworks: {}, agents: {}, agentsLangages: {} }` ;
+  - l. 105 : `{ total: 300, langages: { typescript: 300 }, projets: { "/p": 300 }, frameworks: {}, agents: {}, agentsLangages: {} }`.
+  Et de `app/core/tests/workStore.test.ts` (un jour figé par `prune` à la lecture passe par `keep`) : l. 64 et l. 75, `anciens: { [dayKey(new Date(time))]: totals }` devient `anciens: { [dayKey(new Date(time))]: { ...totals, agents: {}, agentsLangages: {} } }` (l'aide `totals` de ce fichier reste inchangée).
 - [ ] **Étape 2 : lancer.** `npx vitest run core/tests/workTime.test.ts` → FAIL (`day.agents` indéfini).
 - [ ] **Étape 3 : implémenter** dans `workTime.ts` :
   ```ts
@@ -329,8 +353,8 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
         for (const [tool, seconds] of Object.entries(tools)) addTo(inner(sum.agentsLangages!, lang), tool, seconds);
       }
   ```
-- [ ] **Étape 4 : relancer** `npx vitest run core/tests/workTime.test.ts core/tests/work.test.ts core/tests/beatSignals.test.ts` → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/workTime.ts app/core/tests/workTime.test.ts && git commit -m "feat(heartbeat): credit agent time without counting it twice"`
+- [ ] **Étape 4 : relancer** `npx vitest run core/tests/workTime.test.ts core/tests/work.test.ts core/tests/workStore.test.ts core/tests/beatSignals.test.ts` → vert ; `npm run typecheck` → 0 erreur.
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/workTime.ts app/core/tests/workTime.test.ts app/core/tests/work.test.ts app/core/tests/workStore.test.ts && git commit -m "feat(heartbeat): credit agent time without counting it twice"`
 
 ### T5 : résumé, jours figés et relecture · [Feature][Test] · opus medium
 
@@ -388,6 +412,12 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
     expect(a["2026-09-02"]).toEqual(totals); // an old day stays exactly as it was
   });
   ```
+  Mettre à jour les attentes existantes sur `timeSummary` dans `workTime.test.ts` (l. 90-110) : `timeSummary` renvoie désormais toujours `agents` au premier niveau et `agents` par langage. Chaque attente gagne `agents: {}` et `agents: {}` par langage :
+  - l. 91 : `{ total: 4200, semaine: 600, frameworks: {}, agents: {}, langages: { typescript: { total: 4200, semaine: 600, agents: {} } } }` ;
+  - l. 95 : `{ total: 600, semaine: 0, frameworks: {}, agents: {}, langages: { typescript: { total: 600, semaine: 0, agents: {} } } }` ;
+  - l. 100 : `{ total: 15, semaine: 6, frameworks: {}, agents: {}, langages: { typescript: { total: 15, semaine: 6, agents: {} } } }` ;
+  - l. 107-108 : `{ total: 660, semaine: 660, frameworks: {}, agents: {}, langages: { typescript: { total: 60, semaine: 60, agents: {} }, python: { total: 600, semaine: 600, agents: {} } } }` ;
+  - l. 110 : `{ total: 0, semaine: 0, frameworks: {}, agents: {}, langages: {} }`.
 - [ ] **Étape 2 : lancer.** `npx vitest run core/tests/workTime.test.ts core/tests/work.test.ts core/tests/workStore.test.ts` → FAIL.
 - [ ] **Étape 3 : implémenter.** `timeSummary` :
   ```ts
@@ -416,7 +446,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
           .map(([lang, v]) => [lang, numbers(v, tool)])) } : {}) };
   ```
 - [ ] **Étape 4 : relancer** les trois fichiers, puis `npx vitest run core/tests/languageSkills.test.ts core/tests/growth.test.ts core/tests/orchestrator.test.ts` → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/workTime.ts app/core/workStore.ts app/core/tests/workTime.test.ts app/core/tests/work.test.ts app/core/tests/workStore.test.ts && git commit -m "feat(heartbeat): keep agent totals in summaries and frozen days"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/workTime.ts app/core/workStore.ts app/core/tests/workTime.test.ts app/core/tests/work.test.ts app/core/tests/workStore.test.ts && git commit -m "feat(heartbeat): keep agent totals in summaries and frozen days"`
 
 ---
 
@@ -431,10 +461,9 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 - Test : `app/core/tests/agentBeat.test.ts`
 
 **Interfaces**
-- Consumes : `Beat` (T1), `languageOfFile` (T2), `EDITOR`, `safeProject`, `safeRelPath` (`beatRules.ts`), `GAP_MS` (`workTime.ts`).
+- Consumes : `Beat` (T1), `languageOfFile` (T2), `EDITOR`, `safeProject`, `safeRelPath`, `GAP_MS` (`beatRules.ts`, `GAP_MS` déplacé en T2 : jamais importé de `workTime.ts`, pour garder le bundle de la commande petit).
 - Produces :
   ```ts
-  export const KNOWN_AGENTS: readonly ["claude-code", "codex"];
   export const RESERVED_EDITORS: ReadonlySet<string>;          // vscode, cursor, vscodium, fichiers
   export const CLAUDE_EDIT_TOOLS: ReadonlySet<string>;         // Edit, Write, MultiEdit, NotebookEdit
   export const MAX_HOOK_FILES = 10;
@@ -537,11 +566,9 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   ```ts
   import { posix } from "node:path";
   import type { Beat } from "./beats.js";
-  import { EDITOR, safeProject, safeRelPath } from "./beatRules.js";
+  import { EDITOR, GAP_MS, safeProject, safeRelPath } from "./beatRules.js";
   import { languageOfFile } from "./languages.js";
-  import { GAP_MS } from "./workTime.js";
 
-  export const KNOWN_AGENTS = ["claude-code", "codex"] as const;
   /** Editor ids of the human side (extension, file watcher): an agent may not borrow them. */
   export const RESERVED_EDITORS: ReadonlySet<string> = new Set(["vscode", "cursor", "vscodium", "fichiers"]);
   export const CLAUDE_EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -646,7 +673,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   }
   ```
 - [ ] **Étape 4 : relancer** → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/agentBeat.ts app/core/tests/agentBeat.test.ts && git commit -m "feat(security): read agent hook payloads into safe beats"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/agentBeat.ts app/core/tests/agentBeat.test.ts && git commit -m "feat(security): read agent hook payloads into safe beats"`
 
 ### T7 : charges utiles hostiles et propriété · [Test][Sec] · Codex medium (revue opus)
 
@@ -696,13 +723,16 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
     it("accepts 2 000 random paths only when they would pass the server's own validation", () => {
       const next = rng(42);
+      let accepted = 0;
       for (let i = 0; i < 2_000; i++) {
         const parts = Array.from({ length: 1 + Math.floor(next() * 6) }, () => ALPHABET[Math.floor(next() * ALPHABET.length)]).join("");
         for (const beat of run(edit(next() < 0.5 ? `${PROJ}/${parts}` : parts))) {
           expect(safeProject(beat.project) && safeRelPath(beat.file)).toBe(true);
           expect(validateBeat(beat, NOW)).toEqual(beat);
+          accepted++;
         }
       }
+      expect(accepted).toBeGreaterThan(0); // the loop really asserted something (88 beats with this seed, measured)
     });
 
     it("a Codex patch cannot smuggle more than 10 files nor a deleted file", () => {
@@ -718,7 +748,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   });
   ```
 - [ ] **Étape 2 : lancer.** `npx vitest run core/tests/agentBeatHostile.test.ts` → attendu : vert (T6 en place). Un rouge = faille de T6 : rapport au coordinateur, **pas** de correction du code de production par Codex.
-- [ ] **Étape 3 : commit.** `git add app/core/tests/agentBeatHostile.test.ts && git commit -m "test(security): cover hostile agent hook payloads"`
+- [ ] **Étape 3 : commit (coordinateur).** `git add app/core/tests/agentBeatHostile.test.ts && git commit -m "test(security): cover hostile agent hook payloads"`
 
 ### T8 : transport local partagé · [Arch][Sec] · sonnet medium
 
@@ -727,7 +757,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 **Files**
 - Create : `app/core/beatTransport.ts`
 - Modify : `editors/vscode/src/client.ts` (l. 14-79 : `TOKEN_FILE`, `readTokenFile`, `defaultClientDeps.post` déplacés)
-- Test : `editors/vscode/test/client.test.ts` (existant, inchangé), `app/core/tests/beatTransport.test.ts`
+- Test : `editors/vscode/test/client.test.ts` (existant, inchangé : il reste **le** test du transport — lien, mode 0644, adresse refusée, serveur muet, réponse non HTTP — et l'exerce à travers la réexportation), `app/core/tests/beatTransport.test.ts` (seulement ce qui est nouveau : le délai paramétrable, sans dupliquer `client.test.ts`)
 
 **Interfaces**
 - Produces :
@@ -740,27 +770,25 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
 - [ ] **Étape 1 : test qui échoue** (`app/core/tests/beatTransport.test.ts`) :
   ```ts
-  import { chmodSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-  import { tmpdir } from "node:os";
-  import { join } from "node:path";
+  import { createServer, type AddressInfo } from "node:net";
   import { describe, expect, it } from "vitest";
-  import { postLocal, readTokenFile } from "../beatTransport.js";
+  import { postLocal } from "../beatTransport.js";
 
+  // Token file, link, mode and address cases stay in editors/vscode/test/client.test.ts (same code, through the re-export).
   const J = "a".repeat(64);
   describe("beat transport", () => {
-    it("reads a private token file, never a link nor a readable one", async () => {
-      const dir = mkdtempSync(join(tmpdir(), "sage-transport-"));
-      const f = join(dir, "battements.json");
-      writeFileSync(f, JSON.stringify({ version: 1, port: 4321, jeton: J }), { mode: 0o600 });
-      expect(await readTokenFile(f)).toEqual({ port: 4321, jeton: J });
-      symlinkSync(f, join(dir, "lien.json"));
-      expect(await readTokenFile(join(dir, "lien.json"))).toBeNull();
-      chmodSync(f, 0o644);
-      expect(await readTokenFile(f)).toBeNull();
-    });
-    it("refuses any address but 127.0.0.1 and a malformed token", async () => {
-      await expect(postLocal("http://localhost:4321/battement", J, "{}")).rejects.toThrow();
-      await expect(postLocal("http://127.0.0.1:4321/battement", "x", "{}")).rejects.toThrow();
+    it("postLocal gives up at the deadline it is given (silent server), without the token", async () => {
+      const server = createServer(() => {}); // accepts, never answers
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const { port } = server.address() as AddressInfo;
+      const t0 = Date.now();
+      try {
+        const err = await postLocal(`http://127.0.0.1:${port}/battement`, J, "{}", 300).catch((e: Error) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect(String((err as Error).message)).not.toContain(J);
+        expect(Date.now() - t0).toBeGreaterThanOrEqual(250);
+        expect(Date.now() - t0).toBeLessThan(2_000);
+      } finally { server.close(); }
     });
   });
   ```
@@ -781,7 +809,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   ```
   Les chaînes « délai dépassé », « Grand Sage injoignable », « réponse invalide », « adresse refusée » sont des messages d'erreur internes jamais affichés : les ajouter à `developerDiagnostics` de `noFrenchLiterals.test.ts` sous `"core/beatTransport.ts"`.
 - [ ] **Étape 4 : relancer** `npx vitest run core/tests/beatTransport.test.ts core/tests/noFrenchLiterals.test.ts`, puis `cd ../editors/vscode && npx vitest run && npm run typecheck && npm run build` → vert, `dist/extension.js` construit ; `cd ../../app && npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/beatTransport.ts app/core/tests/beatTransport.test.ts app/core/tests/noFrenchLiterals.test.ts editors/vscode/src/client.ts && git commit -m "refactor(extension): share the local beat transport with the app"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/beatTransport.ts app/core/tests/beatTransport.test.ts app/core/tests/noFrenchLiterals.test.ts editors/vscode/src/client.ts && git commit -m "refactor(extension): share the local beat transport with the app"`
 
 ### T9 : commande `grand-sage-beat` · [Feature][Sec] · opus high (tests de transport par Codex possibles)
 
@@ -789,7 +817,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
 **Files**
 - Create : `app/electron/agentBeatCli.ts`, `app/electron/agentBeatEntry.ts`
-- Modify : `app/package.json` (script `build`, ajout en fin de chaîne)
+- Modify : `app/package.json` (script `build`, ajout en fin de chaîne), `app/tsconfig.build.json` (`exclude` : `tsc -p tsconfig.build.json` ne doit pas émettre `dist/electron/agentBeatEntry.js`, un module à effet de bord qui lit stdin et appelle `process.exit` ; `npm run typecheck` le vérifie toujours par `tsconfig.json`)
 - Test : `app/electron/tests/agentBeatCli.test.ts`
 
 **Interfaces**
@@ -808,7 +836,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   }
   export function recentKey(agent: string, session: string): string;
   export function runAgentBeat(argv: string[], d: CliDeps): Promise<void>; // ne rejette jamais
-  export function readStdin(max: number, ms: number): Promise<string | null>;
+  export function readStdin(max: number, ms: number, stream?: NodeJS.ReadableStream): Promise<string | null>; // défaut process.stdin (injectable pour le test)
   export const gitProbe: PathProbe;
   export function fileRecents(file: string, now?: () => number): RecentStore;
   ```
@@ -819,12 +847,13 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   import { mkdtempSync } from "node:fs";
   import { tmpdir } from "node:os";
   import { join } from "node:path";
+  import { PassThrough } from "node:stream";
   import { afterEach, describe, expect, it, vi } from "vitest";
   import type { Beat } from "../../core/beats.js";
   import type { Recent } from "../../core/agentBeat.js";
   import { postLocal, readTokenFile } from "../../core/beatTransport.js";
   import { startBeatServer } from "../beatServer.js";
-  import { runAgentBeat, type CliDeps } from "../agentBeatCli.js";
+  import { readStdin, runAgentBeat, type CliDeps } from "../agentBeatCli.js";
 
   const PROJ = "/Users/u/proj";
   const NOW = Date.parse("2026-10-12T10:00:00Z");
@@ -854,13 +883,32 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
       expect(out).not.toHaveBeenCalled();
       expect(err).not.toHaveBeenCalled();
     });
-    it("stays silent and exits when the Sage is off, slow or fed too much", async () => {
-      for (const over of [{ readToken: async () => null }, { readToken: async () => ({ port: 0, jeton: J }) },
-        { post: async () => { throw new Error("injoignable"); } }, { readStdin: async () => null }]) {
+    it("stays silent and sends nothing when the Sage is off, unreachable or the input is missing", async () => {
+      const ref = fake(edit());
+      await runAgentBeat(["--agent", "claude-code"], ref.d);
+      expect(ref.posts).toHaveLength(1); // the same input does reach a running Sage: the cases below are not empty by construction
+      for (const over of [{ readToken: async () => null }, { readToken: async () => ({ port: 0, jeton: J }) }, { readStdin: async () => null }]) {
         const f = fake(edit(), over);
-        await expect(runAgentBeat(["--agent", "codex"], f.d)).resolves.toBeUndefined();
-        expect(f.posts.filter((p) => p.url.includes(":0/"))).toEqual([]);
+        await expect(runAgentBeat(["--agent", "claude-code"], f.d)).resolves.toBeUndefined();
+        expect(f.posts).toEqual([]);
       }
+      let tried = 0;
+      const g = fake(edit(), { post: async () => { tried++; throw new Error("injoignable"); } });
+      await expect(runAgentBeat(["--agent", "claude-code"], g.d)).resolves.toBeUndefined();
+      expect(tried).toBe(1);
+    });
+    it("readStdin reads a whole input and gives up on an oversized or silent one", async () => {
+      const ok = new PassThrough();
+      const got = readStdin(1_024, 1_000, ok);
+      ok.end('{"cwd":"/p"}');
+      expect(await got).toBe('{"cwd":"/p"}');
+      const big = new PassThrough();
+      const tooBig = readStdin(1_024, 1_000, big);
+      big.write(Buffer.alloc(2_048, 120));
+      expect(await tooBig).toBeNull();
+      const t0 = Date.now();
+      expect(await readStdin(1_024, 50, new PassThrough())).toBeNull();
+      expect(Date.now() - t0).toBeLessThan(1_000);
     });
     it("refuses a missing, reserved or malformed agent name and a non-JSON input", async () => {
       for (const argv of [[], ["--agent"], ["--agent", "vscode"], ["--agent", "Claude Code"]]) {
@@ -902,10 +950,9 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
   import { dirname, join } from "node:path";
   import { agentName, beatsFor, readHook, stopBeat, type PathProbe, type Recent } from "../core/agentBeat.js";
-  import { LANGUAGE_ID, safeProject, safeRelPath } from "../core/beatRules.js";
+  import { GAP_MS, LANGUAGE_ID, safeProject, safeRelPath } from "../core/beatRules.js";
   import type { Beat } from "../core/beats.js";
   import { TOKEN_FILE } from "../core/beatTransport.js";
-  import { GAP_MS } from "../core/workTime.js";
 
   export const RECENTS_FILE = join(dirname(TOKEN_FILE), "agents-recents.json");
   export const MAX_STDIN = 1_048_576;
@@ -955,16 +1002,17 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
     }
   }
 
-  export function readStdin(max: number, ms: number): Promise<string | null> {
+  /** At most `max` bytes within `ms`, else null (slow or oversized input). `stream` is injectable for the tests. */
+  export function readStdin(max: number, ms: number, stream: NodeJS.ReadableStream = process.stdin): Promise<string | null> {
     return new Promise((resolve) => {
       const chunks: Buffer[] = [];
       let size = 0;
       let done = false;
-      const finish = (v: string | null): void => { if (done) return; done = true; clearTimeout(timer); process.stdin.pause(); resolve(v); };
+      const finish = (v: string | null): void => { if (done) return; done = true; clearTimeout(timer); stream.pause(); resolve(v); };
       const timer = setTimeout(() => finish(null), ms);
-      process.stdin.on("data", (c: Buffer) => { size += c.length; if (size > max) finish(null); else chunks.push(c); });
-      process.stdin.on("end", () => finish(Buffer.concat(chunks).toString("utf8")));
-      process.stdin.on("error", () => finish(null));
+      stream.on("data", (c: Buffer) => { size += c.length; if (size > max) finish(null); else chunks.push(c); });
+      stream.on("end", () => finish(Buffer.concat(chunks).toString("utf8")));
+      stream.on("error", () => finish(null));
     });
   }
 
@@ -1015,13 +1063,15 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
   // grand-sage-beat: run by an agent hook (ELECTRON_RUN_AS_NODE=1 <Grand Sage> grand-sage-beat.cjs --agent <name>). Always exits 0, prints nothing.
   void runAgentBeat(process.argv.slice(2), {
-    readStdin, readToken: () => readTokenFile(TOKEN_FILE), post: (u, t, b) => postLocal(u, t, b, 1_500),
+    readStdin: (max, ms) => readStdin(max, ms), readToken: () => readTokenFile(TOKEN_FILE), post: (u, t, b) => postLocal(u, t, b, 1_500),
     probe: gitProbe, home: homedir(), now: Date.now, recents: fileRecents(RECENTS_FILE),
   }).finally(() => process.exit(0));
   ```
   `app/package.json`, script `build` : ajouter à la fin ` && esbuild electron/agentBeatEntry.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/bin/grand-sage-beat.cjs`.
-- [ ] **Étape 4 : relancer** `npx vitest run electron/tests/agentBeatCli.test.ts` → vert ; `npm run typecheck` → 0 erreur ; `npm run build` → `dist/bin/grand-sage-beat.cjs` présent ; contrôle manuel du silence : `echo '{}' | node dist/bin/grand-sage-beat.cjs --agent codex; echo "code=$?"` → seule ligne affichée `code=0`.
-- [ ] **Étape 5 : commit.** `git add app/electron/agentBeatCli.ts app/electron/agentBeatEntry.ts app/electron/tests/agentBeatCli.test.ts app/package.json && git commit -m "feat(heartbeat): add the grand-sage-beat hook command"`
+  `app/tsconfig.build.json` : `"exclude": ["**/tests/**", "e2e/**", "electron/agentBeatEntry.ts"]` (esbuild lit la source : le bundle n'en dépend pas).
+- [ ] **Étape 4 : relancer** `npx vitest run electron/tests/agentBeatCli.test.ts` → vert ; `npm run typecheck` → 0 erreur ; `npm run build` → `dist/bin/grand-sage-beat.cjs` présent et **aucun** `dist/electron/agentBeatEntry.js` (`ls dist/electron/agentBeatEntry.js` → absent) ; contrôle manuel du silence : `echo '{}' | node dist/bin/grand-sage-beat.cjs --agent codex; echo "code=$?"` → seule ligne affichée `code=0`.
+  Mesure du bundle (Q3, surface de la revue de sécurité) : `ls -l dist/bin/grand-sage-beat.cjs` et `time (echo '{}' | ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron dist/bin/grand-sage-beat.cjs --agent codex)` ; reporter la taille et le temps dans le rapport. Le plafond de taille est fixé par le coordinateur au vu de cette première mesure ; un bundle qui contient `workTime`, `growth` ou `memory` (`grep -c "function creditTotals\|function codeView" dist/bin/grand-sage-beat.cjs` → `0` attendu) est un défaut à corriger.
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/electron/agentBeatCli.ts app/electron/agentBeatEntry.ts app/electron/tests/agentBeatCli.test.ts app/package.json app/tsconfig.build.json && git commit -m "feat(heartbeat): add the grand-sage-beat hook command"`
 
 ### T10 : planificateur de hooks et diff · [Feature][Sec] · opus high
 
@@ -1032,7 +1082,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 - Test : `app/core/tests/agentHooks.test.ts`
 
 **Interfaces**
-- Consumes : `agentName` (T6).
+- Consumes : `agentName` (T6) : T10 démarre **après** T6 (voir Séquence), jamais en parallèle.
 - Produces :
   ```ts
   export type HookFileKind = "claude" | "codex";
@@ -1190,8 +1240,9 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
     let j = 0;
     while (i < a.length || j < b.length) {
       if (i < a.length && j < b.length && a[i] === b[j]) { ops.push([" ", a[i]]); i++; j++; }
-      else if (j < b.length && (i === a.length || lcs[i][j + 1] >= lcs[i + 1][j])) { ops.push(["+", b[j]]); j++; }
-      else { ops.push(["-", a[i]]); i++; }
+      // a tie goes to the removal: « - old » is shown before « + new » (checked by the « diffs lines with context » test)
+      else if (i < a.length && (j === b.length || lcs[i + 1][j] >= lcs[i][j + 1])) { ops.push(["-", a[i]]); i++; }
+      else { ops.push(["+", b[j]]); j++; }
     }
     const near = ops.map((_, k) => ops.slice(Math.max(0, k - context), k + context + 1).some(([t]) => t !== " "));
     const out: string[] = [];
@@ -1200,7 +1251,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   }
   ```
 - [ ] **Étape 4 : relancer** → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/agentHooks.ts app/core/tests/agentHooks.test.ts && git commit -m "feat(security): plan agent hook changes with an exact diff"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/agentHooks.ts app/core/tests/agentHooks.test.ts && git commit -m "feat(security): plan agent hook changes with an exact diff"`
 
 ### T11 : installateur et désinstallateur · [Feature][Sec] · opus high
 
@@ -1227,7 +1278,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
 - [ ] **Étape 1 : tests qui échouent** (`app/electron/tests/agentInstaller.test.ts`) :
   ```ts
-  import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+  import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
   import { tmpdir } from "node:os";
   import { join } from "node:path";
   import { describe, expect, it } from "vitest";
@@ -1277,6 +1328,18 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
       applyPlan(d, files);
       const j = JSON.parse(readFileSync(files.claude, "utf8"));
       expect(j.theme).toBe("dark");
+      expect(j.hooks.PreToolUse[0].hooks[0].command).toBe("graphify hook-guard search");
+      expect(JSON.stringify(j)).not.toContain("grand-sage-beat");
+    });
+    it("backup removed by the user: removes only our entries, never deletes the file", () => {
+      const { files } = home();
+      applyPlan(plan(planConnect("claude", files, CMD)), files);
+      rmSync(files.claude + BACKUP_SUFFIX);
+      const d = plan(planDisconnect("claude", files));
+      expect(d.restore).toBe(false);
+      applyPlan(d, files);
+      expect(existsSync(files.claude)).toBe(true);
+      const j = JSON.parse(readFileSync(files.claude, "utf8"));
       expect(j.hooks.PreToolUse[0].hooks[0].command).toBe("graphify hook-guard search");
       expect(JSON.stringify(j)).not.toContain("grand-sage-beat");
     });
@@ -1376,7 +1439,8 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
     const mine = readState(files.state).ecrit[kind];
     if (mine && mine.empreinte === sha(t.text)) { // untouched since we wrote it: back to exactly what it was
       const backup = readTarget(files[kind] + BACKUP_SUFFIX);
-      const original = mine.absentAvant ? null : "text" in backup ? backup.text : undefined;
+      // A missing backup reads as { text: null }: never take it for « the file did not exist » (that would delete the user's settings).
+      const original = mine.absentAvant ? null : "text" in backup && backup.text !== null ? backup.text : undefined;
       if (original !== undefined) return { kind, op: "deconnecter", file: files[kind], before: t.text, after: original, diff: lineDiff(t.text, original ?? ""), restore: true };
     }
     const r = removeOurHooks(t.text);
@@ -1411,7 +1475,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   }
   ```
 - [ ] **Étape 4 : relancer** → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/electron/agentInstaller.ts app/electron/tests/agentInstaller.test.ts && git commit -m "feat(security): install and remove agent hooks safely"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/electron/agentInstaller.ts app/electron/tests/agentInstaller.test.ts && git commit -m "feat(security): install and remove agent hooks safely"`
 
 ### T12 : page « Agents » du menu, réglages, câblage · [Feature] · sonnet medium (revue opus)
 
@@ -1420,7 +1484,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 **Files**
 - Create : `app/core/agents.ts`, `app/electron/agentsMenu.ts`
 - Modify : `app/core/appSettings.ts` (interface l. 7-28, défauts l. 30-44, `loadAppSettings` l. 59-82, nouvelle `saveAgents`), `app/core/menu.ts` (l. 8-11 types, l. 24-43 `WORDS`), `app/core/state.ts` (`menuPick` l. 85-129), `app/core/types.ts` (`Effect` l. 103-105), `app/core/orchestrator.ts` (options l. 194-218, `menuView` l. 953-994, `menuAction` l. 1349-1384), `app/electron/main.ts` (l. 508-518 serveur de battements, `self`), `app/core/locales/{fr,en}.ts`, `app/core/locales/{fr,en}.electron.ts`
-- Test : `app/core/tests/state.test.ts`, `app/core/tests/menuWords.test.ts`, `app/core/tests/orchestrator.test.ts`, `app/core/tests/appSettings.test.ts` (créer s'il n'existe pas : `lines-settings.test.ts` couvre les autres réglages), `app/electron/tests/agentsMenu.test.ts`
+- Test : `app/core/tests/state.test.ts`, `app/core/tests/menuWords.test.ts`, `app/core/tests/orchestrator.test.ts`, `app/core/tests/appSettings.test.ts` (créer s'il n'existe pas : `lines-settings.test.ts` couvre les autres réglages), `app/electron/tests/agentsMenu.test.ts`, `app/e2e/menu.test.ts` (attente existante l. 20 : `main.ts` passe toujours `agents`, la page principale a donc **10** nœuds au lieu de 9)
 
 **Interfaces**
 - Consumes : `planConnect`, `planDisconnect`, `applyPlan`, `agentStatus`, `defaultAgentFiles`, `BACKUP_SUFFIX` (T11) ; `commandLine`, `addOurHooks` (T10) ; `actorOf` (T1).
@@ -1568,6 +1632,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   });
   ```
   `menuWords.test.ts` : ajouter `expect(menuKey("main", "agents")).toBe("agents");`.
+  `app/e2e/menu.test.ts` l. 20 : `expect(await page.locator("#ring-menu .node").count()).toBe(9);` devient `.toBe(10);` (nouvelle entrée « Agents » sur la page principale).
 - [ ] **Étape 2 : lancer.** `npx vitest run core/tests/state.test.ts core/tests/menuWords.test.ts core/tests/orchestrator.test.ts core/tests/appSettings.test.ts electron/tests/agentsMenu.test.ts` → FAIL.
 - [ ] **Étape 3 : implémenter.**
   `app/core/agents.ts` :
@@ -1634,15 +1699,15 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
         return { state: s, effects: [{ type: "menuAction", action: "agents", key }] };
   ```
   `types.ts` : `| { type: "menuAction"; action: "agents"; key: AgentMenuKey }`.
-  `orchestrator.ts` : option `agents?: AgentsPort;` ; dans `menuView`, avant `const feel` :
+  `orchestrator.ts` : option `agents?: AgentsPort;` (importer `agentLabel` et `type AgentsPort` de `./agents.js` : les noms d'outils ne sont écrits qu'une fois, dans `agentLabel`) ; dans `menuView`, avant `const feel` :
   ```ts
       if (m.page === "agents") {
         const st = this.opts.agents?.status();
         const state = (v: boolean | null | undefined): string => (v === null || v === undefined ? t("menu.agents.absent") : v ? t("menu.agents.connected") : t("menu.agents.disconnected"));
         const name = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
         return { page: m.page, items: [
-          { key: "agentClaude", k: "接", fr: "Claude Code", v: state(st?.claude) },
-          { key: "agentCodex", k: "接", fr: "Codex", v: state(st?.codex) },
+          { key: "agentClaude", k: "接", fr: agentLabel("claude-code"), v: state(st?.claude) },
+          { key: "agentCodex", k: "接", fr: agentLabel("codex"), v: state(st?.codex) },
           { key: "agentGenerique", k: "汎", fr: t("menu.agents.generic") },
           { key: "agentsPause", k: "休", fr: t("menu.agents.pause"), ...(st?.pause ? { v: "✓", sel: true } : {}) },
           ...(st?.surveillance ? [{ key: "surveillance" as const, k: "監", fr: t("menu.agents.watch", { project: name(st.surveillance.projet) }),
@@ -1662,18 +1727,17 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   ```ts
   import { join } from "node:path";
   import { addOurHooks, commandLine, type HookFileKind } from "../core/agentHooks.js";
-  import type { AgentMenuKey, AgentsPort, AgentsStatus } from "../core/agents.js";
+  import { agentLabel, type AgentMenuKey, type AgentsPort, type AgentsStatus } from "../core/agents.js";
   import { t } from "../core/i18n.js";
   import { BACKUP_SUFFIX, agentStatus, applyPlan, planConnect, planDisconnect, type AgentFiles } from "./agentInstaller.js";
 
   export interface AgentsMenuDeps { /* voir Interfaces */ }
-  const LABEL: Record<HookFileKind, string> = { claude: "Claude Code", codex: "Codex" };
   const AGENT: Record<HookFileKind, string> = { claude: "claude-code", codex: "codex" };
 
   export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
     let busy = false; // one dialog at a time
     const toggleHooks = async (kind: HookFileKind): Promise<void> => {
-      const agent = LABEL[kind];
+      const agent = agentLabel(AGENT[kind]);
       const connected = agentStatus(d.files)[kind] === true;
       const command = commandLine(d.runtime, d.script, AGENT[kind]);
       if (!command) return d.inform(t("agents.error.commande", { agent }), d.script);
@@ -1756,7 +1820,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   "agents.dialog.ok": "Appliquer",
   "agents.dialog.cancel": "Annuler",
   "agents.done.claude": "Claude Code est connecté. Les nouvelles sessions enverront leurs battements.",
-  "agents.done.codex": "Codex est connecté. Codex vous demandera d'approuver le nouveau hook.",
+  "agents.done.codex": "Codex est connecté. Codex peut vous demander d'approuver le nouveau hook au prochain lancement.", // conditionnel tant que Q2 n'est pas vérifiée
   "agents.done.disconnect": "{agent} est déconnecté.",
   "agents.error.lien": "{file} est un lien : le {name} ne le modifie pas. Ajoutez vous-même les entrées ci-dessous.",
   "agents.error.json": "{file} n'est pas un JSON valide : rien n'a été modifié.",
@@ -1769,10 +1833,10 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   "agents.generic.title": "Brancher un autre agent",
   "agents.generic.detail": "Après chaque fichier modifié, votre agent appelle cette commande avec {\"cwd\": \"/chemin/du/projet\", \"file_path\": \"src/fichier.ts\"} sur l'entrée standard :\n\n{command}\n\nDétails : {doc}",
   ```
-  `en.electron.ts` : mêmes clés — « Connect {agent} », « The {name} will change {file}. A copy is kept in {backup}. », « Disconnect {agent} », « The {name} will remove its entries from {file}. », « Apply », « Cancel », « Claude Code is connected. New sessions will send their beats. », « Codex is connected. Codex will ask you to approve the new hook. », « {agent} is disconnected. », « {file} is a link: the {name} does not change it. Add the entries below yourself. », « {file} is not valid JSON: nothing was changed. », « {file} does not have the expected shape (hooks): nothing was changed. », « {file} is too large: nothing was changed. », « {file} cannot be read: nothing was changed. », « {agent} is not installed on this Mac. », « {file} changed while you were confirming: nothing was changed, try again. », « Command path refused for {agent}. », « Connect another agent », « After each changed file, your agent runs this command with {"cwd": "/path/to/project", "file_path": "src/file.ts"} on standard input:\n\n{command}\n\nDetails: {doc} ».
+  `en.electron.ts` : mêmes clés — « Connect {agent} », « The {name} will change {file}. A copy is kept in {backup}. », « Disconnect {agent} », « The {name} will remove its entries from {file}. », « Apply », « Cancel », « Claude Code is connected. New sessions will send their beats. », « Codex is connected. Codex may ask you to approve the new hook the next time it starts. », « {agent} is disconnected. », « {file} is a link: the {name} does not change it. Add the entries below yourself. », « {file} is not valid JSON: nothing was changed. », « {file} does not have the expected shape (hooks): nothing was changed. », « {file} is too large: nothing was changed. », « {file} cannot be read: nothing was changed. », « {agent} is not installed on this Mac. », « {file} changed while you were confirming: nothing was changed, try again. », « Command path refused for {agent}. », « Connect another agent », « After each changed file, your agent runs this command with {"cwd": "/path/to/project", "file_path": "src/file.ts"} on standard input:\n\n{command}\n\nDetails: {doc} ».
   `noFrenchLiterals.test.ts` : ajouter à `internalIds` `"core/menu.ts": [..., "agents"]` seulement si la garde le signale (aucun mot de sa liste n'est utilisé ; les identifiants restent sans accent).
-- [ ] **Étape 4 : relancer** la commande de l'étape 2 puis `npx vitest run core/tests/noFrenchLiterals.test.ts core/tests/i18n.test.ts core/tests/coreI18n.test.ts electron/tests/electronMessages.test.ts` → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/agents.ts app/electron/agentsMenu.ts app/core/appSettings.ts app/core/menu.ts app/core/state.ts app/core/types.ts app/core/orchestrator.ts app/electron/main.ts app/core/locales/fr.ts app/core/locales/en.ts app/core/locales/fr.electron.ts app/core/locales/en.electron.ts app/core/tests/state.test.ts app/core/tests/menuWords.test.ts app/core/tests/orchestrator.test.ts app/core/tests/appSettings.test.ts app/electron/tests/agentsMenu.test.ts && git commit -m "feat(ui): add the agents page to the ring menu"`
+- [ ] **Étape 4 : relancer** la commande de l'étape 2 puis `npx vitest run core/tests/noFrenchLiterals.test.ts core/tests/i18n.test.ts core/tests/coreI18n.test.ts electron/tests/electronMessages.test.ts` → vert ; `npm run typecheck` → 0 erreur. Le coordinateur lance ensuite `npm run build && RUN_E2E=1 npx vitest run e2e/menu.test.ts` (fenêtres masquées) → vert avec 10 nœuds, et vérifie sur la capture `menu-1-principal.png` la disposition de l'anneau à 10 nœuds (aucun chevauchement, libellés lisibles).
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/agents.ts app/electron/agentsMenu.ts app/core/appSettings.ts app/core/menu.ts app/core/state.ts app/core/types.ts app/core/orchestrator.ts app/electron/main.ts app/core/locales/fr.ts app/core/locales/en.ts app/core/locales/fr.electron.ts app/core/locales/en.electron.ts app/core/tests/state.test.ts app/core/tests/menuWords.test.ts app/core/tests/orchestrator.test.ts app/core/tests/appSettings.test.ts app/electron/tests/agentsMenu.test.ts app/e2e/menu.test.ts && git commit -m "feat(ui): add the agents page to the ring menu"`
 
 ---
 
@@ -1824,11 +1888,11 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
       expect(human.editor).toBe("fichiers");
       expect(human.acteur).toBeUndefined();
     });
-    it("never chains attribution from a fallback beat", () => {
+    it("the agent window runs from the hook beat, never from a fallback beat", () => {
       const r = new HookRecency();
       r.note([hook(T)]);
-      const first = fallbackBeat(P, "src/b.ts", T + 50_000, r)!;
-      r.note([first]); // even if a fallback beat were noted, only hook beats count
+      expect(fallbackBeat(P, "src/b.ts", T + 50_000, r)!.editor).toBe("claude-code");
+      // the watcher never notes its own beats (T14, « never feeds its own beats back »): 100 s after the hook, the human again
       expect(fallbackBeat(P, "src/c.ts", T + 100_000, r)!.editor).toBe("fichiers");
     });
     it("ignores human beats and other projects in the recency", () => {
@@ -1852,6 +1916,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   });
   ```
   (Si `exactOptionalPropertyTypes` refuse `acteur: undefined`, construire le battement humain sans la clé.)
+  `HookRecency.note` ne peut pas distinguer un battement de repli attribué à un agent (`editor: "claude-code", acteur: "agent"`) d'un battement de hook : l'absence de chaîne ne vient donc pas de `note` mais du câblage (T14) — seul `onBeats` (le serveur) appelle `note`, le `sink` du watcher n'y passe jamais. Ne pas écrire de test qui passe un battement de repli à `note`.
 - [ ] **Étape 2 : lancer.** `npx vitest run core/tests/fallbackBeats.test.ts` → FAIL.
 - [ ] **Étape 3 : implémenter** `app/core/fallbackBeats.ts` :
   ```ts
@@ -1917,7 +1982,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   }
   ```
 - [ ] **Étape 4 : relancer** → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/fallbackBeats.ts app/core/tests/fallbackBeats.test.ts && git commit -m "feat(heartbeat): gate and attribute file watcher beats"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/fallbackBeats.ts app/core/tests/fallbackBeats.test.ts && git commit -m "feat(heartbeat): gate and attribute file watcher beats"`
 
 ### T14 : surveillance des projets choisis · [Feature] · sonnet medium (revue opus) — après T12 et T13
 
@@ -1952,8 +2017,9 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
     const watch: Watch = (dir, on) => { handlers.set(dir, on); return { close: () => { closed.push(dir); } }; };
     const sent: Beat[][] = [];
     let now = Date.parse("2026-10-12T10:00:00Z");
-    const w = new FallbackWatcher({ watch, now: () => now, sink: (b) => { sent.push(b); }, recency: new HookRecency(), paused: () => paused }, 60_000);
-    return { w, handlers, closed, sent, tick: (ms: number) => { now += ms; } };
+    const recency = new HookRecency();
+    const w = new FallbackWatcher({ watch, now: () => now, sink: (b) => { sent.push(b); }, recency, paused: () => paused }, 60_000);
+    return { w, handlers, closed, sent, recency, now: () => now, tick: (ms: number) => { now += ms; } };
   }
 
   describe("fallback watcher", () => {
@@ -1969,6 +2035,21 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
       expect(h.sent).toHaveLength(1);
       expect(h.sent[0].map((b) => [b.file, b.editor])).toEqual([["src/a.ts", "fichiers"], ["src/b.ts", "fichiers"]]);
       expect(h.closed).toEqual([P]);
+    });
+    it("never feeds its own beats back into the hook recency (no chain)", () => {
+      const h = harness();
+      h.recency.note([{ time: h.now(), project: P, file: "src/a.ts", language: "typescript", branch: null, isWrite: true, editor: "claude-code", acteur: "agent" }]);
+      const before = h.recency.get(P);
+      h.w.set([P]);
+      h.tick(50_000);
+      h.handlers.get(P)!("src/b.ts");
+      h.w.flush();
+      expect(h.sent[0].map((b) => [b.file, b.editor, b.acteur])).toEqual([["src/b.ts", "claude-code", "agent"]]);
+      expect(h.recency.get(P)).toEqual(before);
+      h.tick(50_000);
+      h.handlers.get(P)!("src/c.ts");
+      h.w.flush();
+      expect(h.sent[1].map((b) => [b.file, b.editor])).toEqual([["src/c.ts", "fichiers"]]);
     });
     it("stops watching a project removed from the list and sends nothing while paused", () => {
       const h = harness(true);
@@ -2044,9 +2125,9 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   const recency = new HookRecency();
   const watcher = new FallbackWatcher({ watch: fsWatch, now: Date.now, sink: (b) => void work.beats(b), recency, paused: () => agentsNow.agentsPause });
   ```
-  `onBeats` devient `(b) => { const kept = dropPausedAgents(b, agentsNow.agentsPause); recency.note(kept); if (kept.length) void work.beats(kept); }` ; dans `makeAgentsPort({ … })` ajouter `onSurveillance: (list) => watcher.set(watchable(list, work.data())),` ; après la création de `work` et de l'`Orchestrator` : `watcher.set(watchable(agentsNow.surveillance, work.data()));` ; `watcher.close();` juste **avant** `void beatServer?.close();` aux deux endroits (restauration l. 711 et arrêt l. 764).
+  `onBeats` devient `(b) => { const kept = dropPausedAgents(b, agentsNow.agentsPause); recency.note(kept); if (kept.length) void work.beats(kept); }` (le **seul** appel à `recency.note` : le `sink` du watcher va directement à `work.beats`, ce qui empêche toute chaîne d'attributions) ; dans `makeAgentsPort({ … })` ajouter `onSurveillance: (list) => watcher.set(watchable(list, work.data())),` ; après la création de `work` et de l'`Orchestrator` : `watcher.set(watchable(agentsNow.surveillance, work.data()));` ; `watcher.close();` juste **avant** `void beatServer?.close();` aux deux endroits (restauration l. 711 et arrêt l. 764).
 - [ ] **Étape 4 : relancer** `npx vitest run electron/tests/fileWatcher.test.ts core/tests/fallbackBeats.test.ts` → vert ; `npm run typecheck` → 0 erreur ; le coordinateur lance `npm run build && RUN_E2E=1 npx vitest run e2e/smoke.test.ts e2e/battements.test.ts` (fenêtres masquées) → vert.
-- [ ] **Étape 5 : commit.** `git add app/electron/fileWatcher.ts app/electron/tests/fileWatcher.test.ts app/electron/main.ts && git commit -m "feat(electron): watch opted-in projects as a fallback"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/electron/fileWatcher.ts app/electron/tests/fileWatcher.test.ts app/electron/main.ts && git commit -m "feat(electron): watch opted-in projects as a fallback"`
 
 ---
 
@@ -2061,7 +2142,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 - Test : `app/core/tests/growth.test.ts`
 
 **Interfaces**
-- Consumes : `TimeSummary.langages[*].agents` (T5), `agentLabel` (T12).
+- Consumes : `TimeSummary.langages[*].agents` (T5), `agentLabel` (T12, `core/agents.ts`) : T15 démarre après T5 **et** T12.
 - Produces :
   ```ts
   export interface CodeView {
@@ -2083,8 +2164,10 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
     expect(g.code!.langages.find((l) => l.cle === "python")).toMatchObject({ agentsTotal: 0, agents: [] });
   });
   ```
+  Mettre à jour l'attente existante de `growth.test.ts` l. 314 (« shows active language cards and merges editor families in time rows ») : chaque ligne de `code.langages` porte désormais `agentsTotal` et `agents` :
+  `expect(g.code?.langages).toEqual([{cle:"typescript",label:"TypeScript",total:151800,semaine:12600,niveau:4,agentsTotal:0,agents:[]}]);`
 - [ ] **Étape 2 : lancer.** `npx vitest run core/tests/growth.test.ts` → FAIL.
-- [ ] **Étape 3 : implémenter** `codeView` :
+- [ ] **Étape 3 : implémenter** `codeView` (importer `agentLabel` de `./agents.js`) :
   ```ts
   function codeView(d: GrowthData, code?: TimeSummary): CodeView | null {
     if (!code || code.total <= 0) return null;
@@ -2108,7 +2191,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   }
   ```
 - [ ] **Étape 4 : relancer** `npx vitest run core/tests/growth.test.ts ui/tests/growthPanel.test.ts` → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/core/growth.ts app/core/tests/growth.test.ts && git commit -m "feat(ui): compute agent time per language for the Code tab"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/core/growth.ts app/core/tests/growth.test.ts && git commit -m "feat(ui): compute agent time per language for the Code tab"`
 
 ### T16 : ligne « dont agents » de l'onglet Code · [Feature] · sonnet low
 
@@ -2152,7 +2235,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   `sage.css` : `#growth .g-ca { grid-column: 2 / -1; margin-top: -4px; font-size: 11px; }`.
   `fr.ui.ts` : `"ui.growth.code.agents": "dont agents {total} ({detail})",` ; `en.ui.ts` : `"ui.growth.code.agents": "incl. agents {total} ({detail})",`.
 - [ ] **Étape 4 : relancer** `npx vitest run ui/tests/growthPanel.test.ts ui/tests/i18nUi.test.ts core/tests/noFrenchLiterals.test.ts` → vert ; `npm run typecheck` → 0 erreur.
-- [ ] **Étape 5 : commit.** `git add app/ui/growthPanel.ts app/ui/sage.css app/core/locales/fr.ui.ts app/core/locales/en.ui.ts app/ui/tests/growthPanel.test.ts && git commit -m "feat(ui): show the agents line in the Code tab"`
+- [ ] **Étape 5 : commit (coordinateur).** `git add app/ui/growthPanel.ts app/ui/sage.css app/core/locales/fr.ui.ts app/core/locales/en.ui.ts app/ui/tests/growthPanel.test.ts && git commit -m "feat(ui): show the agents line in the Code tab"`
 
 ### T17 : documentation (vie privée, API locale, README) · [Quick] · Codex low (relecture opus du texte de sécurité)
 
@@ -2163,6 +2246,8 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 - Create : `docs/agents.md`, `docs/agents.fr.md`
 
 **Interfaces** : aucune (texte). Consomme les noms exacts : `grand-sage-beat.cjs`, `battements.json`, `agents.json`, `agents-recents.json`, `.grand-sage-backup`, `app.agents.pause`, `app.agents.surveillance`.
+
+**Q2 (approbation des hooks par Codex) :** tant qu'elle n'est pas vérifiée, toute phrase sur l'approbation par Codex reste **au conditionnel** (« may ask » / « peut vous demander »), comme `agents.done.codex` (T12). Si Q2 est vérifiée avant T17, écrire le comportement constaté, ici et dans `agents.done.codex`.
 
 - [ ] **Étape 1 : `docs/PRIVACY.md`.** Dans le tableau du §2, ligne `travail.json`, colonne « What it holds » : ajouter « , the actor (`acteur: "agent"` for an AI agent; absent for you) ». Ajouter deux lignes au tableau :
   `| agents.json | fingerprint of the hook files the Sage wrote, per agent | restore them exactly on « Disconnect » | ~/Library/Application Support/Grand Sage/, mode 0600 | until disconnected | not encrypted (no personal data) |`
@@ -2191,7 +2276,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
   ## Claude Code and Codex
 
-  Ring menu → « Agents » → « Claude Code » or « Codex ». The Sage shows the exact change to `~/.claude/settings.json` or `~/.codex/hooks.json`, keeps a copy (`.grand-sage-backup`) and writes the file atomically. New Claude Code sessions use the hook; Codex asks you to approve it the first time.
+  Ring menu → « Agents » → « Claude Code » or « Codex ». The Sage shows the exact change to `~/.claude/settings.json` or `~/.codex/hooks.json`, keeps a copy (`.grand-sage-backup`) and writes the file atomically. New Claude Code sessions use the hook; Codex may ask you to approve it the first time.
 
   ## Any other agent
 
@@ -2232,7 +2317,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   ````
 - [ ] **Étape 4 : README.** `README.md`, section des battements (après la description de l'extension VS Code) : « **AI agents.** Claude Code and Codex can count their work too: ring menu → « Agents ». Other agents: see [docs/agents.md](docs/agents.md). Their time is shown as « incl. agents » in the Code tab of Croissance. » ; `README.fr.md` : « **Agents IA.** Claude Code et Codex peuvent aussi faire compter leur travail : menu en anneau → « Agents ». Autres agents : voir [docs/agents.fr.md](docs/agents.fr.md). Leur temps apparaît en « dont agents » dans l'onglet Code de Croissance. »
 - [ ] **Étape 5 : vérifier** `grep -n "agents-recents.json\|agents.json\|grand-sage-backup" docs/PRIVACY.md docs/PRIVACY.fr.md` → 4 lignes au moins par fichier ; liens relatifs valides (`ls docs/agents.md docs/agents.fr.md`).
-- [ ] **Étape 6 : commit.** `git add docs/PRIVACY.md docs/PRIVACY.fr.md docs/agents.md docs/agents.fr.md README.md README.fr.md && git commit -m "docs(heartbeat): document agent beats, hooks and the local API"`
+- [ ] **Étape 6 : commit (coordinateur).** `git add docs/PRIVACY.md docs/PRIVACY.fr.md docs/agents.md docs/agents.fr.md README.md README.fr.md && git commit -m "docs(heartbeat): document agent beats, hooks and the local API"`
 
 ### T18 : e2e masqués · [Test] · Codex medium (exécution par le coordinateur)
 
@@ -2249,12 +2334,15 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   ```ts
   import { spawnSync } from "node:child_process";
   import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+  import { createRequire } from "node:module";
   import { join } from "node:path";
   import { describe, expect } from "vitest";
   import { fakeEnv, it, readDataFile } from "./resources.js";
 
   const APP = join(import.meta.dirname, "..");
   const CLI = join(APP, "dist", "bin", "grand-sage-beat.cjs");
+  // The Electron binary of node_modules, run as Node exactly like the hook line from commandLine (never vitest's own Node).
+  const ELECTRON = createRequire(import.meta.url)("electron") as string;
 
   // Build first; close the real app before running (single instance). Windows stay hidden (SAGE_E2E_QUIET from fakeEnv).
   describe.skipIf(!process.env.RUN_E2E)("agent beats (fake mode)", () => {
@@ -2271,15 +2359,15 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
         const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`],
           env: fakeEnv(dir, { SAGE_BEATS: "1", SAGE_BEAT_TOKEN_FILE: tokenFile, SAGE_AGENTS_HOME: home, SAGE_DEMO: "" }) });
         await expect.poll(() => existsSync(tokenFile) && JSON.parse(readFileSync(tokenFile, "utf8")).port > 0, { timeout: 20_000, interval: 50 }).toBe(true);
-        const run = (payload: object) => spawnSync(process.execPath, [CLI, "--agent", "claude-code", "--marque", "grand-sage"],
-          { input: JSON.stringify(payload), env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 10_000 });
+        const run = (payload: object) => spawnSync(ELECTRON, [CLI, "--agent", "claude-code", "--marque", "grand-sage"],
+          { input: JSON.stringify(payload), env: { ...process.env, HOME: home, ELECTRON_RUN_AS_NODE: "1", NODE_NO_WARNINGS: "1" }, encoding: "utf8", timeout: 10_000 });
         const edit = run({ session_id: "s1", cwd: projet, hook_event_name: "PostToolUse", tool_name: "Edit",
           tool_input: { file_path: join(projet, "src", "a.ts"), old_string: "SECRET-PROMPT", new_string: "x" }, prompt: "SECRET-PROMPT" });
         expect([edit.status, edit.stdout, edit.stderr]).toEqual([0, "", ""]);
         const outside = run({ session_id: "s1", cwd: home, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: join(home, "notes.ts") } });
         expect([outside.status, outside.stdout, outside.stderr]).toEqual([0, "", ""]);
         const stop = run({ session_id: "s1", cwd: projet, hook_event_name: "Stop", stop_hook_active: false });
-        expect([stop.status, stop.stdout]).toEqual([0, ""]);
+        expect([stop.status, stop.stdout, stop.stderr]).toEqual([0, "", ""]);
         await resources.close(app);
         const saved = JSON.parse(readDataFile(join(dir, "travail.json"))) as { battements: Array<Record<string, unknown>> };
         // the Stop beat comes seconds after the edit on the same file: throttled (2 min), as a VS Code look would be
@@ -2312,7 +2400,7 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
   });
   ```
 - [ ] **Étape 2 : lancer (coordinateur, hors bac à sable).** `cd /private/tmp/sage-agents/app && npm run build && RUN_E2E=1 npx vitest run e2e/agents.test.ts` → attendu : 2 tests verts, aucune fenêtre visible. Puis non-régression : `RUN_E2E=1 npx vitest run e2e/battements.test.ts e2e/langages.test.ts e2e/growth.test.ts e2e/menu.test.ts e2e/smoke.test.ts e2e/english.test.ts` → vert.
-- [ ] **Étape 3 : commit.** `git add app/e2e/agents.test.ts && git commit -m "test(heartbeat): cover agent beats end to end with hidden windows"`
+- [ ] **Étape 3 : commit (coordinateur).** `git add app/e2e/agents.test.ts && git commit -m "test(heartbeat): cover agent beats end to end with hidden windows"`
 
 ---
 
@@ -2330,21 +2418,24 @@ E : T15 (après T5) → T16 ; T17 (après T12, T14) ; T14 (après T12 et T13, pa
 
 - `cd /private/tmp/sage-agents/app && npm run typecheck && npx vitest run` → vert ; `cd ../editors/vscode && npx vitest run && npm run typecheck` → vert.
 - E2E masqués (coordinateur) : `npm run build && RUN_E2E=1 npx vitest run e2e/agents.test.ts e2e/battements.test.ts e2e/langages.test.ts e2e/growth.test.ts e2e/menu.test.ts e2e/smoke.test.ts e2e/english.test.ts`.
-- **Revue de sécurité opus** de la branche, ciblée : `core/agentBeat.ts`, `electron/agentBeatCli.ts`, `core/beatTransport.ts`, `core/agentHooks.ts`, `electron/agentInstaller.ts`, `electron/beatServer.ts` (inchangé mais nouvelle population de clients), `electron/fileWatcher.ts`. Points : aucune lecture de contenu, aucun lien suivi, jeton jamais vers le port 0, aucune sortie de la commande, échappement de la ligne shell, restauration exacte.
+- **Revue de sécurité opus** de la branche, ciblée : `core/agentBeat.ts`, `electron/agentBeatCli.ts`, `core/beatTransport.ts`, `core/agentHooks.ts`, `electron/agentInstaller.ts`, `electron/beatServer.ts` (inchangé mais nouvelle population de clients), `electron/fileWatcher.ts`. Points : aucune lecture de contenu, aucun lien suivi, jeton jamais vers le port 0, aucune sortie de la commande, échappement de la ligne shell, restauration exacte. T8 (déplacement de code de sécurité exécuté par sonnet) est relu ici.
+- À signaler à la revue finale, sans bloquer : la lecture « fichier privé par `lstat` + mode + taille » existe 3 fois (`readTokenFile`, `fileRecents.read`, `agentInstaller.readState`) et l'écriture atomique 3 fois (`fileRecents.set`, `atomicWrite`, `appSettings.update`) : factorisation possible (`readPrivateFileSync`).
 - Revue finale opus de toute la branche, `graphify update .`, fusion dans `main` (sans `.gitignore` ni `settings.json` racine), **réinstallation** : `cd app && npm run package`, puis Q3 (mesure) et relecture visuelle par l'utilisateur (menu « Agents », onglet Code).
 
 ## Auto-revue
 
 **Couverture de la spécification.**
 - §3 modèle (acteur optionnel, `BEAT_KEYS` + `acteur`, normalisation, protocole inchangé, `agents` dans les totaux) → T1, T4, T5.
-- §4 crédit (règle `GAP_MS`, une fois au total, attribution à l'ouvreur, deux agents, repli 60 s) → T4 (tests « never counts twice », « opened by »), T13 (60 s, pas de chaîne).
+- §4 crédit (règle `GAP_MS`, une fois au total, attribution à l'ouvreur, deux agents, repli 60 s) → T4 (tests « never counts twice », « opened by »), T13 (60 s), T14 (pas de chaîne : seul `onBeats` note les battements de hook).
 - §5.1 commande (stdin, argument, un POST, jeton 0600, extraction minimale, silence) → T6, T7, T9 ; configuration Claude Code / Codex, diff, sauvegarde, atomique, marquage, déconnexion → T10, T11, T12 (écart Codex documenté : Q6).
 - §5.2 point d'entrée générique et `docs/agents.md` → T6 (forme `{ cwd, file_path }`), T12 (« Autre agent »), T17.
 - §5.3 surveillance (désactivée par défaut, par projet, projets connus, ignores, débit, sans contenu) → T13, T14, T12 (entrée de menu).
 - §6 vie privée (consentement par agent, pause, jeton, `lstat`, aucune journalisation, PRIVACY fr + en, revue opus) → T9, T11, T12, T17, vérification finale ; consentement par projet : Q4.
 - §7 interface (menu Connecter/Déconnecter avec état, « dont agents » par outil, fr + en, aucune animation) → T12, T15, T16.
 - §8 découpage A→E et §9 questions → séquence ci-dessus, Q1, Q6.
-- Écart volontaire : la commande lit aussi `session_id` (haché, jamais envoyé) pour `Stop` (Q7) ; le `CodeView` porte `agentsLangages` en plus de `agents` (nécessaire au détail par langage du §7).
+- Écart volontaire : la commande lit aussi `session_id` (haché, jamais envoyé) pour `Stop` (Q7) ; `KeptTotals`/`DayTotals` portent `agentsLangages` en plus de `agents`, et le `CodeView` porte `agents`/`agentsTotal` par langage (nécessaire au détail par langage du §7).
+- Écart accepté (spec §3) : `acteur: "humain" | "agent"` dans la spec, `acteur?: "agent"` stocké ici (humain normalisé à l'absence). `Actor` garde les deux valeurs et la compatibilité est octet pour octet (documenté en T1).
+- Écart accepté (spec §8, modèles) : lot A sonnet → Codex (T1, T2) ; lot C opus → sonnet pour T8 et T12 ; lot E sonnet → Codex pour T15, T17, T18. Conforme à la charte Codex de l'utilisateur ; T8 (code de sécurité déplacé) est relu par opus à la revue de sécurité finale. À reporter dans le registre des écarts.
 
 **Cohérence des types entre tâches.**
 - `Beat.acteur?: "agent"` (T1) est produit par `beatsFor`/`stopBeat` (T6), `fallbackBeat` (T13), lu par `actorOf` dans `creditTotals` (T4) et `dropPausedAgents` (T12), `HookRecency.note` teste `b.acteur === "agent"` (T13).
