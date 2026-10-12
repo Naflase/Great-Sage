@@ -10,7 +10,8 @@ import type { Beat } from "../../core/beats.js";
 import type { Recent } from "../../core/agentBeat.js";
 import { postLocal, readTokenFile } from "../../core/beatTransport.js";
 import { startBeatServer } from "../beatServer.js";
-import { fileRecents, gitProbe, readStdin, recentKey, runAgentBeat, type CliDeps } from "../agentBeatCli.js";
+import { addOurHooks, commandLine } from "../../core/agentHooks.js";
+import { agentConnected, appSettingsFile, fileRecents, gitCheckIgnored, gitProbe, readPause, readStdin, recentKey, runAgentBeat, type CliDeps } from "../agentBeatCli.js";
 
 const PROJ = "/Users/u/proj";
 const NOW = Date.parse("2026-10-12T10:00:00Z");
@@ -22,7 +23,8 @@ function fake(stdin: string | null, over: Partial<CliDeps> = {}) {
   const store = new Map<string, Recent>();
   const d: CliDeps = { readStdin: async () => stdin, readToken: async () => ({ port: 4321, jeton: J }),
     post: async (url, token, body) => { posts.push({ url, token, body }); return 200; }, probe: { hasGit: (dir) => dir === PROJ },
-    home: "/Users/u", now: () => NOW, recents: { get: (k) => store.get(k), set: (k, r) => { store.set(k, r); } }, ...over };
+    home: "/Users/u", now: () => NOW, recents: { get: (k) => store.get(k), set: (k, r) => { store.set(k, r); } },
+    ignored: () => false, connected: () => true, paused: () => false, ...over };
   return { d, posts, store };
 }
 afterEach(() => { vi.restoreAllMocks(); });
@@ -193,10 +195,113 @@ describe("grand-sage-beat review fixes", () => {
     it("an alias of ~/.ssh inside a project is never credited", async () => {
       expect(await run(join(proj, "cles", "notes.ts"))).toEqual([]);
     });
+    mkdirSync(join(root, "other", ".git"), { recursive: true });
+    mkdirSync(join(proj, "lib"));
+    for (const f of [join(home, ".ssh", "id_rsa"), join(root, "other", "x.ts"), join(proj, "lib", "real.ts")]) writeFileSync(f, "");
+    symlinkSync(join(home, ".ssh", "id_rsa"), join(proj, "src", "alias.ts"));
+    symlinkSync(join(root, "other", "x.ts"), join(proj, "src", "dehors.ts"));
+    symlinkSync(join(proj, "lib", "real.ts"), join(proj, "src", "inner.ts"));
+    it("a leaf link to ~/.ssh/id_rsa or to a file of another repository sends nothing", async () => {
+      expect(await run(join(proj, "src", "alias.ts"))).toEqual([]);
+      expect(await run(join(proj, "src", "dehors.ts"))).toEqual([]);
+    });
+    it("a leaf link inside the project is credited to its real file", async () => {
+      expect(await run(join(proj, "src", "inner.ts"))).toMatchObject([{ project: proj, file: "lib/real.ts" }]);
+    });
     it("a plain path is unchanged and a linked project is named by its real folder", async () => {
       expect(await run(join(proj, "src", "a.ts"))).toMatchObject([{ project: proj, file: "src/a.ts" }]);
       expect(await run(join(root, "lienproj", "src", "a.ts"))).toMatchObject([{ project: proj, file: "src/a.ts" }]);
       expect(await run("proj/src/neuf.ts")).toMatchObject([{ project: proj, file: "src/neuf.ts" }]); // relative to cwd, not created yet
+    });
+  });
+
+  describe("final fix batch", () => {
+    it("a git-ignored file is never sent; git is asked only for paths that passed every filter", async () => {
+      const asked: string[] = [];
+      const ignored = (project: string, rel: string) => { asked.push(`${project}|${rel}`); return rel.startsWith("gen/"); };
+      const gen = JSON.stringify({ session_id: "s", cwd: PROJ, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: `${PROJ}/gen/a.ts` } });
+      const env = JSON.stringify({ session_id: "s", cwd: PROJ, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: `${PROJ}/.env.ts` } });
+      for (const input of [gen, env]) {
+        const f = fake(input, { ignored });
+        await runAgentBeat(["--agent", "claude-code"], f.d);
+        expect(f.posts).toEqual([]);
+        expect(f.store.size).toBe(0);
+      }
+      expect(asked).toEqual([`${PROJ}|gen/a.ts`]);
+      const ok = fake(edit(), { ignored });
+      await runAgentBeat(["--agent", "claude-code"], ok.d);
+      expect(ok.posts).toHaveLength(1);
+    });
+    it("gitCheckIgnored: exit 0 drops, 1 keeps, any other status, signal, error or throw drops", () => {
+      const calls: unknown[][] = [];
+      const run = (status: number | null, error?: Error) => (cmd: string, args: string[], o: object) => { calls.push([cmd, args, o]); return { status, error }; };
+      expect(gitCheckIgnored(PROJ, "gen/a.ts", run(0))).toBe(true);
+      expect(gitCheckIgnored(PROJ, "src/a.ts", run(1))).toBe(false);
+      expect(gitCheckIgnored(PROJ, "src/a.ts", run(128))).toBe(true);
+      expect(gitCheckIgnored(PROJ, "src/a.ts", run(null))).toBe(true);
+      expect(gitCheckIgnored(PROJ, "src/a.ts", run(1, new Error("ETIMEDOUT")))).toBe(true);
+      expect(gitCheckIgnored(PROJ, "src/a.ts", () => { throw new Error("spawn"); })).toBe(true);
+      expect(calls[0]).toEqual(["git", ["check-ignore", "-q", "--", "gen/a.ts"], { cwd: PROJ, timeout: 800, stdio: "ignore", shell: false }]);
+    });
+    it("gitCheckIgnored with the real git: a temporary repository", () => {
+      const repo = realpathSync(mkdtempSync(join(tmpdir(), "sage-gi-")));
+      execFileSync("git", ["init", "-q", repo]);
+      writeFileSync(join(repo, ".gitignore"), "gen/\n*.log\n");
+      expect(gitCheckIgnored(repo, "gen/a.ts")).toBe(true);
+      expect(gitCheckIgnored(repo, "src/a.ts")).toBe(false);
+      expect(gitCheckIgnored(realpathSync(mkdtempSync(join(tmpdir(), "sage-nogit-"))), "src/a.ts")).toBe(true); // no repository: fail-closed
+    });
+    it("a disconnected agent sends nothing, its Stop included, and records nothing", async () => {
+      const f = fake(edit("s1"));
+      await runAgentBeat(["--agent", "claude-code"], f.d);
+      expect(f.posts).toHaveLength(1);
+      const off = { ...f.d, connected: (a: string) => a !== "claude-code" };
+      const stop = JSON.stringify({ session_id: "s1", cwd: PROJ, hook_event_name: "Stop" });
+      await runAgentBeat(["--agent", "claude-code"], { ...off, readStdin: async () => stop, now: () => NOW + 60_000 });
+      await runAgentBeat(["--agent", "claude-code"], { ...off, readStdin: async () => edit("s2") });
+      expect(f.posts).toHaveLength(1);
+      expect(f.store.size).toBe(1);
+    });
+    it("agentConnected reads the agent's real configuration, bounded", () => {
+      const h = realpathSync(mkdtempSync(join(tmpdir(), "sage-conn-")));
+      mkdirSync(join(h, ".claude")); mkdirSync(join(h, ".codex"));
+      const ours = (agent: string, kind: "claude" | "codex") => { const r = addOurHooks(kind, null, commandLine("/A/Grand Sage", "/A/x/grand-sage-beat.cjs", agent)!); if (!r.ok) throw new Error(); return r.text; };
+      expect(agentConnected(h, "claude-code")).toBe(false); // no file
+      writeFileSync(join(h, ".claude", "settings.json"), '{"model":"x"}');
+      expect(agentConnected(h, "claude-code")).toBe(false);
+      writeFileSync(join(h, ".claude", "settings.json"), ours("claude-code", "claude"));
+      expect(agentConnected(h, "claude-code")).toBe(true);
+      expect(agentConnected(h, "codex")).toBe(false);
+      writeFileSync(join(h, ".codex", "hooks.json"), ours("codex", "codex"));
+      expect(agentConnected(h, "codex")).toBe(true);
+      writeFileSync(join(h, ".codex", "hooks.json"), ours("codex", "codex") + " ".repeat(1_100_000));
+      expect(agentConnected(h, "codex")).toBe(false); // over 1 MiB: not read
+      expect(agentConnected(h, "generique")).toBe(true); // no file of ours to read: the main process decides
+    });
+    it("paused agents: nothing sent, nothing recorded", async () => {
+      const f = fake(edit(), { paused: () => true });
+      await runAgentBeat(["--agent", "claude-code"], f.d);
+      expect(f.posts).toEqual([]);
+      expect(f.store.size).toBe(0);
+    });
+    it("readPause reads app.agents.pause from the app settings; anything unreadable is not a pause", () => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "sage-pause-")));
+      const file = join(dir, "settings.json");
+      expect(readPause(file)).toBe(false);
+      writeFileSync(file, JSON.stringify({ app: { agents: { pause: true } } }));
+      expect(readPause(file)).toBe(true);
+      writeFileSync(file, JSON.stringify({ app: { agents: { pause: false } } }));
+      expect(readPause(file)).toBe(false);
+      writeFileSync(file, "{pas du json");
+      expect(readPause(file)).toBe(false);
+    });
+    it("appSettingsFile finds settings.json from the command's folder like the app does", () => {
+      const repo = realpathSync(mkdtempSync(join(tmpdir(), "sage-root-")));
+      expect(appSettingsFile(join(repo, "app", "dist", "bin"), {})).toBe(join(repo, "settings.json"));
+      mkdirSync(join(repo, "pkg", "dist", "bin"), { recursive: true });
+      writeFileSync(join(repo, "pkg", "sage-root.json"), JSON.stringify({ root: "/Users/u/sage" }));
+      expect(appSettingsFile(join(repo, "pkg", "dist", "bin"), {})).toBe("/Users/u/sage/settings.json");
+      expect(appSettingsFile(join(repo, "pkg", "dist", "bin"), { SAGE_ROOT: "/r" })).toBe("/r/settings.json");
     });
   });
 

@@ -1,10 +1,13 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { agentName, beatsFor, readHook, stopBeat, type PathProbe, type Recent } from "../core/agentBeat.js";
+import { agentName, beatsFor, locate, readHook, stopBeat, type PathProbe, type Recent } from "../core/agentBeat.js";
+import { hasOurHooks } from "../core/agentHooks.js";
 import { GAP_MS, LANGUAGE_ID, safeProject, safeRelPath } from "../core/beatRules.js";
 import type { Beat } from "../core/beats.js";
 import { TOKEN_FILE } from "../core/beatTransport.js";
+import { resolveRoot } from "../core/sageRoot.js";
 
 export const RECENTS_FILE = join(dirname(TOKEN_FILE), "agents-recents.json");
 export const MAX_STDIN = 1_048_576;
@@ -22,20 +25,29 @@ export interface CliDeps {
   readToken(): Promise<{ port: number; jeton: string } | null>;
   post(url: string, token: string, body: string): Promise<number>;
   probe: CliProbe; home: string; now(): number; recents: RecentStore;
+  /** true: the project's git rules ignore the file, or the check failed (fail-closed). Real one: gitCheckIgnored. */
+  ignored(project: string, rel: string): boolean;
+  /** The agent's hooks are still in its real configuration (agentConnected): after a Disconnect, a running session sends nothing. */
+  connected(agent: string): boolean;
+  /** « Pause des agents » (app.agents.pause in the app's settings.json): nothing sent, nothing recorded. */
+  paused(): boolean;
 }
 
 /** The session id is never stored as it is. */
 export const recentKey = (agent: string, session: string): string => createHash("sha256").update(`${agent}\n${session}`).digest("hex").slice(0, 32);
 
 const MAX_LEVELS = 40;
+const GIT_TIMEOUT_MS = 800;
+/** git checks stop once this much of the command's 2 s has gone: the files left are dropped (fail-closed), the post keeps its time. */
+const GIT_BUDGET_MS = 1_000;
+const MAX_CONFIG = 1_048_576;
+const MAX_SETTINGS = 262_144;
 
 /**
  * The file's closest existing ancestor with its links resolved, then the rest of the path as written (a file just created,
  * or not yet). locate() is lexical: without this, an alias of the home folder or of ~/.ssh would pass its guards.
  */
-function resolvedFile(file: string, cwd: string, real: (p: string) => string | null): string | null {
-  const n = posix.normalize(file.startsWith("/") ? file : `${cwd}/${file}`);
-  if (!n.startsWith("/")) return null;
+function resolvedAncestors(n: string, real: (p: string) => string | null): string | null {
   const tail = [posix.basename(n)];
   let dir = posix.dirname(n);
   for (let i = 0; i < MAX_LEVELS; i++) {
@@ -46,6 +58,23 @@ function resolvedFile(file: string, cwd: string, real: (p: string) => string | n
     dir = posix.dirname(dir);
   }
   return null;
+}
+
+/**
+ * The path every guard runs on. A file that exists is resolved whole (its own link too: proj/src/alias.ts -> ~/.ssh/id_rsa)
+ * and must stay in the project its written path belongs to; a file not created yet keeps the ancestor resolution.
+ */
+function resolvedFile(file: string, cwd: string, real: (p: string) => string | null, probe: PathProbe, home: string): string | null {
+  const n = posix.normalize(file.startsWith("/") ? file : `${cwd}/${file}`);
+  if (!n.startsWith("/")) return null;
+  const path = resolvedAncestors(n, real);
+  if (path === null) return null;
+  const leaf = real(path);
+  if (leaf === null) return path; // not created yet: nothing to follow
+  if (!leaf.startsWith("/")) return null;
+  const as = locate(path, "/", probe, home); // the project the written path is in
+  const to = locate(leaf, "/", probe, home); // the project (and protection) of the real target
+  return as && to && as.project === to.project ? leaf : null;
 }
 
 /** One hook call: at most one POST /battement; nothing on stdout or stderr; never rejects (a hook must never fail its agent). */
@@ -60,6 +89,8 @@ export async function runAgentBeat(argv: string[], d: CliDeps): Promise<void> {
     try { payload = JSON.parse(text); } catch { return; }
     const ev = readHook(agent, payload);
     if (!ev) return;
+    // Disconnected (its hooks are gone from its configuration, a session started before still runs them) or paused: nothing.
+    if (!d.connected(agent) || d.paused()) return;
     const now = d.now();
     let beats: Beat[];
     if (ev.kind === "stop") {
@@ -68,9 +99,13 @@ export async function runAgentBeat(argv: string[], d: CliDeps): Promise<void> {
     } else {
       const real = d.probe.real?.bind(d.probe);
       // Guards (home folder, protected folders, .git by lstat) all run on the resolved paths; the project is named by its real folder.
+      const home = real ? real(d.home) ?? d.home : d.home;
       beats = real
-        ? beatsFor(agent, { ...ev, files: ev.files.flatMap((f) => resolvedFile(f, ev.cwd, real) ?? []) }, d.probe, real(d.home) ?? d.home, now)
-        : beatsFor(agent, ev, d.probe, d.home, now);
+        ? beatsFor(agent, { ...ev, files: ev.files.flatMap((f) => resolvedFile(f, ev.cwd, real, d.probe, home) ?? []) }, d.probe, home, now)
+        : beatsFor(agent, ev, d.probe, home, now);
+      // Last, and only for what passed every filter: the project's git rules (a process each, within a budget).
+      const start = d.now();
+      beats = beats.filter((b) => d.now() - start < GIT_BUDGET_MS && !d.ignored(b.project, b.file));
     }
     if (!beats.length) return;
     const t = await d.readToken();
@@ -98,10 +133,71 @@ export function readStdin(max: number, ms: number, stream: NodeJS.ReadableStream
   });
 }
 
+type Spawn = (cmd: string, args: string[], o: { cwd: string; timeout: number; stdio: "ignore"; shell: false }) => { status: number | null; error?: Error };
+
+/**
+ * `git check-ignore -q -- rel` in the project, no shell, 800 ms at most: exit 0 ignored (true), 1 not ignored (false);
+ * any other status, a signal, a timeout or an error (no repository, no git) is true: a file not cleared is never sent.
+ */
+export function gitCheckIgnored(project: string, rel: string, run: Spawn = spawnSync as unknown as Spawn): boolean {
+  try {
+    const r = run("git", ["check-ignore", "-q", "--", rel], { cwd: project, timeout: GIT_TIMEOUT_MS, stdio: "ignore", shell: false });
+    return r.error !== undefined || r.status !== 1;
+  } catch {
+    return true;
+  }
+}
+
+/** A bounded read (a regular file, at most `max` bytes, never blocking on a FIFO), else null. Links are followed: read only. */
+function readBounded(file: string, max: number): string | null {
+  let fd: number;
+  try { fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK); } catch { return null; }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > max) return null;
+    const buf = Buffer.alloc(max + 1);
+    let size = 0;
+    for (let n = 1; n > 0 && size < buf.length; size += n) n = readSync(fd, buf, size, buf.length - size, null);
+    return size > max ? null : buf.subarray(0, size).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Where each agent the app connects keeps its hooks (agentInstaller.defaultAgentFiles); other agents are wired by hand. */
+const AGENT_CONFIG: Readonly<Record<string, readonly string[]>> = { "claude-code": [".claude", "settings.json"], codex: [".codex", "hooks.json"] };
+
+/** Claude Code and Codex: our hooks are still in their real configuration (1 MiB at most). Any other agent: true (the app decides). */
+export function agentConnected(home: string, agent: string): boolean {
+  const parts = Object.hasOwn(AGENT_CONFIG, agent) ? AGENT_CONFIG[agent] : null;
+  if (!parts) return true;
+  const text = readBounded(join(home, ...parts), MAX_CONFIG);
+  return text !== null && hasOurHooks(text);
+}
+
+/** The app's settings.json, found from the command's own folder exactly like the app finds it (SAGE_ROOT, sage-root.json, repository). */
+export const appSettingsFile = (scriptDir: string, env: Record<string, string | undefined> = process.env): string =>
+  join(resolveRoot(scriptDir, env), "settings.json");
+
+/** app.agents.pause === true; a missing, oversized or invalid file is not a pause (the app still drops agent beats on arrival). */
+export function readPause(file: string): boolean {
+  const text = readBounded(file, MAX_SETTINGS);
+  if (text === null) return false;
+  try {
+    const app = (JSON.parse(text) as { app?: { agents?: { pause?: unknown } } } | null)?.app;
+    return app?.agents?.pause === true;
+  } catch {
+    return false;
+  }
+}
+
 // Synchronous file system calls (a stuck network mount) are not cut by the entry's exit timer:
 // bounded by the 5 s hook timeout configured by the installer.
 export const gitProbe: CliProbe = {
-  real: (p) => { try { return realpathSync(p); } catch { return null; } },
+  // the native realpath: the disk's own casing, the same project string as the file watcher (one identity)
+  real: (p) => { try { return realpathSync.native(p); } catch { return null; } },
   hasGit: (dir) => { try { const st = lstatSync(join(dir, ".git")); return st.isDirectory() || st.isFile(); } catch { return false; } },
 };
 
