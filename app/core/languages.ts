@@ -16,6 +16,12 @@ export const LANGUAGES: Record<string, LanguageDef> = {
  shellscript: language("Shell",[".sh",".bash",".zsh"],["shellscript","shell","bash","zsh"]), sql: language("SQL",[".sql"],["sql"]),
  dart: language("Dart",[".dart"],["dart"]), lua: language("Lua",[".lua"],["lua"]), vue: language("Vue",[".vue"],["vue"],["vitest","jest","npm test"]), svelte: language("Svelte",[".svelte"],["svelte"],["vitest","jest","npm test"]),
 };
+const BY_EXT: ReadonlyMap<string, string> = new Map(Object.entries(LANGUAGES).flatMap(([id, d]) => d.exts.map((e): [string, string] => [e, id])));
+/** The language id of a relative path from its extension (hook and watcher beats have no editor language id), or null. */
+export function languageOfFile(rel: string): string | null {
+  const ext = /\.[^./]+$/.exec(rel.slice(rel.lastIndexOf("/") + 1))?.[0];
+  return ext ? BY_EXT.get(ext.toLowerCase()) ?? null : null;
+}
 export const NOT_LANGUAGES: ReadonlySet<string> = new Set(["plaintext", "log", "scminput", "git-commit", "git-rebase", "ignore", "diff", "search-result", "code-text-binary"]);
 export const FAMILY: Record<string,string> = { typescriptreact: "typescript", javascriptreact: "javascript", jsonc: "json" };
 export function familyOf(id: string): string | null { return NOT_LANGUAGES.has(id) ? null : Object.hasOwn(FAMILY,id) ? FAMILY[id] : id; }
