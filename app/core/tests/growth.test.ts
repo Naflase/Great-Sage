@@ -293,6 +293,16 @@ describe("counters (spec compétences §3)", () => {
 
 
 describe("code growth",()=>{
+  it("codeView adds the agents' share per language family, by tool, from 60 s", () => {
+    const g = growthView(EMPTY_GROWTH, 1000, { total: 7_200, semaine: 7_200, frameworks: {}, agents: { "claude-code": 2_400, codex: 30 },
+      langages: { typescript: { total: 3_600, semaine: 3_600, agents: { "claude-code": 1_800, codex: 30 } },
+        typescriptreact: { total: 1_200, semaine: 1_200, agents: { "claude-code": 600 } }, python: { total: 2_400, semaine: 2_400 } } });
+    const ts = g.code!.langages.find((l) => l.cle === "typescript")!;
+    expect(ts.agents).toEqual([{ outil: "claude-code", label: "Claude Code", total: 2_400 }]);
+    expect(ts.agentsTotal).toBe(2_400);
+    expect(g.code!.langages.find((l) => l.cle === "python")).toMatchObject({ agentsTotal: 0, agents: [] });
+  });
+
   it("rewards only new ten-minute units, ignoring repeated and decreased totals",()=>{
     expect(codePoints(EMPTY_GROWTH,0,OBJ,NOW).data).toBe(EMPTY_GROWTH);
     const a=codePoints(EMPTY_GROWTH,1799,OBJ,NOW).data;
@@ -311,7 +321,7 @@ describe("code growth",()=>{
     const d={...EMPTY_GROWTH,langages:[skill,{...skill,id:"langage:python",cle:"python",remplacee:"fusion:1"}]};
     const g=growthView(d,OBJ,{total:151800,semaine:12600,frameworks:{},langages:{typescript:{total:151200,semaine:12000},typescriptreact:{total:600,semaine:600},plaintext:{total:3600,semaine:3600}}});
     expect(g.rangs.flatMap(x=>x.skills).filter(x=>x.id.startsWith("langage:"))).toEqual([expect.objectContaining({id:"langage:typescript",niveau:4,effet:"mémoire ciblée · niveau 4"})]);
-    expect(g.code?.langages).toEqual([{cle:"typescript",label:"TypeScript",total:151800,semaine:12600,niveau:4}]);
+    expect(g.code?.langages).toEqual([{cle:"typescript",label:"TypeScript",total:151800,semaine:12600,niveau:4,agentsTotal:0,agents:[]}]);
     expect(growthView(d,OBJ).code).toBeNull();
   });
 });

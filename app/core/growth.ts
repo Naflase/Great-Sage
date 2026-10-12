@@ -1,5 +1,6 @@
 import { t, formatCount, type MessageKey } from "./i18n.js";
 import { familyOf, labelOf } from "./languages.js";
+import { agentLabel } from "./agents.js";
 import type { TimeSummary } from "./workTime.js";
 import type { CodeSkill } from "./skillTypes.js";
 import { RANK_ORDER, RANK_TITLES, RAPHAEL_RANKS, type Rank } from "./ranks.js";
@@ -284,7 +285,8 @@ export interface RankGroup { rang: Rank; titre: string; skills: SkillCard[] }
 export interface CodeView {
   semaine: number;
   total: number;
-  langages: Array<{ cle: string; label: string; semaine: number; total: number; niveau: number | null }>;
+  langages: Array<{ cle: string; label: string; semaine: number; total: number; niveau: number | null;
+    agentsTotal: number; agents: Array<{ outil: string; label: string; total: number }> }>;
 }
 
 export interface GrowthView {
@@ -340,17 +342,23 @@ function cards(d: GrowthData): Array<SkillCard & { rang: Rank }> {
 
 function codeView(d: GrowthData, code?: TimeSummary): CodeView | null {
   if (!code || code.total <= 0) return null;
-  const families = new Map<string, { total: number; semaine: number }>();
+  const families = new Map<string, { total: number; semaine: number; agents: Record<string, number> }>();
   for (const [id, time] of Object.entries(code.langages)) {
     const family = familyOf(id);
     if (family === null) continue;
-    const prev = families.get(family) ?? { total: 0, semaine: 0 };
-    families.set(family, { total: prev.total + time.total, semaine: prev.semaine + time.semaine });
+    const prev = families.get(family) ?? { total: 0, semaine: 0, agents: {} };
+    const agents = { ...prev.agents };
+    for (const [tool, s] of Object.entries(time.agents ?? {})) agents[tool] = (Object.hasOwn(agents, tool) ? agents[tool] : 0) + s;
+    families.set(family, { total: prev.total + time.total, semaine: prev.semaine + time.semaine, agents });
   }
   return { total: code.total, semaine: code.semaine,
-    langages: [...families].filter(([,t]) => t.total >= 60).sort((a,b) => b[1].total - a[1].total || a[0].localeCompare(b[0])).slice(0,8)
-      .map(([cle,t]) => ({ cle, label: labelOf(cle), ...t,
-        niveau: d.langages.find(s => !s.remplacee && s.sujet !== "framework" && s.cle === cle)?.niveau ?? null })) };
+    langages: [...families].filter(([, t]) => t.total >= 60).sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0])).slice(0, 8)
+      .map(([cle, t]) => {
+        const agents = Object.entries(t.agents).filter(([, s]) => s >= 60).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .map(([outil, total]) => ({ outil, label: agentLabel(outil), total }));
+        return { cle, label: labelOf(cle), total: t.total, semaine: t.semaine, agentsTotal: agents.reduce((s, a) => s + a.total, 0), agents,
+          niveau: d.langages.find((s) => !s.remplacee && s.sujet !== "framework" && s.cle === cle)?.niveau ?? null };
+      }) };
 }
 
 /** Gains stored before the readable names (« compétence em:1 ») are shown with the skill's name. */

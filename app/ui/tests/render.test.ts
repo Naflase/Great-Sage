@@ -201,8 +201,8 @@ describe("growth screen", () => {
 
   it("shows time per language, level and hides stale code time", () => {
     const code = { semaine: 12000, total: 151200, langages: [
-      { cle: "typescript", label: "TypeScript", semaine: 12000, total: 151200, niveau: 4 },
-      { cle: "python", label: "Python", semaine: 0, total: 2700, niveau: null },
+      { cle: "typescript", label: "TypeScript", semaine: 12000, total: 151200, niveau: 4, agentsTotal: 0, agents: [] },
+      { cle: "python", label: "Python", semaine: 0, total: 2700, niveau: null, agentsTotal: 0, agents: [] },
     ] };
     render(document, { ...base, growth: { ...g, code } });
     expect($("code-time").hidden).toBe(false);
@@ -219,7 +219,7 @@ describe("growth screen", () => {
   });
   it("renders language labels as text", () => {
     render(document, { ...base, growth: { ...g, code: { total: 60, semaine: 60,
-      langages: [{ cle: "x", label: "<b>x</b>", total: 60, semaine: 60, niveau: null }] } } });
+      langages: [{ cle: "x", label: "<b>x</b>", total: 60, semaine: 60, niveau: null, agentsTotal: 0, agents: [] }] } } });
     expect($("code-time-list").textContent).toContain("<b>x</b>");
     expect($("code-time-list").querySelector("b")).toBeNull();
   });
