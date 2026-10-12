@@ -142,3 +142,21 @@ def test_english_refusals_never_read_as_accept_all():
     assert parse_confirmation("All right") != "all"
     assert parse_confirmation("yes to all") == "all"
     assert parse_confirmation("all") == "all"
+
+
+@pytest.mark.parametrize("text,answer", [
+    ("yes but not all", "no"), ("don't allow all", "no"),
+    ("wait", "no"), ("never", "no"),
+    ("yes to all", "all"), ("all", "all"),
+    ("ne valide pas", "no"), ("oui pour tout", "all"),
+])
+def test_confirmation_language_regressions(text, answer):
+    assert parse_confirmation(text) == answer
+    assert classify(text).confirm == answer
+
+
+@pytest.mark.parametrize("wake", ["Great Sage", "Grand Sage", "Gran Sage", "Bon Sage"])
+def test_builtin_wake_language_regressions(wake):
+    heard = classify(f"{wake}, run the tests")
+    assert heard.wake is True
+    assert heard.command == "run the tests"
