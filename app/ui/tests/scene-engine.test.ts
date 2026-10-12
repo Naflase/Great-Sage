@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EMPTY_SCENE, sceneAdd } from "../../core/scene.js";
 import type { View } from "../../core/types.js";
 import type { Frame } from "../scene/draw.js";
-import { CONFIRM_ALPHA, EVOLUTION_MS, FADE_MS, SceneEngine, mountScene, sceneViewOf } from "../scene/engine.js";
+import { CONFIRM_ALPHA, FADE_MS, SceneEngine, mountScene, sceneViewOf } from "../scene/engine.js";
 
 function setup(labelBottom?: () => number) {
   const frames: Frame[] = [];
@@ -141,27 +141,6 @@ describe("SceneEngine", () => {
     expect(t.frames.at(-1)!.failure).toBe(true);
   });
 
-  it("plays the evolution once, over 4 s, then stays settled", () => {
-    const t = setup();
-    t.engine.update(v("annonce", { announce: true, evolution: true, theme: "raphael" }));
-    t.step(EVOLUTION_MS / 2);
-    expect(t.frames.at(-1)!.evolution).toBeCloseTo(0.5, 1);
-    t.engine.update(v("annonce", { announce: true, evolution: true, theme: "raphael" })); // same celebration: no restart
-    t.step(EVOLUTION_MS);
-    expect(t.frames.at(-1)!.evolution).toBe(1);
-    t.engine.update(v("veille"));
-    t.engine.update(v("travail", { theme: "raphael" }));
-    t.step();
-    expect(t.frames.at(-1)!.evolution).toBeUndefined();
-  });
-
-  it("reduced motion shows the settled announcement and the end of the evolution, still", () => {
-    const t = setup();
-    t.engine.update(v("annonce", { announce: true, evolution: true, reduced: true }));
-    expect(t.pending()).toBe(0);
-    expect(t.frames.at(-1)).toMatchObject({ alpha: 1, announce: 1, evolution: 1 });
-  });
-
   it("a resize at rest resizes the drawer and repaints once", () => {
     const sizes: number[][] = [];
     const frames: Frame[] = [];
@@ -207,7 +186,7 @@ describe("SceneEngine", () => {
 describe("sceneViewOf", () => {
   it("stops the canvas behind every evolution layer, including its question", () => {
     const base = { phase: "annonce", outcome: null, celebration: { kind: "evolution", step: "emb" }, growth: null } as View;
-    expect(sceneViewOf(base, false)).toMatchObject({ announce: false, evolution: false });
+    expect(sceneViewOf(base, false)).toMatchObject({ announce: false });
     expect(sceneViewOf({ ...base, phase: "confirmation", celebration: null,
       confirm: { kind: "evolution" } as View["confirm"] }, false).phase).toBe("veille");
   });
@@ -216,7 +195,7 @@ describe("sceneViewOf", () => {
     voiceOnline: true, micOnline: true, celebration: null, growth: null } as View;
   it("uses Raphael once evolved, and reduces motion by setting or by macOS", () => {
     expect(sceneViewOf(base, false)).toEqual({ phase: "travail", theme: "sage", scene: EMPTY_SCENE, reduced: false,
-      announce: false, failure: false, evolution: false });
+      announce: false, failure: false });
     expect(sceneViewOf({ ...base, growth: { evolved: true } as View["growth"] }, false).theme).toBe("raphael");
     expect(sceneViewOf({ ...base, animations: "reduit" }, false).reduced).toBe(true);
     expect(sceneViewOf(base, true).reduced).toBe(true);
@@ -231,7 +210,7 @@ describe("sceneViewOf", () => {
     expect(sceneViewOf(partial, false).failure).toBe(true);
     expect(sceneViewOf({ ...annonce, outcome: { type: "failed", reason: "x" } }, false).failure).toBe(true);
     expect(sceneViewOf({ ...annonce, celebration: { kind: "skill", nom: "x" } }, false).announce).toBe(true);
-    expect(sceneViewOf({ ...annonce, celebration: { kind: "evolution", step: "emb" } }, false)).toMatchObject({ phase: "veille", announce: false, evolution: false });
+    expect(sceneViewOf({ ...annonce, celebration: { kind: "evolution", step: "emb" } }, false)).toMatchObject({ phase: "veille", announce: false });
     expect(sceneViewOf({ ...base, outcome: { type: "failed", reason: "x" } }, false).announce).toBe(false); // not while working
   });
 });

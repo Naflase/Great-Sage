@@ -98,8 +98,6 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.render.continueTask": "Continue the task?",
   "ui.render.suggestion": "Suggestion: {detail}",
   "ui.render.reasonDetail": "{reason} — {detail}",
-  "ui.render.answer": "ANSWER",
-  "ui.render.report": "REPORT",
   "ui.render.emergentMid": "{mid} · emergent",
   "ui.render.emergent": "emergent",
   "ui.render.futureEffect": "{name} — effect coming soon",

@@ -23,7 +23,7 @@ describe.skipIf(!process.env.RUN_E2E)("growth (fake mode)", () => {
     const file = growthFile(resources, { compteurs: { analyses: 9, executions: 0, confirmations: 0, taches: 9 } });
     const { app, page } = await launch(resources, file, 100_000);
     await page.waitForSelector('#sage[data-celebration="skill"]', { timeout: 30_000 });
-    expect(await page.textContent("#emblem-jp")).toBe("解析者");
+    expect(await page.textContent("#herald .t")).toBe("解析者 · Analyste");
     await page.screenshot({ path: join(OUT, "5-competence.png") });
     await resources.close(app);
     expect(JSON.parse(readFileSync(file, "utf8")).competences.map((c: { id: string }) => c.id)).toEqual(["analyste"]);

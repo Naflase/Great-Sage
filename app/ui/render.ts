@@ -82,12 +82,11 @@ export function render(doc: Document, v: View): void {
   }));
 
   // every report opens with a card, like the Sage's announcements: 告 → 報告 · RAPPORT, 解 → 解答 · RÉPONSE
-  // the growth panel is its own screen: its 告 line must not also open the Notice card behind it
-  const first = v.phase === "annonce" && v.celebration?.kind !== "croissance" ? v.subtitle?.jp.slice(0, 2) : "";
+  // the growth panel and the skill herald are their own screens: their line must not also open the Notice card
+  const own = v.celebration?.kind === "croissance" || v.celebration?.kind === "skill";
+  const first = v.phase === "annonce" && !own ? v.subtitle?.jp.slice(0, 2) : "";
   const report = first === "告。" ? "rapport" : first === "解。" ? "reponse" : "";
   root.dataset.report = report;
-  setText(doc, "report-jp", report === "reponse" ? "解答" : report ? "報告" : "");
-  setText(doc, "report-fr", report === "reponse" ? t("ui.render.answer") : report ? t("ui.render.report") : "");
   // the Notice card (spec 4b §3): 告 → Notice, 解 → Answer
   const card = doc.getElementById("report");
   if (card && report) {
@@ -152,8 +151,5 @@ export function render(doc: Document, v: View): void {
   showEvolution(doc, evoStep, v.animations === "reduit");
   showMenu(doc, v.phase === "menu" ? v.menu ?? null : null);
   setText(doc, "speaker", g?.evolved ? "智慧之王 · RAPHAEL" : "大賢者 · GREAT SAGE");
-  const [jp, fr] = v.celebration?.kind === "skill" ? v.celebration.nom.split(" · ") : ["", ""];
-  setText(doc, "emblem-jp", jp);
-  setText(doc, "emblem-fr", fr ?? "");
   renderGrowth(doc, v); // the Croissance panel: tabs, constellation, sheet (ui/growthPanel.ts)
 }

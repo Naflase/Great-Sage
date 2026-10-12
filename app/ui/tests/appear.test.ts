@@ -88,7 +88,8 @@ describe("appearances", () => {
     render(document, { ...base, phase: "annonce", subtitle: { jp: "告。成功しました。", fr: "x" } });
     expect($("report").querySelector(".kanji")!.textContent).toBe("告");
     expect($("report").querySelector(".bottom")!.textContent).toBe("Notice");
-    expect(css).toMatch(/#report-jp, #report-fr \{ display: none !important; \}/);
+    expect(document.getElementById("report-jp")).toBeNull(); // the old labels are gone, not just hidden
+    expect(css).not.toMatch(/report-open|#emblem/);
   });
 
   it("I2: the app's « Réduire les animations » stills the appearances too", () => {

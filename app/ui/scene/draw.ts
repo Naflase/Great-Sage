@@ -20,8 +20,6 @@ export interface Frame {
   announce?: number;
   /** The announcement of a failure: everything turns red. */
   failure?: boolean;
-  /** 0 … 1 through the evolution: the Great Sage dissolves in a white flash into Raphael. */
-  evolution?: number;
 }
 
 export interface Surface { canvas: { width: number; height: number }; ctx: CanvasRenderingContext2D }
@@ -111,7 +109,7 @@ export class CanvasDrawer implements Drawer {
     const { ctx } = this.target;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.L.w, this.L.h);
-    const failure = f.failure === true && f.evolution === undefined;
+    const failure = f.failure === true;
     const P = paletteOf(f.theme, failure);
     const sp = this.ensure(f.theme, failure);
     const { cx, cy, w, h } = this.L;
@@ -125,13 +123,9 @@ export class CanvasDrawer implements Drawer {
     ctx.translate(cx + (w / 2 - cx) * a, cy + h * 0.1 * a);
     ctx.scale(k, k);
     ctx.translate(-cx, -cy);
-    if (f.evolution === undefined) {
-      this.drawRays(ctx, f.t, P);
-      if (f.theme === "sage") this.drawSage(ctx, f.t, P, sp);
-      else this.drawRaphael(ctx, f.t, P, sp);
-    } else {
-      this.drawEvolution(ctx, f.t, f.evolution);
-    }
+    this.drawRays(ctx, f.t, P);
+    if (f.theme === "sage") this.drawSage(ctx, f.t, P, sp);
+    else this.drawRaphael(ctx, f.t, P, sp);
     if (a < 1) {
       ctx.save();
       ctx.globalAlpha *= 1 - a; // the files fade away as the announcement takes over
@@ -140,36 +134,6 @@ export class CanvasDrawer implements Drawer {
       ctx.restore();
     }
     ctx.restore();
-    const flash = f.evolution === undefined ? 0 : Math.max(0, 1 - Math.abs(f.evolution - 0.5) / 0.12);
-    if (flash > 0) {
-      ctx.save();
-      ctx.globalAlpha = flash * 0.85 * f.alpha;
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-    }
-  }
-
-  /** Great Sage spins up, its rings widen and dissolve in a white flash; Raphael's diamond grows from the centre. */
-  private drawEvolution(ctx: CanvasRenderingContext2D, t: number, e: number): void {
-    const clamp = (x: number) => Math.min(1, Math.max(0, x));
-    const sageA = e < 0.35 ? 1 : 1 - clamp((e - 0.35) / 0.2);
-    const sageK = e < 0.35 ? 1 : 1 + (e - 0.35) * 4;
-    const rapA = clamp((e - 0.45) / 0.3);
-    const rapK = 0.2 + 0.8 * clamp((e - 0.45) / 0.4);
-    const spin = t * (1 + 3 * clamp(e / 0.35));
-    const { cx, cy } = this.L;
-    const layer = (alpha: number, k: number, draw: () => void) => {
-      if (alpha <= 0) return;
-      ctx.save();
-      ctx.globalAlpha *= alpha;
-      ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-cx, -cy);
-      draw();
-      ctx.restore();
-    };
-    const sage = paletteOf("sage"), raphael = paletteOf("raphael");
-    layer(sageA, sageK, () => { this.drawRays(ctx, spin, sage); this.drawSage(ctx, spin, sage, this.ensure("sage", false)); });
-    layer(rapA, rapK, () => { this.drawRays(ctx, t, raphael); this.drawRaphael(ctx, t, raphael, this.ensure("raphael", false)); });
   }
 
   // ---- sprites (drawn once per theme and size) ----

@@ -191,17 +191,6 @@ describe("CanvasDrawer", () => {
     expect(log.some((l) => l[0] === "fillText" && l[1] === "a.ts")).toBe(false);
   });
 
-  it("mid-evolution draws both worlds and a white flash", () => {
-    const log: string[][] = [];
-    const d = new CanvasDrawer(fakeSurface(log), () => null);
-    d.resize(1440, 900, 1);
-    d.draw(frame({ theme: "raphael", announce: 1, evolution: 0.5 }));
-    const strokes = log.filter((l) => l[0] === "strokeStyle").map((l) => l[1]);
-    expect(strokes).toContain("#6ff5e8"); // Great Sage gyroscope, dissolving
-    expect(log.some((l) => l[0] === "fillText" && l[1] === "叡")).toBe(true); // Raphael's plates, appearing
-    expect(log.some((l) => l[0] === "fillStyle" && l[1] === "#ffffff")).toBe(true); // flash
-  });
-
   it("uses our own words and plates", () => {
     expect(BAND_WORDS).toContain("Sapientia · Memoria · Veritas · Lumen");
     expect(PLATES).toEqual(["叡智解析演算", "記憶観測並列"]);

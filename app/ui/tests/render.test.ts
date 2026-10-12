@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { View } from "../../core/types.js";
 import { render } from "../render.js";
+const CSS = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
 const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null };
@@ -156,12 +157,8 @@ describe("render", () => {
   it("opens every report with a 報告 · RAPPORT card, and answers with 解答 · RÉPONSE", () => {
     render(document, { ...base, phase: "annonce", subtitle: { jp: "告。成功しました。", fr: "Notice : fait." } });
     expect($("sage").dataset.report).toBe("rapport");
-    expect($("report-jp").textContent).toBe("報告");
-    expect($("report-fr").textContent).toBe("RAPPORT");
     render(document, { ...base, phase: "annonce", subtitle: { jp: "解。二つです。", fr: "Réponse : deux." } });
     expect($("sage").dataset.report).toBe("reponse");
-    expect($("report-jp").textContent).toBe("解答");
-    expect($("report-fr").textContent).toBe("RÉPONSE");
   });
 
   it("the growth announcement has no Notice card behind the panel", () => {
@@ -236,12 +233,30 @@ describe("growth screen", () => {
     expect($("speaker").textContent).toBe("智慧之王 · RAPHAEL");
   });
 
-  it("shows a skill emblem", () => {
-    render(document, { ...base, phase: "annonce", celebration: { kind: "skill", nom: "解析者 · Analyste" } });
-    expect($("sage").dataset.celebration).toBe("skill");
-    expect($("emblem-jp").textContent).toBe("解析者");
-    expect($("emblem-fr").textContent).toBe("Analyste");
-  });
+  const SKILL_LINES = {
+    acquisition: { celebration: { kind: "skill" as const, nom: "解析者 · Analyste", rang: "courante" as const, motif: "acquisition" as const }, jp: "獲得。解析者。", fr: "Compétence acquise : Analyste." },
+    emergente: { celebration: { kind: "skill" as const, nom: "解析者 · Analyste", rang: "courante" as const, motif: "acquisition" as const, emergente: true }, jp: "獲得。解析者。", fr: "Compétence acquise : Analyste. (émergente)" },
+    evolution: { celebration: { kind: "skill" as const, nom: "解析者 · Analyste", rang: "extraordinaire" as const, motif: "evolution" as const }, jp: "進化。解析者。", fr: "Évolution : Analyste." },
+    resistance: { celebration: { kind: "skill" as const, nom: "物理耐性 · Résistance", rang: "resistance" as const, motif: "resistance" as const }, jp: "耐性獲得。物理耐性。", fr: "Résistance acquise : Physique." },
+    annulation: { celebration: { kind: "skill" as const, nom: "物理無効 · Annulation", rang: "resistance" as const, motif: "annulation" as const }, jp: "無効獲得。物理無効。", fr: "Annulation acquise : Physique." },
+    naissance: { celebration: { kind: "skill" as const, nom: "固有 · Naissance", rang: "intrinseque" as const, motif: "acquisition" as const }, jp: "固有。大賢者。", fr: "Compétence acquise : Grand Sage." },
+    // defensive: even a 告 line of a skill must not open the Notice card over its herald
+    notice: { celebration: { kind: "skill" as const, nom: "解析者 · Analyste", rang: "courante" as const }, jp: "告。解析者。", fr: "Notice : Analyste." },
+  };
+  for (const [name, c] of Object.entries(SKILL_LINES)) {
+    it(`skill announcement (${name}): the herald carries the news once, no subtitle printed, no emblem, no Notice card`, () => {
+      render(document, { ...base, phase: "annonce", celebration: c.celebration, subtitle: { jp: c.jp, fr: c.fr } });
+      expect($("sage").dataset.celebration).toBe("skill");
+      expect($("herald").dataset.kind).toBe("skill");
+      expect($("herald").querySelector(".mid")!.textContent).toBeTruthy();
+      expect($("herald").querySelector(".t")!.textContent).toBe(c.celebration.nom);
+      expect($("sage").dataset.report).toBe(""); // no Notice card in parallel
+      expect(document.getElementById("emblem")).toBeNull();
+      // the line stays in the DOM (spoken, in the journal) but the stylesheet hides it while the herald plays
+      expect($("sub-fr").textContent).toBe(c.fr);
+      expect(CSS).toMatch(/#sage\[data-phase="annonce"\]\[data-celebration="skill"\] #subtitle \{ display: none; \}/);
+    });
+  }
 
   it("fills the growth screen as text (details in growthPanel.test.ts)", () => {
     render(document, { ...base, phase: "annonce", celebration: { kind: "croissance" }, growth: g });

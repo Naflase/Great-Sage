@@ -96,8 +96,6 @@ export const fr_ui = {
   "ui.render.continueTask": "Continuer la tâche ?",
   "ui.render.suggestion": "Suggestion : {detail}",
   "ui.render.reasonDetail": "{reason} — {detail}",
-  "ui.render.answer": "RÉPONSE",
-  "ui.render.report": "RAPPORT",
   "ui.render.emergentMid": "{mid} · émergente",
   "ui.render.emergent": "émergente",
   "ui.render.futureEffect": "{name} — effet à venir",

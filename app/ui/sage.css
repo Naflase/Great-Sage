@@ -74,8 +74,8 @@ button { pointer-events: auto; }
 /* quick command ("lance YouTube"): only the mini core and the subtitle, no full-screen stage */
 #sage[data-phase="annonce"][data-outcome="none"] #mini { opacity: 1; }
 #sage[data-phase="annonce"][data-outcome="none"] #stage { opacity: 0; }
-/* with the canvas scene, the old crystal, nebula and evolution rings give way to it (kept as the fallback) */
-#sage[data-scene="on"] #big, #sage[data-scene="on"] #stage .nebula,
+/* with the canvas scene, the old crystal and nebula give way to it (kept as the fallback) */
+#sage[data-scene="on"] #big, #sage[data-scene="on"] #stage .nebula { opacity: 0; }
 
 /* ---- form B: the Sage's stage (thinking, announcement) ---- */
 #stage { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }
@@ -145,14 +145,7 @@ button { pointer-events: auto; }
   background-size: 18px 2px, 2px 18px, 18px 2px, 2px 18px, 18px 2px, 2px 18px, 18px 2px, 2px 18px;
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
   box-shadow: 0 0 34px rgba(80, 220, 210, .25); }
-#sage[data-phase="annonce"]:not([data-report=""]) #report { display: block; animation: report-open .45s ease-out both; }
-#report .ruler { height: 4px; margin: 0 -14px; opacity: .6;
-  background: repeating-linear-gradient(90deg, var(--c) 0 2px, transparent 2px 7px, var(--c) 7px 8px, transparent 8px 16px); }
-#report-jp { display: block; margin-top: 6px; font: 800 44px "Hiragino Mincho ProN", serif; letter-spacing: 8px; color: #fff;
-  text-shadow: 0 0 14px var(--c); }
-#report-fr { display: block; margin-bottom: 6px; font: 700 13px Menlo, monospace; letter-spacing: 6px; color: var(--c); }
-@keyframes report-open { from { clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0 0 0 0); } }
-/* glitch: brief red / cyan split while the card appears */
+#sage[data-phase="annonce"]:not([data-report=""]) #report { display: block; }
 /* the evolution has its own title card (智慧之王 · RAPHAEL): no report card over it */
 #sage[data-celebration="evolution"] #report { display: none !important; }
 #sage[data-theme="raphael"] #report { --c: #ffd27a; box-shadow: 0 0 34px rgba(230, 170, 50, .3); }
@@ -180,14 +173,10 @@ button { pointer-events: auto; }
 #sage[data-phase="annonce"][data-celebration="croissance"] #stage { opacity: 1; }
 #sage[data-phase="annonce"][data-celebration="skill"] #mini, #sage[data-phase="annonce"][data-celebration="evolution"] #mini,
 #sage[data-phase="annonce"][data-celebration="croissance"] #mini { opacity: 0; }
-#emblem { display: none; }
-#sage[data-celebration="skill"] #emblem { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center; }
-#emblem .disc { width: 340px; height: 340px; border-radius: 50%; background: #000; border: 4px solid #e2ffff;
-  box-shadow: 0 0 0 16px rgba(0,0,0,.6), 0 0 90px #4ff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-#emblem .tag { font: 700 18px Georgia, serif; letter-spacing: 6px; color: #bff; }
-#emblem-jp { font-size: 84px; font-weight: 900; }
-#emblem-fr { font: 700 24px Georgia, serif; letter-spacing: 4px; color: #cffaff; text-transform: uppercase; }
-#sage[data-celebration="skill"] #big { opacity: .25; }
+#sage[data-celebration="skill"]:not([data-scene="on"]) #big { opacity: .25; }
+/* the herald already says « Compétence acquise » and the name: the same line is not printed again under it
+   (it is still spoken and kept in the journal) */
+#sage[data-phase="annonce"][data-celebration="skill"] #subtitle { display: none; }
 /* the growth panel carries the information: the big « Notice » word behind it only hid the text */
 #sage[data-celebration="croissance"] #big { opacity: 0; }
 
@@ -259,12 +248,12 @@ button { pointer-events: auto; }
 .panels .attempt { background: radial-gradient(circle at 50% 50%, #17425a 0%, #07142a 62%); opacity: 0; }
 .panels .attempt .rays { width: 140%; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(rgba(234,255,251,.4) 0 .5deg, transparent .5deg 9deg);
   -webkit-mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%); mask: radial-gradient(circle, transparent 8%, #000 10%, transparent 55%);
-  animation: retry-spin 60s linear infinite; }
+  animation: spin 60s linear infinite; }
 .panels .attempt .core { width: 15%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #f4fffd 0 28%, #7ff0e4 55%, transparent 72%);
   filter: drop-shadow(0 0 22px #5ff5e6); }
 .panels .attempt .ring { border-radius: 50%; border: 2px solid rgba(234,255,251,.7); }
-.panels .attempt .r1 { width: 30%; aspect-ratio: 1; border-style: dashed; animation: retry-spin 14s linear infinite; }
-.panels .attempt .r2 { width: 42%; aspect-ratio: 1; border-width: 1px; border-color: #6aa8ff; animation: retry-spin 20s linear infinite reverse; }
+.panels .attempt .r1 { width: 30%; aspect-ratio: 1; border-style: dashed; animation: spin 14s linear infinite; }
+.panels .attempt .r2 { width: 42%; aspect-ratio: 1; border-width: 1px; border-color: #6aa8ff; animation: spin 20s linear infinite reverse; }
 .panels .attempt .kj { color: #e8fbff; text-shadow: 0 0 14px rgba(95,245,230,.7); }
 .panels .attempt .mid { color: #0b1b2b; background: rgba(234,255,251,.85); padding: 8px 14px; border-radius: 4px; }
 .panels .failed { background: radial-gradient(circle, #5a1d2a 0%, #2d0b14 45%, #12040a 85%); opacity: 0; }
@@ -283,7 +272,6 @@ button { pointer-events: auto; }
 .panels .shut { position: absolute; left: 0; right: 0; height: 50%; background: #03060c; scale: 1 0; z-index: 5; }
 .panels .shut.t { top: 0; transform-origin: 50% 0; } .panels .shut.b { bottom: 0; transform-origin: 50% 100%; }
 
-@keyframes retry-spin { to { rotate: 360deg; } }
 @keyframes retry-shake { 0% { translate: 0 0; } 12% { translate: calc(var(--s) * -1px) calc(var(--s) * .6px); } 26% { translate: calc(var(--s) * .9px) calc(var(--s) * -.7px); }
   42% { translate: calc(var(--s) * -.6px) calc(var(--s) * .5px); } 60% { translate: calc(var(--s) * .35px) calc(var(--s) * -.3px); } 100% { translate: 0 0; } }
 @keyframes retry-slamL { 0% { translate: -160px -50%; scale: 1.8; opacity: 0; } 55% { translate: 8px -50%; scale: .96; opacity: 1; } 100% { translate: 0 -50%; scale: 1; opacity: 1; } }
@@ -353,7 +341,7 @@ button { pointer-events: auto; }
 /* ---- evolution ---- */
 #evo { position: absolute; inset: 0; z-index: 35; display: none; overflow: hidden; pointer-events: none; background: #050a16;
   font-family: "Hiragino Mincho ProN", Georgia, serif; color: #fff; --au: #ffc94a; --au2: #ffb45f; }
-#evo:not([data-step=""]) { display: block; animation: evo-in .6s ease-out both; }
+#evo:not([data-step=""]) { display: block; animation: retry-fadein .6s ease-out both; }
 #evo .layer { position: absolute; inset: 0; opacity: 0; transition: opacity .6s ease-in-out; }
 #evo .layer * { position: absolute; box-sizing: border-box; }
 #evo .c { left: 50%; top: 50%; translate: -50% -50%; }
@@ -364,8 +352,6 @@ button { pointer-events: auto; }
 #evo[data-step="ring"] .ring, #evo[data-step="emb"] .emb { opacity: 1; }
 #evo .evo-panels, #evo .fxl { transition: opacity .12s linear; }
 #evo .evo-panels { display: block; }
-@keyframes evo-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes evo-spin { to { rotate: 360deg; } }
 @keyframes evo-breathe { 50% { opacity: .75; scale: 1.04; } }
 @keyframes evo-drift { to { background-position: 0 -400px; } }
 @keyframes evo-settle { from { scale: 1.25; opacity: 0; filter: blur(8px); } to { scale: 1; opacity: 1; filter: none; } }
@@ -433,7 +419,7 @@ button { pointer-events: auto; }
 #evo .fxl .waveG { left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: 1; border-radius: 50%; border: 8px solid #ffd36b; box-shadow: 0 0 20px #ffb04a; animation: evo-waveG .9s cubic-bezier(.1,.7,.3,1) forwards; }
 /* Successful · glyph ring */
 #evo .ring { background: radial-gradient(circle, #ffd98a 0 4%, #c9690c 22%, #3d1504 60%, #0e0502 90%); }
-#evo .ring .gr { width: min(46vw, 80vh); aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--au); box-shadow: 0 0 16px var(--au2), inset 0 0 16px var(--au2); animation: evo-spin 24s linear infinite; }
+#evo .ring .gr { width: min(46vw, 80vh); aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--au); box-shadow: 0 0 16px var(--au2), inset 0 0 16px var(--au2); animation: spin 24s linear infinite; }
 #evo .ring .gr2 { width: min(58vw, 100vh); border-width: 1px; border-style: dashed; animation-duration: 30s; animation-direction: reverse; }
 #evo .ring .glyphs b { left: 50%; top: -10px; translate: -50% 0; transform-origin: 50% calc(min(23vw, 40vh) + 10px); font: 700 min(1.6vw, 2.8vh) "Hiragino Mincho ProN", serif; color: #fff1c4; text-shadow: 0 0 6px var(--au); }
 #evo .ring .core { width: min(10vw, 17vh); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff6dc 0 35%, var(--au) 60%, transparent 72%); filter: drop-shadow(0 0 20px var(--au)); }
@@ -441,10 +427,10 @@ button { pointer-events: auto; }
 /* 智慧之王 · emblem */
 #evo .emb { background: radial-gradient(circle, #ffe9b0 0 4%, #d07a14 20%, #4a1a04 58%, #0e0502 90%); }
 #evo .emb .rays { width: 150vmax; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(rgba(255,225,150,.4) 0 .5deg, transparent .5deg 8deg);
-  -webkit-mask: radial-gradient(circle, transparent 12%, #000 15%, transparent 60%); mask: radial-gradient(circle, transparent 12%, #000 15%, transparent 60%); animation: evo-spin 60s linear infinite; }
+  -webkit-mask: radial-gradient(circle, transparent 12%, #000 15%, transparent 60%); mask: radial-gradient(circle, transparent 12%, #000 15%, transparent 60%); animation: spin 60s linear infinite; }
 #evo .emb .dm { width: min(20vw, 34vh); aspect-ratio: 1; rotate: 45deg; border: 3px solid #fff1c4; box-shadow: 0 0 24px var(--au), inset 0 0 20px var(--au2); background: rgba(255,201,74,.16); }
 #evo .emb .dm2 { width: min(13vw, 22vh); border-width: 1px; background: none; }
-#evo .emb .dm3 { width: min(28vw, 48vh); border: 1px dashed rgba(255,241,196,.5); border-radius: 50%; background: none; box-shadow: none; animation: evo-spin 30s linear infinite; }
+#evo .emb .dm3 { width: min(28vw, 48vh); border: 1px dashed rgba(255,241,196,.5); border-radius: 50%; background: none; box-shadow: none; animation: spin 30s linear infinite; }
 #evo .emb .gem { width: min(5vw, 8vh); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 0 40%, var(--au) 70%, transparent); filter: drop-shadow(0 0 12px #fff3c9); }
 #evo .emb .title { left: 50%; bottom: 27%; translate: -50% 0; font: 900 min(7vw, 12vh) "Hiragino Mincho ProN", serif; letter-spacing: 10px; color: #fff4d0; text-shadow: 0 0 16px var(--au), 0 0 4px #000; white-space: nowrap; }
 #evo .emb .sub { left: 50%; bottom: 23%; translate: -50% 0; font: clamp(11px, 1.1vw, 16px) Menlo, monospace; letter-spacing: 6px; color: #ffe6a8; white-space: nowrap; }
@@ -488,7 +474,6 @@ button { pointer-events: auto; }
 #panel-flash { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font: 800 72px "Hiragino Mincho ProN", serif; color: #f4fffd;
   text-shadow: 0 0 18px #5ff5e6; opacity: 0; pointer-events: none; }
 #sage[data-phase="travail"] #panel-flash, #sage[data-phase="confirmation"] #panel-flash { animation: panel-flash 1.3s ease-out both; }
-#report-jp, #report-fr { display: none !important; }
 /* the 告 Notice card (replaces « Rapport »): the diamond draws itself, 告 prints in the middle, « Notice. » / « Notice » */
 #report { background: none !important; box-shadow: none !important; padding: 0; min-width: 0; width: min(26vw, 34vh); aspect-ratio: 1; bottom: 150px; }
 #report > * { position: absolute; }
@@ -505,13 +490,11 @@ button { pointer-events: auto; }
 @keyframes notice-diamond { from { clip-path: inset(50% 50% 50% 50%); opacity: 0; } to { clip-path: inset(0); opacity: 1; } }
 @keyframes notice-kanji { 0%, 30% { scale: 1.6; opacity: 0; filter: blur(6px); } 70% { scale: .96; opacity: 1; filter: none; } 100% { scale: 1; opacity: 1; } }
 @keyframes notice-text { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
-@keyframes notice-glow { from { opacity: 0; } to { opacity: 1; } }
-#sage[data-phase="annonce"]:not([data-report=""]) #report { animation: none; }
 #sage[data-phase="annonce"]:not([data-report=""]) #report .diamond { animation: notice-diamond .5s cubic-bezier(.2,.8,.3,1) both; }
 #sage[data-phase="annonce"]:not([data-report=""]) #report .kanji { animation: notice-kanji .8s cubic-bezier(.2,.9,.3,1.1) both; }
 #sage[data-phase="annonce"]:not([data-report=""]) #report .top,
 #sage[data-phase="annonce"]:not([data-report=""]) #report .bottom { animation: notice-text .8s ease-out both; }
-#sage[data-phase="annonce"]:not([data-report=""]) #report .glow { animation: notice-glow .8s ease-out both; }
+#sage[data-phase="annonce"]:not([data-report=""]) #report .glow { animation: retry-fadein .8s ease-out both; }
 /* announcements combo 2: kanji panel, then the kanji close in and burst into the diamond with the name */
 #herald { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 32; font-family: "Hiragino Mincho ProN", Georgia, serif; --d: 4.2s; }
 #herald[data-kind="skill"] { --e: #6dffa0; } #herald[data-kind="croissance"] { --e: #5ff5e6; } #herald[data-kind="suggestion"] { --e: #6aa8ff; }
@@ -542,7 +525,6 @@ button { pointer-events: auto; }
 @keyframes h-dm { 0%, 46% { scale: 0; rotate: -135deg; opacity: 0; } 56% { scale: 1.4; rotate: 45deg; opacity: 1; } 62%, 100% { scale: 1; rotate: 45deg; opacity: 1; } }
 @keyframes h-burst { 0%, 46% { scale: 0; opacity: 0; } 54% { scale: 1.5; opacity: 1; } 62%, 100% { scale: 1; opacity: .8; } }
 @keyframes h-t { 0%, 58% { opacity: 0; letter-spacing: 12px; } 68%, 100% { opacity: 1; letter-spacing: 2px; } }
-@keyframes h-out { to { opacity: 0; visibility: hidden; } }
 #herald:not([data-kind=""]) .raysA { animation: h-in var(--d) linear both; }
 #herald:not([data-kind=""]) .kl { animation: h-in var(--d) linear both, h-l var(--d) cubic-bezier(.2,.9,.3,1) both; }
 #herald:not([data-kind=""]) .kr { animation: h-in var(--d) linear both, h-r var(--d) cubic-bezier(.2,.9,.3,1) both; }
@@ -558,10 +540,9 @@ button { pointer-events: auto; }
 #herald[data-long="on"]:not([data-kind=""]) .raysA { animation: h-gold var(--d) ease-in-out both; }
 #herald[data-long="on"]:not([data-kind=""]) .raysB { animation: h-gold var(--d) ease-in-out both; }
 /* growth and suggestions reveal their own content after the herald */
-#herald[data-kind="suggestion"] { animation: h-out .5s ease-in 3.2s forwards; }
+#herald[data-kind="suggestion"] { animation: retry-out .5s ease-in 3.2s forwards; }
 /* the growth panel stays open: its herald plays a short intro, then clears so it never hides the panel's information */
-#herald[data-kind="croissance"] { --d: 2.2s; animation: h-out .35s ease-in calc(var(--d) - .35s) forwards; }
-#sage[data-celebration="skill"] #emblem { display: none; }
+#herald[data-kind="croissance"] { --d: 2.2s; animation: retry-out .35s ease-in calc(var(--d) - .35s) forwards; }
 @media (prefers-reduced-motion: reduce) {
   #wake, #beam, #panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid { display: none !important; }
   #panel, #report, #report *, #herald * { animation: none !important; }
@@ -831,7 +812,7 @@ button { pointer-events: auto; }
 #growth[data-state="in"] { animation: g-glitch .55s linear both; }
 #growth[data-state="in"] h2 { animation: g-split .9s linear both; }
 #growth[data-state="in"] .e { animation: g-up var(--t, 1s) cubic-bezier(.2,.7,.2,1) both; }
-#growth[data-state="in"] .fd { animation: g-fade var(--t, 1s) ease-out both; }
+#growth[data-state="in"] .fd { animation: notice-text var(--t, 1s) ease-out both; }
 #growth[data-state="in"] .g-stars { animation: g-unfold 1.2s cubic-bezier(.2,.7,.2,1) both; }
 #growth[data-state="in"] .g-arc { animation: g-arc 1.3s cubic-bezier(.3,.7,.2,1) both; }
 #growth[data-state="in"] .g-sum { --t: .75s; } #growth[data-state="in"] .g-segs { --t: .8s; } #growth[data-state="in"] .g-chips { --t: .9s; }
@@ -854,7 +835,7 @@ button { pointer-events: auto; }
 #growth[data-state="in"][data-jp="on"] .g-rb.l .g-jt { animation: g-jyr 120s linear infinite; }
 #growth[data-state="in"][data-jp="on"] .g-seal { animation: g-seal .9s ease-out both; }
 #growth[data-state="in"][data-jp="on"] .g-veil { animation: g-veil 1.1s ease-out both; }
-#growth[data-state="in"][data-jp="on"] .g-mcbg { animation: g-fade 1.4s ease-out both; }
+#growth[data-state="in"][data-jp="on"] .g-mcbg { animation: notice-text 1.4s ease-out both; }
 /* exit (0.6 s): items leave, the tab tears, the frame folds into the orb; Raphael's runes go out the other way */
 #growth[data-state="out"] { animation: g-close .6s cubic-bezier(.5,0,.75,0) both; pointer-events: none; }
 #growth[data-state="out"] h2 { animation: g-unsplit .6s linear both; }
@@ -869,7 +850,6 @@ button { pointer-events: auto; }
 @keyframes g-split { 0%, 55% { text-shadow: -3px 0 #ff4d6d, 3px 0 #4dd8ff; } 70% { text-shadow: 2px 0 #ff4d6d, -2px 0 #4dd8ff; } 100% { text-shadow: none; } }
 @keyframes g-unsplit { 0% { text-shadow: none; } 100% { text-shadow: -3px 0 #ff4d6d, 3px 0 #4dd8ff; } }
 @keyframes g-up { 0%, 50% { opacity: 0; transform: translateY(6px); } 100% { opacity: 1; transform: none; } }
-@keyframes g-fade { 0%, 50% { opacity: 0; } 100% { opacity: 1; } }
 @keyframes g-leave { from { opacity: 1; } to { opacity: 0; } }
 @keyframes g-unfold { 0%, 30% { transform: scale(.25) rotate(-25deg); } 100% { transform: none; } }
 @keyframes g-fold { from { transform: none; opacity: 1; } to { transform: scale(.2) rotate(30deg); opacity: 0; } }
