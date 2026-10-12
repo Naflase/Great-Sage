@@ -1,8 +1,7 @@
-import { join } from "node:path";
 import { addOurHooks, commandLine, MARK, type HookFileKind } from "../core/agentHooks.js";
 import { agentLabel, type AgentMenuKey, type AgentState, type AgentsPort, type AgentsStatus } from "../core/agents.js";
 import { t } from "../core/i18n.js";
-import { agentStatus, applyPlan, backupPath, planConnect, planDisconnect, type AgentFiles, type PlanError } from "./agentInstaller.js";
+import { agentStatus, applyPlan, backupPath, backupWillBeMade, planConnect, planDisconnect, type AgentFiles, type AgentStatus, type PlanError } from "./agentInstaller.js";
 
 export interface AgentsMenuDeps {
   files: AgentFiles; runtime: string; script: string;
@@ -39,16 +38,19 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
     const r = addOurHooks(kind, null, command);
     return r.ok ? r.text : "";
   };
+  /** The line Connect writes now, per kind (unsupported app path: absent, then nothing is « to refresh »). */
+  const commands = (): Partial<Record<HookFileKind, string>> => Object.fromEntries((["claude", "codex"] as const)
+    .flatMap((k) => { const c = commandLine(d.runtime, d.script, AGENT[k]); return c ? [[k, c]] : []; }));
   const refuse = (kind: HookFileKind, reason: PlanError | "change" | "chemin", paste: boolean): void => {
     const detail = [d.files[kind], paste && reason !== "absent" ? snippet(kind) : ""].filter(Boolean).join("\n\n");
     d.inform(t(`ui.agents.refusal.${reason}`, { name }), detail);
   };
   const toggleHooks = async (kind: HookFileKind): Promise<void> => {
     const agent = agentLabel(AGENT[kind]);
-    const status = agentStatus(d.files)[kind];
+    const status = agentStatus(d.files, commands())[kind];
     if (status === null) return refuse(kind, "absent", false);
     if (typeof status === "object") return refuse(kind, status.error, true); // never offers a Connect that would be refused
-    const connected = status;
+    const connected = status === true; // "rafraichir": ours point to another app path, Connect refreshes them
     const command = commandLine(d.runtime, d.script, AGENT[kind]);
     if (!connected && !command) return refuse(kind, "chemin", true); // non-ASCII or unsafe app path: write nothing
     const plan = connected ? planDisconnect(kind, d.files) : planConnect(kind, d.files, command!);
@@ -58,7 +60,9 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
       ? t("agents.dialog.disconnectMessage", { name, file: plan.file })
       : [plan.before === null
         ? t("agents.dialog.createMessage", { name, file: plan.file })
-        : t("agents.dialog.connectMessage", { name, file: plan.file, backup: backupPath(d.files, kind) }),
+        : backupWillBeMade(plan, d.files) // said only when true: no copy for a file holding our hooks, a foreign backup, an open support folder
+          ? t("agents.dialog.connectMessage", { name, file: plan.file, backup: backupPath(d.files, kind) })
+          : t("agents.dialog.connectMessageNoCopy", { name, file: plan.file }),
       kind === "codex" ? t("ui.agents.codexTrust") : ""].filter(Boolean).join("\n\n");
     const ok = await d.confirm({ title: t(connected ? "agents.dialog.disconnectTitle" : "agents.dialog.connectTitle", { agent }),
       message, detail: plan.diff, ok: t("agents.dialog.ok") });
@@ -76,10 +80,10 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
     busy = true;
     job().catch(() => {}).finally(() => { busy = false; d.refresh(); });
   };
-  const bool = (v: boolean | null | { error: PlanError }): AgentState => (typeof v === "object" && v !== null ? "manuel" : v);
+  const bool = (v: AgentStatus): AgentState => (typeof v === "object" && v !== null ? "manuel" : v);
   return {
     status(): AgentsStatus {
-      const s = agentStatus(d.files);
+      const s = agentStatus(d.files, commands());
       const projet = d.currentProject();
       return { claude: bool(s.claude), codex: bool(s.codex), pause: d.settings().agentsPause,
         surveillance: projet ? { projet, actif: d.settings().surveillance.includes(projet) } : null };
@@ -89,7 +93,7 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
       if (kind) return run(() => toggleHooks(kind));
       if (key === "agentGenerique") {
         const refused = commandLine(d.runtime, d.script, "generique") === null; // unsupported app path: the quoted line is shown by hand
-        const detail = t("agents.generic.detail", { command: lineFor("generique"), doc: join("docs", "agents.md") });
+        const detail = t("agents.generic.detail", { command: lineFor("generique") });
         return d.inform(refused ? t("ui.agents.refusal.chemin", { name }) : t("agents.generic.title"), detail);
       }
       // A failed save is said (generic message, never a path or content), not swallowed.

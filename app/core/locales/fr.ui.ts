@@ -296,6 +296,7 @@ export const fr_ui = {
   "ui.agents.refusal.chemin": "Le chemin de l'application contient des caractères non pris en charge (accents, espaces spéciaux) : le {name} n'écrit rien. Colle les entrées ci-dessous à la main, ou déplace l'application.",
   "ui.agents.erreur": "Impossible de modifier la configuration de l'agent : rien n'a été changé. Colle les entrées ci-dessous à la main si besoin.",
   "ui.agents.status.manuel": "à brancher à la main",
+  "ui.agents.status.rafraichir": "à rafraîchir",
   "ui.agents.limite": "Au plus {max} projets peuvent être surveillés : rien n'a été changé.",
   "ui.agents.codexTrust": "Codex mémorise l'approbation de chaque hook par sa position : après une déconnexion puis une reconnexion, Codex peut redemander ton accord.",
   "growth.trackerNamingFailed": "Échec du suivi des compétences après le nommage.",

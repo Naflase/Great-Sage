@@ -126,6 +126,7 @@ export const fr_electron = {
   // Agents page: native dialogs (electron/agentsMenu.ts); refusals are ui.agents.* in fr.ui.ts
   "agents.dialog.connectTitle": "Connecter {agent}",
   "agents.dialog.connectMessage": "Le {name} va modifier {file}. Une copie est gardée dans {backup}.",
+  "agents.dialog.connectMessageNoCopy": "Le {name} va modifier {file}.",
   "agents.dialog.createMessage": "Le {name} va créer {file}.",
   "agents.dialog.disconnectTitle": "Déconnecter {agent}",
   "agents.dialog.disconnectMessage": "Le {name} va retirer ses entrées de {file}.",
@@ -135,5 +136,5 @@ export const fr_electron = {
   "agents.done.codex": "Codex est connecté. Codex peut vous demander d'approuver le nouveau hook au prochain lancement.",
   "agents.done.disconnect": "{agent} est déconnecté.",
   "agents.generic.title": "Brancher un autre agent",
-  "agents.generic.detail": "Après chaque fichier modifié, votre agent appelle cette commande avec {\"cwd\": \"/chemin/du/projet\", \"file_path\": \"src/fichier.ts\"} sur l'entrée standard :\n\n{command}\n\nDétails : {doc}",
+  "agents.generic.detail": "Après chaque fichier modifié, votre agent appelle cette commande avec {\"cwd\": \"/chemin/du/projet\", \"file_path\": \"src/fichier.ts\"} sur l'entrée standard :\n\n{command}\n\nDétails : voir la documentation du projet (docs/agents.md dans le dépôt).",
 };

@@ -975,6 +975,7 @@ export class Orchestrator {
     if (m.page === "agents") {
       const st = this.opts.agents?.status();
       const state = (v: AgentState | undefined): string => (v === "manuel" ? t("ui.agents.status.manuel")
+        : v === "rafraichir" ? t("ui.agents.status.rafraichir")
         : v === null || v === undefined ? t("menu.agents.absent") : v ? t("menu.agents.connected") : t("menu.agents.disconnected"));
       const name = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
       return { page: m.page, items: [

@@ -46,7 +46,7 @@ import { withToolPaths } from "./macos.js";
 import { sendTo } from "./send.js";
 import { goldCrystalPng } from "./trayIcon.js";
 import { dropPausedAgents } from "../core/agents.js";
-import { defaultAgentFiles } from "./agentInstaller.js";
+import { defaultAgentFiles, makeIngestGate } from "./agentInstaller.js";
 import { makeAgentsPort, makePickGuard } from "./agentsMenu.js";
 import { TOKEN_PATH, startBeatServer } from "./beatServer.js";
 import { FallbackWatcher, fsWatch } from "./fileWatcher.js";
@@ -518,13 +518,18 @@ async function main(): Promise<void> {
   // The token file lives outside data/: it never goes into the backup. Fake mode starts the server only when asked.
   const beatTokenFile = FAKE ? process.env.SAGE_BEAT_TOKEN_FILE ?? join(tmpdir(), "sage-fake-battements.json") : TOKEN_PATH;
   let agentsNow = { agentsPause: settings.agentsPause, surveillance: settings.surveillance };
+  // Fake mode never touches the user's ~/.claude or ~/.codex: the e2e give their own home.
+  const agentsHome = FAKE ? process.env.SAGE_AGENTS_HOME ?? join(tmpdir(), "sage-fake-agents") : homedir();
+  const agentFiles = defaultAgentFiles(agentsHome, dirname(beatTokenFile));
+  // Disconnect revokes ingestion: Claude Code / Codex beats are dropped once their hooks left the real config (read every 3 s at most).
+  const connectedOnly = makeIngestGate(agentFiles);
   // The only caller of recency.note is onBeats (hooks): the watcher's sink goes straight to work.beats, so no chain of attributions.
   const recency = new HookRecency();
-  const watcher = new FallbackWatcher({ watch: fsWatch, now: Date.now, sink: (b) => void work.beats(b), recency,
+  const watcher = new FallbackWatcher({ watch: fsWatch, now: Date.now, sink: (b) => { const kept = connectedOnly(b); if (kept.length) void work.beats(kept); }, recency,
     paused: () => agentsNow.agentsPause });
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
     ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
-      onBeats: (b) => { const kept = dropPausedAgents(b, agentsNow.agentsPause); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); }, onDependencies: (d) => work.dependencies(d), log }), log)
+      onBeats: (b) => { const kept = connectedOnly(dropPausedAgents(b, agentsNow.agentsPause)); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); }, onDependencies: (d) => work.dependencies(d), log }), log)
     : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
@@ -551,10 +556,8 @@ async function main(): Promise<void> {
   };
   const improve = makeImprover({ repo: ROOT, base: join(app.getPath("userData"), "ameliorations") });
   if (!FAKE) await improve.cleanupAll().catch((e) => log(`[amelioration] nettoyage impossible : ${e}\n`)); // copies left by a crash or a quit
-  // Fake mode never touches the user's ~/.claude or ~/.codex: the e2e give their own home.
-  const agentsHome = FAKE ? process.env.SAGE_AGENTS_HOME ?? join(tmpdir(), "sage-fake-agents") : homedir();
   const agents = makeAgentsPort({
-    files: defaultAgentFiles(agentsHome, dirname(beatTokenFile)),
+    files: agentFiles,
     runtime: process.execPath, script: join(app.getAppPath(), "dist", "bin", "grand-sage-beat.cjs"),
     confirm: async (o) => (await dialog.showMessageBox({ type: "question", title: o.title, message: o.message, detail: o.detail,
       buttons: [o.ok, t("agents.dialog.cancel")], defaultId: 1, cancelId: 1, noLink: true })).response === 0,

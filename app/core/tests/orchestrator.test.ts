@@ -1081,6 +1081,18 @@ describe("suggestions", () => {
     expect(items.slice(0, 2).map((i) => [i.key, i.v ?? ""])).toEqual([["agentClaude", "à brancher à la main"], ["agentCodex", "absent"]]);
   });
 
+  it("the Agents page says « à rafraîchir » when our entries point to another app path", async () => {
+    const t = setup({});
+    (t.orch as unknown as { opts: { agents?: AgentsPort } }).opts.agents = {
+      status: () => ({ claude: "rafraichir", codex: true, pause: false, surveillance: null }),
+      act: () => {},
+    };
+    t.hear({ wake: true, command: "menu" });
+    t.hear({ text: "agents" });
+    const items = t.views.at(-1)?.menu?.items ?? [];
+    expect(items.slice(0, 2).map((i) => [i.key, i.v ?? ""])).toEqual([["agentClaude", "à rafraîchir"], ["agentCodex", "connecté"]]);
+  });
+
   it("« Exporter mes données » reaches the export option and nothing else", async () => {
     let exported = 0;
     const t = setup({});

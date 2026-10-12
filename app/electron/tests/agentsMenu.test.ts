@@ -94,6 +94,48 @@ describe("agents menu", () => {
   });
 });
 
+describe("agents menu (final fix batch)", () => {
+  const RT2 = "/Applications/Grand Sage 2.app/Contents/MacOS/Grand Sage";
+  const SC2 = "/Applications/Grand Sage 2.app/Contents/Resources/app/dist/bin/grand-sage-beat.cjs";
+  it("our entries pointing to another app path: « à rafraîchir », and the action refreshes them (connect), never disconnects", async () => {
+    const old = deps(true, { runtime: RT2, script: SC2 });
+    makeAgentsPort(old.d).act("agentClaude");
+    await tick();
+    expect(readFileSync(old.files.claude, "utf8")).toContain("Grand Sage 2.app");
+    const x = deps(true, { files: old.files });
+    const port = makeAgentsPort(x.d);
+    expect(port.status().claude).toBe("rafraichir");
+    port.act("agentClaude");
+    await tick();
+    const text = readFileSync(old.files.claude, "utf8");
+    expect(text).toContain(SC);
+    expect(text).not.toContain("Grand Sage 2.app");
+    expect(port.status().claude).toBe(true);
+    expect(x.asked[0][0]).not.toContain("agents-backups"); // the file already held our hooks: no copy is made, none is claimed
+  });
+  it("claims « A copy is kept » only when a copy will be made", async () => {
+    const x = deps(false);
+    chmodSync(join(x.home, "support"), 0o777); // a support folder others can write to: no backup
+    try {
+      makeAgentsPort(x.d).act("agentClaude");
+      await tick();
+    } finally { chmodSync(join(x.home, "support"), 0o700); }
+    expect(x.asked[0][0]).not.toContain("agents-backups");
+    expect(x.asked[0][0]).not.toContain("copie");
+    const foreign = deps(false);
+    mkdirSync(join(foreign.home, "support", "agents-backups"), { mode: 0o700 });
+    writeFileSync(join(foreign.home, "support", "agents-backups", "claude.grand-sage-backup"), "{}\n", { mode: 0o600 }); // not ours
+    makeAgentsPort(foreign.d).act("agentClaude");
+    await tick();
+    expect(foreign.asked[0][0]).not.toContain("copie");
+  });
+  it("the generic agent's details name the docs without a relative path that means nothing in the installed app", () => {
+    const x = deps(true);
+    makeAgentsPort(x.d).act("agentGenerique");
+    expect(x.shown[0][1]).toContain("docs/agents.md dans le dépôt");
+  });
+});
+
 describe("agents menu errors", () => {
   it("says a failed save instead of swallowing it, without any path", () => {
     const x = deps(true, { saveAgents: () => { throw new Error("EACCES /Users/u/secret"); } });
