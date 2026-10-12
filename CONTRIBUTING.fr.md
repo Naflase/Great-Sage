@@ -26,6 +26,14 @@ Utilise `<type>(<scope>): <description>`.
 
 Chaque changement de comportement vient avec ses tests, et `npm run typecheck` et `npx vitest run` doivent passer. Les tests de bout en bout sont optionnels (`RUN_E2E`) et ne tournent pas en CI.
 
+## Règles d'animation
+
+Une animation nouvelle ou modifiée garde le même rendu et respecte ces limites (vérifiées par `app/ui/tests/animationRules.test.ts`, toujours actif) :
+
+- Pas de timing `steps(1)` / `step-end`, et pas d'animation infinie avec une période sous 333 ms.
+- Préférer les séquences de `app/ui/motion.ts` à `animation-delay` ; les délais hérités sont listés dans le test avec une raison, et chaque lot qui en retire un supprime son entrée.
+- Au plus 3 changements forts par seconde sur toute zone de 25 % de l'écran, et aucune zone de 25 % au-dessus de 0,8 de luminance. Le mesureur de flashs (`app/e2e/flash/`, optionnel) le mesure dans un navigateur sans fenêtre : `RUN_FLASH=1 npx vitest run e2e/flashMeter.test.ts` depuis `app/`.
+
 ## Textes et langues
 
 Tout texte affiché ou prononcé va dans les dictionnaires de langue (`app/core/locales/`, français et anglais) ; ne l'écris pas en dur dans le code.

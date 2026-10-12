@@ -75,3 +75,4 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] Détection automatique du dossier de modèle de voix (surveillance de fichiers) en plus du bouton Rafraîchir
 - [ ] Emplacement du dossier de voix quand l'application est empaquetée (aujourd'hui `voices/rvc/` à la racine du projet)
 - [ ] Cadres par compétence à ajuster avec l'utilisateur (aujourd'hui un cadre par famille)
+- [x] animations : mesureur de flashs (`RUN_FLASH=1 npx vitest run e2e/flashMeter.test.ts`, depuis `app/`) et règles statiques de `animationRules.test.ts` (pas de steps(1), pas de période < 333 ms, délais hérités listés)
