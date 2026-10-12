@@ -17,13 +17,16 @@ The Grand Sage is a local macOS application with an optional VS Code extension. 
 |---|---|---|---|---|---|
 | `memoire.json` | per-project summary, lessons, habits | the Sage remembers your work | `data/` | lessons: the 50 most recent by default (limit tied to earned bonuses); until « Forget everything » | encrypted (AES-256-GCM) |
 | `journal.json` | requested tasks, outcomes, remarks | history and the Sage's remarks | `data/` | 2,000 most recent entries | encrypted (AES-256-GCM) |
-| `travail.json` | beats (time, project, relative path, language, git branch, write or not, editor), dependency names if the option is on | work time, languages, frameworks | `data/` | detailed beats: 14 days (at most 30,000), then reduced to per-day totals (languages, projects, frameworks) kept with no time limit | encrypted (AES-256-GCM) |
+| `travail.json` | beats (time, project, relative path, language, git branch, write or not, editor), the actor (`acteur: "agent"` for an AI agent; absent for you), dependency names if the option is on | work time, languages, frameworks | `data/` | detailed beats: 14 days (at most 30,000), then reduced to per-day totals (languages, projects, frameworks) kept with no time limit | encrypted (AES-256-GCM) |
 | `suggestions.json` | the Sage's suggestions | offer and follow them | `data/` | 100 most recent suggestions | encrypted (AES-256-GCM) |
 | `identite.json` | your first name, whether the Sage may say it, and its katakana pronunciation if you gave one | address you by name when it starts listening (« Nom reçu » skill, at most once every 5 minutes) | the app's user data folder (`userData`), outside the project; file mode 0600 | until deleted or changed | encrypted (AES-256-GCM) |
 | `croissance.json` | points, rank, skills, preferences, growth journal | the Sage's progression | `data/` | growth journal: 500 entries | not encrypted |
 | `onboarding.json` | whether first launch is done, skills awarded | do not replay the intro | `data/` | until deleted | not encrypted |
 | `settings.json` | settings (voice, confirmation, animations, interface language…) | configure the app | project root | until changed | not encrypted |
 | `battements.json` | local port and access token for beats | the VS Code extension finds the Sage | `~/Library/Application Support/Grand Sage/`, mode 0600 | regenerated when needed | not encrypted (holds a token, not your data) |
+| `agents.json` | fingerprint of the hook files the Sage wrote, per agent, original-file state and backup fingerprint | restore the verified original on « Disconnect », otherwise remove only our entries | `~/Library/Application Support/Grand Sage/`, mode 0600 | agent entry removed on disconnect; file retained | not encrypted (metadata) |
+| `agents-recents.json` | last file (project, relative path, language, timestamp) per agent session, the session id hashed | credit the time until the end of an agent turn | `~/Library/Application Support/Grand Sage/`, mode 0600 | 15 minutes for use; purged on the next write, at most 20 entries; may remain on disk without another write | not encrypted |
+| `agents-backups/{claude,codex}.grand-sage-backup` | original hook settings copy; may include secrets and personal data | verified restoration | `~/Library/Application Support/Grand Sage/agents-backups/`, folder 0700, files 0600; outside dotfiles | created once without overwriting an existing copy; deleted after restoration, otherwise manual cleanup | not encrypted |
 | `memoire.gsm` (backup repository) | encrypted copy of the `data/*.json` files | optional backup | private GitHub repository you provide | a single commit, rewritten at each backup (24 h); no history kept | encrypted (AES-256-GCM) |
 
 Notes:
@@ -34,6 +37,13 @@ Notes:
 - A file that cannot be decrypted (wrong key, modified file) is never set aside, overwritten or emptied: the Sage starts with that part empty, says so, and writes nothing to it until the next start.
 - The backup bundle holds the decrypted JSON, encrypted as a whole by the separate backup key; on restore, the protected files are encrypted again with the data key of the Mac they are restored on.
 - Beats never record file contents, only names and relative paths.
+
+### AI agents (optional)
+
+- Hooks: « Connect an agent » in the ring menu adds `PostToolUse` (file edits) and `Stop` to `~/.claude/settings.json` (Claude Code) or `~/.codex/hooks.json` (Codex, not `config.toml`), after showing the exact diff. The `.grand-sage-backup` copies live in the private `agents-backups` folder above. « Disconnect » removes only our entries, or restores the verified original when the file has not changed. Symlinked files, invalid JSON and non-ASCII app paths are refused without writing; the menu offers manual entries.
+- `grand-sage-beat` parses hook JSON for event, tool, touched paths, project folder (the closest folder with `.git`, never your home folder) and optional session. No source file is opened; prompts and tool outputs are not inspected. For Codex, the received patch text is scanned for path headers; its body is neither kept nor sent. At most one request goes to `127.0.0.1`, with no screen output or logging. The session id is hashed for `agents-recents.json`.
+- File watching (fallback): off by default, turned on per project from the menu, only for projects already known from beats. It sees names, never contents; a change less than 60 s after an agent hook in the same project counts for that agent, otherwise for you. Watcher beats do not extend that window. `.git`, `node_modules`, build folders, protected, secret-looking and order-looking paths are filtered; one beat per file per 10 s, 30 per minute per project.
+- Consent is per agent for all its projects; pause (`app.agents.pause`) drops incoming agent beats and watcher beats without removing hooks. Watching is a per-project opt-in list (`app.agents.surveillance`, empty by default). See [agents.md](agents.md).
 
 ## 3. What leaves your machine, and to whom
 
@@ -53,7 +63,7 @@ What does not leave: the voice and speech recognition run locally; the voice ser
 | Access and portability (art. 15, 20) | « Exporter mes données » (ring menu or tray): one JSON file written in a folder you choose, only after you confirm. The file holds your data in clear text (memory, journal, work time, suggestions, name, progression, settings without keys or tokens): protect it or delete it when you no longer need it. A file that cannot be decrypted is listed as unreadable instead of being exported. |
 | Erasure (art. 17) | « Tout oublier » in the Memory window forgets the memory and the learned preferences (points and skills already earned stay). If `memoire.json` or `journal.json` is locked (it cannot be decrypted with the key at hand), the Sage says so: nothing is erased from that file on disk until it is opened again with the right key. Complete erasure is manual: delete the data folders (`data/`, `~/Library/Application Support/Grand Sage/`) and the backup repository on GitHub. |
 | Rectification (art. 16) | the name is editable; memory items can be forgotten one by one. |
-| Restriction and objection (art. 18, 21) | turn off heartbeats per project; pause observation; uninstall the extension. |
+| Restriction and objection (art. 18, 21) | turn off heartbeats per project; pause observation; uninstall the extension; disconnect an agent or pause all agents (ring menu « Agents »); turn file watching off per project. |
 | Withdraw consent (art. 7) | per-project consent for heartbeats, withdrawable at any time (command « allow or refuse observation of this project »). |
 
 These rights matter mostly where someone else is the controller. On your own Mac you already control your files.
@@ -69,6 +79,11 @@ These rights matter mostly where someone else is the controller. On your own Mac
 - The token file is mode 0600 and the port listens only on `127.0.0.1`.
 
 ### Known limits
+
+- An agent hook can be removed or changed by hand, or by the agent itself; the Sage only knows what reaches it.
+- File watching does not know who wrote a file; the 60-second rule is an approximation.
+- An agent’s time approximates working time: only gaps strictly less than 15 minutes are credited to the beat opening the interval, counted once even when you and an agent work at the same moment.
+- Agent hooks apply to every project the agent works in: consent is per agent, not per project (the VS Code extension’s per-project consent is not visible to the app).
 
 - Clear-text copies older than encryption: files set aside (`*.corrompu-*`) and `data/avant-restauration-*/` folders made by an earlier version stay in clear text; delete them by hand when you no longer need them. The same goes for Time Machine snapshots (or any other backup of `data/`) taken before the migration.
 - Clipboard: the « Copier » button of the recovery phrase dialog puts the phrase on the clipboard; the Sage clears it after 2 minutes, but a clipboard history manager may keep a copy.

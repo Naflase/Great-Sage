@@ -17,13 +17,16 @@ Le Grand Sage est une application locale pour macOS, avec une extension VS Code 
 |---|---|---|---|---|---|
 | `memoire.json` | résumé par projet, leçons, habitudes | que le Sage se souvienne de ton travail | `data/` | leçons : les 50 dernières par défaut (limite liée aux bonus acquis) ; jusqu'à « Tout oublier » | chiffré (AES-256-GCM) |
 | `journal.json` | tâches demandées, issues, remarques | historique et remarques du Sage | `data/` | 2 000 entrées les plus récentes | chiffré (AES-256-GCM) |
-| `travail.json` | battements (heure, projet, chemin relatif, langage, branche, écriture ou non, éditeur), noms de dépendances si l'option est active | temps de travail, langages, frameworks | `data/` | battements détaillés : 14 jours (au plus 30 000), puis réduits à des totaux par jour (langages, projets, frameworks) conservés sans limite de durée | chiffré (AES-256-GCM) |
+| `travail.json` | battements (heure, projet, chemin relatif, langage, branche, écriture ou non, éditeur), l’acteur (`acteur: "agent"` pour un agent IA ; absent pour vous), noms de dépendances si l'option est active | temps de travail, langages, frameworks | `data/` | battements détaillés : 14 jours (au plus 30 000), puis réduits à des totaux par jour (langages, projets, frameworks) conservés sans limite de durée | chiffré (AES-256-GCM) |
 | `suggestions.json` | suggestions du Sage | les proposer et les suivre | `data/` | 100 suggestions les plus récentes | chiffré (AES-256-GCM) |
 | `identite.json` | ton prénom, et si le Sage peut le dire, et sa prononciation en katakana si tu l'as donnée | l'appeler par son nom quand il se met à t'écouter (compétence « Nom reçu », au plus une fois toutes les 5 minutes) | dossier utilisateur de l'application (`userData`), hors du projet ; fichier en mode 0600 | jusqu'à suppression ou modification | chiffré (AES-256-GCM) |
 | `croissance.json` | points, rang, compétences, préférences, journal de croissance | progression du Sage | `data/` | journal de croissance : 500 entrées | non chiffré |
 | `onboarding.json` | première utilisation terminée ou non, compétences remises | ne pas rejouer l'intro | `data/` | jusqu'à suppression | non chiffré |
 | `settings.json` | réglages (voix, confirmation, animations, langue de l'interface…) | configurer l'application | racine du projet | jusqu'à modification | non chiffré |
 | `battements.json` | port local et jeton d'accès des battements | l'extension VS Code trouve le Sage | `~/Library/Application Support/Grand Sage/`, mode 0600 | régénéré si nécessaire | non chiffré (contient un jeton, pas tes données) |
+| `agents.json` | empreinte des fichiers de hooks écrits par le Sage, par agent, état initial et empreinte de la sauvegarde | restaurer l’original vérifié à « Déconnecter », sinon retirer nos seules entrées | `~/Library/Application Support/Grand Sage/`, mode 0600 | entrée retirée à la déconnexion ; fichier conservé | non chiffré (métadonnées) |
+| `agents-recents.json` | dernier fichier (projet, chemin relatif, langage, horodatage) par session d’agent, identifiant de session haché | créditer le temps jusqu’à la fin d’un tour d’agent | `~/Library/Application Support/Grand Sage/`, mode 0600 | 15 minutes pour l’usage ; purge à l’écriture suivante, 20 entrées au plus ; peut rester sur disque sans nouvelle écriture | non chiffré |
+| `agents-backups/{claude,codex}.grand-sage-backup` | copie originale des réglages de hooks ; peut contenir des secrets et des données personnelles | restauration vérifiée | `~/Library/Application Support/Grand Sage/agents-backups/`, dossier 0700, fichiers 0600 ; hors des dotfiles | créée une fois sans écraser une copie existante ; supprimée après restauration, sinon nettoyage manuel | non chiffré |
 | `memoire.gsm` (dépôt de sauvegarde) | copie chiffrée des fichiers `data/*.json` | sauvegarde facultative | dépôt GitHub privé que tu fournis | un seul commit, réécrit à chaque sauvegarde (24 h) ; l'historique n'est pas conservé | chiffré (AES-256-GCM) |
 
 Notes :
@@ -34,6 +37,13 @@ Notes :
 - Un fichier qui ne peut pas être déchiffré (mauvaise clé, fichier modifié) n'est jamais mis de côté, écrasé ni vidé : le Sage démarre avec cette partie vide, le signale, et n'y écrit rien jusqu'au prochain démarrage.
 - La sauvegarde contient le JSON déchiffré, chiffré en bloc par la clé de sauvegarde (distincte) ; à la restauration, les fichiers protégés sont de nouveau chiffrés avec la clé des données du Mac sur lequel on restaure.
 - Le contenu des fichiers de code n'est jamais enregistré par les battements, seulement des noms et des chemins relatifs.
+
+### Agents IA (facultatif)
+
+- Hooks : « Connecter un agent » dans le menu en anneau ajoute `PostToolUse` (éditions de fichiers) et `Stop` à `~/.claude/settings.json` (Claude Code) ou `~/.codex/hooks.json` (Codex, pas `config.toml`), après affichage du diff exact. Les sauvegardes `.grand-sage-backup` sont dans le dossier privé `agents-backups` ci-dessus. « Déconnecter » retire nos seules entrées, ou restaure l’original vérifié si le fichier n’a pas changé. Les fichiers liés, JSON invalides et chemins d’application non ASCII sont refusés sans écriture ; le menu fournit des entrées manuelles.
+- `grand-sage-beat` analyse le JSON du hook : événement, outil, chemins touchés, dossier de projet (le plus proche contenant `.git`, jamais le dossier personnel), session facultative. Aucun fichier source n’est ouvert ; ni les prompts ni les sorties d’outil ne sont consultés. Pour Codex, le texte du patch reçu est parcouru pour ses lignes de chemins ; son contenu n’est ni conservé ni envoyé. Une seule requête au plus part vers `127.0.0.1`, sans sortie à l’écran ni journal. L’identifiant de session est haché pour `agents-recents.json`.
+- Surveillance de fichiers (repli) : désactivée par défaut, activée par projet depuis le menu, uniquement sur des projets déjà connus des battements. Elle voit les noms, jamais le contenu ; un changement moins de 60 s après un hook d’agent du même projet compte pour cet agent, sinon pour vous. Les battements de surveillance ne prolongent pas cette fenêtre. Les dossiers `.git`, `node_modules`, de build et les chemins protégés, secrets ou ressemblant à des ordres sont filtrés ; un battement par fichier par 10 s, 30 par minute et par projet.
+- Consentement par agent pour tous ses projets ; la pause (`app.agents.pause`) rejette les battements d’agents entrants et ceux de surveillance sans retirer les hooks. La surveillance est une liste de projets opt-in (`app.agents.surveillance`, vide par défaut). Voir [agents.fr.md](agents.fr.md).
 
 ## 3. Ce qui sort de ta machine, et vers qui
 
@@ -53,7 +63,7 @@ Ce qui ne sort pas : la voix et la reconnaissance vocale tournent en local ; le 
 | Accès et portabilité (art. 15, 20) | « Exporter mes données » (menu en anneau ou barre de menus) : un seul fichier JSON écrit dans un dossier que tu choisis, seulement après ta confirmation. Le fichier contient tes données EN CLAIR (mémoire, journal, temps de travail, suggestions, prénom, progression, réglages sans clé ni jeton) : protège-le ou supprime-le quand tu n'en as plus besoin. Un fichier qui ne peut pas être déchiffré est listé comme illisible au lieu d'être exporté. |
 | Effacement (art. 17) | « Tout oublier » dans la fenêtre Mémoire oublie la mémoire et les préférences apprises (les points et les compétences déjà gagnés restent). Si `memoire.json` ou `journal.json` est verrouillé (il ne peut pas être déchiffré avec la clé présente), le Sage le dit : rien n'est effacé de ce fichier sur le disque tant qu'il n'est pas rouvert avec la bonne clé. L'effacement complet est manuel : supprimer les dossiers de données (`data/`, `~/Library/Application Support/Grand Sage/`) et le dépôt de sauvegarde sur GitHub. |
 | Rectification (art. 16) | le prénom est modifiable ; les éléments de mémoire peuvent être oubliés un par un. |
-| Limitation et opposition (art. 18, 21) | désactiver les battements par projet ; mettre l'observation en pause ; désinstaller l'extension. |
+| Limitation et opposition (art. 18, 21) | désactiver les battements par projet ; mettre l'observation en pause ; désinstaller l'extension ; déconnecter un agent ou mettre tous les agents en pause (menu en anneau « Agents ») ; couper la surveillance de fichiers par projet. |
 | Retrait du consentement (art. 7) | consentement par projet pour les battements, retirable à tout moment (commande « autoriser ou refuser l'observation de ce projet »). |
 
 Ces droits visent surtout des situations où quelqu'un d'autre est responsable du traitement. Sur ton propre Mac, tu es déjà maître de tes fichiers.
@@ -69,6 +79,11 @@ Ces droits visent surtout des situations où quelqu'un d'autre est responsable d
 - Le fichier de jeton est en mode 0600 et le port n'écoute que sur `127.0.0.1`.
 
 ### Limites connues
+
+- Un hook d’agent peut être retiré ou modifié à la main, ou par l’agent lui-même ; le Sage ne connaît que ce qui lui arrive.
+- La surveillance de fichiers ne sait pas qui écrit ; la règle des 60 secondes est une approximation.
+- La durée d’un agent est une approximation du temps de travail : seuls les écarts strictement inférieurs à 15 minutes sont crédités au battement qui ouvre l’intervalle, une seule fois même quand vous et un agent travaillez au même moment.
+- Les hooks d’agent valent pour tous les projets où l’agent travaille : le consentement est donné par agent, pas par projet ; le consentement par projet de l’extension VS Code n’est pas visible par l’application.
 
 - Copies en clair antérieures au chiffrement : les fichiers mis de côté (`*.corrompu-*`) et les dossiers `data/avant-restauration-*/` créés par une version précédente restent en clair ; supprime-les à la main si tu n'en as plus besoin. Il en va de même des instantanés Time Machine (ou de toute autre sauvegarde de `data/`) pris avant la migration.
 - Presse-papiers : le bouton « Copier » du dialogue de la phrase de secours met la phrase dans le presse-papiers ; le Sage l'efface au bout de 2 minutes, mais un gestionnaire d'historique du presse-papiers peut en garder une copie.

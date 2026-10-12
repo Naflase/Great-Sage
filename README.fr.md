@@ -188,6 +188,8 @@ code --install-extension grand-sage-battements-0.1.0.vsix
 
 Ce qui part (vers `127.0.0.1` uniquement, avec un jeton local) : par battement, l'heure, le projet, le chemin relatif du fichier, le langage, la branche git, écriture ou non, l'éditeur. Et, si tu actives l'option, les noms des dépendances (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`). Jamais le contenu des fichiers. Les fichiers ignorés par git, secrets ou protégés sont écartés.
 
+**Agents IA.** Claude Code et Codex peuvent aussi faire compter leur travail : menu en anneau → « Agents ». Autres agents : voir [docs/agents.fr.md](docs/agents.fr.md). Leur temps apparaît en « dont agents » dans l’onglet Code de Croissance.
+
 ## 7. Confidentialité et sécurité
 
 1. Mémoire, croissance, journal et temps de travail restent en local, dans `data/` (ignoré par git).

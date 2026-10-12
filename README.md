@@ -188,6 +188,8 @@ code --install-extension grand-sage-battements-0.1.0.vsix
 
 What is sent (to `127.0.0.1` only, with a local token): per beat, the time, the project, the relative file path, the language, the git branch, whether it was a write, and the editor. And, if you enable the option, the names of dependencies (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`). Never the contents of files. Files ignored by git, secrets or protected files are excluded.
 
+**AI agents.** Claude Code and Codex can count their work too: ring menu → « Agents ». Other agents: see [docs/agents.md](docs/agents.md). Their time is shown as « incl. agents » in the Code tab of Croissance.
+
 ## 7. Privacy and security
 
 1. Memory, growth, journal and work time stay local, in `data/` (ignored by git).
