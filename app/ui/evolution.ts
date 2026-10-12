@@ -1,6 +1,7 @@
 import type { EvoStepName } from "../core/evolutionSteps.js";
 import { t } from "../core/i18n.js";
 import { panelsMarkup } from "./panels.js";
+import { playTiles, stopTiles } from "./tilesGrid.js";
 
 /** The evolution into Raphael (spec 4b §4.2): one layer per step, static markup, never user text. */
 const markup = (): string => `
@@ -14,12 +15,13 @@ const markup = (): string => `
     <div class="kj2"><b>ユニークスキル</b><b class="big">大賢者、進化中</b></div><div class="bar"><i></i></div></div>
   <div class="layer panels evo-panels" data-stage="" data-still="off">${panelsMarkup()}</div>
   <div class="layer fxl"></div>
+  <button id="evo-skip" class="skipb" type="button">${t("ui.evolution.skip")}</button>
   <div class="layer ring"><div class="gr gr2 c"></div><div class="gr c glyphs"></div><div class="core c"></div><div class="cap">Successful.</div></div>
   <div class="layer emb"><div class="rays c"></div><div class="dm dm3 c"></div><div class="dm c"></div><div class="dm dm2 c"></div><div class="gem c"></div>
     <div class="title">智慧之王</div><div class="sub">RAPHAEL · ULTIMATE SKILL</div></div>`;
 
 const GLYPHS = "智慧之王解析鑑定思考加速並列演算森羅万象";
-let token = 0; // a newer step cancels the running tiles / veins
+let token = 0; // a newer step cancels the running veins
 
 const wait = (ms: number, t: number) => new Promise<boolean>((r) => setTimeout(() => r(t === token), ms));
 const div = (cls: string, parent: Element, css: Partial<CSSStyleDeclaration> = {}) => {
@@ -30,55 +32,6 @@ const div = (cls: string, parent: Element, css: Partial<CSSStyleDeclaration> = {
   return e;
 };
 const shake = (e: HTMLElement, s: number) => { e.style.setProperty("--s", String(s)); e.classList.remove("shk"); void e.offsetWidth; e.classList.add("shk"); };
-
-/** T1 · contagion: failure spreads to every tile, 失敗 slams, FAILURE banners, the grid implodes (spec 4b steps 6 and 8). */
-async function tiles(fx: HTMLElement, n: number, still: boolean, t: number): Promise<void> {
-  fx.innerHTML = "";
-  const cam = div("cam", fx);
-  const grid = div("grid", cam);
-  const T: HTMLElement[] = [];
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-    const f = still || (r * 3 + c * 5) % 5 === 0;
-    const e = div(`tl ${f ? "f" : "a"}`, grid, { left: `${(c * 100) / n}%`, top: `${(r * 100) / n}%`, width: `${100 / n}%`, height: `${100 / n}%` });
-    e.textContent = f ? "敗" : "再";
-    e.dataset.r = String(r); e.dataset.c = String(c);
-    T.push(e);
-  }
-  const stamp = () => {
-    div("stamp on", cam).textContent = "失敗";
-    div("banner t on", cam).textContent = "FAILURE";
-    div("banner b on", cam).appendChild(fx.ownerDocument.createElement("span")).textContent = "FAILURE";
-  };
-  if (still) { stamp(); return; }
-  if (n === 9) { // the attempt panel becomes one tile among many
-    grid.style.transform = "scale(9)";
-    if (!(await wait(60, t))) return;
-    grid.style.transition = "transform .32s cubic-bezier(.2,.9,.3,1.15)"; grid.style.transform = "scale(3)";
-    if (!(await wait(320, t))) return; shake(cam, 8);
-    if (!(await wait(380, t))) return; grid.style.transform = "scale(1)";
-    if (!(await wait(320, t))) return; shake(cam, 10);
-  } else {       // bursts out of the imploded point
-    grid.style.transform = "scale(.02)";
-    if (!(await wait(60, t))) return;
-    grid.style.transition = "transform .38s cubic-bezier(.2,.9,.3,1.25)"; grid.style.transform = "scale(1)";
-    if (!(await wait(380, t))) return; shake(cam, 14);
-  }
-  let delay = n === 9 ? 650 : 420;
-  const min = n === 9 ? 200 : 140;
-  const alive = () => T.filter((e) => e.classList.contains("a"));
-  while (alive().length) {
-    const next = alive().filter((e) => T.some((x) => x.classList.contains("f")
-      && Math.abs(Number(x.dataset.r) - Number(e.dataset.r)) + Math.abs(Number(x.dataset.c) - Number(e.dataset.c)) === 1));
-    const pick = (next.length ? next : alive());
-    pick.slice(0, Math.max(3, Math.ceil(pick.length * 0.55))).forEach((e) => { e.className = "tl f pop"; e.textContent = "敗"; });
-    shake(cam, 6);
-    if (!(await wait(delay, t))) return;
-    delay = Math.max(min, delay * 0.8);
-  }
-  stamp(); shake(cam, 14);
-  if (!(await wait(700, t))) return;
-  cam.style.transition = "scale .45s cubic-bezier(.6,0,.9,.4), opacity .45s"; cam.style.scale = ".02"; cam.style.opacity = "0";
-}
 
 /** F2 · golden veins from the edges, the centre ignites, the veins fade while the gold rises (spec 4b step 10). */
 async function veins(fx: HTMLElement, still: boolean, t: number): Promise<void> {
@@ -132,7 +85,7 @@ export function showEvolution(doc: Document, step: EvoStepName | "world" | null,
     GLYPHS.split("").forEach((ch, i, a) => { const b = doc.createElement("b"); b.textContent = ch; b.style.rotate = `${(i * 360) / a.length}deg`; ring.appendChild(b); });
   }
   // a language switch while the window lives: the three texts of the markup follow it
-  for (const [sel, key] of [["#evo-yes", "ui.main.yes"], ["#evo-no", "ui.main.no"], [".ok i", "ui.evolution.understood"]] as const) {
+  for (const [sel, key] of [["#evo-yes", "ui.main.yes"], ["#evo-no", "ui.main.no"], [".ok i", "ui.evolution.understood"], ["#evo-skip", "ui.evolution.skip"]] as const) {
     const e = root.querySelector(sel);
     if (e) e.textContent = t(key);
   }
@@ -146,7 +99,8 @@ export function showEvolution(doc: Document, step: EvoStepName | "world" | null,
   if (panels.dataset.stage !== stage) { panels.dataset.stage = ""; void panels.offsetWidth; panels.dataset.stage = stage; }
   const run = ++token;
   const fx = root.querySelector<HTMLElement>(".fxl")!;
-  if (name === "tiles") void tiles(fx, 9, still, run);
-  else if (name === "tiles2") void tiles(fx, 12, still, run);
+  stopTiles(fx); // a newer step cancels the running contagion
+  if (name === "tiles") void playTiles(fx, 9, { still });
+  else if (name === "tiles2") void playTiles(fx, 12, { still });
   else if (name === "veins") void veins(fx, still, run);
 }

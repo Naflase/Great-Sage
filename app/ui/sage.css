@@ -394,24 +394,31 @@ button { pointer-events: auto; }
 #evo[data-step="prog"] .prog .bar i { animation: evo-fill 2.6s ease-in-out forwards; }
 /* tiles (T1) and veins (F2) */
 #evo .fxl { background: #03060c; }
-#evo .fxl .cam, #evo .fxl .grid { position: absolute; inset: 0; transform-origin: 50% 50%; }
-#evo .fxl .tl { border: 1px solid #03060c; display: flex; align-items: center; justify-content: center; font: 800 min(1.6vw, 2.8vh) "Hiragino Mincho ProN", serif; transition: background .25s, color .25s; }
-#evo .fxl .tl.a { background: radial-gradient(circle, #f4fffd 0 7%, #7ff0e4 15%, #17425a 45%, #07142a 85%); color: #e8fbff; }
-#evo .fxl .tl.f { background: radial-gradient(circle, #6a2231 0%, #300b16 55%, #12040a 90%); color: #f1c9d0; }
-@keyframes evo-pop { 0% { scale: 1; } 35% { scale: .78; } 70% { scale: 1.1; } 100% { scale: 1; } }
-#evo .fxl .tl.pop { animation: evo-pop .28s cubic-bezier(.2,.9,.3,1.2); z-index: 2; }
+#evo .fxl .cam { position: absolute; inset: 0; transform-origin: 50% 50%; }
+/* the contagion grid (ui/tilesGrid.ts): --front is stepped by one animation, the final state is data-state="done" */
+@property --front { syntax: "<integer>"; inherits: true; initial-value: 0; }
+#evo .fxl .tgrid { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 50% 50%; }
+#evo .fxl .tgrid .rt { transform-box: fill-box; transform-origin: center; }
+#evo .fxl .tgrid rect { stroke: #03060c; stroke-width: 1; }
+#evo .fxl .tgrid text { font: 800 20px "Hiragino Mincho ProN", serif; text-anchor: middle; dominant-baseline: central; }
+#evo .fxl .tgrid .ka { fill: #e8fbff; opacity: clamp(0, calc(var(--d) - var(--front)), 1); }
+#evo .fxl .tgrid .kf { fill: #f1c9d0; }
+#evo .fxl .tgrid .tf, #evo .fxl .tgrid .kf { opacity: clamp(0, calc(var(--front) - var(--d) + 1), 1); }
+#evo .fxl.tg[data-state="done"] .tgrid, #evo[data-still="on"] .fxl.tg .tgrid { --front: 99; }
+#evo .fxl.tg :is(.stamp, .banner) { opacity: 0; }
+#evo .fxl.tg[data-state="done"] :is(.stamp, .banner), #evo[data-still="on"] .fxl.tg :is(.stamp, .banner) { opacity: 1; }
+#evo .skipb { right: 18px; top: 14px; position: absolute; z-index: 40; opacity: 0; pointer-events: none; font: 700 15px Menlo, monospace; color: #e1fffa;
+  background: rgba(6,16,31,.88); border: 1px solid #7ff0e4; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+#evo[data-step="tiles"] .skipb, #evo[data-step="tiles2"] .skipb { opacity: 1; pointer-events: auto; }
 @keyframes evo-shake { 0% { translate: 0 0; } 15% { translate: calc(var(--s) * -1px) calc(var(--s) * .5px); } 30% { translate: calc(var(--s) * .8px) calc(var(--s) * -.6px); }
   50% { translate: calc(var(--s) * -.5px) calc(var(--s) * .4px); } 70% { translate: calc(var(--s) * .3px) calc(var(--s) * -.2px); } 100% { translate: 0 0; } }
 #evo .shk { animation: evo-shake .38s ease-out; }
-@keyframes evo-stamp { 0% { scale: 3; opacity: 0; } 55% { scale: .92; opacity: 1; } 100% { scale: 1; opacity: 1; } }
 #evo .fxl .stamp { left: 50%; top: 50%; translate: -50% -50%; font-size: min(13vw, 22vh); font-weight: 900; color: #ffd9df; letter-spacing: 8px; white-space: nowrap;
-  text-shadow: 0 0 18px rgba(200,60,90,.9), 0 4px 0 #3a0a14; z-index: 10; animation: evo-stamp .34s cubic-bezier(.2,.9,.3,1.2) both; }
-@keyframes evo-bannerT { from { translate: 0 -110%; } to { translate: 0 0; } }
-@keyframes evo-bannerB { from { translate: 0 110%; } to { translate: 0 0; } }
+  text-shadow: 0 0 18px rgba(200,60,90,.9), 0 4px 0 #3a0a14; z-index: 10; }
 #evo .fxl .banner { left: 0; right: 0; height: 18%; display: flex; align-items: center; justify-content: center; font: 900 min(6vw, 10vh) Impact, "Arial Black", sans-serif;
   letter-spacing: 14px; color: rgba(255,200,210,.85); background: rgba(40,6,14,.9); z-index: 9; }
-#evo .fxl .banner.t { top: 0; animation: evo-bannerT .3s cubic-bezier(.2,.9,.3,1.2) .26s both; }
-#evo .fxl .banner.b { bottom: 0; animation: evo-bannerB .3s cubic-bezier(.2,.9,.3,1.2) .26s both; }
+#evo .fxl .banner.t { top: 0; }
+#evo .fxl .banner.b { bottom: 0; }
 #evo .fxl .banner.b span { position: static; transform: scaleY(-1); display: block; }
 #evo .fxl svg { inset: 0; width: 100%; height: 100%; overflow: visible; }
 #evo .fxl .gold { stroke: #ffd36b; fill: none; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px #ffb04a) drop-shadow(0 0 10px #ff9a2e); }

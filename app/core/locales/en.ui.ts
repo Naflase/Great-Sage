@@ -109,6 +109,7 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.render.codeLine": "{label} — {week} this week · {total} in total",
   "ui.render.codeLevel": " · level {level}",
   "ui.evolution.understood": "Understood",
+  "ui.evolution.skip": "Skip",
 
   // Onboarding window
   "ui.ob.intro.success": "Success.",

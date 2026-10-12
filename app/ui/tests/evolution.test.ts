@@ -34,11 +34,10 @@ describe("evolution screen", () => {
 
   it("tiles end all red, in both waves; the veins end in gold", () => {
     render(document, { ...step("tiles"), animations: "reduit" });   // still: the final state at once
-    const tiles = [...evo().querySelectorAll(".fxl .tl")];
-    expect(tiles).toHaveLength(81);
-    expect(tiles.every((t) => t.classList.contains("f"))).toBe(true);
+    expect(evo().querySelectorAll(".fxl .rt")).toHaveLength(81);
+    expect(evo().querySelector(".fxl")!.getAttribute("data-state")).toBe("done");
     render(document, { ...step("tiles2"), animations: "reduit" });
-    expect(evo().querySelectorAll(".fxl .tl")).toHaveLength(144);
+    expect(evo().querySelectorAll(".fxl .rt")).toHaveLength(144);
     render(document, { ...step("veins"), animations: "reduit" });
     expect(evo().querySelector(".fxl .sunF")).not.toBeNull();
   });

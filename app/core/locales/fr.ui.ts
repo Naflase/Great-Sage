@@ -107,6 +107,7 @@ export const fr_ui = {
   "ui.render.codeLine": "{label} — {week} cette semaine · {total} en tout",
   "ui.render.codeLevel": " · niveau {level}",
   "ui.evolution.understood": "Compris",
+  "ui.evolution.skip": "Passer",
 
   // Onboarding window (onboardingText.ts, onboardingView.ts)
   "ui.ob.intro.success": "Réussite.",

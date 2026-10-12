@@ -196,6 +196,11 @@ evoBox.addEventListener("click", (ev) => {
   const id = (ev.target as HTMLElement).id;
   if (id === "evo-yes") answer(true)();
   if (id === "evo-no") answer(false)();
+  if (id === "evo-skip") window.sage.click("evo-skip", true); // the existing evolution skip (same as Escape)
 });
-evoBox.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.(".btns")) setInteractive(confirmId !== null); });
-evoBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.(".btns")) setInteractive(false); });
+evoBox.addEventListener("mouseover", (ev) => {
+  const el = ev.target as HTMLElement;
+  if (el.closest?.(".btns")) setInteractive(confirmId !== null);
+  else if (el.closest?.(".skipb")) setInteractive(true);
+});
+evoBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.(".btns, .skipb")) setInteractive(false); });

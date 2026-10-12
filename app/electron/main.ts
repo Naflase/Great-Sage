@@ -764,7 +764,11 @@ async function main(): Promise<void> {
   fakeVoice?.start();
 
   ipcMain.on("speech-ended", (_e, id) => orch.speechDone(String(id)));
-  ipcMain.on("click", (_e, id, ok, all) => orch.dispatch({ type: "click", id: String(id), ok: ok === true, all: all === true }));
+  ipcMain.on("click", (_e, id, ok, all) => {
+    // the evolution's « Passer » button is the Escape of the sequence (the reducer jumps to the emblem)
+    if (id === "evo-skip") orch.dispatch({ type: "escape" });
+    else orch.dispatch({ type: "click", id: String(id), ok: ok === true, all: all === true });
+  });
   ipcMain.on("memoire-forget", (_e, kind, id) => orch.forgetMemoryItem(String(kind) as MemoryKind, String(id)));
   ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory());
   ipcMain.on("suggestions-accept", (_e, id) => orch.acceptSuggestion(String(id)));
