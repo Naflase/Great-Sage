@@ -19,6 +19,8 @@ export const SENSITIVE_DIR = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|
 export const LANGUAGE_ID = /^[a-z0-9][a-z0-9+#._-]{0,31}$/;
 export const BRANCH = /^[\w][\w./-]{0,99}$/;
 export const EDITOR = /^[a-z][a-z0-9-]{0,19}$/;
+/** Editor ids of the human side (extension, file watcher): an agent may not borrow them. */
+export const RESERVED_EDITORS: ReadonlySet<string> = new Set(["vscode", "cursor", "vscodium", "fichiers"]);
 export const DEP_NAME = /^[@a-z0-9][a-z0-9@._/-]{0,127}$/;
 
 // Control characters (C0, DEL, C1), soft hyphen, zero-width and bidi marks, line / paragraph separators, word joiner, BOM.

@@ -1,10 +1,9 @@
 import { posix } from "node:path";
 import type { Beat } from "./beats.js";
-import { EDITOR, GAP_MS, safeProject, safeRelPath } from "./beatRules.js";
+import { EDITOR, GAP_MS, RESERVED_EDITORS, safeProject, safeRelPath } from "./beatRules.js";
 import { languageOfFile } from "./languages.js";
 
-/** Editor ids of the human side (extension, file watcher): an agent may not borrow them. */
-export const RESERVED_EDITORS: ReadonlySet<string> = new Set(["vscode", "cursor", "vscodium", "fichiers"]);
+export { RESERVED_EDITORS };
 export const CLAUDE_EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 export const MAX_HOOK_FILES = 10;
 const MAX_PATH_IN = 1_024;

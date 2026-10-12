@@ -213,6 +213,14 @@ describe("acteur", () => {
     expect(validateBeat(missing, now)).toBeNull();
     expect(validateBeat(JSON.parse(`{"__proto__":{},${JSON.stringify(agent).slice(1)}`), now)).toBeNull();
   });
+  it("refuses a human editor id claimed by an agent, keeps it for the human", () => {
+    for (const editor of ["vscode", "cursor", "vscodium", "fichiers"]) {
+      expect(validateBeat({ ...ok, editor, acteur: "agent" }, now), editor).toBeNull();
+      expect(validateBeat({ ...ok, editor }, now), editor).toEqual({ ...ok, editor });
+    }
+    expect(validateBeat({ ...ok, editor: "claude-code", acteur: "agent" }, now)).toEqual({ ...ok, editor: "claude-code", acteur: "agent" });
+    expect(validateBeats({ battements: [ok, { ...ok, acteur: "agent" }] }, now)).toEqual({ beats: [ok], refused: 1 });
+  });
   it("accepts a batch mixing old and new beats", () => {
     const codex = { ...ok, time: ok.time + 1, editor: "codex", acteur: "agent" as const };
     expect(validateBeats({ battements: [ok, codex] }, now)).toEqual({ beats: [ok, codex], refused: 0 });

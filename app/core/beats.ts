@@ -1,4 +1,4 @@
-import { BRANCH, DEP_NAME, EDITOR, FUTURE_MS, LANGUAGE_ID, MAX_BATCH, RETENTION_DAYS, orderPath, safeProject, safeRelPath, secretPath } from "./beatRules.js";
+import { BRANCH, DEP_NAME, EDITOR, FUTURE_MS, LANGUAGE_ID, MAX_BATCH, RESERVED_EDITORS, RETENTION_DAYS, orderPath, safeProject, safeRelPath, secretPath } from "./beatRules.js";
 import { looksSecret } from "./learning.js";
 
 /** One heartbeat: where someone works, never what they type. `acteur` is present only for an AI agent; absent means the human. */
@@ -37,6 +37,7 @@ export function validateBeat(raw: unknown, now: number): Beat | null {
   if (typeof language !== "string" || !LANGUAGE_ID.test(language.toLowerCase())) return null;
   if (typeof isWrite !== "boolean") return null;
   if (typeof editor !== "string" || !EDITOR.test(editor)) return null;
+  if (acteur === "agent" && RESERVED_EDITORS.has(editor)) return null; // an agent never passes for the human's editor
   const keptBranch = typeof branch === "string" && BRANCH.test(branch) && !secretPath(branch) && !orderPath(branch) ? branch : null;
   return { time, project, file, language: language.toLowerCase(), branch: keptBranch, isWrite, editor, ...(acteur === "agent" ? { acteur: "agent" as const } : {}) };
 }
