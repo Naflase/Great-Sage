@@ -1,4 +1,5 @@
 import { t } from '../core/i18n.js';
+import { all, cancelWithin, hold, play, reduced } from './motion.js';
 type Frame = 'dial' | 'horizon' | 'capsule' | 'badge' | 'hex' | 'diamond';
 type SkillCardOptions = {
   id: string; kanji: string; nom: string; code: string; micro: string[];
@@ -111,8 +112,6 @@ export function skillCardSvg(opts: SkillCardOptions): string {
   const scope = `#${prefix}`;
   const acc = /^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(opts.accent ?? '') ? opts.accent! : '#6dffa0';
   const schema = embedSchema(opts.schema, prefix);
-  const animation = (selector: string, name: string, timing = 'ease-out') => `${scope} ${selector} { animation: ${prefix}-${name} var(--d) ${timing} infinite both; }`;
-  const keyframe = (name: string, body: string) => `@keyframes ${prefix}-${name} { ${body} }`;
   return `<svg xmlns="http://www.w3.org/2000/svg" id="${prefix}" data-skill-id="${escape(opts.id)}" viewBox="0 0 960 360" role="img" aria-labelledby="${prefix}-title">
 <title id="${prefix}-title">${escape(opts.nom)}</title>
 <style>
@@ -120,57 +119,21 @@ ${scope} { --d: 8s; --acc: ${acc}; --ice: #bff7f0; }
 ${scope} text { font-family: "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; }
 ${scope} .mono { font-family: Menlo, "SF Mono", monospace; }
 ${scope} .sans { font-family: -apple-system, Helvetica, Arial, sans-serif; }
-${scope} .stroke { fill: none; stroke-linejoin: round; }
-${scope} .draw { opacity: 0; stroke-dasharray: 1; stroke-dashoffset: 1; stroke-linecap: butt; }
-${scope} .schema .ln { opacity: 0; stroke-dashoffset: 1; stroke-dasharray: 1; stroke-linecap: butt; }
-${scope} .band, ${scope} .vtag, ${scope} .lab, ${scope} .k-main, ${scope} .k-r, ${scope} .k-c, ${scope} .cap, ${scope} .micro, ${scope} .sweep { opacity: 0; }
-${scope} .band { transform-box: fill-box; transform-origin: center; }
-${scope} .wipe { width: 0; }
-${scope} .cap { letter-spacing: 6px; }
-${animation('.whole', 'whole', 'ease-in-out')}
-${animation('.band', 'band', 'cubic-bezier(.2,.8,.2,1)')}
-${animation('.edge', 'edge')}
-${animation('.corner', 'corner')}
-${animation('.vtag', 'vtag')}
-${animation('.lab', 'label')}
-${animation('.ring', 'ring')}
-${animation('.ticks', 'ticks')}
-${animation('.schema .ln', 'line', 'ease-in-out')}
-${animation('.wipe', 'wipe')}
-${animation('.k-main', 'main', 'steps(1)')}
-${animation('.k-r', 'red', 'steps(1)')}
-${animation('.k-c', 'cyan', 'steps(1)')}
-${animation('.cap', 'caption')}
-${animation('.micro', 'micro')}
-${animation('.sweep', 'sweep', 'ease-in-out')}
-${keyframe('whole', '0%,86% { opacity: 1 } 96%,100% { opacity: 0 }')}
-${keyframe('band', '0%,4% { transform: scaleY(.012); opacity: 0 } 6% { opacity: 1 } 16%,100% { transform: scaleY(1); opacity: 1 }')}
-${keyframe('edge', '0%,15.9% { opacity: 0; stroke-dashoffset: 1 } 16% { opacity: 1; stroke-dashoffset: 1 } 22%,100% { opacity: 1; stroke-dashoffset: 0 }')}
-${keyframe('corner', '0%,16% { opacity: 0; stroke-dashoffset: 1 } 17% { opacity: 1; stroke-dashoffset: 1 } 26%,100% { opacity: 1; stroke-dashoffset: 0 }')}
-${keyframe('vtag', '0%,18% { opacity: 0; transform: translateX(-10px) } 28%,100% { opacity: 1; transform: translateX(0) }')}
-${keyframe('label', '0%,16% { opacity: 0; transform: translateY(6px) } 26%,100% { opacity: 1; transform: translateY(0) }')}
-${keyframe('ring', '0%,20% { opacity: 0; stroke-dashoffset: 1 } 21% { opacity: 1; stroke-dashoffset: 1 } 34%,100% { opacity: 1; stroke-dashoffset: 0 }')}
-${keyframe('ticks', '0%,44% { opacity: 0; stroke-dashoffset: 1 } 54%,100% { opacity: 1; stroke-dashoffset: 0 }')}
-${keyframe('line', '0%,26% { opacity: 0; stroke-dashoffset: 1 } 27% { opacity: 1; stroke-dashoffset: 1 } 44%,100% { opacity: 1; stroke-dashoffset: 0 }')}
-${keyframe('wipe', '0%,30% { width: 0 } 42%,100% { width: 470px }')}
-${keyframe('main', '0%,30% { opacity: 0 } 31% { opacity: 1; transform: translate(0,0) } 34% { transform: translate(-6px,2px) } 36% { transform: translate(5px,-1px) } 40%,100% { opacity: 1; transform: translate(0,0) }')}
-${keyframe('red', '0%,30% { opacity: 0 } 31% { opacity: .85; transform: translate(-9px,1px) } 36% { transform: translate(-11px,-2px) } 44%,100% { opacity: .75; transform: translate(-3px,0) }')}
-${keyframe('cyan', '0%,30% { opacity: 0 } 31% { opacity: .85; transform: translate(9px,-1px) } 36% { transform: translate(12px,2px) } 44%,100% { opacity: .75; transform: translate(3px,0) }')}
-${keyframe('caption', '0%,40% { opacity: 0; letter-spacing: 14px } 52%,100% { opacity: 1; letter-spacing: 6px }')}
-${keyframe('micro', '0%,48% { opacity: 0 } 58%,100% { opacity: .75 }')}
-${keyframe('sweep', '0%,58% { opacity: 0; transform: translateX(-260px) } 59% { opacity: 1 } 70%,100% { opacity: 0; transform: translateX(1200px) }')}
+${scope} .stroke { fill: none; stroke-linejoin: round; stroke-linecap: butt; }
+${scope} .schema .ln { stroke-linecap: butt; }
+${scope} :is(.band, .edge, .corner, .ring, .k-main, .k-r, .k-c) { transform-box: fill-box; transform-origin: center; }
+${scope} .k-r { opacity: .75; transform: translateX(-3px); }
+${scope} .k-c { opacity: .75; transform: translateX(3px); }
+${scope} .micro { opacity: .75; }
+${scope} .sweep { opacity: 0; }
 ${schema.css}
 @media (prefers-reduced-motion: reduce) {
-${scope} * { animation: none !important; }
-${scope} .whole, ${scope} .band, ${scope} .draw, ${scope} .schema .ln, ${scope} .schema .m, ${scope} .vtag, ${scope} .lab, ${scope} .k-main, ${scope} .cap, ${scope} .micro { opacity: 1 !important; transform: none !important; stroke-dashoffset: 0 !important; }
-${scope} .k-r { opacity: .75 !important; transform: translateX(-3px) !important; }
-${scope} .k-c { opacity: .75 !important; transform: translateX(3px) !important; }
-${scope} .wipe { width: 470px !important; }
-${scope} .sweep { opacity: 0 !important; }
+${scope} .schema .m { animation: none !important; opacity: 1 !important; transform: none !important; }
 }
+[data-still="on"] ${scope} .schema .m { animation: none !important; opacity: 1 !important; transform: none !important; }
 </style>
 <defs>
-<clipPath id="${prefix}-name"><rect class="wipe" x="430" y="150" width="470" height="110"/></clipPath>
+<clipPath id="${prefix}-name"><rect x="430" y="150" width="470" height="110"/></clipPath>
 <clipPath id="${prefix}-band"><rect x="0" y="40" width="960" height="280"/></clipPath>
 <linearGradient id="${prefix}-light" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
 </defs>
@@ -190,4 +153,51 @@ ${schema.svg}
 <text class="mono micro" x="442" y="292" font-size="8" fill="var(--acc)" letter-spacing="1.2">${opts.micro.map((line, i) => `<tspan x="442" dy="${i === 0 ? 0 : 14}">${escape(line)}</tspan>`).join('')}</text>
 <g clip-path="url(#${prefix}-band)"><rect class="sweep" x="-80" y="40" width="160" height="280" fill="url(#${prefix}-light)"/></g>
 </g></svg>`;
+}
+
+/** The card's entrance: opacity / transform only, played through the motion kit (reduced motion and
+ * skip() are honoured there). The base CSS is already the final state, so a card that is never
+ * played, or played under reduced motion, simply shows its finished frame. ~2.8 s, once. */
+type Step = { sel: string; kf: Keyframe[]; at: number; ms: number; easing?: string };
+const STEPS: Step[] = [
+  { sel: '.band', kf: [{ transform: 'scaleY(.012)', opacity: 0 }, { transform: 'scaleY(1)', opacity: 1 }], at: 0, ms: 450, easing: 'cubic-bezier(.2,.8,.2,1)' },
+  { sel: '.edge', kf: [{ opacity: 0, transform: 'scaleX(0)' }, { opacity: 1, transform: 'scaleX(1)' }], at: 450, ms: 450 },
+  { sel: '.corner', kf: [{ opacity: 0, transform: 'scale(.85)' }, { opacity: 1, transform: 'scale(1)' }], at: 450, ms: 450 },
+  { sel: '.lab', kf: [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }], at: 450, ms: 450 },
+  { sel: '.vtag', kf: [{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'translateX(0)' }], at: 450, ms: 450 },
+  { sel: '.ring', kf: [{ opacity: 0, transform: 'rotate(-40deg)' }, { opacity: 1, transform: 'rotate(0deg)' }], at: 900, ms: 450 },
+  { sel: '.schema .ln', kf: [{ opacity: 0 }, { opacity: 1 }], at: 900, ms: 450 },
+  { sel: '.k-main', kf: [{ opacity: 0, transform: 'translateX(-16px)' }, { opacity: 1, transform: 'translateX(0)' }], at: 1350, ms: 400 },
+  { sel: '.k-r', kf: [{ opacity: 0, transform: 'translate(-9px,1px)' }, { opacity: .85, transform: 'translate(-11px,-2px)', offset: .5 }, { opacity: .75, transform: 'translate(-3px,0)' }], at: 1350, ms: 400, easing: 'linear' },
+  { sel: '.k-c', kf: [{ opacity: 0, transform: 'translate(9px,-1px)' }, { opacity: .85, transform: 'translate(12px,2px)', offset: .5 }, { opacity: .75, transform: 'translate(3px,0)' }], at: 1350, ms: 400, easing: 'linear' },
+  { sel: '.ticks', kf: [{ opacity: 0 }, { opacity: 1 }], at: 1750, ms: 400 },
+  { sel: '.cap', kf: [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }], at: 1750, ms: 400 },
+  { sel: '.micro', kf: [{ opacity: 0 }, { opacity: .75 }], at: 1750, ms: 400 },
+  { sel: '.sweep', kf: [{ opacity: 0, transform: 'translateX(-260px)' }, { opacity: 1, offset: .1 }, { opacity: 0, transform: 'translateX(1200px)' }], at: 2150, ms: 600, easing: 'ease-in-out' },
+];
+const LOOP_HOLD = 4650, LOOP_FADE = 600; // 2.75 s entrance + hold + fade = the 8 s cycle
+
+export type CardPlayback = { done: Promise<void>; stop: () => void };
+
+/** Plays the entrance of a card made by skillCardSvg. The caller chooses: once (default) or loop
+ * (replays every ~8 s until stop()). done resolves when it ends; stop() settles at the final frame. */
+export function playCard(svg: Element, options: { loop?: boolean } = {}): CardPlayback {
+  let stopped = false;
+  const noop: CardPlayback = { done: Promise.resolve(), stop: () => { stopped = true; } };
+  if (reduced() || typeof svg.animate !== 'function') return noop;
+  const entrance = (): Promise<void> => all(STEPS.flatMap(step =>
+    [...svg.querySelectorAll(step.sel)].map(el => play(el, step.kf, { duration: step.ms, delay: step.at, easing: step.easing ?? 'ease-out' }))));
+  const run = async (): Promise<void> => {
+    do {
+      cancelWithin(svg); // back to the base (final) state, then every piece goes to its start frame at once
+      await entrance();
+      if (stopped || !options.loop) break;
+      await hold(LOOP_HOLD);
+      if (stopped) break;
+      await play(svg.querySelector('.whole'), [{ opacity: 1 }, { opacity: 0 }], { duration: LOOP_FADE, easing: 'ease-in-out' });
+    } while (!stopped);
+    cancelWithin(svg);
+  };
+  const done = run();
+  return { done, stop: () => { stopped = true; cancelWithin(svg); } };
 }
