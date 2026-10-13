@@ -42,6 +42,9 @@ let overConfirm = false;
 let overClose = false;
 let overPanel = false;
 let panelOpen = false;
+let overSkip = false;
+/** The evolution steps where « Passer » is shown (sage.css .skipb): elsewhere it is hidden and cannot hold the mouse. */
+const SKIP_STEPS = new Set(["ok", "prog", "attempt", "tiles", "veins", "ring"]);
 let orbAvailable = true;
 
 /** Only the currently pointed controls take the mouse from the apps underneath. */
@@ -52,7 +55,7 @@ function setInteractive(on: boolean): void {
 }
 
 function refreshInteractive(): void {
-  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen));
+  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen) || overSkip);
 }
 
 function closeTyped(): void {
@@ -115,7 +118,7 @@ document.addEventListener("click", (ev) => {
   if (!typedBox.hidden && !orb.contains(target) && !typedBox.contains(target)) closeTyped();
 });
 // Outside clicks pass through the overlay: clicking another app blurs this window.
-window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; overPanel = false; closeTyped(); });
+window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; overPanel = false; overSkip = false; closeTyped(); refreshInteractive(); });
 window.sage.onCloseTyped(closeTyped);
 
 window.sage.onView((view) => {
@@ -130,6 +133,7 @@ window.sage.onView((view) => {
   scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));
   confirmId = view.confirm?.id ?? null;
   panelOpen = view.phase === "annonce" && view.celebration?.kind === "croissance";
+  if (!SKIP_STEPS.has(document.getElementById("evo")?.dataset.step ?? "")) overSkip = false; // « Passer » went away under the pointer
   if (!panelOpen) { overClose = false; overPanel = false; } // the panel went away under the pointer: the mouse goes back to the apps
   orbAvailable = view.phase !== "reflexion" && !(view.phase === "annonce" && view.outcome !== null);
   orb.style.pointerEvents = orbAvailable && !confirmId ? "auto" : "none";
@@ -201,6 +205,10 @@ evoBox.addEventListener("click", (ev) => {
 evoBox.addEventListener("mouseover", (ev) => {
   const el = ev.target as HTMLElement;
   if (el.closest?.(".btns")) setInteractive(confirmId !== null);
-  else if (el.closest?.(".skipb")) setInteractive(true);
+  else if (el.closest?.(".skipb")) { overSkip = true; refreshInteractive(); }
 });
-evoBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.(".btns, .skipb")) setInteractive(false); });
+evoBox.addEventListener("mouseout", (ev) => {
+  const el = ev.target as HTMLElement;
+  if (el.closest?.(".skipb")) { overSkip = false; refreshInteractive(); }
+  else if (el.closest?.(".btns")) setInteractive(false);
+});

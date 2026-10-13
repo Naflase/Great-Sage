@@ -406,10 +406,10 @@ button { pointer-events: auto; }
 #evo .fxl.tg[data-state="done"] .tgrid, #evo[data-still="on"] .fxl.tg .tgrid { --front: 99; }
 #evo .fxl.tg :is(.stamp, .banner) { opacity: 0; }
 #evo .fxl.tg[data-state="done"] :is(.stamp, .banner), #evo[data-still="on"] .fxl.tg :is(.stamp, .banner) { opacity: 1; }
-#evo .skipb { right: 18px; top: 14px; position: absolute; z-index: 40; opacity: 0; pointer-events: none; font: 700 15px Menlo, monospace; color: #e1fffa;
+#evo .skipb { right: 18px; top: 14px; position: absolute; z-index: 40; opacity: 0; pointer-events: none; visibility: hidden; font: 700 15px Menlo, monospace; color: #e1fffa;
   background: rgba(6,16,31,.88); border: 1px solid #7ff0e4; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
 /* « Passer » on every step of the sequence: it jumps to the emblem (skipEvolution) */
-#evo:is([data-step="ok"], [data-step="prog"], [data-step="attempt"], [data-step="tiles"], [data-step="veins"], [data-step="ring"]) .skipb { opacity: 1; pointer-events: auto; }
+#evo:is([data-step="ok"], [data-step="prog"], [data-step="attempt"], [data-step="tiles"], [data-step="veins"], [data-step="ring"]) .skipb { opacity: 1; pointer-events: auto; visibility: visible; }
 @keyframes evo-shake { 0% { translate: 0 0; } 15% { translate: calc(var(--s) * -1px) calc(var(--s) * .5px); } 30% { translate: calc(var(--s) * .8px) calc(var(--s) * -.6px); }
   50% { translate: calc(var(--s) * -.5px) calc(var(--s) * .4px); } 70% { translate: calc(var(--s) * .3px) calc(var(--s) * -.2px); } 100% { translate: 0 0; } }
 #evo .shk { animation: evo-shake .38s ease-out; }
@@ -519,6 +519,7 @@ button { pointer-events: auto; }
 /* an Ultime or the Origine: a longer announcement (HERALD_LONG_MS) whose glow rises slowly (≥ 1 s), never a flash (ui/heraldMotion.ts) */
 #herald[data-long="on"] { --d: 6.4s; }
 #herald:not([data-kind=""]) { display: block; }
+#herald[data-done="on"] { display: none; }
 #herald > div { position: absolute; }
 #herald .raysA, #herald .raysB { left: 50%; top: 50%; width: 120vmax; height: 120vmax; translate: -50% -50%; border-radius: 50%;
   background: repeating-conic-gradient(color-mix(in srgb, var(--e) 55%, transparent) 0 .6deg, transparent .6deg 9deg);
@@ -533,15 +534,15 @@ button { pointer-events: auto; }
   width: max-content; max-width: 70vw; text-align: center; overflow-wrap: anywhere; }
 /* the herald is played by ui/heraldMotion.ts (opacity and transform only, no delay); these rules are its resting and reduced-motion states */
 @media (prefers-reduced-motion: reduce) {
-  #wake, #beam, #panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid { display: none !important; }
+  #wake, #beam, #panel-flash, #herald :is(.raysA, .raysB, .dm, .kl, .kr) { display: none !important; }
   #panel, #report, #report * { animation: none !important; }
-  #herald .dm, #herald .t, #herald .raysB { opacity: 1; }
+  #herald :is(.t, .mid) { opacity: 1; }
 }
 #sage[data-still="on"] #wake, #sage[data-still="on"] #beam { display: none !important; }
 /* the app's « Réduire les animations » (settings.json app.animations) stills the appearances like the OS setting does */
 #sage[data-still="on"] :is(#panel, #panel-flash, #report, #report *) { animation: none !important; }
-#sage[data-still="on"] :is(#panel-flash, #herald .raysA, #herald .kl, #herald .kr, #herald .mid) { display: none !important; }
-#sage[data-still="on"] :is(#herald .dm, #herald .t, #herald .raysB, #report .diamond, #report .kanji, #report .top, #report .bottom, #report .glow) { opacity: 1; }
+#sage[data-still="on"] :is(#panel-flash, #herald .raysA, #herald .raysB, #herald .dm, #herald .kl, #herald .kr) { display: none !important; }
+#sage[data-still="on"] :is(#herald .t, #herald .mid, #report .diamond, #report .kanji, #report .top, #report .bottom, #report .glow) { opacity: 1; }
 /* ---- end appearances ---- */
 
 /* ---- ring menu ---- */

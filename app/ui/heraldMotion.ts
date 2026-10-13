@@ -43,6 +43,7 @@ const generation = new WeakMap<Element, number>();
 export function stopHerald(h: Element | null): void {
   if (!h) return;
   generation.set(h, (generation.get(h) ?? 0) + 1);
+  delete (h as HTMLElement).dataset.done;
   cancelWithin(h);
 }
 
@@ -50,10 +51,13 @@ export function stopHerald(h: Element | null): void {
 export async function playHerald(h: HTMLElement | null, kind: HeraldKind, o: { totalMs?: number; soft?: boolean } = {}): Promise<void> {
   if (!h) return;
   stopHerald(h);
-  if (reduced()) return;
   const g = generation.get(h);
   const alive = (): boolean => generation.get(h) === g;
   const x = heraldTimings(kind, o);
+  if (reduced()) { // only the name stays (sage.css), and it goes away when the animated scene would have faded
+    setTimeout(() => { if (alive()) h.dataset.done = "on"; }, x.totalMs);
+    return;
+  }
   const q = (sel: string): Element | null => h.querySelector(sel);
   const ease = "cubic-bezier(.2,.9,.3,1)";
 

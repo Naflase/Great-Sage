@@ -117,7 +117,7 @@ describe("heraldMotion playback", () => {
     render(document, { ...skill, animations: "reduit" });
     expect(calls).toHaveLength(0);
     expect($("herald").dataset.kind).toBe("skill");
-    const rule = /#sage\[data-still="on"\] :is\(#herald \.dm, #herald \.t, #herald \.raysB[^)]*\)\s*\{[^}]*opacity:\s*1/.exec(css);
+    const rule = /#sage\[data-still="on"\] :is\(#herald \.t, #herald \.mid[^)]*\)\s*\{[^}]*opacity:\s*1/.exec(css);
     expect(rule).not.toBeNull();
     expect(/#herald \.t \{[^}]*opacity: 0/.test(css)).toBe(true); // hidden by default: only the final state shows
   });

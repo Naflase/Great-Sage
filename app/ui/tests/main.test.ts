@@ -57,6 +57,22 @@ describe("screen bridge (review fixes)", () => {
     expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
   });
 
+  it("« Passer » takes the mouse while pointed, and gives it back when it hides under the cursor or the window blurs", () => {
+    pushView({ ...base, phase: "annonce", celebration: { kind: "evolution", step: "ok" } as never });
+    const skip = document.getElementById("evo-skip")!;
+    skip.dispatchEvent(new Event("mouseover", { bubbles: true }));
+    expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+    pushView({ ...base, phase: "annonce", celebration: { kind: "evolution", step: "emb" } as never }); // hidden, no mouseout ever comes
+    expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
+    pushView({ ...base, phase: "annonce", celebration: { kind: "evolution", step: "ring" } as never });
+    skip.dispatchEvent(new Event("mouseover", { bubbles: true }));
+    expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+    pushView({ ...base, phase: "annonce", celebration: { kind: "evolution", step: "veins" } as never }); // still shown: it keeps the mouse
+    expect(calls.at(-1)).toEqual(["setInteractive", [true]]);
+    window.dispatchEvent(new Event("blur"));
+    expect(calls.at(-1)).toEqual(["setInteractive", [false]]);
+  });
+
   it("the ring menu: an option clicked is sent, and the ring takes the mouse only while pointed", () => {
     pushView({ ...base, phase: "menu", menu: { page: "main", items: [{ key: "croissance", k: "成長", fr: "Croissance", v: "64 %" },
       { key: "memoire", k: "記憶", fr: "Mémoire" }] } });

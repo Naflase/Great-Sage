@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { heraldMs } from "../../core/ranks.js";
 import { render } from "../render.js";
 import { heraldTimings } from "../heraldMotion.js";
@@ -96,7 +96,35 @@ describe("appearances", () => {
   it("I2: the app's « Réduire les animations » stills the appearances too (the herald is not animated at all, its final state is CSS)", () => {
     expect(section()).toMatch(/#sage\[data-still="on"\] :is\([^)]*#panel[^)]*#report[^)]*\)\s*\{[^}]*animation: none !important/);
     expect(section()).toMatch(/#sage\[data-still="on"\] :is\(#panel-flash, #herald \.raysA[^)]*\)\s*\{[^}]*display: none/);
-    expect(section()).toMatch(/#sage\[data-still="on"\] :is\(#herald \.dm, #herald \.t, #herald \.raysB[^)]*\)\s*\{[^}]*opacity: 1/);
+  });
+
+  it("reduced motion shows only the name: no rays, no diamond, no side kanji, in both the media query and data-still", () => {
+    const hidden = (sel: string): string => /display: none/.test(sel) ? sel : "";
+    const media = /@media \(prefers-reduced-motion: reduce\) \{([^@]*?)\n\}/.exec(section())?.[1] ?? "";
+    const still = section().split("\n").filter((l) => l.startsWith('#sage[data-still="on"]'));
+    for (const rules of [media, still.join("\n")]) {
+      const list = (rules.split("\n").filter((l) => /herald/.test(l) && /display: none/.test(l)).join(" "));
+      for (const c of ["raysA", "raysB", "dm", "kl", "kr"]) expect(list, c).toMatch(new RegExp(`#herald \\.${c}\\b|\\.${c}\\b`));
+      expect(hidden(list)).toBeTruthy();
+      expect(rules).not.toMatch(/#herald[^{]*\.(raysB|raysA|dm)[^{]*\{[^}]*opacity: 1/);
+      expect(rules).toMatch(/#herald[^{]*\.t\b[^{]*\{[^}]*opacity: 1/);
+    }
+    expect(css).toMatch(/#herald\[data-done="on"\]\s*\{\s*display: none/);
+  });
+
+  it("reduced motion: the herald is cleared when the normal scene would have faded, and reset with the announcement", async () => {
+    vi.useFakeTimers();
+    try {
+      render(document, { ...base, animations: "reduit", phase: "annonce", celebration: { kind: "skill", nom: "高速解析 · Analyse rapide" } });
+      const h = $("herald");
+      expect(h.dataset.kind).toBe("skill");
+      expect(h.dataset.done).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(heraldTimings("skill", { totalMs: heraldMs(undefined, 1) }).totalMs + 10);
+      expect(h.dataset.done).toBe("on");
+      render(document, { ...base, animations: "reduit", phase: "veille" });
+      expect(h.dataset.kind).toBe("");
+      expect(h.dataset.done).toBeUndefined();
+    } finally { vi.useRealTimers(); }
   });
 
   it("a long suggestion title wraps inside the screen", () => {

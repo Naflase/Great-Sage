@@ -122,6 +122,14 @@ describe("evolution screen", () => {
     expect(evo().querySelector("#evo-skip")!.textContent).toBe("Passer");
   });
 
+  it("« Passer » is neither focusable nor clickable where it is not shown (Tab + Enter cannot skip the question)", () => {
+    const hiddenRule = section.match(/#evo \.skipb \{[^}]*\}/)![0];
+    expect(hiddenRule).toMatch(/visibility:\s*hidden/);
+    expect(hiddenRule).toMatch(/pointer-events:\s*none/);
+    const shown = section.match(/([^{}]*)\{[^}]*\}/g)!.find((r) => /\.skipb/.test(r.split("{")[0]) && /opacity:\s*1/.test(r))!;
+    expect(shown).toMatch(/visibility:\s*visible/);
+  });
+
   it("is comfortable: no white flash, slow infinite animations only, reduced motion handled", () => {
     expect(section.length).toBeGreaterThan(200);
     expect(section).not.toMatch(/background:\s*#fff\b/);
