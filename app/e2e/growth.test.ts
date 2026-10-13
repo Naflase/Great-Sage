@@ -173,9 +173,10 @@ describe.skipIf(!process.env.RUN_E2E)("growth (fake mode)", () => {
     await page.waitForTimeout(700);
     await page.screenshot({ path: join(OUT, "evo-2-question.png") });
     await page.click("#evo-yes");
-    for (const [step, name] of [["prog", "3-en-cours"], ["failed", "4-echec"], ["tiles", "5-tuiles"], ["veins", "6-veines"], ["ring", "7-successful"], ["emb", "8-raphael"]] as const) {
+    // the 8-step sequence (≈ 12 s): each capture lands inside its step (prog 1.4 s, tiles 2.75 s, veins 2.42 s, ring 1.2 s)
+    for (const [step, name] of [["prog", "3-en-cours"], ["tiles", "5-tuiles"], ["veins", "6-veines"], ["ring", "7-successful"], ["emb", "8-raphael"]] as const) {
       await page.waitForSelector(`#evo[data-step="${step}"]`, { timeout: 30_000 });
-      await page.waitForTimeout(step === "tiles" ? 3000 : step === "veins" ? 3500 : 800);
+      await page.waitForTimeout(step === "tiles" ? 2000 : step === "veins" ? 1600 : step === "ring" ? 500 : step === "prog" ? 600 : 800);
       await page.screenshot({ path: join(OUT, `evo-${name}.png`) });
     }
     await expect.poll(() => JSON.parse(readFileSync(file, "utf8")).evolution, { timeout: 15_000, interval: 100 }).not.toBeNull();

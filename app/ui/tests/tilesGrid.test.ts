@@ -143,14 +143,13 @@ describe("evolution integration", () => {
     document.body.innerHTML = body;
     (window as unknown as { matchMedia: unknown }).matchMedia = () => ({ matches: false });
   });
-  it("tiles / tiles2 under reduced animations: all red at once, stamp and banners, a skip button", () => {
+  it("tiles under reduced animations: the softened 9 x 9 grid all red at once, stamp and banners, a skip button", () => {
     const v = (s: string): View => ({ ...base, celebration: { kind: "evolution", step: s as never }, animations: "reduit" });
     render(document, v("tiles"));
     const fx = document.querySelector<HTMLElement>("#evo .fxl")!;
     expect(fx.dataset.state).toBe("done");
     expect(fx.querySelectorAll(".rt")).toHaveLength(81);
-    render(document, v("tiles2"));
-    expect(fx.querySelectorAll(".rt")).toHaveLength(144);
+    expect(fx.querySelector("#tg9sa")).not.toBeNull(); // soft: the fade-in grid of the evolution
     expect(document.querySelector("#evo #evo-skip")).not.toBeNull();
   });
   it("the stylesheet drives the grid from data-state and animates nothing by CSS", () => {

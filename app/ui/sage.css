@@ -356,11 +356,10 @@ button { pointer-events: auto; }
 #evo .evo-panels, #evo .fxl { transition: opacity .12s linear; }
 #evo .evo-panels { display: block; }
 @keyframes evo-breathe { 50% { opacity: .75; scale: 1.04; } }
-@keyframes evo-drift { to { background-position: 0 -400px; } }
-@keyframes evo-settle { from { scale: 1.25; opacity: 0; filter: blur(8px); } to { scale: 1; opacity: 1; filter: none; } }
-@keyframes evo-fill { to { width: 100%; } }
+@keyframes evo-settle { from { scale: 1.25; opacity: 0; } to { scale: 1; opacity: 1; } }
+@keyframes evo-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes evo-emb { from { scale: .4; opacity: 0; } to { scale: 1; opacity: 1; } }
-#evo .stars { inset: 0; animation: evo-drift 40s linear infinite; background:
+#evo .stars { inset: 0; background:
     radial-gradient(1px 1px at 10% 20%, #fff, transparent), radial-gradient(1px 1px at 30% 70%, #cfe3ff, transparent),
     radial-gradient(1.5px 1.5px at 55% 35%, #fff, transparent), radial-gradient(1px 1px at 75% 80%, #bcd, transparent),
     radial-gradient(1px 1px at 88% 15%, #fff, transparent), radial-gradient(ellipse at 50% 100%, #1b3f7a 0%, #0a1a3a 35%, #040916 75%);
@@ -369,7 +368,7 @@ button { pointer-events: auto; }
   background: radial-gradient(ellipse at 50% 100%, rgba(140,200,255,.55) 0%, rgba(90,150,255,.18) 35%, transparent 70%); animation: evo-breathe 4s ease-in-out infinite; }
 #evo .notice .glow { width: 34%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(120,170,255,.35), transparent 70%); animation: evo-breathe 3s ease-in-out infinite; }
 #evo .notice .kj { font-size: min(14vw, 24vh); font-weight: 800; color: #eef6ff; text-shadow: 0 0 24px rgba(120,180,255,.8); }
-#evo[data-step="notice"] .notice .kj { animation: evo-settle 1.2s ease-out; }
+#evo[data-step="notice"] .notice .kj { animation: evo-settle .8s ease-out; }
 /* the 告 Notice card, same look as the end-of-task Notice (diamond, « Notice. » / « Notice ») */
 #evo .notice .diamond { width: min(30vw, 50vh); aspect-ratio: 1; rotate: 45deg; border: 3px solid #eaf4ff;
   box-shadow: 0 0 22px rgba(120,180,255,.8), inset 0 0 22px rgba(120,180,255,.45); background: radial-gradient(circle, rgba(120,170,255,.2), rgba(4,9,22,.6)); }
@@ -390,8 +389,8 @@ button { pointer-events: auto; }
 #evo .prog .kj2 b { position: static; display: block; font-size: min(5vw, 9vh); font-weight: 800; color: #f2f7ff; text-shadow: 0 0 16px rgba(120,180,255,.8); line-height: 1.25; }
 #evo .prog .kj2 b.big { font-size: min(8vw, 13vh); }
 #evo .prog .bar { left: 30%; width: 40%; top: 72%; height: 3px; background: rgba(156,195,255,.25); overflow: hidden; }
-#evo .prog .bar i { left: 0; top: 0; height: 100%; width: 0; background: #9cc3ff; box-shadow: 0 0 8px #9cc3ff; }
-#evo[data-step="prog"] .prog .bar i { animation: evo-fill 2.6s ease-in-out forwards; }
+#evo .prog .bar i { left: 0; top: 0; height: 100%; width: 100%; background: #9cc3ff; box-shadow: 0 0 8px #9cc3ff; transform-origin: 0 50%; transform: scaleX(0); }
+#evo[data-step="prog"] .prog .bar i { animation: evo-fill 1.3s ease-in-out forwards; }
 /* tiles (T1) and veins (F2) */
 #evo .fxl { background: #03060c; }
 #evo .fxl .cam { position: absolute; inset: 0; transform-origin: 50% 50%; }
@@ -409,7 +408,8 @@ button { pointer-events: auto; }
 #evo .fxl.tg[data-state="done"] :is(.stamp, .banner), #evo[data-still="on"] .fxl.tg :is(.stamp, .banner) { opacity: 1; }
 #evo .skipb { right: 18px; top: 14px; position: absolute; z-index: 40; opacity: 0; pointer-events: none; font: 700 15px Menlo, monospace; color: #e1fffa;
   background: rgba(6,16,31,.88); border: 1px solid #7ff0e4; border-radius: 6px; padding: 7px 14px; cursor: pointer; }
-#evo[data-step="tiles"] .skipb, #evo[data-step="tiles2"] .skipb { opacity: 1; pointer-events: auto; }
+/* « Passer » on every step of the sequence: it jumps to the emblem (skipEvolution) */
+#evo:is([data-step="ok"], [data-step="prog"], [data-step="attempt"], [data-step="tiles"], [data-step="veins"], [data-step="ring"]) .skipb { opacity: 1; pointer-events: auto; }
 @keyframes evo-shake { 0% { translate: 0 0; } 15% { translate: calc(var(--s) * -1px) calc(var(--s) * .5px); } 30% { translate: calc(var(--s) * .8px) calc(var(--s) * -.6px); }
   50% { translate: calc(var(--s) * -.5px) calc(var(--s) * .4px); } 70% { translate: calc(var(--s) * .3px) calc(var(--s) * -.2px); } 100% { translate: 0 0; } }
 #evo .shk { animation: evo-shake .38s ease-out; }
@@ -425,8 +425,8 @@ button { pointer-events: auto; }
 #evo .fxl .sunF { left: 50%; top: 50%; translate: -50% -50%; width: 190%; aspect-ratio: 1; border-radius: 50%;
   background: radial-gradient(circle, #fff3c9 0 3%, #ffd06a 10%, #e0851c 24%, #6b2c05 44%, transparent 62%); transition: scale 1.6s ease-in-out, opacity 1s; scale: .05; opacity: 0; }
 #evo .fxl .sunF.on { scale: 1; opacity: 1; }
-@keyframes evo-waveG { 0% { width: 4%; opacity: 1; border-width: 8px; } 100% { width: 150%; opacity: 0; border-width: 1px; } }
-#evo .fxl .waveG { left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: 1; border-radius: 50%; border: 8px solid #ffd36b; box-shadow: 0 0 20px #ffb04a; animation: evo-waveG .9s cubic-bezier(.1,.7,.3,1) forwards; }
+/* the gold ring: scaled and faded by ui/evolution.ts (motion.play), invisible at rest */
+#evo .fxl .waveG { left: 50%; top: 50%; translate: -50% -50%; width: 150%; aspect-ratio: 1; border-radius: 50%; border: 3px solid #ffd36b; box-shadow: 0 0 20px #ffb04a; opacity: 0; }
 /* Successful · glyph ring */
 #evo .ring { background: radial-gradient(circle, #ffd98a 0 4%, #c9690c 22%, #3d1504 60%, #0e0502 90%); }
 #evo .ring .gr { width: min(46vw, 80vh); aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--au); box-shadow: 0 0 16px var(--au2), inset 0 0 16px var(--au2); animation: spin 24s linear infinite; }
@@ -444,15 +444,18 @@ button { pointer-events: auto; }
 #evo .emb .gem { width: min(5vw, 8vh); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 0 40%, var(--au) 70%, transparent); filter: drop-shadow(0 0 12px #fff3c9); }
 #evo .emb .title { left: 50%; bottom: 27%; translate: -50% 0; font: 900 min(7vw, 12vh) "Hiragino Mincho ProN", serif; letter-spacing: 10px; color: #fff4d0; text-shadow: 0 0 16px var(--au), 0 0 4px #000; white-space: nowrap; }
 #evo .emb .sub { left: 50%; bottom: 23%; translate: -50% 0; font: clamp(11px, 1.1vw, 16px) Menlo, monospace; letter-spacing: 6px; color: #ffe6a8; white-space: nowrap; }
-#evo[data-step="emb"] .emb .title { animation: evo-settle 1.4s ease-out; }
+#evo[data-step="emb"] .emb .title { animation: evo-settle 1s ease-out; }
 #evo[data-step="emb"] .emb .dm:not(.dm3) { animation: evo-emb 1.4s ease-out; }
 /* the panels inside the evolution use the retry panel rules (.panels) */
 #evo[data-still="on"] *, #evo[data-still="on"] { animation: none !important; }
 #evo[data-still="on"] .layer { transition: opacity .6s ease-in-out !important; }
 #evo[data-still="on"] .fxl .sunF { transition: none; }
+#evo[data-still="on"] .prog .bar i { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   #evo *, #evo { animation: none !important; }
   #evo .layer { transition: opacity .6s ease-in-out !important; }
+  #evo .fxl .sunF { transition: none; }
+  #evo .prog .bar i { transform: none; }
 }
 /* ---- end evolution ---- */
 

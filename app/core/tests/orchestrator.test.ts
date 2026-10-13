@@ -10,6 +10,7 @@ import { EMPTY_GROWTH, type GrowthData } from "../growth.js";
 import { networkRetryPrompt } from "../retry.js";
 import { type Counters, EMPTY_COUNTERS, type EmergentSkill } from "../skillTypes.js";
 import { PHRASE_ASK } from "../emergent.js";
+import { EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS } from "../evolutionSteps.js";
 import type { Rank } from "../ranks.js";
 import { type BrainPort, type ConversationContext, type GrowthPort, type ImprovePort, type ImprovementView, type JournalPort,
   type MemoryPort, Orchestrator, type RunExtra, type SelfPort, type SuggestionsPort, type UiPort, type VoicePort } from "../orchestrator.js";
@@ -1282,7 +1283,8 @@ describe("evolution into Raphael", () => {
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     expect(g.data.evolution).not.toBeNull(); // saved at « oui », before any step: a crash keeps it
     for (let i = 0; i < 100 && steps(t).at(-1) !== "emb"; i++) await tick(10); // every step (durations × 0) has its own timer
-    expect(steps(t)).toContain("tiles2");
+    const played = steps(t).filter((s, i, a) => s !== "notice" && s !== a[i - 1]); // one entry per step (a step renders several views)
+    expect(played).toEqual(["ok", "prog", "attempt", "tiles", "attempt", "veins", "ring", "emb"]);
     expect(steps(t).at(-1)).toBe("emb");
     expect(t.spoken).toContain("world:了。");
     await endSpeech(t); // the final line ends
@@ -1305,7 +1307,7 @@ describe("evolution into Raphael", () => {
     t.hear({ text: "oui", confirm: "yes" });
     expect(g.data.evolution).not.toBeNull();
     for (let i = 0; i < 100 && steps(t).at(-1) !== "emb"; i++) await tick(10);
-    expect([...new Set(steps(t))]).toEqual(["notice", "ok", "prog", "attempt", "failed", "tiles", "tiles2", "veins", "ring", "emb"]);
+    expect([...new Set(steps(t))]).toEqual(["notice", "ok", "prog", "attempt", "tiles", "veins", "ring", "emb"]);
     expect(evolved()).toBe(1);
     await endSpeech(t);
     expect(t.views.at(-1)?.growth?.evolved).toBe(true);
@@ -1345,12 +1347,44 @@ describe("evolution into Raphael", () => {
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     await tick(); await tick();
     expect([...new Set(steps(t).filter((s) => s !== "notice"))]).toEqual(["ok", "emb"]);
+    // the same texts as the full sequence, at once: 了 then the final line
+    expect(t.spoken.filter((s) => s.startsWith("world:"))).toEqual(["world:了。", `world:${EVOLUTION_STEPS.at(-1)!.line!.jp}`]);
   });
+
+  it("reduced animations: the emblem comes after the 了 card only (no step timer of the full sequence)", async () => {
+    const { t } = ready({ animations: "reduit", stepScale: 1 });
+    await toQuestion(t);
+    await tick(NOTICE_STEP.ms + 100);
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    await tick(REDUCED_STEPS[0].ms + 100);
+    expect(t.views.at(-1)?.celebration).toEqual({ kind: "evolution", step: "emb" });
+  });
+
+  it("« Passer » (Escape, from the #evo-skip button) jumps to the emblem from any step, and the cancelled steps never come back", async () => {
+    const S = 0.2; // every step at a fifth of its duration
+    for (const at of ["ok", "tiles", "ring"] as const) {
+      const { t, evolved } = ready({ stepScale: S });
+      t.orch.flushAnnouncements();
+      await tick(NOTICE_STEP.ms * S + 50);
+      t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+      const until = EVOLUTION_STEPS.slice(0, EVOLUTION_STEPS.findIndex((s) => s.name === at)).reduce((n, s) => n + s.ms, 0);
+      await tick(until * S + 50);
+      expect(t.views.at(-1)?.celebration, at).toEqual({ kind: "evolution", step: at });
+      t.orch.dispatch({ type: "escape" });
+      await tick();
+      expect(t.views.at(-1)?.celebration, at).toEqual({ kind: "evolution", step: "emb" });
+      expect(evolved(), at).toBe(1); // the gold theme comes with the emblem
+      const n = steps(t).length;
+      await tick(EVOLUTION_STEPS.reduce((n, s) => n + s.ms, 0) * S + 100); // longer than any remaining step timer
+      expect(steps(t).slice(n).filter((s) => s !== "emb"), at).toEqual([]);
+      expect(t.spoken.at(-1), at).toBe(`world:${EVOLUTION_STEPS.at(-1)!.line!.jp}`);
+    }
+  }, 20_000);
 
   it("during the sequence a task or an announcement waits: nothing cuts it; stop jumps to the emblem", async () => {
     const { t } = ready({ stepScale: 1 });
     t.orch.flushAnnouncements();
-    await tick(2300); // the 告 card, then the question
+    await tick(NOTICE_STEP.ms + 100); // the 告 card, then the question
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     await tick();
     const runs = t.task.runs;
@@ -1384,9 +1418,9 @@ describe("evolution into Raphael", () => {
     await toQuestion(t);
     t.orch.dispatch({ type: "click", id: "evolution", ok: true });
     for (let i = 0; i < 100 && steps(t).at(-1) !== "emb"; i++) await tick(10);
-    const tiles = t.views.filter((v) => v.celebration?.kind === "evolution" && v.celebration.step === "tiles");
-    expect(tiles.length).toBeGreaterThan(0);
-    expect(tiles.every((v) => v.subtitle === null)).toBe(true);
+    const silent = t.views.filter((v) => v.celebration?.kind === "evolution" && v.celebration.step === "veins"); // the steps without a line
+    expect(silent.length).toBeGreaterThan(0);
+    expect(silent.every((v) => v.subtitle === null)).toBe(true);
   });
 
   it("« oui » checks the catalogue at once: an Ultime that waited for Raphael is granted", async () => {
