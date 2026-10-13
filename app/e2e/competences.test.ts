@@ -24,9 +24,9 @@ describe.skipIf(!process.env.RUN_E2E)("compétences (fake mode)", () => {
     await page.waitForSelector('#herald[data-kind="skill"][data-rank="extraordinaire"]', { state: "attached", timeout: 30_000 });
     expect(await page.textContent("#herald .kl")).toBe("進");
     expect(await page.textContent("#herald .t")).toBe("高速解析 · Analyse rapide — effet à venir");
-    await page.waitForTimeout(2300); // the name is readable at 1.6 s and the 3.0 s herald fades from 2.6 s: diamond, rays and name all shown (the phase is held that long, Task 5)
+    await page.waitForTimeout(1800); // the name is readable at 1.6 s and the 3.0 s herald is still up: diamond, rays and name all shown
+    expect(await page.getAttribute("#herald", "data-kind")).toBe("skill"); // asserted BEFORE the (slow) screenshot: the herald ends at 3.0 s
     await page.screenshot({ path: join(OUT, "competence-1-evolution.png") });
-    expect(await page.getAttribute("#herald", "data-kind")).toBe("skill"); // the capture really holds the herald
     await resources.close(app);
     const saved = JSON.parse(readFileSync(file, "utf8"));
     expect(saved.competences).toEqual([{ id: "analyste", date: "2026-09-01T10:00:00.000Z", remplacee: "analyse-rapide" },
@@ -42,9 +42,9 @@ describe.skipIf(!process.env.RUN_E2E)("compétences (fake mode)", () => {
     await first.page.waitForSelector('#herald[data-kind="skill"][data-rank="courante"]', { state: "attached", timeout: 30_000 });
     expect(await first.page.textContent("#herald .mid")).toBe("Compétence acquise · émergente");
     expect(await first.page.textContent("#herald .t")).toBe("開拓 · Éclaireur du projet");
-    await first.page.waitForTimeout(3300);
+    await first.page.waitForTimeout(1800); // the 3.0 s herald is still up
+    expect(await first.page.getAttribute("#herald", "data-kind")).toBe("skill"); // asserted before the slow screenshot
     await first.page.screenshot({ path: join(OUT, "competence-2-emergente.png") });
-    expect(await first.page.getAttribute("#herald", "data-kind")).toBe("skill");
     await resources.close(first.app);
     const saved = JSON.parse(readFileSync(first.file, "utf8"));
     expect(saved.emergentes[0]).toMatchObject({ phrase: "nouvelle route", commande: "analyse ce projet", effets: ["raccourci"] });
