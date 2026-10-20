@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { type CanUseTool, type SDKResultMessage, query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { type QueryFn, classifyMode } from "./classify.js";
-import { type Confirmer, withTimeout } from "./confirm.js";
+import { type Confirmer, type PauseGate, withTimeout } from "./confirm.js";
 import { describeTool, toolTarget } from "./describe.js";
 import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
 import { EXECUTION_TOOLS, type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
@@ -85,6 +85,8 @@ export interface RunTaskOptions {
   mode?: Mode;
   /** « oui pour tout » was answered in an earlier attempt of the same task. */
   acceptAll?: boolean;
+  /** While paused (a video in front), the confirmation delay is suspended and restarts from zero afterwards. */
+  pause?: PauseGate;
 }
 
 // Improvement tasks run in a scratch copy linked to the project's real node_modules and git repository.
@@ -98,7 +100,7 @@ export interface TaskHandle {
 export function runTask(o: RunTaskOptions): TaskHandle {
   const run: QueryFn = o.query ?? sdkQuery;
   const abort = new AbortController();
-  const confirm = withTimeout(o.confirmer, o.settings.confirmTimeoutMs);
+  const confirm = withTimeout(o.confirmer, o.settings.confirmTimeoutMs, o.pause);
   // Confirmations still pending when the task ends are cancelled through this controller.
   const confirmAbort = new AbortController();
   let finished = false;

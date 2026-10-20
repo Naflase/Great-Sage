@@ -4,7 +4,8 @@ import type { BirthSkillId } from "./onboarding.js";
 import { timeSummary } from "./workTime.js";
 import { languageMemory, codeReminders } from "./languageSkills.js";
 import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
-import type { Answer, Confirmer } from "../brain/confirm.js";
+import type { Answer, Confirmer, PauseGate } from "../brain/confirm.js";
+import type { AideCode } from "./outputMode.js";
 import type { Confirmation } from "../brain/settings.js";
 import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
@@ -75,6 +76,10 @@ export interface RunExtra {
   acceptAll?: boolean;
   /** skill bonuses (spec compétences §4): more steps, « continuer ? » later — never the policy */
   facteurs?: { etapes: number; continuer: number };
+  /** Suspends the confirmation delay while the output is silent (a video in front); it restarts from zero afterwards. */
+  pause?: PauseGate;
+  /** How the Sage helps on this task: answer directly or teach (read by the brain, T12/T16). */
+  aide?: AideCode;
 }
 
 export interface BrainPort {

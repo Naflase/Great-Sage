@@ -12,22 +12,51 @@ export type Answer = boolean | "all";
 /** Asks the user (voice or buttons, provided by the app). Must resolve true or "all" only for an explicit yes. */
 export type Confirmer = (req: ConfirmRequest, signal: AbortSignal) => Promise<Answer>;
 
-/** No answer, an error, an abort or anything but `true` is a refusal (spec §5: 30 s without answer → cancel). */
-export function withTimeout(confirmer: Confirmer, ms: number): Confirmer {
+/** Suspends the refusal delay (e.g. while a video is in front). `onChange` returns the unsubscribe function. */
+export interface PauseGate {
+  paused(): boolean;
+  onChange(cb: (paused: boolean) => void): () => void;
+}
+
+/**
+ * No answer, an error, an abort or anything but `true` is a refusal (spec §5: 30 s without answer → cancel).
+ * With a gate, the delay only runs while it is not paused; each release starts a full new delay of `ms`.
+ * A pause never answers: only the confirmer, an abort or the delay settle the question.
+ */
+export function withTimeout(confirmer: Confirmer, ms: number, gate?: PauseGate): Confirmer {
   return (req, signal) =>
     new Promise<Answer>((resolve) => {
       let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let unsubscribe: (() => void) | undefined;
       const onAbort = () => finish(false);
-      const timer = setTimeout(() => finish(false), ms);
+      const disarm = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+      };
+      const arm = () => {
+        if (timer === undefined) timer = setTimeout(() => finish(false), ms); // already running: keep it (idempotent)
+      };
+      const follow = (paused: boolean) => {
+        if (settled) return;
+        if (paused) disarm();
+        else arm();
+      };
       function finish(value: Answer) {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        disarm();
+        unsubscribe?.();
+        unsubscribe = undefined;
         signal.removeEventListener("abort", onAbort);
         resolve(value);
       }
       if (signal.aborted) return finish(false);
       signal.addEventListener("abort", onAbort);
+      if (gate) {
+        unsubscribe = gate.onChange(follow);
+        follow(gate.paused());
+      } else arm();
       confirmer(req, signal).then((v) => finish(v === "all" ? "all" : v === true), () => finish(false));
     });
 }

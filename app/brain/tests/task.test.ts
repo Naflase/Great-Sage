@@ -144,6 +144,22 @@ describe("runTask", () => {
     expect(decision).toMatchObject({ behavior: "deny" });
   });
 
+  it("passes the pause gate to the confirmation timeout", async () => {
+    let paused = true;
+    const listeners = new Set<(p: boolean) => void>();
+    const pause = { paused: () => paused, onChange: (cb: (p: boolean) => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; } };
+    const { events, handle } = setup({ mode: "execution", settings: { confirmTimeoutMs: 30 }, confirmer: never, over: { pause },
+      script: async function* (o) { await tryTool(o, ...bash("git push")); yield resultSuccess(SUMMARY); } });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(events.some((e) => e.type === "confirm")).toBe(true);
+    expect(events.some((e) => e.type === "confirmed")).toBe(false);
+    paused = false;
+    for (const cb of [...listeners]) cb(false);
+    expect((await handle.done).type).toBe("done");
+    expect(events).toContainEqual(expect.objectContaining({ type: "confirmed", ok: false }));
+    expect(listeners.size).toBe(0);
+  });
+
   it("stop during a pending confirmation ends as stopped", async () => {
     let decision: unknown;
     const { events, handle } = setup({ mode: "execution", confirmer: never, script: async function* (o) {
