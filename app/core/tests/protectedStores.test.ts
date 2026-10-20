@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadIdentity, saveIdentity } from "../identityStore.js";
 import { loadJournal, saveJournal } from "../journalStore.js";
+import { EMPTY_PROGRESSION, loadProgression, saveProgression } from "../progressionStore.js";
 import { EMPTY_MEMORY, loadMemory, saveMemory } from "../memoryStore.js";
 import { PLAIN_CODEC, isEncrypted, makeCodec, setDataCodec } from "../secureFile.js";
 import { loadSuggestions, saveSuggestions } from "../suggestionsStore.js";
@@ -28,6 +29,10 @@ interface Case {
 }
 
 const CASES: Case[] = [
+  { name: "progression.json", marker: "recursion",
+    legacy: JSON.stringify({ version: 1, notions: { recursion: { vues: 1, dernier: NOW.toISOString(), difficulte: 3 } } }),
+    load: (p) => { const r = loadProgression(p, NOW); return { value: r.data, warning: r.warning, locked: r.locked }; },
+    save: (p) => saveProgression(p, { ...EMPTY_PROGRESSION, notions: { autre: { vues: 2, dernier: NOW.toISOString(), difficulte: 2 } } }) },
   { name: "memoire.json", marker: "café de 7 h",
     legacy: JSON.stringify({ ...EMPTY_MEMORY, lecons: [{ texte: "café de 7 h", projet: null, date: "2026-10-01" }] }),
     load: (p) => { const r = loadMemory(p, NOW); return { value: r.data, warning: r.warning, locked: r.locked }; },

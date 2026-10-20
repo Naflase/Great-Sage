@@ -107,7 +107,7 @@ export interface DataDeps {
 }
 
 /** The personal-data files encrypted at rest (by basename). Not croissance.json, onboarding.json or the settings. */
-export const PROTECTED_DATA_FILES: readonly string[] = ["memoire.json", "journal.json", "travail.json", "suggestions.json", "identite.json"];
+export const PROTECTED_DATA_FILES: readonly string[] = ["memoire.json", "journal.json", "travail.json", "suggestions.json", "identite.json", "progression.json"];
 
 const fsOf = (deps: DataDeps): Fs => ({
   readFileSync: nodeFs.readFileSync,

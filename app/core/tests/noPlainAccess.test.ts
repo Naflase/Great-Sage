@@ -10,9 +10,9 @@ import { PROTECTED_DATA_FILES } from "../secureFile.js";
  */
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const RAW_IO = /\b(readFileSync|writeFileSync)\b/;
-const STORES = ["memoryStore.ts", "journalStore.ts", "workStore.ts", "suggestionsStore.ts", "identityStore.ts", "protectedStore.ts"];
+const STORES = ["memoryStore.ts", "journalStore.ts", "workStore.ts", "suggestionsStore.ts", "identityStore.ts", "progressionStore.ts", "protectedStore.ts"];
 /** variables that hold a protected path in main.ts */
-const PATH_VARS = ["memoryFile", "journalFile", "workFile", "suggestionsFile", "identityFile", "protectedFiles"];
+const PATH_VARS = ["memoryFile", "journalFile", "workFile", "suggestionsFile", "identityFile", "progressionFile", "protectedFiles"];
 /** reads/writes the non-protected data files with raw fs, and the protected ones through the codec (checked below) */
 const ALLOWED = new Set(["core/secureFile.ts", "electron/backup.ts"]);
 
