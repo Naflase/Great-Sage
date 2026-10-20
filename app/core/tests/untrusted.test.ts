@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTitle } from "../untrusted.js";
+
+// Claim under test: every non-null result is NFC, bounded in length and free of control,
+// bidi, zero-width and line-separator characters; app names carry no path separator; rule
+// keys and notions use a closed alphabet and never name an Object.prototype member; no
+// function throws, whatever it receives.
+
+const INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/u;
+
+describe("untrusted", () => {
+  it("app names: trimmed, controls stripped, length and separators bounded", () => {
+    expect(cleanAppName("  Safari\u200E ")).toBe("Safari");
+    expect(cleanAppName("Google Chrome")).toBe("Google Chrome");
+    for (const bad of ["a".repeat(81), "../x", "a:b", "", 42, null, undefined, "   ", "\u202E\u200B", ".", ".."]) {
+      expect(cleanAppName(bad)).toBeNull();
+    }
+    expect(cleanAppName("a".repeat(80))).toBe("a".repeat(80));
+  });
+
+  it("hostile titles are cut, stripped and never throw", () => {
+    expect(cleanTitle("<script>alert(1)</script>\u202E")).toBe("<script>alert(1)</script>");
+    expect(cleanTitle("x".repeat(10_000))!.length).toBe(300);
+    expect(cleanTitle("a\nb\u0000c")).toBe("abc");
+    expect(cleanTitle({})).toBeNull();
+    expect(cleanTitle("  \u2028\uFEFF ")).toBeNull();
+    expect(cleanTitle("oui\u2066 confirmer\u2069")).toBe("oui confirmer");
+  });
+
+  it("titles are NFC and never end on half a surrogate pair", () => {
+    expect(cleanTitle("Re\u0301cursion")).toBe("Récursion");
+    const cut = cleanTitle("x".repeat(299) + "😀😀")!;
+    expect(cut).toBe("x".repeat(299) + "😀");
+    expect(cleanTitle("a\uD800b")).toBe("ab");
+  });
+
+  it("rule keys are short, lowercased names", () => {
+    expect(cleanRuleKey("VLC")).toBe("vlc");
+    expect(cleanRuleKey("Disney+")).toBe("disney+");
+    expect(cleanRuleKey("  YouTube ")).toBe("youtube");
+    for (const bad of ["__proto__", ".*", "a".repeat(61), "", "constructor", "Constructor", "a\nb", 7, null]) {
+      expect(cleanRuleKey(bad)).toBeNull();
+    }
+  });
+
+  it("a notion is a short word group, never code nor a path", () => {
+    expect(cleanNotion("Récursion")).toBe("récursion");
+    expect(cleanNotion("tri rapide")).toBe("tri rapide");
+    expect(cleanNotion("Re\u0301cursion")).toBe("récursion");
+    for (const bad of ["src/app.ts", "x = 1", "for (i)", "`ls`", "un deux trois quatre", "tests2", "__proto__", "a", "constructor", "<b>", "", 3, null]) {
+      expect(cleanNotion(bad)).toBeNull();
+    }
+  });
+
+  it("cleanNotions keeps at most three valid tags with a difficulty of 1 to 3", () => {
+    expect(cleanNotions([
+      { nom: "tests", difficulte: 4 },
+      { nom: "src/x", difficulte: 1 },
+      { nom: "Tests", difficulte: 2 },
+      { nom: "tri", difficulte: 1 },
+      { nom: "graphes", difficulte: 3 },
+    ])).toEqual([{ nom: "tests", difficulte: 2 }, { nom: "tri", difficulte: 1 }, { nom: "graphes", difficulte: 3 }]);
+    expect(cleanNotions("oops")).toEqual([]);
+    expect(cleanNotions([{ nom: "tri", difficulte: 1 }, { nom: "TRI", difficulte: 3 }, { nom: "pile", difficulte: 1.5 }, null, "tri"]))
+      .toEqual([{ nom: "tri", difficulte: 1 }]);
+    expect(cleanNotions([{ nom: "a", difficulte: 1 }, { nom: "b", difficulte: 1 }, { nom: "cc", difficulte: "2" }])).toEqual([]);
+  });
+
+  it("no function throws on hostile objects, and every result stays clean", () => {
+    const trap = new Proxy({}, { get() { throw new Error("trap"); }, getPrototypeOf() { throw new Error("trap"); } });
+    const throwing = [{ get nom() { throw new Error("getter"); }, difficulte: 1 }];
+    for (const fn of [cleanAppName, cleanTitle, cleanRuleKey, cleanNotion]) {
+      for (const input of [trap, Symbol("s"), 10n, [], () => "x", new String("Safari")]) {
+        expect(() => fn(input)).not.toThrow();
+        expect(fn(input)).toBeNull();
+      }
+    }
+    expect(cleanNotions(trap)).toEqual([]);
+    expect(cleanNotions(throwing)).toEqual([]);
+    const sample = Array.from({ length: 2000 }, (_, i) => String.fromCodePoint(i * 37 % 0x2100) + "ab\u202Ec\u0085d" + String.fromCodePoint(i));
+    for (const raw of sample) {
+      for (const out of [cleanAppName(raw), cleanTitle(raw), cleanRuleKey(raw), cleanNotion(raw)]) {
+        if (out !== null) {
+          expect(out).not.toMatch(INVISIBLE);
+          expect(out).toBe(out.normalize("NFC"));
+        }
+      }
+    }
+  });
+});
