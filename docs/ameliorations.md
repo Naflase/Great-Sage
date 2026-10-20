@@ -76,3 +76,6 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] Emplacement du dossier de voix quand l'application est empaquetée (aujourd'hui `voices/rvc/` à la racine du projet)
 - [ ] Cadres par compétence à ajuster avec l'utilisateur (aujourd'hui un cadre par famille)
 - [x] animations : mesureur de flashs (`RUN_FLASH=1 npx vitest run e2e/flashMeter.test.ts`, depuis `app/`) et règles statiques de `animationRules.test.ts` (pas de steps(1), pas de période < 333 ms, délais hérités listés)
+
+## Contexte d'activité (plan 16)
+- [ ] Muet automatique quand une autre application utilise le micro : abandonné. macOS n'expose qu'un drapeau par périphérique (`kAudioDevicePropertyDeviceIsRunningSomewhere`), toujours vrai pendant l'écoute continue du Sage. Piste : aide native CoreAudio `kAudioProcessPropertyIsRunningInput` (macOS 14.2+), en excluant le PID du service vocal

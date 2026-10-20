@@ -45,6 +45,13 @@ Notes:
 - File watching (fallback): off by default, turned on per project from the menu, only for projects already known from beats. It sees names, never contents; a change less than 60 s after an agent hook in the same project counts for that agent, otherwise for you. Watcher beats do not extend that window. `.git`, `node_modules`, build folders, protected, secret-looking and order-looking paths are filtered; one beat per file per 10 s, 30 per minute per project.
 - Consent is per agent for all its projects; pause (`app.agents.pause`) drops incoming agent beats and watcher beats without removing hooks, and the command reads it too: while paused it sends and records nothing (no `agents-recents.json` write). Projects are never your home folder, a folder above it, nor under `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`, `~/Library`, `~/.claude`, `~/.codex` (one rule for hooks and watching); links are resolved, the file's own included. Watching is a per-project opt-in list (`app.agents.surveillance`, empty by default). See [agents.md](agents.md).
 
+### Activity context (optional)
+
+- Every 2 seconds the Sage reads which application is in front, in memory only. It keeps just a category: `video`, `jeu` (game), `code` or `autre` (other).
+- The application name and the window title are untrusted. They are checked, used only in memory, and never written to disk, logged, sent, or passed through IPC. The Sage's own window does not change the category.
+- Browser tab titles are read only for Safari, Google Chrome, Brave Browser, Arc and Microsoft Edge, with a fixed script per browser. macOS asks once for the Automation permission, which is optional: a refusal, or an error, counts the browser as `autre`, and the question is never asked again. Firefox and other browsers count as `autre`. Steam games are recognised by their package path under `/steamapps/common/`.
+- Learned topics and their difficulty (learning mode, for your own tasks only) are kept in `progression.json`: encrypted (AES-256-GCM), included in « Exporter mes données » and in backups, and erased by « Tout oublier ».
+
 ## 3. What leaves your machine, and to whom
 
 | Destination | What | When |

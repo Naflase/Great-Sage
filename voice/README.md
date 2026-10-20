@@ -16,7 +16,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 | client → service | `{"type":"rescan"}` — relire le dossier du modèle RVC et renvoyer l'état courant (rechargement paresseux à la prochaine synthèse) |
 | service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion et après `rescan` |
 | service → client | `{"type":"spoken","id","path","duration","voice","warnings":[...]}` |
-| service → client | `{"type":"heard","text","wake","command","stop","confirm"}` à chaque phrase entendue |
+| service → client | `{"type":"heard","text","wake","command","stop","confirm","mode"}` à chaque phrase entendue ; `mode` vaut `"mute"`, `"unmute"`, `"learn"`, `"direct"` ou `null` |
 | service → client | `{"type":"error","id":"<id ou null>","message":"<français>"}` |
 | service → client | `{"type":"prepared","count":n}` quand les phrases demandées sont prêtes |
 | service → client | `{"type":"settings","speed"?,"intonation"?}` valeurs appliquées ; les phrases préparées sont alors refaites avec la nouvelle voix |
@@ -26,6 +26,11 @@ Le service ne décide rien : il signale ce qu'il entend. C'est l'application qui
 interprète `heard` selon son état (réveil, commande après un « Grand Sage » seul,
 réponse de confirmation). L'application joue elle-même le WAV (`path`) pour
 synchroniser l'animation, et envoie `listen:false` pendant la lecture.
+
+Un mot de mode ne compte que s'il forme toute la commande (après le mot d'éveil,
+ou toute la phrase en écoute) : « apprends-moi la récursion » reste une demande
+normale. « tais-toi » (ou « mode muet ») active le mode muet (`mode: "mute"`) sans
+arrêter la tâche en cours ; « stop », « arrête » et « halte » restent l'arrêt.
 
 Une phrase préparée est prononcée sans nouvelle synthèse (`runtime/cache/speech/phrases/`). Elle est refaite
 automatiquement si les réglages de voix ou le modèle RVC changent ; une voix dégradée (Kyoko, sans RVC) n'est

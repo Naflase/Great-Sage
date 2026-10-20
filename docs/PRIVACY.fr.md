@@ -45,6 +45,13 @@ Notes :
 - Surveillance de fichiers (repli) : désactivée par défaut, activée par projet depuis le menu, uniquement sur des projets déjà connus des battements. Elle voit les noms, jamais le contenu ; un changement moins de 60 s après un hook d’agent du même projet compte pour cet agent, sinon pour vous. Les battements de surveillance ne prolongent pas cette fenêtre. Les dossiers `.git`, `node_modules`, de build et les chemins protégés, secrets ou ressemblant à des ordres sont filtrés ; un battement par fichier par 10 s, 30 par minute et par projet.
 - Consentement par agent pour tous ses projets ; la pause (`app.agents.pause`) rejette les battements d’agents entrants et ceux de surveillance sans retirer les hooks, et la commande la lit aussi : pendant la pause, elle n’envoie et n’enregistre rien (aucune écriture de `agents-recents.json`). Un projet n’est jamais ton dossier personnel, un dossier au-dessus, ni un dossier sous `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config`, `~/Library`, `~/.claude`, `~/.codex` (une seule règle pour les hooks et la surveillance) ; les liens sont résolus, y compris celui du fichier lui-même. La surveillance est une liste de projets opt-in (`app.agents.surveillance`, vide par défaut). Voir [agents.fr.md](agents.fr.md).
 
+### Contexte d’activité (facultatif)
+
+- Toutes les 2 secondes, le Sage relève quelle application est au premier plan, en mémoire vive seulement. Il ne garde qu’une catégorie : `video`, `jeu`, `code` ou `autre`.
+- Le nom de l’application et le titre de la fenêtre ne sont pas fiables. Ils sont validés, utilisés seulement en mémoire vive, et jamais écrits sur le disque, journalisés, envoyés ni transmis par IPC. La fenêtre du Sage elle-même ne change pas la catégorie.
+- Les titres d’onglets de navigateur ne sont lus que pour Safari, Google Chrome, Brave Browser, Arc et Microsoft Edge, avec un script fixe par navigateur. macOS demande une fois la permission Automation, facultative : un refus, ou une erreur, compte le navigateur comme `autre`, et la question n’est jamais reposée. Firefox et les autres navigateurs comptent comme `autre`. Les jeux Steam sont reconnus par le chemin de leur paquet sous `/steamapps/common/`.
+- Les sujets appris et leur difficulté (mode apprendre, pour tes seules tâches) sont gardés dans `progression.json` : chiffré (AES-256-GCM), inclus dans « Exporter mes données » et dans les sauvegardes, et effacé par « Tout oublier ».
+
 ## 3. Ce qui sort de ta machine, et vers qui
 
 | Destination | Quoi | Quand |
