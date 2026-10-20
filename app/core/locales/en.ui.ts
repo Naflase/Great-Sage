@@ -2,6 +2,12 @@ import type { fr_ui } from "./fr.ui.js";
 
 /** en messages, area « ui »: exactly the keys of fr.ui.ts (American English). Spread into en.ts. */
 export const en_ui: Record<keyof typeof fr_ui, string> = {
+  "ui.notes.close": "Close",
+  "ui.notes.yes": "Yes",
+  "ui.notes.no": "No",
+  "ui.notes.all": "Yes to all",
+  "ui.notes.muted": "Muted",
+  "ui.notes.label": "Messages from the {name}",
   // Main overlay
   "ui.main.orbLabel": "Write to the {name}",
   "ui.main.inputLabel": "Your request to the {name}",

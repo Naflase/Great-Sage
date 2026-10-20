@@ -4,6 +4,8 @@
  * The user's name never appears here: no template takes it.
  */
 export const fr_brain = {
+  "brain.prompt.apprendre": "Mode APPRENDRE : l'utilisateur veut progresser. Explique le pourquoi, guide-le par indices et questions courtes ; n'écris pas la solution complète sauf s'il la demande explicitement.",
+  "brain.prompt.notions": "- notions : 0 à 3 notions de programmation abordées (1 à 3 mots, sans code ni chemin), chacune avec difficulte 1 (facile), 2 ou 3 (difficile) pour l'utilisateur.",
   // brain/prompt.ts — system prompt of every task
   "brain.prompt.role": "Tu es le moteur du « Grand Sage », un assistant vocal. L'utilisateur parle français ; sa demande vient d'une transcription vocale et peut contenir des erreurs de reconnaissance : interprète-la avec bon sens.",
   "brain.prompt.replyLanguage": "Réponds en français (sauf le champ jp, toujours en japonais).",

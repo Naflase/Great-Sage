@@ -5,6 +5,8 @@ import type { fr_brain } from "./fr.brain.js";
  * JSON field names stay as they are (the subtitle field is still called "fr"); 「告。」/「解。」 stay Japanese.
  */
 export const en_brain: Record<keyof typeof fr_brain, string> = {
+  "brain.prompt.apprendre": "LEARNING mode: the user wants to improve. Explain the why, guide with hints and short questions; do not write the full solution unless explicitly asked.",
+  "brain.prompt.notions": "- notions: 0 to 3 programming notions covered (1 to 3 words, no code or path), each with difficulte 1 (easy), 2 or 3 (hard) for the user.",
   "brain.prompt.role": "You are the engine of the “Great Sage”, a voice assistant. The user speaks English; their request comes from a speech transcription and may contain recognition errors: interpret it with common sense.",
   "brain.prompt.replyLanguage": "Reply in English (except the jp field, always in Japanese).",
   "brain.prompt.analyse": "ANALYSIS mode: you may only read (Read, Glob, Grep). Do not attempt any change or command.",

@@ -8,6 +8,17 @@ import { fr_brain } from "./fr.brain.js";
  * Naming rule: the character is « Grand Sage » in French and « Great Sage » in English, everywhere it is shown.
  */
 export const fr = {
+  "orchestrator.mute.on": "Mode muet : je t'écris au lieu de parler.",
+  "orchestrator.mute.off": "Je reparle à voix haute.",
+  "orchestrator.mute.stillAuto": "Je reste muet tant que le jeu est ouvert.",
+  "orchestrator.aide.apprendre": "Mode apprendre : je t'explique le pourquoi et je te guide par indices.",
+  "orchestrator.aide.direct": "Mode direct : je te donne la réponse.",
+  "menu.mute": "Mode muet",
+  "menu.on": "activé",
+  "menu.off": "désactivé",
+  "menu.aide": "Aide au code",
+  "menu.aide.direct": "Direct",
+  "menu.aide.apprendre": "Apprendre",
   ...fr_ui,
   ...fr_electron,
   ...fr_skills,

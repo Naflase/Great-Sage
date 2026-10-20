@@ -1,5 +1,11 @@
 /** fr messages, area « ui » (windows: main overlay, onboarding, memory, suggestions, improvement, voice log, recovery). Spread into fr.ts. */
 export const fr_ui = {
+  "ui.notes.close": "Fermer",
+  "ui.notes.yes": "Oui",
+  "ui.notes.no": "Non",
+  "ui.notes.all": "Oui pour tout",
+  "ui.notes.muted": "Muet",
+  "ui.notes.label": "Messages du {name}",
   // Main overlay (index.html, main.ts, render.ts, evolution.ts)
   "ui.main.orbLabel": "Écrire au {name}",
   "ui.main.inputLabel": "Votre demande au {name}",

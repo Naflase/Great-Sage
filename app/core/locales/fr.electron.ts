@@ -1,5 +1,13 @@
 /** fr messages, area « electron » (own file so parallel work never collides); spread into fr.ts. */
 export const fr_electron = {
+  "tray.mute": "Mode muet",
+  "tray.aide": "Aide au code",
+  "tray.aide.direct": "Direct",
+  "tray.aide.apprendre": "Apprendre",
+  "dialog.titles.message": "Savoir quand tu regardes une vidéo ?",
+  "dialog.titles.detail": "Pour se taire pendant YouTube, Netflix…, le {name} lit seulement le titre de l'onglet actif de ton navigateur. Il reste en mémoire vive : jamais enregistré, journalisé ni envoyé. macOS va te demander l'autorisation.",
+  "dialog.titles.allow": "Continuer",
+  "dialog.titles.deny": "Pas maintenant",
   // Permission reasons shown in the confirmation question (brain/policy.ts)
   "policy.reason.rm": "suppression de fichiers",
   "policy.reason.gitIrreversible": "opération git irréversible",

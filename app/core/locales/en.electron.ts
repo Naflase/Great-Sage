@@ -1,5 +1,13 @@
 /** en messages, area « electron » (own file so parallel work never collides); spread into en.ts. */
 export const en_electron = {
+  "tray.mute": "Mute mode",
+  "tray.aide": "Coding help",
+  "tray.aide.direct": "Direct",
+  "tray.aide.apprendre": "Learn",
+  "dialog.titles.message": "Know when you're watching a video?",
+  "dialog.titles.detail": "To stay quiet during YouTube, Netflix…, the {name} only reads the active tab's title in your browser. It stays in memory: never saved, logged or sent. macOS will ask for permission.",
+  "dialog.titles.allow": "Continue",
+  "dialog.titles.deny": "Not now",
   "policy.reason.rm": "file deletion",
   "policy.reason.gitIrreversible": "irreversible git operation",
   "policy.reason.install": "package installation",

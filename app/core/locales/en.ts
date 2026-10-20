@@ -9,6 +9,17 @@ import type { Messages } from "./fr.js";
  * Naming rule: the character is « Great Sage » here, never « Grand Sage » (the wake word still accepts both).
  */
 export const en = {
+  "orchestrator.mute.on": "Mute mode: I'll write instead of speaking.",
+  "orchestrator.mute.off": "Speaking aloud again.",
+  "orchestrator.mute.stillAuto": "I'll stay quiet while the game is open.",
+  "orchestrator.aide.apprendre": "Learning mode: I'll explain the why and guide you with hints.",
+  "orchestrator.aide.direct": "Direct mode: I'll give you the answer.",
+  "menu.mute": "Mute mode",
+  "menu.on": "on",
+  "menu.off": "off",
+  "menu.aide": "Coding help",
+  "menu.aide.direct": "Direct",
+  "menu.aide.apprendre": "Learn",
   ...en_ui,
   ...en_electron,
   ...en_skills,
