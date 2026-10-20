@@ -1,3 +1,4 @@
+import type { ModeWord } from "./modeWords.js";
 import type { AgentMenuKey } from "./agents.js";
 import type { MenuKey, MenuPage } from "./menu.js";
 import type { Language, LanguageSetting } from "./i18n.js";
@@ -20,6 +21,7 @@ export interface Heard {
   command: string;
   stop: boolean;
   confirm: "yes" | "no" | "all" | null;
+  mode?: ModeWord | null;
 }
 
 export type Phase = "veille" | "ecoute" | "reflexion" | "travail" | "confirmation" | "annonce" | "menu";

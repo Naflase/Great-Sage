@@ -1,3 +1,4 @@
+import { isModeWord } from "./modeWords.js";
 import { isLanguage, type Language } from "./i18n.js";
 import type { Heard } from "./types.js";
 
@@ -197,6 +198,7 @@ export class VoiceClient {
     } else if (m.type === "heard") {
       const h: Heard = {
         text: String(m.text ?? ""), wake: m.wake === true, command: String(m.command ?? ""), stop: m.stop === true,
+        mode: isModeWord(m.mode) ? m.mode : null,
         confirm: m.confirm === "yes" || m.confirm === "no" || m.confirm === "all" ? m.confirm : null,
       };
       for (const cb of this.heardCbs) cb(h);

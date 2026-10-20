@@ -112,10 +112,21 @@ describe("VoiceClient", () => {
     sockets[0].receive({ type: "heard", text: "oui pour tout", confirm: "all" });
     sockets[0].receive("pas du json" as never);
     expect(got).toEqual([
-      { text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null },
-      { text: "oui", wake: false, command: "", stop: false, confirm: "yes" },
-      { text: "oui pour tout", wake: false, command: "", stop: false, confirm: "all" },
+      { text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null, mode: null },
+      { text: "oui", wake: false, command: "", stop: false, confirm: "yes", mode: null },
+      { text: "oui pour tout", wake: false, command: "", stop: false, confirm: "all", mode: null },
     ]);
+  });
+
+  it("keeps a known mode and drops anything else", () => {
+    const { client, sockets } = setup();
+    const got: Heard[] = [];
+    client.onHeard((h) => got.push(h));
+    for (const mode of ["mute", "unmute", "learn", "direct", "rm -rf", 42, null, {}, ["learn"]]) {
+      sockets[0].receive({ type: "heard", text: "mode", mode });
+    }
+    expect(got.map((h) => h.mode)).toEqual(["mute", "unmute", "learn", "direct", null, null, null, null, null]);
+    client.stop();
   });
 
   it("toggles listening only when connected", () => {

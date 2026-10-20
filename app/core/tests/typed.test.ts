@@ -11,7 +11,7 @@ describe("typed requests", () => {
     expect(typedHeard(`mé${control}moire`)?.text).toBe("mémoire");
   });
   it("sanitizes before constructing the same Heard shape as voice", () => {
-    expect(typedHeard("  analyse\u0000 ce projet\n  ")).toEqual({ text: "analyse ce projet", command: "analyse ce projet", wake: true, stop: false, confirm: null });
+    expect(typedHeard("  analyse\u0000 ce projet\n  ")).toEqual({ text: "analyse ce projet", command: "analyse ce projet", wake: true, stop: false, confirm: null, mode: null });
     expect(typedHeard("a".repeat(501))?.text).toHaveLength(500);
     expect(typedHeard("a".repeat(499) + " " + "x")?.text).toBe("a".repeat(499));
   });
@@ -24,10 +24,13 @@ describe("typed requests", () => {
   it.each(["all", "yes to all", "allow all", "tout", "oui à tout", "oui pour tout", "ok à tout", "ok pour tout", "d’accord à tout", "d’accord pour tout", "tout accepter", "accepte tout", "accepter tout"])("translates all: %s", (text) => {
     expect(typedHeard(text)?.confirm).toBe("all");
   });
-  it.each(["cancel", "STOP", "arrête", "arrête-toi", "halte", "tais-toi"])("translates stop: %s", (text) => {
+  it.each(["cancel", "STOP", "arrête", "arrête-toi", "halte"])("translates stop: %s", (text) => {
     expect(typedHeard(text)?.stop).toBe(true);
   });
+  it("typed « tais-toi » is the mute word, not stop", () => {
+    expect(typedHeard("tais-toi")).toMatchObject({ stop: false, mode: "mute" });
+  });
   it.each(["ne modifie pas ce fichier", "valide ce projet", "stop le service", "tout expliquer", "yesterday", "<b>analyse</b>"])("keeps other text as a command: %s", (text) => {
-    expect(typedHeard(text)).toEqual({ text, command: text, wake: true, stop: false, confirm: null });
+    expect(typedHeard(text)).toEqual({ text, command: text, wake: true, stop: false, confirm: null, mode: null });
   });
 });
