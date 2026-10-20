@@ -18,13 +18,16 @@ export type Exec = (cmd: "/usr/bin/lsappinfo" | "/usr/bin/osascript", args: stri
 
 type BrowserApp = "Safari" | "Google Chrome" | "Brave Browser" | "Arc" | "Microsoft Edge";
 
-/** One fixed script per browser: nothing read from the system is ever put into it. */
-const SCRIPTS: Readonly<Record<BrowserApp, { kind: BrowserKind; script: string }>> = {
-  Safari: { kind: "safari", script: 'tell application "Safari" to return name of current tab of front window' },
-  "Google Chrome": { kind: "chromium", script: 'tell application "Google Chrome" to return title of active tab of front window' },
-  "Brave Browser": { kind: "chromium", script: 'tell application "Brave Browser" to return title of active tab of front window' },
-  Arc: { kind: "chromium", script: 'tell application "Arc" to return title of active tab of front window' },
-  "Microsoft Edge": { kind: "chromium", script: 'tell application "Microsoft Edge" to return title of active tab of front window' },
+/**
+ * One fixed script per browser: nothing read from the system is ever put into it. The `is running` guard keeps
+ * `tell application` from relaunching a browser that quit between lsappinfo and osascript (it then returns nothing).
+ */
+const SCRIPTS: Readonly<Record<BrowserApp, { kind: BrowserKind; script: readonly string[] }>> = {
+  Safari: { kind: "safari", script: ['if application "Safari" is running then', 'tell application "Safari" to return name of current tab of front window', "end if"] },
+  "Google Chrome": { kind: "chromium", script: ['if application "Google Chrome" is running then', 'tell application "Google Chrome" to return title of active tab of front window', "end if"] },
+  "Brave Browser": { kind: "chromium", script: ['if application "Brave Browser" is running then', 'tell application "Brave Browser" to return title of active tab of front window', "end if"] },
+  Arc: { kind: "chromium", script: ['if application "Arc" is running then', 'tell application "Arc" to return title of active tab of front window', "end if"] },
+  "Microsoft Edge": { kind: "chromium", script: ['if application "Microsoft Edge" is running then', 'tell application "Microsoft Edge" to return title of active tab of front window', "end if"] },
 };
 
 /** Lowercased BROWSERS key -> the fixed application name of our own table. */
@@ -36,10 +39,10 @@ const BROWSER_APP: Readonly<Record<string, BrowserApp>> = {
   "microsoft edge": "Microsoft Edge",
 };
 
-/** `["-e", <fixed script>]`, or [] when the kind does not match the browser (never a script built from input). */
+/** `["-e", <line>, …]` of the fixed script, or [] when the kind does not match the browser (never a script built from input). */
 export function titleArgs(kind: BrowserKind, app: BrowserApp): string[] {
   const entry = Object.hasOwn(SCRIPTS, app) ? SCRIPTS[app] : undefined;
-  return entry && entry.kind === kind ? ["-e", entry.script] : [];
+  return entry && entry.kind === kind ? entry.script.flatMap((line) => ["-e", line]) : [];
 }
 
 const ASN = /^ASN:0x[0-9a-f]+-0x[0-9a-f]+:$/;
@@ -85,6 +88,8 @@ export class ContextWatcher {
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private active = false;
+  /** Bumped by start() and stop(): a timer chain or a poll from an older generation stops or stays silent. */
+  private generation = 0;
   /** Asked once per session at most; a -1743 refusal is kept for the session. */
   private asked = false;
   private denied = false;
@@ -99,33 +104,36 @@ export class ContextWatcher {
   start(): void {
     if (this.active) return;
     this.active = true;
-    this.schedule();
+    this.generation++;
+    this.schedule(this.generation);
   }
 
+  /** Clears the timer; a poll still running when stop() is called never reports. */
   stop(): void {
     this.active = false;
+    this.generation++;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
 
   /** One poll (tests and the timer). Never rejects; a poll already running is joined, not doubled. */
   tick(): Promise<void> {
-    if (!this.running) this.running = this.poll().finally(() => { this.running = null; });
+    if (!this.running) this.running = this.poll(this.generation).finally(() => { this.running = null; });
     return this.running;
   }
 
-  private schedule(): void {
-    if (!this.active) return;
+  private schedule(gen: number): void {
+    if (!this.active || gen !== this.generation) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.tick().then(() => this.schedule());
+      void this.tick().then(() => this.schedule(gen));
     }, this.interval);
   }
 
-  private async poll(): Promise<void> {
+  private async poll(gen: number): Promise<void> {
     try {
       const front = await this.read();
-      if (front === "self") return;
+      if (gen !== this.generation || front === "self") return;
       const category = classifyFront(front, this.o.rules());
       if (category === this.last) return;
       this.last = category;

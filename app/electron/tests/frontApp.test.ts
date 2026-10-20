@@ -59,9 +59,27 @@ describe("parseFront", () => {
 });
 
 describe("titleArgs", () => {
+  it("never relaunches a browser that quit: every script is guarded by is running", () => {
+    for (const [kind, app] of [["safari", "Safari"], ["chromium", "Google Chrome"], ["chromium", "Brave Browser"], ["chromium", "Arc"], ["chromium", "Microsoft Edge"]] as const) {
+      const args = titleArgs(kind, app);
+      expect(args).toHaveLength(6);
+      expect(args[1]).toBe(`if application "${app}" is running then`);
+      expect(args[3].startsWith(`tell application "${app}" to return `)).toBe(true);
+      expect(args[5]).toBe("end if");
+    }
+  });
+
   it("gives one fixed script per browser and nothing else", () => {
-    expect(titleArgs("safari", "Safari")).toEqual(["-e", 'tell application "Safari" to return name of current tab of front window']);
-    expect(titleArgs("chromium", "Brave Browser")).toEqual(["-e", 'tell application "Brave Browser" to return title of active tab of front window']);
+    expect(titleArgs("safari", "Safari")).toEqual([
+      "-e", 'if application "Safari" is running then',
+      "-e", 'tell application "Safari" to return name of current tab of front window',
+      "-e", "end if",
+    ]);
+    expect(titleArgs("chromium", "Brave Browser")).toEqual([
+      "-e", 'if application "Brave Browser" is running then',
+      "-e", 'tell application "Brave Browser" to return title of active tab of front window',
+      "-e", "end if",
+    ]);
     expect(titleArgs("chromium", "Safari")).toEqual([]);
     expect(titleArgs("safari", "Arc")).toEqual([]);
   });
@@ -249,5 +267,49 @@ describe("ContextWatcher", () => {
     const before = fronts;
     await vi.advanceTimersByTimeAsync(20_000);
     expect(fronts).toBe(before);
+  });
+
+  it("stop then start during a running poll keeps one timer chain, 2 s apart", async () => {
+    vi.useFakeTimers();
+    const starts: number[] = [];
+    const exec: Exec = (_cmd, args) => {
+      if (args[0] === "front") starts.push(Date.now());
+      const out = args[0] === "front" ? `${ASN}\n` : info("IINA");
+      return starts.length === 1 ? new Promise((res) => setTimeout(() => res(out), 500)) : Promise.resolve(out); // only the first poll is slow
+    };
+    const { w } = watcher(exec);
+    w.start();
+    await vi.advanceTimersByTimeAsync(2_100); // the first poll runs from 2 s to 3 s
+    w.stop();
+    w.start();
+    await vi.advanceTimersByTimeAsync(20_000);
+    const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+    expect(gaps.length).toBeGreaterThan(3);
+    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(2_000);
+    w.stop();
+    const before = starts.length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(starts.length).toBe(before);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a poll running when stop() is called never reports", async () => {
+    let release: ((v: string) => void) | null = null;
+    let held = false;
+    const exec: Exec = (_cmd, args) => {
+      if (args[0] === "front") return Promise.resolve(`${ASN}\n`);
+      if (held) return Promise.resolve(info("IINA"));
+      held = true;
+      return new Promise((res) => { release = res; });
+    };
+    const { w, seen } = watcher(exec);
+    const poll = w.tick();
+    await Promise.resolve(); await Promise.resolve();
+    w.stop();
+    release!(info("IINA"));
+    await poll;
+    expect(seen).toEqual([]);
+    await w.tick(); // a later poll reports again
+    expect(seen).toEqual(["video"]);
   });
 });
