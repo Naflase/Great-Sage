@@ -181,7 +181,7 @@ async def test_heard_from_listener_thread_is_broadcast(tmp_path):
         threading.Thread(target=server.on_heard, args=(heard,)).start()
         msg = await recv(ws)
         assert msg == {"type": "heard", "text": "Grand Sage, analyse", "wake": True, "command": "analyse",
-                       "stop": False, "confirm": None}
+                       "stop": False, "confirm": None, "mode": None}
     ws_server.close()
 
 

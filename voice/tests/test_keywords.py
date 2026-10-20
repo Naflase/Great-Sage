@@ -1,6 +1,39 @@
+import json
+from dataclasses import asdict
+from pathlib import Path
+
 import pytest
 
-from voice.keywords import classify, parse_confirmation
+from voice.keywords import classify, parse_confirmation, parse_mode
+
+
+PHRASES = json.loads((Path(__file__).parent / "mode_phrases.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", PHRASES, ids=lambda c: c["text"])
+def test_parse_mode_shared_phrases(case):
+    assert parse_mode(case["text"]) == case["mode"]
+
+
+def test_mode_after_wake_word():
+    h = classify("Grand Sage, tais-toi !")
+    assert (h.wake, h.mode, h.stop) == (True, "mute", False)
+
+
+def test_mode_without_wake_word_reads_the_whole_text():
+    assert classify("mode direct").mode == "direct"
+
+
+def test_mode_requires_the_whole_command():
+    assert classify("Grand Sage, apprends-moi la récursion").mode is None
+
+
+def test_tais_toi_is_no_longer_stop():
+    assert classify("Grand Sage, tais-toi").stop is False
+
+
+def test_heard_message_carries_mode():
+    assert asdict(classify("Great Sage, unmute"))["mode"] == "unmute"
 
 
 @pytest.mark.parametrize("text,command", [
