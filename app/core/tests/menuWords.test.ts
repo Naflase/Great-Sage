@@ -31,3 +31,7 @@ it("retains voice ability gating and accepts English submenus and cancel", () =>
   expect(menuKey("voix", "back")).toBe("retour");
   expect(MENU_CLOSE.test("cancel")).toBe(true);
 });
+it("main page knows muet and aide", () => {
+  for (const [word, key] of [["mode muet", "muet"], ["mute", "muet"], ["muet", "muet"], ["aide au code", "aide"], ["coding help", "aide"],
+    ["apprendre", "aide"], ["learn", "aide"]] as const) expect(menuKey("main", word), word).toBe(key);
+});

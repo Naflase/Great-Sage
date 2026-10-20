@@ -43,3 +43,9 @@ describe("heardOutcome", () => {
     expect(heardOutcome(heard({ text: "euh" }), at("ecoute"), at("ecoute"), E())).toBe("ignoré (rien de compris)");
   });
 });
+
+it("a mode word is logged as a mode change, even during a task", () => {
+  const h = heard({ wake: true, command: "tais-toi", mode: "mute" });
+  const phase = (p: SageState["phase"]): SageState => ({ ...INITIAL, phase: p });
+  expect(heardOutcome(h, phase("travail"), phase("travail"), [{ type: "setMode", mode: "mute" }])).toBe("mode changé");
+});

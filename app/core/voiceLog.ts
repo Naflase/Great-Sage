@@ -29,6 +29,7 @@ export function heardOutcome(h: Heard, before: SageState, after: SageState, effe
   if (has("open")) return t("voiceLog.quickCommand");
   if (has("growth")) return t("voiceLog.appCommand");
   if (has("stopTask")) return t("voiceLog.stopRequested");
+  if (has("setMode")) return t("voiceLog.modeChanged");
   const answer = has("answer");
   if (answer) return answer.ok ? t("voiceLog.confirmed") : t("voiceLog.refused");
   if (after.phase === "ecoute" && before.phase !== "ecoute") return t("voiceLog.listening");

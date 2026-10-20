@@ -1,6 +1,8 @@
 import { t, translate } from "./i18n.js";
 import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
+import { type ModeWord, modeOf } from "./modeWords.js";
+import type { AideCode } from "./outputMode.js";
 import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, languageQuestion,
   menuKey } from "./menu.js";
 import type { BrainEvent } from "../brain/events.js";
@@ -11,7 +13,7 @@ import { siteReason } from "./growthLines.js";
 import { matchGrowthCommand } from "./memory.js";
 import { isPanelClose, matchQuick, quickLine } from "./quick.js";
 import { EMPTY_SCENE, sceneAdd, sceneDeny } from "./scene.js";
-import type { Effect, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
+import type { Effect, Heard, Input, PendingConfirm, Phase, SageState, ToolLine, View } from "./types.js";
 
 export const MAX_TOOLS = 12;
 /** French reference retained for existing callers; rendered warnings follow the active language. */
@@ -31,6 +33,9 @@ export interface ReduceContext {
   phrases?: Record<string, string>;
   /** Aptitudes and activations owned (themes.ts abilities()): the menu entries that need one are hidden without it. */
   abilities?: ReadonlySet<Ability>;
+  /** Current mute switch and coding help mode: the menu entries toggle them. */
+  muet?: boolean;
+  aide?: AideCode;
 }
 
 const ACTIVE = new Set(["reflexion", "travail", "confirmation"]);
@@ -73,6 +78,19 @@ function markDenied(tools: ToolLine[], detail: string): ToolLine[] | null {
     if (tools[i].detail === detail && !tools[i].denied) return tools.map((t, k) => (k === i ? { ...t, denied: true } : t));
   }
   return null;
+}
+
+/** A mode word counts only as the whole command (D2): after the wake word, or as the whole phrase while listening or in the menu. */
+function modeWord(s: SageState, h: Heard): ModeWord | null {
+  if (!h.mode || (!h.wake && s.phase !== "ecoute" && s.phase !== "menu")) return null;
+  return modeOf(h.wake ? h.command : h.text) === h.mode ? h.mode : null; // re-checked: a stray flag on a longer phrase is no mode word
+}
+
+/** A mode word changes how the Sage answers and nothing else: no task stopped, no confirmation answered, no request started. */
+function setMode(s: SageState, mode: ModeWord): Result {
+  const effect: Effect = { type: "setMode", mode };
+  if (s.phase === "ecoute") return { state: rest(s), effects: [{ type: "listenTimer", on: false }, effect] };
+  return { state: s.phase === "menu" ? rest(s) : s, effects: [effect] };
 }
 
 /** Speak the question for `c`; spoken answers count only once it has been heard in full. */
@@ -130,6 +148,10 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
       return { state, effects: [eff] };
     }
+    case "muet": // a switch: closes the menu like the theme, the announcement says the new state
+      return setMode(s, ctx.muet ? "unmute" : "mute");
+    case "aide":
+      return setMode(s, ctx.aide === "apprendre" ? "direct" : "learn");
     case "retour":
       return { state: { ...s, menu: { page: "main" } }, effects: [] };
     default: {
@@ -222,6 +244,9 @@ function onBrain(s: SageState, e: BrainEvent): Result {
 
 export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Result {
   const same: Result = { state: s, effects: [] };
+  // before everything else, so that a mode word can never read as a stop, an answer, a menu choice or a request
+  const mode = input.type === "heard" ? modeWord(s, input.heard) : null;
+  if (mode) return setMode(s, mode);
   // the evolution sequence plays to the end: a command waits, « stop » / Escape jump to the emblem (spec 4b §4.2)
   const evolving = s.phase === "annonce" && s.celebration?.kind === "evolution" && s.celebration.step !== "emb" && s.celebration.step !== "notice";
   if (evolving && (input.type === "escape" || (input.type === "heard" && input.heard.wake && input.heard.stop))) {

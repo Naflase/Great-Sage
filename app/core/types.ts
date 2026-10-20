@@ -12,7 +12,7 @@ import type { Line } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import type { Scene } from "./scene.js";
 import type { Mood } from "./persona.js";
-import type { Output } from "./outputMode.js";
+import type { AideCode, Output } from "./outputMode.js";
 import type { Motif, Rank } from "./ranks.js";
 
 /** A phrase heard by the voice service (voice/README.md). */
@@ -104,6 +104,8 @@ export type Effect =
   | { type: "retryTask"; attempt: number }
   | { type: "skipEvolution" }
   | { type: "withdrawEvolution" }
+  /** A mode word (« tais-toi », « mode apprendre »…) or the menu: changes how the Sage answers, never the task. */
+  | { type: "setMode"; mode: ModeWord }
   | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation";
       value?: Confirmation }
   | { type: "menuAction"; action: "langue"; language: LanguageSetting }
@@ -132,6 +134,8 @@ export interface View {
   animations?: "complet" | "reduit";
   /** Where the Sage answers now: voice, written only (mute mark on the orb) or silence. */
   output?: Output;
+  /** settings.json app.aideCode: answer directly or teach (menu « Aide au code »). */
+  aide?: AideCode;
   /** Inner state, shown on the orb only (spec conscience §5). */
   mood?: Mood;
   /** Failure of an attempt, then the new attempt (panels in app/ui/panels.ts). */

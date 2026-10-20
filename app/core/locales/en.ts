@@ -152,6 +152,7 @@ export const en = {
   "voiceLog.cancelled": "listening canceled",
   "voiceLog.closed": "announcement closed",
   "voiceLog.questionUnfinished": "ignored (question not finished yet)",
+  "voiceLog.modeChanged": "mode changed",
   "voiceLog.busy": "ignored (task in progress)",
   "voiceLog.nothingUnderstood": "ignored (nothing understood)",
   "voiceLog.ignored": "ignored",

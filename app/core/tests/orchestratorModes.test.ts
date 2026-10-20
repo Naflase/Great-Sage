@@ -1,0 +1,141 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AideCode } from "../outputMode.js";
+import { askConfirm, finishTask, say, selfPort, setup, tick } from "./orchestratorHarness.js";
+
+/** A settings port that remembers mute and coding help like settings.json would. */
+const modeSelf = (muet = false, aide: AideCode = "direct") => {
+  const s = { muet, aide };
+  const port = selfPort({
+    muet: () => s.muet, setMuet: vi.fn((on: boolean) => { s.muet = on; }),
+    aideCode: () => s.aide, setAideCode: vi.fn((v: AideCode) => { s.aide = v; }),
+  });
+  return { s, port };
+};
+
+describe("mode words in the orchestrator", () => {
+  it("tais-toi during a task mutes without stopping it", async () => {
+    const { port } = modeSelf();
+    const t = setup({ self: port });
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.hear({ wake: true, command: "tais-toi", mode: "mute" });
+    await tick();
+    expect(t.task.stopped).toBe(false);
+    expect(port.setMuet).toHaveBeenCalledWith(true);
+    expect(t.views.at(-1)).toMatchObject({ phase: "travail", output: "ecrit" });
+    // the task goes on: its result still arrives
+    await finishTask(t, "execution");
+    expect(t.views.at(-1)!.phase).toBe("annonce");
+  });
+
+  it("a mode word before the task mode is known keeps the task on screen; the announcement waits for rest", async () => {
+    const { port } = modeSelf();
+    const t = setup({ self: port });
+    await say(t, "corrige les tests");
+    t.hear({ wake: true, command: "mode apprendre", mode: "learn" });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "reflexion", command: "corrige les tests" });
+    expect(t.task.stopped).toBe(false);
+    await finishTask(t, "execution");
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", subtitle: { jp: "了。" } });
+  });
+
+  it("a mode word during a confirmation neither approves nor refuses it", async () => {
+    const { port } = modeSelf();
+    const t = setup({ self: port });
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "mode", mode: "execution" });
+    let answered = false;
+    void askConfirm(t, "c1").then(() => { answered = true; });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    for (const [command, mode] of [["tais-toi", "mute"], ["tu peux parler", "unmute"], ["mode apprendre", "learn"], ["mode direct", "direct"]] as const) {
+      t.hear({ wake: true, command, mode });
+      t.hear({ text: command, mode });
+    }
+    await tick();
+    expect(answered).toBe(false);
+    expect(t.task.stopped).toBe(false);
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
+  });
+
+  it.todo("unmute while a game is in front keeps writing and says so");
+
+  it("learn and direct persist the coding help mode", async () => {
+    const { s, port } = modeSelf();
+    const changed = vi.fn();
+    const t = setup({ self: port, onSettingsChanged: changed });
+    t.hear({ wake: true, command: "apprends-moi", mode: "learn" });
+    await tick();
+    expect(port.setAideCode).toHaveBeenLastCalledWith("apprendre");
+    expect(s.aide).toBe("apprendre");
+    expect(changed).toHaveBeenCalled();
+    expect(t.views.at(-1)).toMatchObject({ aide: "apprendre", subtitle: { jp: "了。" } });
+    t.hear({ wake: true, command: "mode direct", mode: "direct" });
+    await tick();
+    expect(port.setAideCode).toHaveBeenLastCalledWith("direct");
+    expect(t.views.at(-1)!.aide).toBe("direct");
+  });
+
+  it("mute and unmute persist and announce", async () => {
+    const { port } = modeSelf();
+    const t = setup({ self: port });
+    expect(t.orch).toBeDefined();
+    t.hear({ wake: true, command: "mode muet", mode: "mute" });
+    await tick();
+    expect(port.setMuet).toHaveBeenLastCalledWith(true);
+    expect(t.views.at(-1)!.output).toBe("ecrit");
+    t.hear({ wake: true, command: "tu peux parler", mode: "unmute" });
+    await tick();
+    expect(port.setMuet).toHaveBeenLastCalledWith(false);
+    expect(t.views.at(-1)!.output).toBe("voix");
+  });
+
+  it("starts muted when settings say so, and a failing save keeps the mode for the session", async () => {
+    const port = selfPort({ muet: () => true, setMuet: () => { throw new Error("disk full"); } });
+    const t = setup({ self: port });
+    t.orch.refresh();
+    expect(t.views.at(-1)!.output).toBe("ecrit");
+    t.orch.setMode("unmute");
+    await tick();
+    expect(t.views.at(-1)!.output).toBe("voix");
+  });
+
+  it("the menu shows muet and aide with their values and toggles them", async () => {
+    const { s, port } = modeSelf();
+    const t = setup({ self: port });
+    await say(t, "menu");
+    const items = () => t.views.at(-1)!.menu!.items;
+    const keys = items().map((i) => i.key);
+    expect(keys.indexOf("muet")).toBe(keys.indexOf("export") + 1);
+    expect(keys.indexOf("aide")).toBe(keys.indexOf("export") + 2);
+    expect(items().find((i) => i.key === "muet")).toMatchObject({ k: "黙", v: "désactivé" });
+    expect(items().find((i) => i.key === "aide")).toMatchObject({ k: "学", v: "Direct" });
+    t.orch.dispatch({ type: "menuPick", key: "muet" });
+    await tick();
+    expect(s.muet).toBe(true);
+    expect(t.views.at(-1)!.phase).not.toBe("menu");
+    await say(t, "menu");
+    expect(items().find((i) => i.key === "muet")!.v).toBe("activé");
+    t.hear({ text: "aide au code" });
+    await tick();
+    expect(s.aide).toBe("apprendre");
+    await say(t, "menu");
+    expect(items().find((i) => i.key === "aide")!.v).toBe("Apprendre");
+    t.orch.dispatch({ type: "menuPick", key: "muet" });
+    await tick();
+    expect(s.muet).toBe(false);
+  });
+
+  it("from the menu, « Grand Sage, mode muet » is a mode word, not a task for Claude", async () => {
+    const { s, port } = modeSelf();
+    const t = setup({ self: port });
+    await say(t, "menu");
+    t.hear({ text: "Grand Sage, mode muet", wake: true, command: "mode muet", mode: "mute" });
+    await tick();
+    expect(t.task.runs).toBe(0);
+    expect(s.muet).toBe(true);
+  });
+});

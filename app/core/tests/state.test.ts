@@ -573,3 +573,92 @@ describe("emergent voice shortcuts (spec compétences §5)", () => {
     expect(reduce(INITIAL, heard("constructor"), { phrases }).effects).toEqual([{ type: "startTask", command: "constructor" }]);
   });
 });
+
+describe("mode words", () => {
+  const confirming = () => {
+    const s = run([confirmEvent("c1")], working()).state;
+    return reduce(s, { type: "speechEnded", id: s.askedId! }).state;
+  };
+
+  it("a mode word at rest gives setMode and starts no task", () => {
+    const r = reduce(INITIAL, heard({ text: "Grand Sage, mode muet", wake: true, command: "mode muet", mode: "mute" }));
+    expect(r.state).toEqual(INITIAL);
+    expect(r.effects).toEqual([{ type: "setMode", mode: "mute" }]);
+  });
+
+  it("a mode word while listening returns to rest with setMode", () => {
+    const listening = run([heard({ wake: true, command: "" })]).state;
+    const r = reduce(listening, heard({ text: "apprends-moi", mode: "learn" }));
+    expect(r.state.phase).toBe("veille");
+    expect(r.effects).toEqual([{ type: "listenTimer", on: false }, { type: "setMode", mode: "learn" }]);
+  });
+
+  it("a mode word during a task never stops it nor answers a confirmation", () => {
+    const s = confirming();
+    expect(s).toMatchObject({ phase: "confirmation", asked: true });
+    for (const mode of ["mute", "unmute", "learn", "direct"] as const) {
+      const command = { mute: "tais-toi", unmute: "tu peux parler", learn: "mode apprendre", direct: "mode direct" }[mode];
+      const r = reduce(s, heard({ text: command, wake: true, command, confirm: null, mode }));
+      expect(r.state).toBe(s);
+      expect(r.effects).toEqual([{ type: "setMode", mode }]);
+    }
+    const w = working();
+    const r = reduce(w, heard({ wake: true, command: "tais-toi", mode: "mute" }));
+    expect(r).toEqual({ state: w, effects: [{ type: "setMode", mode: "mute" }] });
+  });
+
+  it("a mode word without the wake word at rest or in a task is ignored", () => {
+    expect(reduce(INITIAL, heard({ text: "tais-toi", mode: "mute" })).effects).toEqual([]);
+    expect(reduce(working(), heard({ text: "tais-toi", mode: "mute" })).effects).toEqual([]);
+    expect(reduce(confirming(), heard({ text: "mute", mode: "mute" })).effects).toEqual([]);
+  });
+
+  it("a mode flag that is not the whole command starts the request as usual", () => {
+    const r = reduce(INITIAL, heard({ wake: true, command: "apprends-moi la récursion", mode: "learn" }));
+    expect(r.effects).toEqual([{ type: "startTask", command: "apprends-moi la récursion" }]);
+    const s = confirming();
+    const c = reduce(s, heard({ wake: true, command: "oui mode direct", confirm: "yes", mode: "direct" }));
+    expect(c.effects.some((e) => e.type === "setMode")).toBe(false);
+  });
+
+  it("typed mode words take the same path, a typed sentence stays a task", () => {
+    expect(reduce(INITIAL, { type: "heard", heard: typedHeard("tais-toi")! }).effects).toEqual([{ type: "setMode", mode: "mute" }]);
+    expect(reduce(INITIAL, { type: "heard", heard: typedHeard("apprends-moi les closures")! }).effects)
+      .toEqual([{ type: "startTask", command: "apprends-moi les closures" }]);
+    const s = confirming();
+    const r = reduce(s, { type: "heard", heard: typedHeard("tais-toi", "confirmation")! });
+    expect(r.effects).toEqual([{ type: "setMode", mode: "mute" }]);
+  });
+
+  it("stop still stops a task and tais-toi is no longer a stop word", () => {
+    expect(typedHeard("tais-toi")!.stop).toBe(false);
+    expect(reduce(working(), heard({ wake: true, command: "stop", stop: true })).effects).toEqual([{ type: "stopTask" }]);
+  });
+
+  it("in the menu, a mode word (with or without the wake word) sets the mode and closes the menu, never a task", () => {
+    const open = reduce(INITIAL, { type: "menuOpen" }).state;
+    for (const h of [{ wake: true, command: "mode muet", text: "Grand Sage, mode muet" }, { wake: false, command: "", text: "mode muet" }]) {
+      const r = reduce(open, heard({ ...h, mode: "mute" }));
+      expect(r.effects).toEqual([{ type: "setMode", mode: "mute" }]);
+      expect(r.state.phase).toBe("veille");
+    }
+    // « mode voix » is unmute, not the voice settings page
+    expect(reduce(open, heard({ text: "mode voix", mode: "unmute" })).effects).toEqual([{ type: "setMode", mode: "unmute" }]);
+  });
+
+  it("the menu toggles muet and aide from the current values", () => {
+    const open = reduce(INITIAL, { type: "menuOpen" }).state;
+    const pick = (key: "muet" | "aide", ctx: { muet?: boolean; aide?: "direct" | "apprendre" }) => reduce(open, { type: "menuPick", key }, ctx);
+    expect(pick("muet", { muet: false })).toMatchObject({ state: { phase: "veille" }, effects: [{ type: "setMode", mode: "mute" }] });
+    expect(pick("muet", { muet: true }).effects).toEqual([{ type: "setMode", mode: "unmute" }]);
+    expect(pick("aide", { aide: "direct" }).effects).toEqual([{ type: "setMode", mode: "learn" }]);
+    expect(pick("aide", { aide: "apprendre" }).effects).toEqual([{ type: "setMode", mode: "direct" }]);
+    expect(reduce(open, heard({ text: "aide au code" }), { aide: "direct" }).effects).toEqual([{ type: "setMode", mode: "learn" }]);
+  });
+
+  it("a mode word during the evolution sequence or on its offer changes only the mode", () => {
+    const offered = reduce(INITIAL, { type: "evolutionAsk" }).state;
+    const r = reduce(offered, heard({ wake: true, command: "tais-toi", mode: "mute" }));
+    expect(r).toEqual({ state: offered, effects: [{ type: "setMode", mode: "mute" }] });
+  });
+});

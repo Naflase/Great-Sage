@@ -5,7 +5,8 @@ import { timeSummary } from "./workTime.js";
 import { languageMemory, codeReminders } from "./languageSkills.js";
 import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
 import type { Answer, Confirmer, PauseGate } from "../brain/confirm.js";
-import type { AideCode } from "./outputMode.js";
+import { type AideCode, type OutputState, autoMuted, isAideCode, outputOf } from "./outputMode.js";
+import type { ModeWord } from "./modeWords.js";
 import type { Confirmation } from "../brain/settings.js";
 import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
@@ -132,6 +133,11 @@ export interface SelfPort {
   voiceFeel?(): VoiceFeel;
   /** Persists and applies a new feel; may throw (the menu keeps the old value then). */
   setVoiceFeel?(feel: Partial<VoiceFeel>): void;
+  /** settings.json app.muet / app.aideCode (mode words, menu, tray); absent in tests that do not use them. May throw. */
+  muet?(): boolean;
+  setMuet?(on: boolean): void;
+  aideCode?(): AideCode;
+  setAideCode?(v: AideCode): void;
   readBacklog(): string | null;
   readLog(): string | null;
 }
@@ -294,6 +300,10 @@ export class Orchestrator {
   private hold: { id: string; until: number } | null = null;
   /** Counters, skills and namings earned by use: the orchestrator keeps the data, announces and notes what they bring. */
   private readonly growth: GrowthTracker;
+  /** Mute switch (settings app.muet) and what is in front: where the Sage answers (outputMode.ts). */
+  private output: OutputState = { manual: false, category: "autre" };
+  /** How the Sage helps on code (settings app.aideCode). */
+  private aide: AideCode = "direct";
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -313,6 +323,8 @@ export class Orchestrator {
 
   constructor(private readonly voice: VoicePort, private readonly ui: UiPort, private readonly brain: BrainPort,
     private readonly opts: OrchestratorOptions) {
+    safely(() => { this.output = { ...this.output, manual: opts.self?.muet?.() === true }; });
+    safely(() => { const a = opts.self?.aideCode?.(); if (isAideCode(a)) this.aide = a; });
     this.growth = new GrowthTracker({
       growth: opts.growth,
       nameSkill: opts.nameSkill,
@@ -936,7 +948,7 @@ export class Orchestrator {
   refresh(): void {
     this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
       this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView(),
-      skin: this.skin, lang: getLanguage(), ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
+      skin: this.skin, lang: getLanguage(), output: outputOf(this.output), aide: this.aide, ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
     // a mood fades by itself after its 2-hour window: check again while it is not at rest
     clearTimeout(this.moodTimer);
     if (this.journalData && this.mood !== "repos") this.moodTimer = setTimeout(() => this.refresh(), MOOD_RECHECK_MS);
@@ -1010,6 +1022,8 @@ export class Orchestrator {
       { key: "amelioration", k: "改善", fr: t("menu.improvement"), ...(this.opts.self ? { v: t("orchestrator.pending", { open: formatCount(open) }) } : {}) },
       { key: "intro", k: "序", fr: t("menu.intro") },
       { key: "export", k: "出", fr: t("menu.export") },
+      { key: "muet", k: "黙", fr: t("menu.mute"), v: this.output.manual ? t("menu.on") : t("menu.off") },
+      { key: "aide", k: "学", fr: t("menu.aide"), v: t(this.aide === "apprendre" ? "menu.aide.apprendre" : "menu.aide.direct") },
       ...(this.opts.self?.setLanguage ? [{ key: "langue" as const, k: "言語", fr: t("menu.language"), v: languageLabel(language) }] : []),
       ...(this.opts.agents ? [{ key: "agents" as const, k: "代理", fr: t("menu.agents") }] : []),
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
@@ -1021,6 +1035,34 @@ export class Orchestrator {
   }
 
   private menuTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Mute / unmute / learn / direct from the tray (same as the mode words and the ring menu). */
+  setMode(mode: ModeWord): void {
+    this.applyMode(mode);
+    this.refresh();
+  }
+
+  /** Switches the mode in memory first (kept for the session if saving fails), saves it, says so. Never touches the task. */
+  private applyMode(mode: ModeWord): void {
+    const self = this.opts.self;
+    let line: Line;
+    if (mode === "mute" || mode === "unmute") {
+      const on = mode === "mute";
+      this.output = { ...this.output, manual: on };
+      if (self?.setMuet) safely(() => self.setMuet!(on));
+      line = { jp: "了。", fr: t(on ? "orchestrator.mute.on" : autoMuted(this.output) ? "orchestrator.mute.stillAuto" : "orchestrator.mute.off") };
+    } else {
+      const aide: AideCode = mode === "learn" ? "apprendre" : "direct";
+      this.aide = aide;
+      if (self?.setAideCode) safely(() => self.setAideCode!(aide));
+      line = { jp: "了。", fr: t(aide === "apprendre" ? "orchestrator.aide.apprendre" : "orchestrator.aide.direct") };
+    }
+    this.opts.onSettingsChanged?.();
+    // during a task or while listening the reducer would drop or replace it: it waits for rest instead
+    const busy = this.state.phase === "reflexion" || this.state.phase === "travail" || this.state.phase === "confirmation" || this.state.phase === "ecoute";
+    if (busy) this.announcements.push({ line, celebration: null });
+    else this.announce(line);
+  }
 
   dispatch(input: Input): void {
     const previous = this.state;
@@ -1039,7 +1081,7 @@ export class Orchestrator {
     this.inputType = input.type;
     this.growth.input(input);
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined,
-      abilities: this.voiceFeelOwned ? abilities(this.ownedNow) : new Set() });
+      abilities: this.voiceFeelOwned ? abilities(this.ownedNow) : new Set(), muet: this.output.manual, aide: this.aide });
     this.state = state;
     if (state.phase === "menu" && before !== "menu") this.growth.bump("menu");
     if (input.type === "listenTimeout" && before === "ecoute") this.growth.bump("repetitions");
@@ -1306,6 +1348,9 @@ export class Orchestrator {
         return;
       case "skipEvolution":
         this.skipEvolution();
+        return;
+      case "setMode":
+        this.applyMode(e.mode);
         return;
       case "withdrawEvolution": // a command took over the offer: offered again at the next rest, not postponed
         clearTimeout(this.evolutionTimer);
