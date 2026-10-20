@@ -119,6 +119,68 @@ describe("withTimeout with a pause gate", () => {
     await expect(p).resolves.toBe(false);
   });
 
+  describe("a broken gate refuses, exactly once, and leaves nothing behind", () => {
+    function counted(signal: AbortSignal) {
+      const added = { n: 0 };
+      const add = signal.addEventListener.bind(signal);
+      const remove = signal.removeEventListener.bind(signal);
+      signal.addEventListener = ((...a: Parameters<typeof add>) => { added.n++; add(...a); }) as typeof add;
+      signal.removeEventListener = ((...a: Parameters<typeof remove>) => { added.n--; remove(...a); }) as typeof remove;
+      return added;
+    }
+    const boom = () => { throw new Error("broken gate"); };
+
+    it("a throwing paused() refuses at once", async () => {
+      const listeners = counted(ctrl.signal);
+      let subscribed = 0;
+      const broken: PauseGate = { paused: boom, onChange: () => { subscribed++; return () => { subscribed--; }; } };
+      const asked = vi.fn(never);
+      await expect(withTimeout(asked, 30_000, broken)(req, ctrl.signal)).resolves.toBe(false);
+      expect(asked).not.toHaveBeenCalled();
+      expect(subscribed).toBe(0);
+      expect(listeners.n).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a throwing onChange refuses at once", async () => {
+      const listeners = counted(ctrl.signal);
+      const broken: PauseGate = { paused: () => false, onChange: boom };
+      await expect(withTimeout(never, 30_000, broken)(req, ctrl.signal)).resolves.toBe(false);
+      expect(listeners.n).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a throwing unsubscribe still refuses on the delay", async () => {
+      const listeners = counted(ctrl.signal);
+      const broken: PauseGate = { paused: () => false, onChange: () => boom };
+      const p = withTimeout(never, 30_000, broken)(req, ctrl.signal);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(p).resolves.toBe(false);
+      expect(listeners.n).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a throwing unsubscribe still resolves an answer and an abort", async () => {
+      const broken: PauseGate = { paused: () => false, onChange: () => boom };
+      await expect(withTimeout(async () => true, 30_000, broken)(req, ctrl.signal)).resolves.toBe(true);
+      const p = withTimeout(never, 30_000, broken)(req, ctrl.signal);
+      ctrl.abort();
+      await expect(p).resolves.toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("a gate that answers during subscription and then throws settles once", async () => {
+      const broken: PauseGate = { paused: () => false, onChange: (cb) => { cb(true); cb(false); throw new Error("late"); } };
+      const settle = vi.fn();
+      const p = withTimeout(never, 30_000, broken)(req, ctrl.signal);
+      p.then(settle);
+      await expect(p).resolves.toBe(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(settle).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   it("without a gate, unchanged", async () => {
     const p = withTimeout(never, 30, undefined)(req, ctrl.signal);
     await vi.advanceTimersByTimeAsync(30);
