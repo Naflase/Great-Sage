@@ -467,7 +467,7 @@ async function main(): Promise<void> {
   const brain: BrainPort = FAKE ? fakeBrain : {
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) =>
       runTask({ command, settings: applyFactors({ ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
-        preferences, resume: context, memory, restricted: workdir !== undefined, mode: extra?.mode, acceptAll: extra?.acceptAll }),
+        preferences, resume: context, memory, restricted: workdir !== undefined, mode: extra?.mode, acceptAll: extra?.acceptAll, pause: extra?.pause }),
   };
 
   let escapeOn = false;

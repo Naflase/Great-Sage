@@ -91,12 +91,31 @@ describe("mode words in the orchestrator", () => {
     await tick();
     expect(port.setMuet).toHaveBeenCalledWith(true);
     expect(t.views.at(-1)).toMatchObject({ phase: "annonce", outcome: { type: "done" }, subtitle: answer.subtitle, output: "ecrit" });
+    const spoken = t.spoken.length;
     t.orch.speechDone(t.plays.at(-1)!.id);
     await tick();
-    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", subtitle: { jp: "了。", fr: "Mode muet : je t'écris au lieu de parler." } });
+    // muted now: the line is written, not spoken
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", subtitle: null });
+    expect(t.notes.at(-1)!.map((n) => n.fr)).toContain("Mode muet : je t'écris au lieu de parler.");
+    expect(t.spoken).toHaveLength(spoken);
   });
 
-  it.todo("unmute while a game is in front keeps writing and says so");
+  it("unmute while a game is in front keeps writing and says so", async () => {
+    const { s, port } = modeSelf(true);
+    const t = setup({ self: port });
+    t.orch.setCategory("jeu");
+    t.hear({ wake: true, command: "tu peux parler", mode: "unmute" });
+    await tick();
+    expect(s.muet).toBe(false);
+    expect(t.views.at(-1)!.output).toBe("ecrit");
+    expect(t.notes.at(-1)!.map((n) => n.fr)).toContain("Je reste muet tant que le jeu est ouvert.");
+    expect(t.spoken).toEqual([]);
+    await endSpeech(t);
+    t.orch.setCategory("autre"); // the game is over: the Sage speaks again
+    expect(t.views.at(-1)!.output).toBe("voix");
+    await say(t, "quelle heure est-il");
+    expect(t.spoken.length).toBeGreaterThan(0);
+  });
 
   it("learn and direct persist the coding help mode", async () => {
     const { s, port } = modeSelf();
@@ -121,7 +140,9 @@ describe("mode words in the orchestrator", () => {
     t.hear({ wake: true, command: "mode muet", mode: "mute" });
     await tick();
     expect(port.setMuet).toHaveBeenLastCalledWith(true);
-    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", output: "ecrit", subtitle: { jp: "了。", fr: "Mode muet : je t'écris au lieu de parler." } });
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", output: "ecrit", subtitle: null });
+    expect(t.notes.at(-1)!.map((n) => n.fr)).toEqual(["Mode muet : je t'écris au lieu de parler."]);
+    expect(t.spoken).toEqual([]); // the mode line goes through the output channel: written once muted
     await endSpeech(t);
     t.hear({ wake: true, command: "tu peux parler", mode: "unmute" });
     await tick();

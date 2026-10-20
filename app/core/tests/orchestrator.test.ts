@@ -1068,7 +1068,7 @@ describe("retry", () => {
     expect(t.task.runs).toBe(2);
     expect(t.task.command).toBe("La tentative précédente a échoué : Le build casse encore. Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative 2/3.");
     expect(t.task.context).toEqual({ sessionId: "sess-9", previous: "répare le build" });
-    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: false });
+    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: false, pause: t.orch.pauseGate });
     expect(t.spoken).toContain("失敗。再度実行します。");
   });
 
@@ -1144,7 +1144,7 @@ describe("retry", () => {
     await answer;
     t.task.emit({ type: "confirmed", id: "c1", ok: true });
     await failAttempt(t);
-    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: true });
+    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: true, pause: t.orch.pauseGate });
   });
 
   it("an improvement of the Sage's own code is never retried", async () => {
@@ -1468,16 +1468,16 @@ describe("compétences — bonus", () => {
   it("passes the step and « continuer ? » factors of owned skills to the brain, and nothing else", () => {
     const t = withOwned(["execution-precise", "concentration"]);
     t.hear({ wake: true, command: "corrige les tests" });
-    expect(t.task.extra).toEqual({ facteurs: { etapes: 1.25, continuer: 2 } });
+    expect(t.task.extra).toEqual({ facteurs: { etapes: 1.25, continuer: 2 }, pause: t.orch.pauseGate });
     const u = withOwned([]);
     u.hear({ wake: true, command: "corrige les tests" });
-    expect(u.task.extra).toBeUndefined();
+    expect(u.task.extra).toEqual({ pause: u.orch.pauseGate });
   });
 
   it("birth skills: Éveil mesuré passes « continuer ? » ×1.25, Persévérance gives 4 attempts", async () => {
     const t = withOwned(["naissance-eveil-mesure"]);
     t.hear({ wake: true, command: "corrige les tests" });
-    expect(t.task.extra).toEqual({ facteurs: { etapes: 1, continuer: 1.25 } });
+    expect(t.task.extra).toEqual({ facteurs: { etapes: 1, continuer: 1.25 }, pause: t.orch.pauseGate });
     const u = withOwned(["naissance-perseverance"]);
     begin(u, "répare le build", "execution");
     await finishTask(u, "execution", FAIL, false);
@@ -1733,7 +1733,7 @@ describe("compétences — bonus", () => {
     await endSpeech(t);
     expect(t.task.runs).toBe(2);
     expect(t.task.command).toBe(networkRetryPrompt(2, 3)); // never « Trouve la cause… » for a cut
-    expect(t.task.extra).toEqual({ mode: "analyse", acceptAll: false });
+    expect(t.task.extra).toEqual({ mode: "analyse", acceptAll: false, pause: t.orch.pauseGate });
     t.task.emit(netCut);
     await tick();
     expect(t.task.runs).toBe(2);
@@ -2047,7 +2047,7 @@ describe("compétences émergentes", () => {
     t.hear({ wake: true, command: "Nouvelle route" });
     expect(t.task.runs).toBe(runs + 1);
     expect(t.task.command).toBe("analyse ce projet");
-    expect([t.task.workdir, t.task.extra]).toEqual([undefined, undefined]); // exactly the user's task: no copy of the Sage, no bonus, no mode forced
+    expect([t.task.workdir, t.task.extra]).toEqual([undefined, { pause: t.orch.pauseGate }]); // exactly the user's task: no copy of the Sage, no bonus, no mode forced
     t.task.emit({ type: "mode", mode: "execution" }); // an ordinary task: its actions are still confirmed
     t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Bash", detail: "Bash rm -rf build", reason: "suppression" });
     expect(t.views.at(-1)?.confirm).toMatchObject({ id: "c1" });

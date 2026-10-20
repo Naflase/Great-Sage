@@ -5,7 +5,10 @@ import { timeSummary } from "./workTime.js";
 import { languageMemory, codeReminders } from "./languageSkills.js";
 import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
 import type { Answer, Confirmer, PauseGate } from "../brain/confirm.js";
-import { type AideCode, type OutputState, autoMuted, isAideCode, outputOf } from "./outputMode.js";
+import { type AideCode, type OutputState, autoMuted, channelFor, isAideCode, keepNewest, outputOf } from "./outputMode.js";
+import type { Category } from "./activity.js";
+import type { Moment } from "./moments.js";
+import { EMPTY_NOTES, type Note, type NoteStack, closeNote as dropNote, expireNotes, keepConfirms, nextExpiry, pushNote } from "./notes.js";
 import type { ModeWord } from "./modeWords.js";
 import type { Confirmation } from "../brain/settings.js";
 import type { Mode } from "../brain/policy.js";
@@ -63,6 +66,8 @@ export interface UiPort {
   /** Play `audioPath` (or only show the subtitle for `ms` when null), then call Orchestrator.speechDone(id). */
   play(id: string, audioPath: string | null, ms: number): void;
   readonly canConfirm: boolean;
+  /** The written notes on screen (mute, game, video), sent only when they change. */
+  notes?(visible: Note[]): void;
 }
 
 /** The earlier conversation a request continues. */
@@ -236,6 +241,8 @@ export interface OrchestratorOptions {
   nameCall?: () => NameCall;
   /** The « Agents » page of the ring menu (connect, pause, watch); absent: the entry is hidden. */
   agents?: AgentsPort;
+  /** A moment of the day (opening, return): recorded only, nothing is said yet. */
+  onMoment?: (m: Moment) => void;
 }
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
@@ -304,9 +311,116 @@ export class Orchestrator {
   private output: OutputState = { manual: false, category: "autre" };
   /** How the Sage helps on code (settings app.aideCode). */
   private aide: AideCode = "direct";
+  /** Written notes (mute, game, video) and what the screen last received. */
+  private notes: NoteStack = EMPTY_NOTES;
+  private sentNotes: Note[] = [];
+  private noteTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Brain events held while a video is in front, from the first question or failure on, replayed in order at its end. */
+  private held: BrainEvent[] = [];
+  /** How the current attempt handles a brain event (also used to replay the held ones). */
+  private handleEvent: ((event: BrainEvent) => void) | null = null;
+  /** The task's questions as the brain asked them: a question on screen when a video starts is hidden and asked again after. */
+  private confirmEvents = new Map<string, Extract<BrainEvent, { type: "confirm" }>>();
+  private pauseListeners = new Set<(paused: boolean) => void>();
+  private momentSeen: Moment | null = null;
+  /** Suspends the refusal delay of a question while a video is in front; never throws. */
+  private readonly gate: PauseGate = {
+    paused: () => this.silent,
+    onChange: (cb) => {
+      this.pauseListeners.add(cb);
+      return () => { this.pauseListeners.delete(cb); };
+    },
+  };
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
+  }
+
+  /** A video is in front: nothing is spoken and nothing unsolicited is shown. */
+  private get silent(): boolean {
+    return outputOf(this.output) === "silence";
+  }
+
+  get pauseGate(): PauseGate {
+    return this.gate;
+  }
+
+  get lastMoment(): Moment | null {
+    return this.momentSeen;
+  }
+
+  /** Records a moment of the day for later projects; says nothing. */
+  moment(m: Moment): void {
+    this.momentSeen = m;
+    safely(() => this.opts.onMoment?.(m));
+  }
+
+  /** The one entry of the context watcher. Leaving a video replays the held events, then the newest announcements. */
+  setCategory(c: Category): void {
+    const before = outputOf(this.output);
+    const was = this.silent;
+    this.output = { ...this.output, category: c };
+    if (this.silent !== was) {
+      if (this.silent) this.hideQuestions();
+      for (const cb of [...this.pauseListeners]) safely(() => cb(this.silent));
+      if (!this.silent) {
+        const replay = this.held;
+        this.held = [];
+        for (const event of replay) this.handleEvent?.(event);
+        this.announcements = keepNewest(this.announcements);
+      }
+      this.syncNotes();
+      if (!this.silent && this.state.phase === "veille") this.flushAnnouncements();
+    }
+    if (outputOf(this.output) !== before) this.refresh();
+  }
+
+  /** The task's questions on screen when a video starts wait behind it; their delay is suspended by the pause gate. */
+  private hideQuestions(): void {
+    const s = this.state;
+    if (s.phase !== "confirmation" || !this.attempt) return;
+    const asked = s.confirms.map((c) => this.confirmEvents.get(c.id));
+    if (!asked.length || asked.some((e) => e === undefined)) return; // not the task's questions (menu, suggestion, evolution)
+    this.held = [...(asked as BrainEvent[]), ...this.held];
+    this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
+    this.subtitle = null;
+    this.opts.onPhase?.(this.state.phase);
+  }
+
+  /** Only an ordinary note closes this way: a question stays open until it is answered. */
+  closeNote(id: string): void {
+    const n = [...this.notes.visible, ...this.notes.waiting].find((x) => x.id === id);
+    if (!n || n.confirm) return;
+    this.notes = dropNote(this.notes, id, this.now());
+    this.syncNotes();
+  }
+
+  /** Drops answered questions and expired notes, sends the visible ones when they changed, arms one timer. */
+  private syncNotes(): void {
+    const now = this.now();
+    this.notes = expireNotes(keepConfirms(this.notes, new Set(this.state.confirms.map((c) => c.id)), now), now);
+    const visible = this.notes.visible;
+    if (visible.length !== this.sentNotes.length || visible.some((n, i) => n !== this.sentNotes[i])) {
+      this.sentNotes = visible;
+      this.ui.notes?.(visible);
+    }
+    clearTimeout(this.noteTimer);
+    this.noteTimer = undefined;
+    const next = nextExpiry(this.notes);
+    if (next !== null) this.noteTimer = setTimeout(() => this.syncNotes(), Math.max(0, next - now));
+  }
+
+  /** A phrase as a written note: no voice, the microphone stays open; questions and failures are important. */
+  private write(id: string, line: Line): void {
+    this.subtitle = null;
+    const s = this.state;
+    const confirm = s.phase === "confirmation" ? s.confirms[0] : undefined;
+    const important = confirm !== undefined || s.outcome?.type === "failed" || s.retry?.stage === "failed";
+    this.notes = pushNote(this.notes, { id: confirm?.id ?? id, jp: line.jp, fr: line.fr, important, at: this.now(),
+      ...(confirm ? { confirm: { kind: confirm.kind, allowAll: confirm.auto === true } } : {}) });
+    this.syncNotes();
+    this.refresh();
+    this.ui.play(id, null, captionMs(line.fr, this.bonus.sousTitres));
   }
 
   /** Numeric skill bonuses (spec compétences §4); the base values without a progression. */
@@ -343,7 +457,7 @@ export class Orchestrator {
           this.note({ type: "competence", texte: u.nom });
         }
         // earned outside a dispatch (heartbeat): the panel gives way once the current input is done
-        if (unlocked.length) queueMicrotask(() => { if (this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); });
+        if (unlocked.length) queueMicrotask(() => { if (!this.silent && this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); });
       },
       phraseTaken: this.phraseTaken,
       named: () => {
@@ -406,6 +520,11 @@ export class Orchestrator {
   /** Plays queued announcements (skills, evolution, warnings) one by one, only while the Sage is at rest. */
   flushAnnouncements(): void {
     if (this.state.phase !== "veille") return;
+    if (this.silent) { // a video in front: announcements wait, the user's own queued requests do not
+      const waiting = this.pendingRuns.shift();
+      if (waiting) this.dispatch({ type: "run", ...waiting });
+      return;
+    }
     const next = this.announcements.shift();
     if (!next) {
       const waiting = this.pendingRuns.shift();
@@ -507,7 +626,7 @@ export class Orchestrator {
         else if (a.type === "silence") self.setSilenceMs(a.ms);
         else self.setConfirmation("risque");
         done("faite");
-        this.announce(SUGGESTION_APPLIED);
+        this.reply(SUGGESTION_APPLIED);
         if (a.type === "confirmation") this.opts.onSettingsChanged?.();
         else this.reloadPending = true; // the voice service reads its settings at start-up
         return;
@@ -526,7 +645,7 @@ export class Orchestrator {
       this.improving = improving; // taken at once: a second acceptance meanwhile is refused
       this.publishable = false;
       this.merged = false;
-      this.announce(IMPROVE_STARTED);
+      this.reply(IMPROVE_STARTED);
       void this.opts.improve.prepare(id).then((dir) => {
         if (this.improving !== improving) return;
         this.improving = { ...improving, dir };
@@ -534,11 +653,11 @@ export class Orchestrator {
       }).catch((e: unknown) => {
         if (this.improving === improving) this.improving = null;
         this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
-        this.announce(IMPROVE_FAILED(e instanceof Error ? e.message : String(e)));
+        this.reply(IMPROVE_FAILED(e instanceof Error ? e.message : String(e)));
       });
     } catch (e) {
       done("echouee");
-      this.announce(SUGGESTION_FAILED(e instanceof Error ? e.message : String(e)));
+      this.reply(SUGGESTION_FAILED(e instanceof Error ? e.message : String(e)));
     }
   }
 
@@ -546,7 +665,7 @@ export class Orchestrator {
   improveNext(): void {
     const self = this.opts.self, d = this.suggestionsData;
     const line = self ? [...(self.readBacklog() ?? "").matchAll(/^- \[ \] (.+)$/gm)][0]?.[1].trim() : undefined;
-    if (!d || !line) return this.announce({ jp: "解。改善する項目はありません。", fr: t("orchestrator.noImprovement") });
+    if (!d || !line) return this.reply({ jp: "解。改善する項目はありません。", fr: t("orchestrator.noImprovement") });
     const r = requestSuggestion(d, { cle: `code:backlog:${norm(line)}`, famille: "code", titre: t("orchestrator.improveTitle", { line: line }),
       detail: t("orchestrator.voiceRequested"), action: { type: "code", source: "backlog", ligne: line } }, new Date(this.now()));
     this.saveSuggestions(r.data);
@@ -588,7 +707,7 @@ export class Orchestrator {
     if (!r.ok) {
       await port.discard(imp.dir).catch(() => {});
       this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
-      this.announce(IMPROVE_FAILED(r.reason));
+      this.reply(IMPROVE_FAILED(r.reason));
       this.maybeReload();
       return r;
     }
@@ -596,7 +715,7 @@ export class Orchestrator {
     this.publishable = true;
     this.merged = true;
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
-    this.announce(IMPROVE_DONE);
+    this.reply(IMPROVE_DONE);
     return r;
   }
 
@@ -803,12 +922,21 @@ export class Orchestrator {
     const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")])];
     if (!locked.length) return null;
     const warning = t("orchestrator.forgetLocked", { files: locked.join(t("orchestrator.and")), locked: plural(locked.length, { one: t("orchestrator.lockedOne"), other: t("orchestrator.lockedOther") }), name: t("app.name") });
-    this.announce({ jp: "告。記憶を消去できませんでした。", fr: warning });
+    this.reply({ jp: "告。記憶を消去できませんでした。", fr: warning });
     return warning;
   }
 
-  /** Also used by the app for its own messages (a failed update). */
+  /** The app's own messages (a failed update or backup): unsolicited, they wait while a video is in front. */
   announce(line: Line, celebration: Celebration | null = null): void {
+    if (this.silent) {
+      this.announcements.push({ line, celebration });
+      return;
+    }
+    this.reply(line, celebration);
+  }
+
+  /** The Sage answers what the user just did or asked (written over a video). */
+  private reply(line: Line, celebration: Celebration | null = null): void {
     if (this.evolving) { // the sequence plays to the end: the announcement waits for rest
       this.announcements.push({ line, celebration });
       return;
@@ -826,21 +954,21 @@ export class Orchestrator {
     const g = this.opts.growth;
     if (cmd.kind === "heure") {
       this.growth.bump("heure");
-      return this.announce(timeLine(new Date(this.now())));
+      return this.reply(timeLine(new Date(this.now())));
     }
     if (cmd.kind === "ameliore") return this.improveNext();
     if (cmd.kind === "menu") return this.dispatch({ type: "menuOpen" });
     if (cmd.kind === "recharge") {
       this.reloadPending = true;
-      return this.announce(RELOAD);
+      return this.reply(RELOAD);
     }
     if (cmd.kind === "nouvelle") {
       this.conversation = null;
-      return this.announce(NEW_CONVERSATION);
+      return this.reply(NEW_CONVERSATION);
     }
     if (cmd.kind === "oublieCa") {
       const last = this.lastLearned;
-      if (!last || this.now() - last.at > FORGET_WINDOW_MS || !this.memoryData || !this.growthData) return this.announce(NOTHING_RECENT);
+      if (!last || this.now() - last.at > FORGET_WINDOW_MS || !this.memoryData || !this.growthData) return this.reply(NOTHING_RECENT);
       const back = undoLearning(this.memoryData, this.growthData, last.record);
       this.lastLearned = null;
       this.growthData = back.growth;
@@ -848,34 +976,34 @@ export class Orchestrator {
       this.saveMemory(back.memory);
       this.forgetInJournal([...last.record.faits, ...(last.record.lecon ? [last.record.lecon] : [])], t("orchestrator.forgotRecent"));
       this.growth.bump("oublis");
-      return this.announce(FORGOT_LAST);
+      return this.reply(FORGOT_LAST);
     }
     if (cmd.kind === "vecu") {
       this.growth.bump("recits");
       const j = this.journalData;
       const entries = j ? entriesFor(j, cmd.periode, new Date(this.now())) : [];
       const periode = cmd.periode === "aujourdhui" ? t("journal.today") : cmd.periode === "hier" ? t("journal.yesterday") : t("journal.week");
-      if (!entries.length || !this.opts.narrate) return this.announce(localSummary(entries, cmd.periode));
+      if (!entries.length || !this.opts.narrate) return this.reply(localSummary(entries, cmd.periode));
       const token = ++this.narrationSeq;
       this.narration = token;
       void this.opts.narrate(entries.map(describeEntry), periode, toneLine(this.stage)).catch(() => null).then((line) => {
         if (this.narration !== token) return; // cancelled by Escape / "stop", or superseded
         this.narration = 0;
-        this.announce(line ?? localSummary(entries, cmd.periode));
+        this.reply(line ?? localSummary(entries, cmd.periode));
       });
       return;
     }
     if (cmd.kind === "projetSais") {
-      return this.announce(projectLine(this.memoryData && this.opts.memory ? this.memoryData.projets[this.opts.memory.projectDir]?.resume : undefined));
+      return this.reply(projectLine(this.memoryData && this.opts.memory ? this.memoryData.projets[this.opts.memory.projectDir]?.resume : undefined));
     }
-    if (!g || !this.growthData) return this.announce(knowledgeLine([]));
+    if (!g || !this.growthData) return this.reply(knowledgeLine([]));
     const now = new Date().toISOString();
     const d = this.growthData;
     switch (cmd.kind) {
       case "retiens": {
         const r = learn(d, cmd.texte, g.objectif, now);
         this.growth.apply(r);
-        return this.announce(r.added ? MEMORISED(cmd.texte) : ALREADY_KNOWN);
+        return this.reply(r.added ? MEMORISED(cmd.texte) : ALREADY_KNOWN);
       }
       case "oublie": {
         if (!this.memoryData) { // no memory file: preferences only, as before
@@ -885,10 +1013,10 @@ export class Orchestrator {
             this.save(r.data);
             this.growth.bump("oublis");
           }
-          return this.announce(r.removed ? forgotLine(r.removed) : NOTHING_TO_FORGET);
+          return this.reply(r.removed ? forgotLine(r.removed) : NOTHING_TO_FORGET);
         }
         const r = forgetClosest(this.memoryData, d, cmd.texte); // facts and lessons compared together
-        if (!r.removed) return this.announce(NOTHING_TO_FORGET);
+        if (!r.removed) return this.reply(NOTHING_TO_FORGET);
         if (r.growth !== d) {
           this.growthData = r.growth;
           this.save(r.growth);
@@ -896,21 +1024,21 @@ export class Orchestrator {
         this.saveMemory(r.memory);
         this.forgetInJournal([r.removed], r.growth !== d ? t("orchestrator.fact") : t("orchestrator.lesson"));
         this.growth.bump("oublis");
-        return this.announce(forgotLine(r.removed));
+        return this.reply(forgotLine(r.removed));
       }
       case "sais":
-        return this.announce(knowledgeLine(d.preferences.map((p) => p.texte)), { kind: "croissance" });
+        return this.reply(knowledgeLine(d.preferences.map((p) => p.texte)), { kind: "croissance" });
       case "obtenir": { // spec §3 bis: what the Sage can see at his level; the words heard are never repeated
         const s = findSkill(cmd.texte);
-        return this.announce(s ? howToObtain(s, d) : UNKNOWN_SKILL);
+        return this.reply(s ? howToObtain(s, d) : UNKNOWN_SKILL);
       }
       case "obtenables":
-        return this.announce(reachableLine(d));
+        return this.reply(reachableLine(d));
       case "croissance":
-        return this.announce(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
+        return this.reply(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
       case "evolution": { // asked by voice: offered now, even within the 24 h after a « non »
-        if (d.evolution) return this.announce({ jp: "解。すでに進化しています。", fr: t("orchestrator.alreadyEvolved") });
-        if (d.points < g.objectif) return this.announce(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
+        if (d.evolution) return this.reply({ jp: "解。すでに進化しています。", fr: t("orchestrator.alreadyEvolved") });
+        if (d.points < g.objectif) return this.reply(progressLine(growthView(d, g.objectif, this.workSummary())), { kind: "croissance" });
         if (d.evolutionReportee) {
           this.growthData = { ...d, evolutionReportee: null };
           this.save(this.growthData);
@@ -919,20 +1047,20 @@ export class Orchestrator {
         return;
       }
       case "ajouteApp": {
-        if (this.isFixedShortcut(cmd.name)) return this.announce(alreadyShortcutLine(cmd.name));
+        if (this.isFixedShortcut(cmd.name)) return this.reply(alreadyShortcutLine(cmd.name));
         const app = g.findApp(cmd.name);
-        if (!app) return this.announce(appNotFoundLine(cmd.name));
+        if (!app) return this.reply(appNotFoundLine(cmd.name));
         this.growth.apply(addShortcut(d, app, `app:${app}`, g.objectif, now));
-        return this.announce(appAddedLine(app));
+        return this.reply(appAddedLine(app));
       }
       case "ajouteSite": {
-        if (this.isFixedShortcut(cmd.name)) return this.announce(alreadyShortcutLine(cmd.name));
+        if (this.isFixedShortcut(cmd.name)) return this.reply(alreadyShortcutLine(cmd.name));
         const token = ++this.lookupSeq;
         this.siteLookup = token;
         void g.lookupSite(cmd.name).then((url) => {
           if (this.siteLookup !== token) return; // cancelled by Escape / "stop", or superseded
           this.siteLookup = 0;
-          if (!url) return this.announce(siteNotFoundLine(cmd.name));
+          if (!url) return this.reply(siteNotFoundLine(cmd.name));
           this.pendingSites.set(`site:${cmd.name}`, { name: cmd.name, url });
           this.dispatch({ type: "siteFound", name: cmd.name, url });
         });
@@ -1065,7 +1193,7 @@ export class Orchestrator {
     this.opts.onSettingsChanged?.();
     // anywhere but rest the reducer would drop the line or replace what is on screen (a task, a result being read): it waits for rest
     if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
-    else this.announce(line);
+    else this.reply(line);
   }
 
   dispatch(input: Input): void {
@@ -1114,8 +1242,9 @@ export class Orchestrator {
       this.opts.onReload?.();
       return;
     }
+    this.syncNotes();
     if (this.state.phase === "veille") this.flushAnnouncements();
-    else if (this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); // a skill or a warning takes over the panel
+    else if (!this.silent && this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); // a skill or a warning takes over the panel
   }
 
   /** Called by the screen when a phrase finished playing (or its subtitle time elapsed). */
@@ -1163,7 +1292,7 @@ export class Orchestrator {
       this.evolutionActive = false;
       this.growthData = postponeEvolution(this.growthData, now);
       this.save(this.growthData);
-      this.announce(EVOLUTION_POSTPONED);
+      this.reply(EVOLUTION_POSTPONED);
       return;
     }
     const evolved = evolve(this.growthData, now);
@@ -1240,6 +1369,8 @@ export class Orchestrator {
     }
     this.task = null;
     this.attempt = null;
+    this.held = [];
+    this.confirmEvents.clear();
     for (const resolve of this.pending.values()) resolve(false);
     this.pending.clear();
   }
@@ -1259,8 +1390,9 @@ export class Orchestrator {
     const languages = mine && work && projet !== undefined ? languageMemory(mine, work, projet, e.command, new Date(this.now())) : [];
     const checks = mine && projet !== undefined ? [...new Set([...reminders(mine, projet), ...(work ? codeReminders(mine, work, projet, new Date(this.now())) : [])])].slice(0,3) : [];
     const skills = { ...(languages.length ? { langages: languages } : {}), ...(notes.length ? { competences: notes } : {}), ...(checks.length ? { verifications: checks } : {}) };
-    this.task = this.brain.run(prompt, confirmer, (event) => {
+    const handle = (event: BrainEvent): void => {
       if (this.attempt !== a) return; // a stopped task's late events
+      if (event.type === "confirm") this.confirmEvents.set(event.id, event);
       if (event.type === "session" && event.sessionId) a.sessionId = event.sessionId;
       if (event.type === "mode") a.mode = event.mode;
       if (event.type === "confirm") this.confirmReasons.set(event.id, event.reason);
@@ -1293,10 +1425,20 @@ export class Orchestrator {
       }
       if (event.type === "done" || event.type === "failed" || event.type === "stopped") this.finishTask(a, event);
       this.dispatch({ type: "brain", event });
+    };
+    this.handleEvent = handle;
+    this.task = this.brain.run(prompt, confirmer, (event) => {
+      if (this.attempt !== a) return;
+      // during a video, from the first question or failure on, everything waits in order for its end
+      if (this.held.length || (this.silent && (event.type === "confirm" || event.type === "failed"))) {
+        this.held.push(event);
+        return;
+      }
+      handle(event);
     }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
     this.memoryData && this.opts.memory
       ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
-      : { ton: toneLine(this.stage), ...skills }, e.workdir, extra);
+      : { ton: toneLine(this.stage), ...skills }, e.workdir, { ...extra, pause: this.gate });
   }
 
   private run(e: Effect): void {
@@ -1336,13 +1478,14 @@ export class Orchestrator {
           return;
         }
         if (this.task) {
+          this.held = []; // a stopped task's held questions are never shown; its « stopped » still comes
           this.task.stop();
         } else if (this.narration) { // Escape / "stop" while narrating
           this.narration = 0;
-          this.announce(NARRATION_CANCELLED);
+          this.reply(NARRATION_CANCELLED);
         } else if (this.siteLookup) { // Escape / "stop" while looking a site up
           this.siteLookup = 0;
-          this.announce(SITE_NOT_ADDED);
+          this.reply(SITE_NOT_ADDED);
         } else if (this.state.phase === "confirmation"
           && (this.state.confirms[0]?.id.startsWith("site:") || this.state.confirms[0]?.id.startsWith("sugg:"))) {
           const id = this.state.confirms[0].id;
@@ -1368,11 +1511,11 @@ export class Orchestrator {
         if (e.id.startsWith("sugg:")) {
           const id = e.id.slice(5);
           clearTimeout(this.suggestTimer);
-          if (this.dismissed.delete(e.id)) this.announce({ jp: "了。", fr: t("orchestrator.later") });
+          if (this.dismissed.delete(e.id)) this.reply({ jp: "了。", fr: t("orchestrator.later") });
           else if (e.ok) this.acceptSuggestion(id);
           else {
             this.refuseSuggestion(id);
-            this.announce({ jp: "了。", fr: t("orchestrator.understood") });
+            this.reply({ jp: "了。", fr: t("orchestrator.understood") });
           }
           return;
         }
@@ -1381,9 +1524,9 @@ export class Orchestrator {
           this.pendingSites.delete(e.id);
           if (e.ok && this.growthData && this.opts.growth) {
             this.growth.apply(addShortcut(this.growthData, site.name, site.url, this.opts.growth.objectif, new Date().toISOString()));
-            this.announce(siteAddedLine(site.name));
+            this.reply(siteAddedLine(site.name));
           } else {
-            this.announce(SITE_NOT_ADDED);
+            this.reply(SITE_NOT_ADDED);
           }
           return;
         }
@@ -1428,7 +1571,7 @@ export class Orchestrator {
         else if (e.action === "export") this.opts.openExport?.();
         else if (e.action === "majour") {
           if (this.opts.onUpdateRequested) this.opts.onUpdateRequested();
-          else this.announce(RELOAD);
+          else this.reply(RELOAD);
         } else if (e.action === "theme" && this.opts.self?.setTheme) {
           const self = this.opts.self;
           const current = checkTheme(self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME; // a locked saved value counts as « défaut »
@@ -1436,7 +1579,7 @@ export class Orchestrator {
           safely(() => self.setTheme!(next));
           if (next === DEFAULT_THEME) safely(() => self.setThemeAuto?.(false));
           this.opts.onSettingsChanged?.();
-          this.announce({ jp: "了。テーマを変更しました。", fr: t("orchestrator.themeChanged", { theme: THEME_LABELS[next] }) });
+          this.reply({ jp: "了。テーマを変更しました。", fr: t("orchestrator.themeChanged", { theme: THEME_LABELS[next] }) });
         } else if ((e.action === "vitesse" || e.action === "intonation") && this.voiceFeelOwned) {
           const self = this.opts.self!;
           const feel = self.voiceFeel?.() ?? DEFAULT_FEEL;
@@ -1455,7 +1598,7 @@ export class Orchestrator {
           const value = e.value;
           safely(() => this.opts.self!.setConfirmation(value));
           this.opts.onSettingsChanged?.();
-          this.announce({ jp: "了。確認方法を変更しました。", fr: t("orchestrator.confirmationChanged", { mode: CONFIRMATION_LABELS[value] }) });
+          this.reply({ jp: "了。確認方法を変更しました。", fr: t("orchestrator.confirmationChanged", { mode: CONFIRMATION_LABELS[value] }) });
         }
         return;
     }
@@ -1476,8 +1619,8 @@ export class Orchestrator {
     if (!line) return;
     this.lastGreetAt = t;
     const id = `n${++this.greetSeq}`;
-    if (line.jp) {
-      void this.say(id, { jp: line.jp, fr: line.fr });
+    if (line.jp || channelFor(outputOf(this.output), true) !== "voix") {
+      void this.say(id, { jp: line.jp ?? "", fr: line.fr });
       return;
     }
     this.subtitle = { jp: "", fr: line.fr }; // no voice: the subtitle alone, the microphone stays open
@@ -1491,6 +1634,7 @@ export class Orchestrator {
     this.lastSayId = id;
     const c = this.state.phase === "annonce" ? this.state.celebration : null; // the reducer has already moved to this phrase's phase
     this.hold = c?.kind === "skill" ? { id, until: this.now() + heraldMs(c.rang, this.bonus.annonce) * (this.opts.heraldScale ?? 1) } : null;
+    if (channelFor(outputOf(this.output), true) !== "voix") return this.write(id, line);
     this.voice.setListening(false); // the Sage must not hear itself
     const spoken = await this.voice.speak(id, line.jp, voice).catch(() => null);
     if (this.lastSayId !== id) { // a newer phrase is already on screen: this one is over, it never replaces it
