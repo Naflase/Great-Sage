@@ -6,7 +6,7 @@ import { cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTitle } fro
 // keys and notions use a closed alphabet and never name an Object.prototype member; no
 // function throws, whatever it receives.
 
-const INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/u;
+const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029\u034F]/u;
 
 describe("untrusted", () => {
   it("app names: trimmed, controls stripped, length and separators bounded", () => {
@@ -86,5 +86,38 @@ describe("untrusted", () => {
         }
       }
     }
+  });
+
+  it("an over-long input is rejected whole, never validated on its prefix", () => {
+    expect(cleanAppName("Safari" + "\u200B".repeat(634) + "/evil")).toBeNull();
+    expect(cleanAppName("Safari" + " ".repeat(2000) + "x")).toBeNull();
+    expect(cleanRuleKey("VLC" + " ".repeat(477) + "/evil")).toBeNull();
+    expect(cleanNotion("tri" + " ".repeat(253) + "/evil")).toBeNull();
+    expect(cleanTitle("ok" + "\u200B".repeat(5000) + "fin")).toBe("ok");
+  });
+
+  it("rule keys are checked again after lowercasing", () => {
+    expect(cleanRuleKey("\u0130".repeat(60))).toBeNull();
+    expect(cleanRuleKey("\u0130stanbul")).toBeNull();
+    expect(cleanRuleKey("École")).toBe("école");
+  });
+
+  it("format characters and the grapheme joiner never survive", () => {
+    expect(cleanAppName("Saf\u2060ari\u00AD")).toBe("Safari");
+    expect(cleanTitle("a\u2060b\u034Fc\u180Ed")).toBe("abcd");
+    expect(cleanNotion("tri\u034F rapide")).toBeNull();
+    expect(cleanNotion("tri\uFE0F")).toBeNull();
+    expect(cleanRuleKey("vl\u2060c")).toBeNull();
+  });
+
+  it("cleanNotions reads at most sixteen entries", () => {
+    const junk = Array.from({ length: 16 }, () => ({ nom: "src/x", difficulte: 1 }));
+    expect(cleanNotions([...junk, { nom: "tri", difficulte: 1 }])).toEqual([]);
+    let reads = 0;
+    const counted = new Proxy(Array.from({ length: 10_000 }, () => null), {
+      get(target, key, receiver) { if (typeof key === "string" && /^\d+$/.test(key)) reads++; return Reflect.get(target, key, receiver); },
+    });
+    expect(cleanNotions(counted)).toEqual([]);
+    expect(reads).toBeLessThanOrEqual(16);
   });
 });

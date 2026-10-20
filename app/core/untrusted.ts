@@ -1,66 +1,77 @@
 // Trust boundary for text the Sage does not control: the front app's name, its window title,
 // rule keys read from settings.json and notion tags returned by Claude.
-// Guarantee: every non-null result is NFC, bounded in length and free of control, bidi,
-// zero-width and line-separator characters; app names carry no path separator; rule keys
-// and notions use a closed alphabet and never name an Object.prototype member. No function
-// throws, whatever it receives. Results are only ever compared, never interpreted.
+// Guarantee: every non-null result is NFC, bounded in length and holds no control (Cc),
+// format (Cf: bidi, zero-width, word joiner, soft hyphen...), line/paragraph separator or
+// grapheme joiner character; app names carry no path separator; rule keys and notions are
+// checked on their final (lowercased) form against a closed alphabet and never name an
+// Object.prototype member. An input over its budget is rejected whole, never judged on a
+// prefix; only titles are cut, and a title is never validated. No function throws.
+// Results are only ever compared, never interpreted.
 
 export interface CleanFront { name: string; title: string | null; steamGame: boolean }
 export interface Notion { nom: string; difficulte: 1 | 2 | 3 }
 
-const INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/gu;
+const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029\u034F]/gu;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const RULE_KEY = /^[\p{L}\p{N} .+&'\u2019-]{1,60}$/u;
 const NOTION = /^\p{L}[\p{L}\p{M}' -]{1,31}$/u;
+// Combining marks that draw nothing: grapheme joiner, variation selectors, Mongolian selectors.
+const SILENT_MARK = /[\u034F\u180B-\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
 const NAME_MAX = 80;
 const TITLE_MAX = 300;
+const RULE_KEY_MAX = 60;
+const NOTION_MAX = 32;
 const NOTIONS_MAX = 3;
+const NOTIONS_READ = 16;
+/** Raw code units accepted per allowed character (room for NFD and stripped characters). */
+const BUDGET = 4;
 
-/** Strips invisible characters, normalises to NFC and trims; reads at most `max * 8` code units. */
-function tidy(raw: unknown, max: number): string | null {
-  if (typeof raw !== "string") return null;
-  const s = raw.slice(0, max * 8).replace(LONE_SURROGATE, "").replace(INVISIBLE, "").normalize("NFC").trim();
-  return s === "" ? null : s;
+/** Removes invisible characters and lone surrogates, normalises to NFC and trims. */
+function tidy(s: string): string {
+  return s.replace(LONE_SURROGATE, "").replace(INVISIBLE, "").normalize("NFC").trim();
 }
 
-const codePoints = (s: string): string[] => Array.from(s);
+const length = (s: string): number => Array.from(s).length;
 const inherited = (s: string): boolean => s in Object.prototype;
 
 export function cleanAppName(raw: unknown): string | null {
-  const s = tidy(raw, NAME_MAX);
-  if (s === null || codePoints(s).length > NAME_MAX || /[/:]/.test(s) || /^\.+$/.test(s)) return null;
+  if (typeof raw !== "string" || raw.length > NAME_MAX * BUDGET) return null;
+  const s = tidy(raw);
+  if (s === "" || length(s) > NAME_MAX || /[/:]/.test(s) || /^\.+$/.test(s)) return null;
   return s;
 }
 
+/** A title is cut for size, never validated: it is only compared with substrings. */
 export function cleanTitle(raw: unknown): string | null {
-  const s = tidy(raw, TITLE_MAX);
-  if (s === null) return null;
-  const points = codePoints(s);
+  if (typeof raw !== "string") return null;
+  const s = tidy(raw.slice(0, TITLE_MAX * 8));
+  if (s === "") return null;
+  const points = Array.from(s);
   return points.length > TITLE_MAX ? points.slice(0, TITLE_MAX).join("") : s;
 }
 
 export function cleanRuleKey(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const s = raw.slice(0, 480).normalize("NFC").trim();
-  if (!RULE_KEY.test(s)) return null;
-  const key = s.toLowerCase().normalize("NFC");
-  return inherited(key) ? null : key;
+  if (typeof raw !== "string" || raw.length > RULE_KEY_MAX * BUDGET) return null;
+  const key = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
+  return RULE_KEY.test(key) && !inherited(key) ? key : null;
 }
 
 export function cleanNotion(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const s = raw.slice(0, 256).normalize("NFC").toLowerCase().normalize("NFC").trim().replace(/ +/g, " ");
-  if (!NOTION.test(s) || s.split(" ").length > 3 || inherited(s)) return null;
+  if (typeof raw !== "string" || raw.length > NOTION_MAX * BUDGET) return null;
+  const s = raw.normalize("NFC").toLowerCase().normalize("NFC").trim().replace(/ +/g, " ");
+  if (!NOTION.test(s) || SILENT_MARK.test(s) || s.split(" ").length > 3 || inherited(s)) return null;
   return s;
 }
 
+/** Reads at most NOTIONS_READ entries and keeps at most NOTIONS_MAX distinct valid tags (first wins). */
 export function cleanNotions(raw: unknown): Notion[] {
   const out: Notion[] = [];
   try {
     if (!Array.isArray(raw)) return out;
-    for (const item of raw) {
-      if (out.length === NOTIONS_MAX) break;
+    const read = Math.min(raw.length, NOTIONS_READ);
+    for (let i = 0; i < read && out.length < NOTIONS_MAX; i++) {
       try {
+        const item: unknown = raw[i];
         if (typeof item !== "object" || item === null) continue;
         const { nom: rawNom, difficulte } = item as Record<string, unknown>;
         const nom = cleanNotion(rawNom);
