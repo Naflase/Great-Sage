@@ -4,6 +4,9 @@ import { type Confirmation, ROOT } from "../brain/settings.js";
 import { safeProject } from "./beatRules.js";
 import { isLanguageSetting, type LanguageSetting } from "./i18n.js";
 import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voiceFeel.js";
+import { isCategory, type ContextRules } from "./activity.js";
+import { cleanRuleKey } from "./untrusted.js";
+import { isAideCode, type AideCode } from "./outputMode.js";
 
 export interface AppSettings {
   hotkey: string;
@@ -30,6 +33,10 @@ export interface AppSettings {
   agentsPause: boolean;
   /** settings.json app.agents.surveillance: projects whose files are watched (off by default, at most 50 safe projects). */
   surveillance: string[];
+  muet: boolean;
+  aideCode: AideCode;
+  contexte: Partial<ContextRules>;
+  titresNavigateur: "oui" | "non" | null;
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -48,6 +55,10 @@ export const APP_DEFAULTS: AppSettings = {
   language: "auto",
   agentsPause: false,
   surveillance: [],
+  muet: false,
+  aideCode: "direct",
+  contexte: {},
+  titresNavigateur: null,
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -67,7 +78,27 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
   const data = readLoose(path);
   const a = data.app ?? {};
   const vs = data.voice_service ?? {};
-  const s: AppSettings = { ...APP_DEFAULTS };
+  const s: AppSettings = { ...APP_DEFAULTS, contexte: {} };
+  if (typeof a.muet === "boolean") s.muet = a.muet;
+  if (isAideCode(a.aideCode)) s.aideCode = a.aideCode;
+  const contexte = data.contexte;
+  if (contexte && typeof contexte === "object" && !Array.isArray(contexte)) {
+    if (contexte.titresNavigateur === "oui" || contexte.titresNavigateur === "non") s.titresNavigateur = contexte.titresNavigateur;
+    for (const field of ["applications", "titres"] as const) {
+      const raw: unknown = contexte[field];
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      const rules: ContextRules[typeof field] = {};
+      let count = 0;
+      for (const [rawKey, value] of Object.entries(raw)) {
+        const key = cleanRuleKey(rawKey);
+        if (key === null || !isCategory(value)) continue;
+        if (!Object.hasOwn(rules, key)) count++;
+        rules[key] = value;
+        if (count === 100) break;
+      }
+      s.contexte[field] = rules;
+    }
+  }
   if (typeof a.hotkey === "string" && a.hotkey) s.hotkey = a.hotkey;
   if (typeof a.listenTimeoutMs === "number" && a.listenTimeoutMs > 0) s.listenTimeoutMs = a.listenTimeoutMs;
   if (typeof a.python === "string" && a.python) s.python = resolve(ROOT, a.python);
@@ -137,6 +168,23 @@ export function saveAgents(value: { pause?: boolean; surveillance?: string[] }, 
 /** The night theme switching on by itself (app.themeAuto); chosen « défaut » turns it off so the look really changes. */
 export function saveThemeAuto(value: boolean, path: string = SETTINGS): void {
   update(path, (data) => { data.app = { ...(data.app ?? {}), themeAuto: value === true }; });
+}
+
+/** Changes only app.muet using the atomic settings writer. */
+export function saveMuet(on: boolean, path: string = SETTINGS): void {
+  update(path, (data) => { data.app = { ...(data.app ?? {}), muet: on === true }; });
+}
+
+/** Unknown coding help modes throw before reading or writing the file. */
+export function saveAideCode(value: AideCode, path: string = SETTINGS): void {
+  if (!isAideCode(value)) throw new RangeError("aideCode: must be direct or apprendre");
+  update(path, (data) => { data.app = { ...(data.app ?? {}), aideCode: value }; });
+}
+
+/** Changes only the remembered browser title permission. */
+export function saveTitresNavigateur(value: "oui" | "non", path: string = SETTINGS): void {
+  if (value !== "oui" && value !== "non") throw new RangeError("titresNavigateur: must be oui or non");
+  update(path, (data) => { data.contexte = { ...(data.contexte ?? {}), titresNavigateur: value }; });
 }
 
 /** Read, change and write settings.json atomically; throws (and writes nothing) on invalid JSON. */
