@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note } from "../../core/notes.js";
+import { setLanguage } from "../../core/i18n.js";
 import { showNotes } from "../notes.js";
 
 const note = (o: Partial<Note> & { id: string }): Note => ({ jp: "日", fr: "texte", important: false, at: 0, ...o });
@@ -48,5 +49,26 @@ describe("showNotes", () => {
     showNotes(document, [note({ id: "b" })], act());
     expect(document.querySelector('[data-id="a"]')).toBeNull();
     expect(document.querySelectorAll("#notes li")).toHaveLength(1);
+  });
+
+  it("keyboard focus survives a refresh", () => {
+    const n = note({ id: "i", important: true });
+    showNotes(document, [n], act());
+    const b = document.querySelector("#notes button") as HTMLElement;
+    b.focus();
+    showNotes(document, [n, note({ id: "x" })], act());
+    expect(document.querySelector("#notes button")).toBe(b);
+    expect(document.activeElement).toBe(b);
+  });
+
+  it("button labels follow the language on refresh", () => {
+    const n = note({ id: "i", important: true });
+    showNotes(document, [n], act());
+    expect(buttons()).toEqual(["Fermer"]);
+    setLanguage("en");
+    try {
+      showNotes(document, [n], act());
+      expect(buttons()).toEqual(["Close"]);
+    } finally { setLanguage("fr"); }
   });
 });

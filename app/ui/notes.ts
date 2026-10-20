@@ -1,4 +1,4 @@
-import { t } from "../core/i18n.js";
+import { t, type MessageKey } from "../core/i18n.js";
 import type { Note } from "../core/notes.js";
 
 export interface NoteActions {
@@ -6,10 +6,10 @@ export interface NoteActions {
   answer(id: string, ok: boolean, all: boolean): void;
 }
 
-function button(doc: Document, label: string, onClick: () => void): HTMLButtonElement {
+function button(doc: Document, key: "yes" | "no" | "all" | "close", onClick: () => void): HTMLButtonElement {
   const b = doc.createElement("button");
   b.type = "button";
-  b.textContent = label;
+  b.dataset.key = key;
   b.addEventListener("click", onClick);
   return b;
 }
@@ -28,11 +28,11 @@ function build(doc: Document, n: Note, act: NoteActions): HTMLLIElement {
     const row = doc.createElement("div");
     row.className = "btns";
     if (c) {
-      row.append(button(doc, t("ui.notes.yes"), () => act.answer(n.id, true, false)));
-      row.append(button(doc, t("ui.notes.no"), () => act.answer(n.id, false, false)));
-      if (c.allowAll) row.append(button(doc, t("ui.notes.all"), () => act.answer(n.id, true, true)));
+      row.append(button(doc, "yes", () => act.answer(n.id, true, false)));
+      row.append(button(doc, "no", () => act.answer(n.id, false, false)));
+      if (c.allowAll) row.append(button(doc, "all", () => act.answer(n.id, true, true)));
     } else {
-      row.append(button(doc, t("ui.notes.close"), () => act.close(n.id)));
+      row.append(button(doc, "close", () => act.close(n.id)));
     }
     li.append(row);
   }
@@ -56,7 +56,14 @@ export function showNotes(doc: Document, notes: readonly Note[], act: NoteAction
     el.dataset.important = String(n.important || n.confirm !== undefined);
     el.querySelector(".jp")!.textContent = n.jp;
     el.querySelector(".fr")!.textContent = n.fr;
+    for (const b of Array.from(el.querySelectorAll("button"))) {
+      const label = t(`ui.notes.${b.dataset.key}` as MessageKey); // follows the language on each refresh
+      if (b.textContent !== label) b.textContent = label;
+    }
     return el;
   });
-  list.replaceChildren(...next);
+  // reconcile in place: kept nodes are never detached, so keyboard focus survives a refresh
+  const keep = new Set<Element>(next);
+  for (const el of Array.from(list.children)) if (!keep.has(el)) el.remove();
+  next.forEach((el, i) => { if (list.children[i] !== el) list.insertBefore(el, list.children[i] ?? null); });
 }

@@ -47,6 +47,7 @@ let overClose = false;
 let overPanel = false;
 let panelOpen = false;
 let overSkip = false;
+let overNotes = false;
 /** The evolution steps where « Passer » is shown (sage.css .skipb): elsewhere it is hidden and cannot hold the mouse. */
 const SKIP_STEPS = new Set(["ok", "prog", "attempt", "tiles", "veins", "ring"]);
 let orbAvailable = true;
@@ -59,7 +60,7 @@ function setInteractive(on: boolean): void {
 }
 
 function refreshInteractive(): void {
-  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen) || overSkip);
+  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen) || overSkip || overNotes);
 }
 
 function closeTyped(): void {
@@ -122,7 +123,7 @@ document.addEventListener("click", (ev) => {
   if (!typedBox.hidden && !orb.contains(target) && !typedBox.contains(target)) closeTyped();
 });
 // Outside clicks pass through the overlay: clicking another app blurs this window.
-window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; overPanel = false; overSkip = false; closeTyped(); refreshInteractive(); });
+window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; overPanel = false; overSkip = false; overNotes = false; closeTyped(); refreshInteractive(); });
 window.sage.onCloseTyped(closeTyped);
 
 window.sage.onView((view) => {
@@ -171,10 +172,11 @@ const noteActions = {
 };
 window.sage.onNotes((notes) => {
   showNotes(document, Array.isArray(notes) ? notes : [], noteActions);
-  if (!notesBox.querySelector("button")) setInteractive(false);
+  if (!notesBox.querySelector("button")) overNotes = false;
+  refreshInteractive();
 });
-notesBox.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) setInteractive(true); });
-notesBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) setInteractive(false); });
+notesBox.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) { overNotes = true; refreshInteractive(); } });
+notesBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) { overNotes = false; refreshInteractive(); } });
 
 window.sage.onPlay(({ id, url, ms }) => {
   current = id;
