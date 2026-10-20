@@ -1,6 +1,7 @@
 import type { Mode } from "./policy.js";
 import { isCheckTool } from "../core/skillTypes.js";
 import { localeOf, t } from "../core/i18n.js";
+import type { AideCode } from "../core/outputMode.js";
 
 /** Appended to the Claude Code system prompt for every task; every sentence follows the interface language (core/locales/*.brain.ts). */
 /** « samedi 26 septembre 2026, 23:45 (fuseau Europe/Paris) »: Claude Code knows the date but not the time. */
@@ -52,18 +53,26 @@ function reminderLines(mode: Mode, checks: string[] = []): string[] {
   return [...new Set(checks.filter(isCheckTool))].slice(0, 3).map((c) => t("brain.prompt.reminder", { check: c }));
 }
 
-/** No parameter carries the user's name: it never reaches Claude. */
-export function sageInstructions(mode: Mode, preferences: string[] = [], now: Date = new Date(), memory: MemoryContext = {}): string {
+/**
+ * No parameter carries the user's name: it never reaches Claude. `aide` "apprendre" adds two fixed lines (the guidance and the
+ * request for notion tags); "direct" leaves the prompt unchanged. The text of a notion never enters a prompt.
+ */
+export function sageInstructions(
+  mode: Mode, preferences: string[] = [], now: Date = new Date(), memory: MemoryContext = {}, aide: AideCode = "direct",
+): string {
+  const learn = aide === "apprendre";
   return [
     t("brain.prompt.role"),
     t("brain.prompt.replyLanguage"),
     t(mode === "analyse" ? "brain.prompt.analyse" : "brain.prompt.execution"),
+    ...(learn ? [t("brain.prompt.apprendre")] : []),
     t("brain.prompt.now", { now: nowText(now) }),
     t("brain.prompt.output"),
     t("brain.prompt.status"),
     t("brain.prompt.jp"),
     t("brain.prompt.fr"),
     t("brain.prompt.chips"),
+    ...(learn ? [t("brain.prompt.notions")] : []),
     ...LEARNING(),
     ...(preferences.length ? [t("brain.prompt.preferences"), ...preferences.map((p) => `- ${p}`)] : []),
     ...(memory.ton ? [memory.ton] : []),

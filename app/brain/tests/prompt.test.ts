@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLanguage, t } from "../../core/i18n.js";
 import { sageInstructions } from "../prompt.js";
 
 describe("sageInstructions", () => {
@@ -96,4 +98,38 @@ it("keeps language notes inside the data block after competence notes", () => {
   expect(s.indexOf("Mémoire du Sage :")).toBeLessThan(s.indexOf("Notes de langage"));
   expect(s.indexOf("Rappel du Grand Sage")).toBeLessThan(s.indexOf("Mémoire du Sage :"));
   expect(sageInstructions("analyse")).not.toContain("Notes de langage");
+});
+
+describe("coding help mode (apprendre)", () => {
+  const NOW = new Date(2026, 8, 26, 23, 45);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Captured from commit 5d34999, before the coding help mode existed (zone replaced by {zone}).
+  const BASE = JSON.parse(readFileSync(new URL("./fixtures/promptDirect.json", import.meta.url), "utf8")) as Record<string, string>;
+  const MEMORY = { projet: "Projet Node.", lecons: ["utiliser pnpm"], habitudes: ["lance les tests"], competences: ["Zone src/"],
+    langages: ["TypeScript (niveau 2)."], verifications: ["tsc"], ton: "Ton : calme." };
+  afterEach(() => setLanguage("fr"));
+
+  it("direct mode is byte-identical to the current prompt", () => {
+    for (const lang of ["fr", "en"] as const) {
+      setLanguage(lang);
+      const base = (key: string) => BASE[`${lang}.${key}`].split("{zone}").join(zone);
+      expect(sageInstructions("execution", ["réponses courtes"], NOW, MEMORY)).toBe(base("execution"));
+      expect(sageInstructions("execution", ["réponses courtes"], NOW, MEMORY, "direct")).toBe(base("execution"));
+      expect(sageInstructions("analyse", [], NOW, {})).toBe(base("analyse"));
+      expect(sageInstructions("analyse", [], NOW, {}, "direct")).toBe(base("analyse"));
+    }
+  });
+
+  it("learning mode adds the guidance after the mode line and asks for notions", () => {
+    for (const mode of ["analyse", "execution"] as const) {
+      const direct = sageInstructions(mode, [], NOW, MEMORY).split("\n");
+      const lines = sageInstructions(mode, [], NOW, MEMORY, "apprendre").split("\n");
+      const modeLine = lines.indexOf(t(mode === "analyse" ? "brain.prompt.analyse" : "brain.prompt.execution"));
+      expect(lines[modeLine + 1]).toBe(t("brain.prompt.apprendre"));
+      expect(lines[lines.indexOf(t("brain.prompt.chips")) + 1]).toBe(t("brain.prompt.notions"));
+      expect(lines.filter((l) => l !== t("brain.prompt.apprendre") && l !== t("brain.prompt.notions"))).toEqual(direct);
+    }
+    expect(sageInstructions("analyse", [], NOW)).not.toContain(t("brain.prompt.notions"));
+    expect(sageInstructions("analyse", [], NOW)).not.toContain(t("brain.prompt.apprendre"));
+  });
 });

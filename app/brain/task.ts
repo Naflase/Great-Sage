@@ -8,6 +8,8 @@ import { EXECUTION_TOOLS, type Mode, READ_ONLY_TOOLS, decide } from "./policy.js
 import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings } from "./settings.js";
 import { type MessageKey, t } from "../core/i18n.js";
+import type { AideCode } from "../core/outputMode.js";
+import { cleanNotions } from "../core/untrusted.js";
 
 export const SUMMARY_SCHEMA = {
   type: "object",
@@ -25,6 +27,17 @@ export const SUMMARY_SCHEMA = {
       },
       required: ["faits", "projet", "lecon"],
       additionalProperties: false,
+    },
+    // Optional, asked only in learning mode. No maxLength: a too long tag must not fail the task, cleanNotions drops it.
+    notions: {
+      type: "array",
+      maxItems: 3,
+      items: {
+        type: "object",
+        properties: { nom: { type: "string" }, difficulte: { type: "integer", enum: [1, 2, 3] } },
+        required: ["nom", "difficulte"],
+        additionalProperties: false,
+      },
     },
   },
   required: ["status", "jp", "fr", "chips", "apprentissages"],
@@ -63,7 +76,9 @@ export function parseSummary(value: unknown): Summary | null {
   if (typeof v.jp !== "string" || !v.jp.trim() || typeof v.fr !== "string" || !v.fr.trim()) return null;
   const chips = Array.isArray(v.chips) ? v.chips.filter((c): c is string => typeof c === "string").slice(0, 4) : [];
   const learned = parseLearned(v.apprentissages);
-  return { status: v.status, jp: v.jp, fr: v.fr, chips, ...(learned ? { apprentissages: learned } : {}) };
+  const notions = cleanNotions(v.notions); // untrusted tags: validated before they leave the brain
+  return { status: v.status, jp: v.jp, fr: v.fr, chips, ...(learned ? { apprentissages: learned } : {}),
+    ...(notions.length ? { notions } : {}) };
 }
 
 export interface RunTaskOptions {
@@ -87,6 +102,8 @@ export interface RunTaskOptions {
   acceptAll?: boolean;
   /** While paused (a video in front), the confirmation delay is suspended and restarts from zero afterwards. */
   pause?: PauseGate;
+  /** Coding help mode: "apprendre" adds the learning guidance and asks for notion tags; "direct" by default. */
+  aide?: AideCode;
 }
 
 // Improvement tasks run in a scratch copy linked to the project's real node_modules and git repository.
@@ -190,7 +207,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           permissionMode: "default",
           canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
           tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS],
-          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}) },
+          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct") },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
         },
       });

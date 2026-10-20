@@ -96,6 +96,15 @@ describe("system prompt follows the interface language", () => {
     const s = sageInstructions("analyse", [], NOW, { projet: "see {project} and {check}" });
     expect(s).toContain("What you know about the current project: see {project} and {check}");
   });
+
+  it("learning lines follow the interface language", () => {
+    expect(sageInstructions("execution", [], NOW, MEMORY, "apprendre")).toContain("Mode APPRENDRE");
+    setLanguage("en");
+    const s = sageInstructions("execution", ["pref"], NOW, MEMORY, "apprendre");
+    expect(s).toContain("LEARNING mode");
+    expect(s).toContain("- notions: 0 to 3 programming notions");
+    expectNoFrench(s);
+  });
 });
 
 describe("isolated prompts follow the interface language", () => {

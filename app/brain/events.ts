@@ -1,3 +1,4 @@
+import type { Notion } from "../core/untrusted.js";
 import type { Mode } from "./policy.js";
 
 /** What Claude noted as worth remembering at the end of a task (spec mémoire §2). */
@@ -17,6 +18,8 @@ export interface Summary {
   chips: string[];
   /** Filtered by the app before anything is kept (app/core/learning.ts). */
   apprentissages?: Learned;
+  /** Notion tags of a learning-mode task, already cleaned by core/untrusted.ts; untrusted, never shown. */
+  notions?: Notion[];
 }
 
 export type BrainEvent =
