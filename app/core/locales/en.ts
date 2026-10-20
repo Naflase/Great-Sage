@@ -14,6 +14,7 @@ export const en = {
   "orchestrator.mute.stillAuto": "I'll stay quiet while the game is open.",
   "orchestrator.aide.apprendre": "Learning mode: I'll explain the why and guide you with hints.",
   "orchestrator.aide.direct": "Direct mode: I'll give you the answer.",
+  "orchestrator.mode.saveFailed": "Mode changed for this session only: it could not be saved (settings.json).",
   "menu.mute": "Mute mode",
   "menu.on": "on",
   "menu.off": "off",

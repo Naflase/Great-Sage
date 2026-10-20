@@ -1046,21 +1046,25 @@ export class Orchestrator {
   private applyMode(mode: ModeWord): void {
     const self = this.opts.self;
     let line: Line;
+    let saved = true;
+    const save = (write: () => void): void => {
+      try { write(); } catch { saved = false; } // kept for the session; the line says it was not saved
+    };
     if (mode === "mute" || mode === "unmute") {
       const on = mode === "mute";
       this.output = { ...this.output, manual: on };
-      if (self?.setMuet) safely(() => self.setMuet!(on));
+      if (self?.setMuet) save(() => self.setMuet!(on));
       line = { jp: "了。", fr: t(on ? "orchestrator.mute.on" : autoMuted(this.output) ? "orchestrator.mute.stillAuto" : "orchestrator.mute.off") };
     } else {
       const aide: AideCode = mode === "learn" ? "apprendre" : "direct";
       this.aide = aide;
-      if (self?.setAideCode) safely(() => self.setAideCode!(aide));
+      if (self?.setAideCode) save(() => self.setAideCode!(aide));
       line = { jp: "了。", fr: t(aide === "apprendre" ? "orchestrator.aide.apprendre" : "orchestrator.aide.direct") };
     }
+    if (!saved) line = { jp: "告。設定を保存できませんでした。", fr: t("orchestrator.mode.saveFailed") };
     this.opts.onSettingsChanged?.();
-    // during a task or while listening the reducer would drop or replace it: it waits for rest instead
-    const busy = this.state.phase === "reflexion" || this.state.phase === "travail" || this.state.phase === "confirmation" || this.state.phase === "ecoute";
-    if (busy) this.announcements.push({ line, celebration: null });
+    // anywhere but rest the reducer would drop the line or replace what is on screen (a task, a result being read): it waits for rest
+    if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
     else this.announce(line);
   }
 

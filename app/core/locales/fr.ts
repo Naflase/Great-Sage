@@ -13,6 +13,7 @@ export const fr = {
   "orchestrator.mute.stillAuto": "Je reste muet tant que le jeu est ouvert.",
   "orchestrator.aide.apprendre": "Mode apprendre : je t'explique le pourquoi et je te guide par indices.",
   "orchestrator.aide.direct": "Mode direct : je te donne la réponse.",
+  "orchestrator.mode.saveFailed": "Mode changé pour cette session seulement : impossible de l'enregistrer (settings.json).",
   "menu.mute": "Mode muet",
   "menu.on": "activé",
   "menu.off": "désactivé",

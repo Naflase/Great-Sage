@@ -662,3 +662,13 @@ describe("mode words", () => {
     expect(r).toEqual({ state: offered, effects: [{ type: "setMode", mode: "mute" }] });
   });
 });
+
+describe("mode words in the menu", () => {
+  it("a spoken mode word sets that mode outright; the entry words toggle", () => {
+    const open = reduce(INITIAL, { type: "menuOpen" }).state;
+    // already muted, « mute » keeps it muted (the word is explicit); the 黙 entry ("muet") toggles
+    expect(reduce(open, heard({ text: "mute", mode: "mute" }), { muet: true }).effects).toEqual([{ type: "setMode", mode: "mute" }]);
+    expect(reduce(open, heard({ text: "muet" }), { muet: true }).effects).toEqual([{ type: "setMode", mode: "unmute" }]);
+    expect(reduce(open, heard({ text: "muet" }), { muet: false }).effects).toEqual([{ type: "setMode", mode: "mute" }]);
+  });
+});

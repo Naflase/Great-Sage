@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AideCode } from "../outputMode.js";
-import { askConfirm, finishTask, say, selfPort, setup, tick } from "./orchestratorHarness.js";
+import { askConfirm, endSpeech, finishTask, say, selfPort, setup, tick } from "./orchestratorHarness.js";
 
 /** A settings port that remembers mute and coding help like settings.json would. */
 const modeSelf = (muet = false, aide: AideCode = "direct") => {
@@ -61,6 +61,41 @@ describe("mode words in the orchestrator", () => {
     expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
   });
 
+  it("a mode word during « continuer ? » neither continues nor stops the task", async () => {
+    const { port } = modeSelf();
+    const t = setup({ self: port });
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "mode", mode: "execution" });
+    let answered = false;
+    void askConfirm(t, "c2", { kind: "continue" }).then(() => { answered = true; });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    for (const [command, mode] of [["tais-toi", "mute"], ["tu peux parler", "unmute"], ["mode apprendre", "learn"], ["mode direct", "direct"]] as const) {
+      t.hear({ wake: true, command, mode });
+      t.hear({ text: command, mode });
+    }
+    await tick();
+    expect(answered).toBe(false);
+    expect(t.task.stopped).toBe(false);
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c2", kind: "continue" } });
+  });
+
+  it("a mode word while the result is read keeps the answer on screen; the line comes after", async () => {
+    const { port } = modeSelf();
+    const t = setup({ self: port });
+    await say(t, "corrige les tests");
+    await finishTask(t, "execution");
+    const answer = t.views.at(-1)!;
+    expect(answer).toMatchObject({ phase: "annonce", outcome: { type: "done" } });
+    t.hear({ wake: true, command: "tais-toi", mode: "mute" });
+    await tick();
+    expect(port.setMuet).toHaveBeenCalledWith(true);
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", outcome: { type: "done" }, subtitle: answer.subtitle, output: "ecrit" });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", subtitle: { jp: "了。", fr: "Mode muet : je t'écris au lieu de parler." } });
+  });
+
   it.todo("unmute while a game is in front keeps writing and says so");
 
   it("learn and direct persist the coding help mode", async () => {
@@ -82,15 +117,17 @@ describe("mode words in the orchestrator", () => {
   it("mute and unmute persist and announce", async () => {
     const { port } = modeSelf();
     const t = setup({ self: port });
-    expect(t.orch).toBeDefined();
+    expect(t.task.runs).toBe(0);
     t.hear({ wake: true, command: "mode muet", mode: "mute" });
     await tick();
     expect(port.setMuet).toHaveBeenLastCalledWith(true);
-    expect(t.views.at(-1)!.output).toBe("ecrit");
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", output: "ecrit", subtitle: { jp: "了。", fr: "Mode muet : je t'écris au lieu de parler." } });
+    await endSpeech(t);
     t.hear({ wake: true, command: "tu peux parler", mode: "unmute" });
     await tick();
     expect(port.setMuet).toHaveBeenLastCalledWith(false);
-    expect(t.views.at(-1)!.output).toBe("voix");
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", output: "voix", subtitle: { jp: "了。", fr: "Je reparle à voix haute." } });
+    expect(t.task.runs).toBe(0);
   });
 
   it("starts muted when settings say so, and a failing save keeps the mode for the session", async () => {
@@ -101,6 +138,15 @@ describe("mode words in the orchestrator", () => {
     t.orch.setMode("unmute");
     await tick();
     expect(t.views.at(-1)!.output).toBe("voix");
+    expect(t.views.at(-1)!.subtitle!.fr).toContain("Mode changé pour cette session seulement : impossible de l'enregistrer (settings.json).");
+    expect(t.views.at(-1)!.subtitle!.fr).not.toBe("Je reparle à voix haute.");
+  });
+
+  it("a failing coding help save says so instead of announcing success", async () => {
+    const t = setup({ self: selfPort({ aideCode: () => "direct", setAideCode: () => { throw new Error("read-only"); } }) });
+    t.hear({ wake: true, command: "mode apprendre", mode: "learn" });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ aide: "apprendre", subtitle: { jp: "告。設定を保存できませんでした。" } });
   });
 
   it("the menu shows muet and aide with their values and toggles them", async () => {
@@ -127,6 +173,23 @@ describe("mode words in the orchestrator", () => {
     t.orch.dispatch({ type: "menuPick", key: "muet" });
     await tick();
     expect(s.muet).toBe(false);
+  });
+
+  it("each menu entry toggles the current state in both directions", async () => {
+    for (const [muet, aide] of [[false, "direct"], [true, "apprendre"]] as const) {
+      const { s, port } = modeSelf(muet, aide);
+      const t = setup({ self: port });
+      await say(t, "menu");
+      t.orch.dispatch({ type: "menuPick", key: "muet" });
+      await tick();
+      expect(s.muet).toBe(!muet);
+      expect(t.views.at(-1)!.output).toBe(muet ? "voix" : "ecrit");
+      await say(t, "menu");
+      t.orch.dispatch({ type: "menuPick", key: "aide" });
+      await tick();
+      expect(s.aide).toBe(aide === "direct" ? "apprendre" : "direct");
+      expect(t.views.at(-1)!.aide).toBe(s.aide);
+    }
   });
 
   it("from the menu, « Grand Sage, mode muet » is a mode word, not a task for Claude", async () => {
