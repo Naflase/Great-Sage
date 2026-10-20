@@ -93,6 +93,7 @@ async function main(): Promise<void> {
     extendInfo: {
       LSUIElement: true, // menu-bar app: no Dock icon
       NSMicrophoneUsageDescription: "Le Grand Sage écoute ta voix pour comprendre tes demandes (mot d'éveil « Grand Sage »).",
+      NSAppleEventsUsageDescription: "Le Grand Sage lit seulement le titre de l'onglet actif pour se taire pendant une vidéo. Rien n'est enregistré ni envoyé.",
     },
     afterCopy: [({ buildPath }) => writeFileSync(join(buildPath, "sage-root.json"), JSON.stringify({ root: ROOT }))],
   });
