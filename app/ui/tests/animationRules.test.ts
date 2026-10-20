@@ -91,6 +91,16 @@ describe('static animation rules', () => {
   });
 });
 
+describe('written messages', () => {
+  const css = readFileSync(resolve(UI, 'sage.css'), 'utf8');
+  it('draws #notes and the mute mark still under reduced motion and data-still', () => {
+    expect(css).toMatch(/#sage\[data-still="on"\] :is\([^)]*#notes[^)]*\)[^{]*\{[^}]*animation: none[^}]*transition: none/);
+    const media = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*#notes[^}]*\}/);
+    expect(media).not.toBeNull();
+    expect(css).not.toContain('[data-animations="reduit"]');
+  });
+});
+
 describe('css scanner', () => {
   it('flags steps(1), step-end, fast infinite periods and delays (longhand and shorthand)', () => {
     const css = `

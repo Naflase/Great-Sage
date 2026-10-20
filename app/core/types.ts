@@ -12,6 +12,7 @@ import type { Line } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import type { Scene } from "./scene.js";
 import type { Mood } from "./persona.js";
+import type { Output } from "./outputMode.js";
 import type { Motif, Rank } from "./ranks.js";
 
 /** A phrase heard by the voice service (voice/README.md). */
@@ -129,6 +130,8 @@ export interface View {
   scene?: Scene;
   /** settings.json app.animations; "reduit" draws the scene still. */
   animations?: "complet" | "reduit";
+  /** Where the Sage answers now: voice, written only (mute mark on the orb) or silence. */
+  output?: Output;
   /** Inner state, shown on the orb only (spec conscience §5). */
   mood?: Mood;
   /** Failure of an attempt, then the new attempt (panels in app/ui/panels.ts). */

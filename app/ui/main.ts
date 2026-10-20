@@ -3,10 +3,14 @@ import { getLanguage, isLanguage, setLanguage, t } from "../core/i18n.js";
 import { applyDom } from "./i18nDom.js";
 import { render } from "./render.js";
 import { mountGrowthPanel } from "./growthPanel.js";
+import { showNotes } from "./notes.js";
+import type { Note } from "../core/notes.js";
 import { mountScene, sceneViewOf } from "./scene/engine.js";
 
 export interface SageBridge {
   onView(cb: (view: View) => void): void;
+  onNotes(cb: (notes: Note[]) => void): void;
+  closeNote(id: string): void;
   onPlay(cb: (p: { id: string; url: string | null; ms: number }) => void): void;
   speechEnded(id: string): void;
   click(id: string, ok: boolean, all?: boolean): void;
@@ -158,6 +162,19 @@ mountGrowthPanel(document, { close: closeGrowth });
 const box = document.getElementById("confirm")!;
 box.addEventListener("mouseenter", () => { overConfirm = true; refreshInteractive(); });
 box.addEventListener("mouseleave", () => { overConfirm = false; refreshInteractive(); });
+
+// written messages: buttons take the mouse only while pointed (the stack itself lets clicks through)
+const notesBox = document.getElementById("notes")!;
+const noteActions = {
+  close: (id: string) => window.sage.closeNote(id),
+  answer: (id: string, ok: boolean, all: boolean) => window.sage.click(id, ok, all), // the existing click channel
+};
+window.sage.onNotes((notes) => {
+  showNotes(document, Array.isArray(notes) ? notes : [], noteActions);
+  if (!notesBox.querySelector("button")) setInteractive(false);
+});
+notesBox.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) setInteractive(true); });
+notesBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) setInteractive(false); });
 
 window.sage.onPlay(({ id, url, ms }) => {
   current = id;

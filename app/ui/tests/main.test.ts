@@ -20,11 +20,14 @@ describe("screen bridge (review fixes)", () => {
     pushView({ ...base, lang: "fr" });
     expect(document.documentElement.lang).toBe("fr");
   });
+  let pushNotes: (n: unknown[]) => void = () => {};
   beforeAll(async () => {
     document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     (window as any).sage = {
       onView: (cb: (v: View) => void) => { pushView = cb; },
       onPlay: () => {},
+      onNotes: (cb: (n: unknown[]) => void) => { pushNotes = cb; },
+      closeNote: (...a: unknown[]) => calls.push(["closeNote", a]),
       speechEnded: (...a: unknown[]) => calls.push(["speechEnded", a]),
       click: (...a: unknown[]) => calls.push(["click", a]),
       setInteractive: (...a: unknown[]) => calls.push(["setInteractive", a]),
@@ -34,6 +37,16 @@ describe("screen bridge (review fixes)", () => {
       menuPick: (...a: unknown[]) => calls.push(["menuPick", a]),
     };
     await import("../main.js");
+  });
+
+  it("written notes: a close button sends the note id, a confirmation note answers through click", () => {
+    pushNotes([{ id: "n1", jp: "x", fr: "y", important: true, at: 0 }, { id: "c1", jp: "x", fr: "q", important: true, at: 0, confirm: { kind: "action", allowAll: false } }]);
+    const b = document.querySelectorAll("#notes button");
+    (b[0] as HTMLElement).click();
+    (b[1] as HTMLElement).click();
+    expect(calls).toContainEqual(["closeNote", ["n1"]]);
+    expect(calls).toContainEqual(["click", ["c1", true, false]]);
+    pushNotes([]);
   });
 
   it("only the confirmation box takes the mouse, and the click names the confirmation", () => {

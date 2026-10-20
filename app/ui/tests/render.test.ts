@@ -16,6 +16,18 @@ describe("render", () => {
     document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
   });
 
+  it("the mute mark shows only in writing mode", () => {
+    render(document, base);
+    expect(($("mute-mark") as HTMLElement).hidden).toBe(true);
+    render(document, { ...base, output: "ecrit" });
+    expect(($("mute-mark") as HTMLElement).hidden).toBe(false);
+    expect($("mute-mark").getAttribute("aria-label")).toBe("Muet");
+    expect($("sage").dataset.output).toBe("ecrit");
+    render(document, { ...base, output: "voix" });
+    expect(($("mute-mark") as HTMLElement).hidden).toBe(true);
+    expect($("sage").dataset.output).toBe("voix");
+  });
+
   it("shows the inner state on the root, at rest by default", () => {
     render(document, base);
     expect($("sage").dataset.mood).toBe("repos");

@@ -159,6 +159,26 @@ button { pointer-events: auto; }
 #sub-jp { font-size: 40px; font-weight: 800; }
 #sub-fr { margin-top: 6px; font: italic 24px Georgia, serif; color: #cffaf5; }
 #sage[data-phase="veille"] #subtitle { display: none; }
+/* ---- written messages (mute mode) and the mute mark: opacity-only fade, nothing moves ---- */
+#notes { position: absolute; z-index: 40; right: 28px; bottom: 160px; width: min(360px, calc(100vw - 56px)); margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+#notes:empty { display: none; }
+#sage[data-typing="on"] #notes { bottom: 212px; }
+#notes .note { padding: 8px 12px; border-radius: 8px; background: rgba(6,16,31,.82); text-align: left; text-shadow: 0 0 3px #000;
+  animation: note-in .18s ease-out both; }
+#notes .note[data-important="true"] { border: 1px solid rgba(127,240,228,.5); }
+#notes .jp { font-size: 20px; font-weight: 800; color: var(--white); }
+#notes .fr { margin-top: 2px; font: italic 16px Georgia, serif; color: #cffaf5; overflow-wrap: anywhere; }
+#notes .btns { display: flex; gap: 8px; margin-top: 6px; pointer-events: auto; }
+#notes button { padding: 4px 12px; border: 1px solid rgba(127,240,228,.5); border-radius: 6px; background: transparent; color: var(--cyan); font: 700 13px system-ui, sans-serif; cursor: pointer; }
+#notes button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+@keyframes note-in { from { opacity: 0; } to { opacity: 1; } }
+#mute-mark { position: absolute; z-index: 41; right: 28px; bottom: 28px; width: 24px; height: 24px; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--cyan); border-radius: 50%; color: var(--cyan); font-size: 13px; line-height: 1; opacity: .7; pointer-events: none; animation: note-in .18s ease-out both; }
+#mute-mark[hidden] { display: none; }
+#sage[data-typing="on"] #mute-mark { bottom: 80px; }
+#sage[data-still="on"] :is(#notes, #notes *, #mute-mark) { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { #notes .note, #mute-mark { animation: none !important; transition: none !important; } }
 #warning { position: absolute; z-index: 40; left: 50%; top: 16px; transform: translateX(-50%); padding: 6px 14px; border-radius: 8px;
   background: #ffb45f; color: var(--ink); font: 700 14px Menlo, monospace; }
 #warning:empty { display: none; }

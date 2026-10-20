@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from "electron";
 // The only API the screen gets (contextIsolation + sandbox): no Node, no file access.
 contextBridge.exposeInMainWorld("sage", {
   onView: (cb: (view: unknown) => void) => ipcRenderer.on("view", (_e, view) => cb(view)),
+  onNotes: (cb: (notes: unknown) => void) => ipcRenderer.on("notes", (_e, notes) => cb(notes)),
+  closeNote: (id: string) => ipcRenderer.send("note-close", String(id)),
   onPlay: (cb: (p: unknown) => void) => ipcRenderer.on("play", (_e, p) => cb(p)),
   speechEnded: (id: string) => ipcRenderer.send("speech-ended", id),
   click: (id: string, ok: boolean, all?: boolean) => ipcRenderer.send("click", id, ok, all === true),

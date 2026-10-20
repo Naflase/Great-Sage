@@ -28,6 +28,12 @@ export function render(doc: Document, v: View): void {
   root.dataset.confirm = v.confirm ? "on" : "off";
   root.dataset.outcome = v.outcome?.type ?? "none";
   root.dataset.continued = v.continued ? "on" : "off";
+  root.dataset.output = v.output ?? "";
+  const mark = doc.getElementById("mute-mark");
+  if (mark) {
+    mark.hidden = v.output !== "ecrit";
+    mark.setAttribute("aria-label", t("ui.notes.muted"));
+  }
   root.dataset.mood = v.mood ?? "repos";
   root.dataset.themeSkin = v.skin ?? "defaut"; // cosmetic colour theme (unlocked by a birth skill); raphael stays separate
 
