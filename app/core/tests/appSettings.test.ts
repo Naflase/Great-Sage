@@ -87,3 +87,13 @@ it("app.agents: off by default, keeps safe projects only, saves without touching
   expect(() => saveAgents({ surveillance: ["relatif"] }, p)).toThrow(RangeError);
   expect(loadAppSettings(join(p, "..", "absent.json"))).toMatchObject({ agentsPause: false, surveillance: [] });
 });
+
+it("never spreads an array or string section, and bounds the raw rules read", () => {
+  const p = settingsPath({ app: ["a", "b"], contexte: "xyz" });
+  saveMuet(true, p);
+  saveTitresNavigateur("oui", p);
+  expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ app: { muet: true }, contexte: { titresNavigateur: "oui" } });
+  const junk = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`!${i}`, "code"]));
+  const q = settingsPath({ contexte: { applications: { ...junk, ...{ zed: "code" } } } });
+  expect(loadAppSettings(q).contexte.applications).toEqual({});
+});

@@ -53,7 +53,7 @@ export function cleanTitle(raw: unknown): string | null {
 export function cleanRuleKey(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length > RULE_KEY_MAX * BUDGET) return null;
   const key = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
-  return RULE_KEY.test(key) && !inherited(key) ? key : null;
+  return RULE_KEY.test(key) && /[\p{L}\p{N}]/u.test(key) && !inherited(key) ? key : null;
 }
 
 export function cleanNotion(raw: unknown): string | null {

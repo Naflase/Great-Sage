@@ -18,6 +18,12 @@ describe("untrusted", () => {
     expect(cleanAppName("a".repeat(80))).toBe("a".repeat(80));
   });
 
+  it("rule keys need a letter or a digit", () => {
+    for (const bad of [".", "-", " . ", "+&", "'-'", "..-"]) expect(cleanRuleKey(bad)).toBeNull();
+    expect(cleanRuleKey("A.")).toBe("a.");
+    expect(cleanRuleKey("7")).toBe("7");
+  });
+
   it("hostile titles are cut, stripped and never throw", () => {
     expect(cleanTitle("<script>alert(1)</script>\u202E")).toBe("<script>alert(1)</script>");
     expect(cleanTitle("x".repeat(10_000))!.length).toBe(300);

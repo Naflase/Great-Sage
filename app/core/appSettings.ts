@@ -74,6 +74,8 @@ function readLoose(path: string): Record<string, any> {
   }
 }
 
+const RULES_READ = 500;
+
 export function loadAppSettings(path: string = SETTINGS): AppSettings {
   const data = readLoose(path);
   const a = data.app ?? {};
@@ -89,7 +91,9 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
       const rules: ContextRules[typeof field] = {};
       let count = 0;
+      let read = 0;
       for (const [rawKey, value] of Object.entries(raw)) {
+        if (++read > RULES_READ) break;
         const key = cleanRuleKey(rawKey);
         if (key === null || !isCategory(value)) continue;
         if (!Object.hasOwn(rules, key)) count++;
@@ -124,12 +128,12 @@ export function loadAppSettings(path: string = SETTINGS): AppSettings {
 
 /** Changes only brain.confirmation; throws (and writes nothing) if the file is not valid JSON. */
 export function saveConfirmation(value: Confirmation, path: string = SETTINGS): void {
-  update(path, (data) => { data.brain = { ...(data.brain ?? {}), confirmation: value }; });
+  update(path, (data) => { data.brain = { ...plain(data.brain), confirmation: value }; });
 }
 
 /** Changes only app.theme (a theme the caller has checked with checkTheme); atomic, writes nothing on invalid JSON. */
 export function saveTheme(value: string, path: string = SETTINGS): void {
-  update(path, (data) => { data.app = { ...(data.app ?? {}), theme: value }; });
+  update(path, (data) => { data.app = { ...plain(data.app), theme: value }; });
 }
 
 /**
@@ -141,8 +145,8 @@ export function saveVoiceFeel(feel: Partial<VoiceFeel>, path: string = SETTINGS)
   if (feel.speed !== undefined && !validSpeed(feel.speed)) throw new RangeError("voice feel: speed must be within 0.5..1.5");
   if (feel.intonation !== undefined && !validIntonation(feel.intonation)) throw new RangeError("voice feel: intonation must be within 0..2");
   update(path, (data) => {
-    const service = { ...(data.voice_service ?? {}) };
-    const voice = { ...(service.voice ?? {}) };
+    const service = { ...plain(data.voice_service) };
+    const voice = { ...plain(service.voice) };
     if (feel.speed !== undefined) voice.speed = feel.speed;
     if (feel.intonation !== undefined) voice.intonation = feel.intonation;
     data.voice_service = { ...service, voice };
@@ -152,42 +156,47 @@ export function saveVoiceFeel(feel: Partial<VoiceFeel>, path: string = SETTINGS)
 /** Changes only app.language; throws RangeError (and writes nothing) for anything but "auto", "fr" or "en". */
 export function saveLanguage(value: LanguageSetting, path: string = SETTINGS): void {
   if (!isLanguageSetting(value)) throw new RangeError("language: must be auto, fr or en");
-  update(path, (data) => { data.app = { ...(data.app ?? {}), language: value }; });
+  update(path, (data) => { data.app = { ...plain(data.app), language: value }; });
 }
 
 /** Changes only app.agents.pause and/or app.agents.surveillance; RangeError (nothing written) for an unsafe project or more than 50. */
 export function saveAgents(value: { pause?: boolean; surveillance?: string[] }, path: string = SETTINGS): void {
   if (value.surveillance && (value.surveillance.length > 50 || !value.surveillance.every(safeProject))) throw new RangeError("agents: unsafe watched project");
   update(path, (data) => {
-    const app = data.app ?? {};
-    data.app = { ...app, agents: { ...(app.agents ?? {}), ...(value.pause !== undefined ? { pause: value.pause === true } : {}),
+    const app = plain(data.app);
+    data.app = { ...app, agents: { ...(plain(app.agents)), ...(value.pause !== undefined ? { pause: value.pause === true } : {}),
       ...(value.surveillance ? { surveillance: [...value.surveillance] } : {}) } };
   });
 }
 
 /** The night theme switching on by itself (app.themeAuto); chosen « défaut » turns it off so the look really changes. */
 export function saveThemeAuto(value: boolean, path: string = SETTINGS): void {
-  update(path, (data) => { data.app = { ...(data.app ?? {}), themeAuto: value === true }; });
+  update(path, (data) => { data.app = { ...plain(data.app), themeAuto: value === true }; });
 }
 
 /** Changes only app.muet using the atomic settings writer. */
 export function saveMuet(on: boolean, path: string = SETTINGS): void {
-  update(path, (data) => { data.app = { ...(data.app ?? {}), muet: on === true }; });
+  update(path, (data) => { data.app = { ...plain(data.app), muet: on === true }; });
 }
 
 /** Unknown coding help modes throw before reading or writing the file. */
 export function saveAideCode(value: AideCode, path: string = SETTINGS): void {
   if (!isAideCode(value)) throw new RangeError("aideCode: must be direct or apprendre");
-  update(path, (data) => { data.app = { ...(data.app ?? {}), aideCode: value }; });
+  update(path, (data) => { data.app = { ...plain(data.app), aideCode: value }; });
 }
 
 /** Changes only the remembered browser title permission. */
 export function saveTitresNavigateur(value: "oui" | "non", path: string = SETTINGS): void {
   if (value !== "oui" && value !== "non") throw new RangeError("titresNavigateur: must be oui or non");
-  update(path, (data) => { data.contexte = { ...(data.contexte ?? {}), titresNavigateur: value }; });
+  update(path, (data) => { data.contexte = { ...plain(data.contexte), titresNavigateur: value }; });
 }
 
 /** Read, change and write settings.json atomically; throws (and writes nothing) on invalid JSON. */
+/** A plain object or an empty one: arrays and strings must never be spread into index keys. */
+function plain(x: unknown): Record<string, any> {
+  return x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, any>) : {};
+}
+
 function update(path: string, change: (data: Record<string, any>) => void): void {
   const data = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   change(data);
@@ -197,8 +206,8 @@ function update(path: string, change: (data: Record<string, any>) => void): void
 }
 
 const listen = (data: Record<string, any>) => {
-  data.voice_service = { ...(data.voice_service ?? {}) };
-  data.voice_service.listen = { ...(data.voice_service.listen ?? {}) };
+  data.voice_service = { ...plain(data.voice_service) };
+  data.voice_service.listen = { ...(plain(data.voice_service.listen)) };
   return data.voice_service.listen as Record<string, any>;
 };
 
