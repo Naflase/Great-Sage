@@ -23,6 +23,7 @@ import {
   acquisitionLine,
   FORGOT_LAST, IMPROVE_DONE, IMPROVE_FAILED, IMPROVE_READY, IMPROVE_STARTED, MEMORY_SAVE_FAILED, SUGGESTION_APPLIED,
   SUGGESTION_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
+  PROGRESSION_SAVE_FAILED, progressionCorruptLine,
   projectLine, conseilLine,
 } from "./growthLines.js";
 import { markConseil, nextConseil, phrasesOf, reminders, targetedMemory } from "./emergent.js";
@@ -46,6 +47,7 @@ import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
   memoryView, undoLearning } from "./knowledge.js";
 import type { MemoryData } from "./memoryStore.js";
+import { EMPTY_PROGRESSION, type ProgressionData, recordNotions } from "./progressionStore.js";
 import { type JournalData, addEntry, commandText, dayKey, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
 import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
 import { noteRemark, pickRemark } from "./remarks.js";
@@ -105,6 +107,15 @@ export interface MemoryPort {
   readonly warning: string | null;
   /** Folder of the tasks (settings.json brain.projectDir): the project whose summary is kept. */
   readonly projectDir: string;
+}
+
+/** Notions met in learning mode (data/progression.json, encrypted); never shown, never put in a prompt. */
+export interface ProgressionPort {
+  load(): ProgressionData;
+  /** false: the file is locked (cannot be decrypted), nothing was written */
+  save(d: ProgressionData): boolean | void;
+  /** Set when data/progression.json was unreadable and put aside. */
+  readonly warning: string | null;
 }
 
 export interface JournalPort {
@@ -204,6 +215,8 @@ export interface OrchestratorOptions {
   /** "Grand Sage, recharge-toi": restart the app once the announcement is over. */
   onReload?: () => void;
   memory?: MemoryPort;
+  /** Notions met in learning mode; absent in tests that do not use them. */
+  progression?: ProgressionPort;
   /** The memory changed (learned, forgotten): the Mémoire window refreshes. */
   onMemoryChanged?: () => void;
   journal?: JournalPort;
@@ -277,6 +290,8 @@ export class Orchestrator {
   private memoryData: MemoryData | null = null;
   private lastLearned: { record: LearnedRecord; at: number } | null = null;
   private memoryWarned = false;
+  private progressionData: ProgressionData | null = null;
+  private progressionWarned = false;
   private journalData: JournalData | null = null;
   private journalWarned = false;
   /** Token of the narration in flight (0 = none): a cancelled or late one is ignored. */
@@ -298,7 +313,9 @@ export class Orchestrator {
   /** The task being attempted (spec réessai §3): what a new attempt needs. */
   private attempt: { e: Extract<Effect, { type: "startTask" }>; n: number; mode: Mode | null; sessionId: string | null;
     refused: boolean; acceptAll: boolean; reason: string; max: number; netRetries: number; coupure: boolean;
-    longue: boolean; testsFailed: boolean; firstFailure: string | null } | null = null;
+    longue: boolean; testsFailed: boolean; firstFailure: string | null;
+    /** How the Sage helped when the task started: its retries keep it, and only « apprendre » records notions. */
+    aide: AideCode } | null = null;
   private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string; ready?: boolean } | null = null;
   /** « Publier » only right after a successful merge, and only once. */
   private publishable = false;
@@ -610,6 +627,10 @@ export class Orchestrator {
     if (opts.memory) {
       this.memoryData = opts.memory.load();
       if (opts.memory.warning) this.announcements.push({ line: memoryCorruptLine(opts.memory.warning), celebration: null });
+    }
+    if (opts.progression) {
+      this.progressionData = opts.progression.load();
+      if (opts.progression.warning) this.announcements.push({ line: progressionCorruptLine(opts.progression.warning), celebration: null });
     }
     if (opts.suggestions) {
       this.suggestionsData = opts.suggestions.load();
@@ -983,6 +1004,22 @@ export class Orchestrator {
     return written;
   }
 
+  /** Same rule as the memory: a failed write is announced once and never blocks. False: the file is locked. */
+  private saveProgression(d: ProgressionData): boolean {
+    const port = this.opts.progression;
+    if (!port) return true;
+    this.progressionData = d;
+    try {
+      return port.save(d) !== false;
+    } catch {
+      if (!this.progressionWarned) {
+        this.progressionWarned = true;
+        this.announcements.push({ line: PROGRESSION_SAVE_FAILED, celebration: null });
+      }
+      return true;
+    }
+  }
+
   private observe(habit: { key: string; libelle: string }): void {
     const m = this.memoryData;
     if (m) safely(() => this.saveMemory({ ...m, habitudes: recordHabit(m.habitudes, habit.key, habit.libelle, new Date(this.now())) }));
@@ -1057,9 +1094,12 @@ export class Orchestrator {
     this.lastLearned = null;
     this.conversation = null; // Claude's session still holds what was said: the next request starts afresh
     const memoryOk = this.saveMemory(r.memory);
-    const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")])];
+    const progressionOk = this.saveProgression(structuredClone(EMPTY_PROGRESSION));
+    const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")]),
+      ...(progressionOk ? [] : [t("orchestrator.progressionFile")])];
     if (!locked.length) return null;
-    const warning = t("orchestrator.forgetLocked", { files: locked.join(t("orchestrator.and")), locked: plural(locked.length, { one: t("orchestrator.lockedOne"), other: t("orchestrator.lockedOther") }), name: t("app.name") });
+    const files = locked.length > 1 ? `${locked.slice(0, -1).join(", ")}${t("orchestrator.and")}${locked.at(-1)}` : locked[0];
+    const warning = t("orchestrator.forgetLocked", { files, locked: plural(locked.length, { one: t("orchestrator.lockedOne"), other: t("orchestrator.lockedOther") }), name: t("app.name") });
     this.reply({ jp: "告。記憶を消去できませんでした。", fr: warning });
     return warning;
   }
@@ -1513,6 +1553,10 @@ export class Orchestrator {
         longue: a.longue, testsFailed: a.testsFailed, firstFailure: a.firstFailure });
       if (event.type === "done") safely(() => this.learn(event.summary));
     }
+    if (mine && a.aide === "apprendre" && event.type === "done" && event.summary.notions?.length) {
+      const notions = event.summary.notions;
+      safely(() => this.saveProgression(recordNotions(this.progressionData ?? EMPTY_PROGRESSION, notions, new Date(this.now()))));
+    }
     if (mine) safely(() => this.live(e.command, issue, a.n));
     const cause = this.causeRuns.get(e.command);
     if (cause && this.suggestionsData) {
@@ -1597,7 +1641,7 @@ export class Orchestrator {
     }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
     this.memoryData && this.opts.memory
       ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
-      : { ton: toneLine(this.stage), ...skills }, e.workdir, { ...extra, pause: this.gate });
+      : { ton: toneLine(this.stage), ...skills }, e.workdir, { ...extra, aide: a.aide, pause: this.gate });
   }
 
   private run(e: Effect): void {
@@ -1613,7 +1657,7 @@ export class Orchestrator {
         this.taskStartedAt = this.now();
         this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
           max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
-          longue: false, testsFailed: false, firstFailure: null };
+          longue: false, testsFailed: false, firstFailure: null, aide: e.workdir ? "direct" : this.aide };
         this.launch(e.prompt ?? e.command, context, this.factors(e));
         return;
       }

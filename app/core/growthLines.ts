@@ -46,6 +46,8 @@ export const projectLine = (resume: string | undefined): Line => resume
   : { jp: "告。このプロジェクトについての記憶はありません。", fr: t("growth.line.unknownProject") };
 export const memoryCorruptLine = (warning: string): Line => ({ jp: "告。記憶データを初期化しました。", fr: warning });
 export const MEMORY_SAVE_FAILED: Line = { jp: "告。記憶を保存できませんでした。", get fr() { return t("growth.line.memorySaveFailed"); } };
+export const progressionCorruptLine = (warning: string): Line => ({ jp: "告。進捗データを初期化しました。", fr: warning });
+export const PROGRESSION_SAVE_FAILED: Line = { jp: "告。進捗を保存できませんでした。", get fr() { return t("growth.line.progressionSaveFailed"); } };
 export const NARRATION_CANCELLED: Line = { jp: "了。中止しました。", get fr() { return t("growth.line.narrationCancelled"); } };
 export const journalCorruptLine = (warning: string): Line => ({ jp: "告。日誌を初期化しました。", fr: warning });
 export const SUGGESTION_APPLIED: Line = { jp: "了。設定を変更しました。", get fr() { return t("growth.line.suggestionApplied"); } };

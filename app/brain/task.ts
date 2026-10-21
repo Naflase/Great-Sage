@@ -28,16 +28,11 @@ export const SUMMARY_SCHEMA = {
       required: ["faits", "projet", "lecon"],
       additionalProperties: false,
     },
-    // Optional, asked only in learning mode. No maxLength: a too long tag must not fail the task, cleanNotions drops it.
+    // Optional, asked only in learning mode. Deliberately loose (no maxItems, enum, required, maxLength): a tag that breaks a
+    // rule must never make the structured output retry and fail the user's task; cleanNotions validates it afterwards.
     notions: {
       type: "array",
-      maxItems: 3,
-      items: {
-        type: "object",
-        properties: { nom: { type: "string" }, difficulte: { type: "integer", enum: [1, 2, 3] } },
-        required: ["nom", "difficulte"],
-        additionalProperties: false,
-      },
+      items: { type: "object", properties: { nom: { type: "string" }, difficulte: { type: "integer" } } },
     },
   },
   required: ["status", "jp", "fr", "chips", "apprentissages"],

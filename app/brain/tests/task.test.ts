@@ -284,9 +284,8 @@ describe("apprentissages", () => {
     expect(SUMMARY_SCHEMA.required).not.toContain("notions");
     const notions = (SUMMARY_SCHEMA.properties as Record<string, unknown>).notions;
     expect(notions).toEqual({
-      type: "array", maxItems: 3,
-      items: { type: "object", properties: { nom: { type: "string" }, difficulte: { type: "integer", enum: [1, 2, 3] } },
-        required: ["nom", "difficulte"], additionalProperties: false },
+      type: "array",
+      items: { type: "object", properties: { nom: { type: "string" }, difficulte: { type: "integer" } } },
     });
     expect(JSON.stringify(notions)).not.toContain("maxLength"); // F14: the length is checked afterwards by cleanNotions
   });

@@ -67,6 +67,13 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
 }
 
 /** The growth panel (« croissance » / « connaissances ») stays until it is closed: no timer ends it. */
+/** A done summary without its notion tags (data minimisation: they only feed the progression store). */
+function withoutNotions(summary: Extract<BrainEvent, { type: "done" }>["summary"]): typeof summary {
+  const kept = { ...summary };
+  delete kept.notions;
+  return kept;
+}
+
 export const panelPinned = (s: SageState) => s.phase === "annonce" && s.celebration?.kind === "croissance";
 
 /** Escape is only taken from other apps while the user is talking to the Sage, not during a long task. */
@@ -236,7 +243,9 @@ function onBrain(s: SageState, e: BrainEvent): Result {
     case "failed":
     case "stopped": {
       const actions = s.tools.filter((t) => !t.denied).length + (s.retry?.actions ?? 0);
-      const [state, eff] = say({ ...s, phase: "annonce", confirms: [], outcome: e, retry: null }, outcomeLine(e, actions, s.retry?.attempt ?? 1));
+      // the notion tags are for the progression store only: never kept in the state nor sent to the screen
+      const outcome = e.type === "done" && e.summary.notions ? { ...e, summary: withoutNotions(e.summary) } : e;
+      const [state, eff] = say({ ...s, phase: "annonce", confirms: [], outcome, retry: null }, outcomeLine(e, actions, s.retry?.attempt ?? 1));
       return { state: { ...state, announceId: eff.id }, effects: [eff] };
     }
   }
