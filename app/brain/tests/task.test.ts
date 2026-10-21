@@ -283,11 +283,18 @@ describe("apprentissages", () => {
   it("SUMMARY_SCHEMA does not require notions", () => {
     expect(SUMMARY_SCHEMA.required).not.toContain("notions");
     const notions = (SUMMARY_SCHEMA.properties as Record<string, unknown>).notions;
-    expect(notions).toEqual({
-      type: "array",
-      items: { type: "object", properties: { nom: { type: "string" }, difficulte: { type: "integer" } } },
-    });
-    expect(JSON.stringify(notions)).not.toContain("maxLength"); // F14: the length is checked afterwards by cleanNotions
+    // an empty schema accepts every value: a malformed tag can never make the structured output retry or fail the task
+    expect(notions).toEqual({});
+  });
+
+  it("a malformed notions field never fails the task and is dropped", async () => {
+    for (const notions of [[{ nom: "récursion", difficulte: 2.5 }], [null], "récursion", 42, null, { nom: "tri", difficulte: 1 }]) {
+      const { events, handle } = setup({ script: async function* () { yield resultSuccess({ ...SUMMARY, notions }); } });
+      const outcome = await handle.done;
+      expect(outcome).toMatchObject({ type: "done", summary: { status: "success", fr: SUMMARY.fr } });
+      expect(outcome.type === "done" && "notions" in outcome.summary).toBe(false);
+      expect(events.some((e) => e.type === "failed")).toBe(false);
+    }
   });
 
   it("parseSummary keeps up to three clean notions and drops code, paths and long tags", () => {

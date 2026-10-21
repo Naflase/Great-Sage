@@ -28,12 +28,10 @@ export const SUMMARY_SCHEMA = {
       required: ["faits", "projet", "lecon"],
       additionalProperties: false,
     },
-    // Optional, asked only in learning mode. Deliberately loose (no maxItems, enum, required, maxLength): a tag that breaks a
-    // rule must never make the structured output retry and fail the user's task; cleanNotions validates it afterwards.
-    notions: {
-      type: "array",
-      items: { type: "object", properties: { nom: { type: "string" }, difficulte: { type: "integer" } } },
-    },
+    // Optional, asked only in learning mode (shape given by the prompt). An empty schema accepts any value on purpose: a
+    // malformed tag (2.5, null, a string) must never make the structured output retry and fail the user's task;
+    // cleanNotions does all the filtering afterwards.
+    notions: {},
   },
   required: ["status", "jp", "fr", "chips", "apprentissages"],
   additionalProperties: false,
