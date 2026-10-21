@@ -1,8 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { MomentGate } from "../../core/moments.js";
 import type { PauseGate } from "../../brain/confirm.js";
 import { DEFAULT_RULES, type ContextRules } from "../../core/activity.js";
-import { fakeFrontEntry, isNoteId, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, noteCloseHandler, sessionSetting, taskModes } from "../contextWiring.js";
+import { fakeFrontEntry, isNoteId, makeMoments, makeRulesSource, makeTitleAccess, readContextRules, modeMenuItems, noteCloseHandler, sessionSetting, taskModes } from "../contextWiring.js";
 
 const win = () => {
   const webContents = { mainFrame: {} };
@@ -152,6 +155,37 @@ describe("activity rules", () => {
     stamp = null; // file gone or unreadable stat
     expect(rules()).toBe(other);
     expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it("a failed read is tried again at the next poll, even when the file time did not change", () => {
+    let fail = true;
+    const other: ContextRules = { ...DEFAULT_RULES, titres: { vimeo: "video" } };
+    const rules = makeRulesSource(() => 7, () => { if (fail) throw new Error("busy"); return other; });
+    expect(rules()).toEqual(DEFAULT_RULES);
+    fail = false;
+    expect(rules()).toBe(other);
+  });
+
+  it("corrupt JSON or a refused read of settings.json keeps the user's last rules (a game stays a game)", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "sage-rules-")), "settings.json");
+    writeFileSync(path, JSON.stringify({ contexte: { applications: { "mon jeu": "jeu" } } }));
+    let stamp = 1;
+    const rules = makeRulesSource(() => stamp, () => readContextRules(path));
+    expect(rules().applications["mon jeu"]).toBe("jeu");
+    writeFileSync(path, "{ \"contexte\": "); // half-written by hand
+    stamp = 2;
+    expect(rules().applications["mon jeu"]).toBe("jeu");
+    writeFileSync(path, "null");
+    stamp = 3;
+    expect(rules().applications["mon jeu"]).toBe("jeu");
+    rmSync(path);
+    mkdirSync(path); // the read itself fails (EISDIR)
+    stamp = 4;
+    expect(rules().applications["mon jeu"]).toBe("jeu");
+  });
+
+  it("no settings.json at all means the default rules", () => {
+    expect(readContextRules(join(mkdtempSync(join(tmpdir(), "sage-rules-")), "settings.json"))).toEqual(DEFAULT_RULES);
   });
 
   it("a throwing first read falls back to the default rules", () => {

@@ -1,5 +1,6 @@
 import type { MenuItemConstructorOptions } from "electron";
-import { type Category, type ContextRules, DEFAULT_RULES, isCategory } from "../core/activity.js";
+import { type Category, type ContextRules, DEFAULT_RULES, isCategory, mergeRules } from "../core/activity.js";
+import { loadAppSettings } from "../core/appSettings.js";
 import { t } from "../core/i18n.js";
 import type { ModeWord } from "../core/modeWords.js";
 import type { Moment, MomentGate } from "../core/moments.js";
@@ -104,7 +105,7 @@ export function sessionSetting<T>(initial: T, save: (v: T) => void): { get(): T;
 
 /**
  * The activity rules, read again only when settings.json changed on disk (`stamp`: its modification time, null when it
- * cannot be read). A failed read keeps the last good rules (the defaults at first).
+ * cannot be read). A failed read keeps the last good rules (the defaults at first) and is tried again next time.
  */
 export function makeRulesSource(stamp: () => number | null, load: () => ContextRules): () => ContextRules {
   let rules: ContextRules = DEFAULT_RULES;
@@ -117,12 +118,17 @@ export function makeRulesSource(stamp: () => number | null, load: () => ContextR
       now = null;
     }
     if (now === null || now === seen) return rules;
-    seen = now;
     try {
       rules = load();
+      seen = now; // only after a good read: a failed one is tried again at the next poll
     } catch {
-      // unreadable settings.json: the last good rules stay
+      // unreadable or damaged settings.json: the last good rules stay
     }
     return rules;
   };
+}
+
+/** settings.json contexte merged with the defaults; throws when the file cannot be read or is damaged (see makeRulesSource). */
+export function readContextRules(path?: string): ContextRules {
+  return mergeRules(loadAppSettings(path, { strict: true }).contexte);
 }

@@ -97,3 +97,15 @@ it("never spreads an array or string section, and bounds the raw rules read", ()
   const q = settingsPath({ contexte: { applications: { ...junk, ...{ zed: "code" } } } });
   expect(loadAppSettings(q).contexte.applications).toEqual({});
 });
+
+it("strict reading throws on a damaged or refused settings.json instead of falling back to the defaults", () => {
+  const p = settingsPath();
+  expect(loadAppSettings(p, { strict: true }).contexte).toEqual({}); // absent: defaults
+  writeFileSync(p, "{ broken");
+  expect(loadAppSettings(p).contexte).toEqual({}); // the loose read still never throws
+  expect(() => loadAppSettings(p, { strict: true })).toThrow();
+  for (const text of ["null", "[]", "3"]) {
+    writeFileSync(p, text);
+    expect(() => loadAppSettings(p, { strict: true }), text).toThrow();
+  }
+});

@@ -54,11 +54,10 @@ import { FallbackWatcher, fsWatch } from "./fileWatcher.js";
 import { HookRecency, watchable } from "../core/fallbackBeats.js";
 import { WorkHolder, startBeatsSafely } from "./workPort.js";
 import { MomentGate, type MomentKind } from "../core/moments.js";
-import { mergeRules } from "../core/activity.js";
 import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode } from "../core/outputMode.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
-import { fakeFrontEntry, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
+import { fakeFrontEntry, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
@@ -628,7 +627,7 @@ async function main(): Promise<void> {
     exec: execRunner, // execFile without a shell, 1.5 s deadline, clean environment
     // settings.json contexte, read again whenever the file changed on disk (by hand too)
     rules: makeRulesSource(() => statSync(settingsFile ?? join(ROOT, "settings.json")).mtimeMs,
-      () => mergeRules(loadAppSettings(settingsFile).contexte)),
+      () => readContextRules(settingsFile)), // damaged or unreadable: the last good rules stay
     titles: makeTitleAccess({
       initial: settings.titresNavigateur,
       show: async () => {

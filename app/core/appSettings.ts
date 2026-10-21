@@ -65,19 +65,23 @@ const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
 
 const SETTINGS = resolve(ROOT, "settings.json");
 
-function readLoose(path: string): Record<string, any> {
+function readLoose(path: string, strict = false): Record<string, any> {
   if (!existsSync(path)) return {};
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
+    const data: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (strict && (!data || typeof data !== "object" || Array.isArray(data))) throw new SyntaxError("settings.json: not an object");
+    return data as Record<string, any>;
+  } catch (e) {
+    if (strict) throw e;
     return {};
   }
 }
 
 const RULES_READ = 500;
 
-export function loadAppSettings(path: string = SETTINGS): AppSettings {
-  const data = readLoose(path);
+/** `strict`: a settings.json that cannot be read or is not a JSON object throws instead of giving the defaults. */
+export function loadAppSettings(path: string = SETTINGS, opts: { strict?: boolean } = {}): AppSettings {
+  const data = readLoose(path, opts.strict === true);
   const a = data.app ?? {};
   const vs = data.voice_service ?? {};
   const s: AppSettings = { ...APP_DEFAULTS, contexte: {} };
