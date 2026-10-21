@@ -79,3 +79,23 @@ chaque ligne cochée `- [x]` est faite.
 
 ## Contexte d'activité (plan 16)
 - [ ] Muet automatique quand une autre application utilise le micro : abandonné. macOS n'expose qu'un drapeau par périphérique (`kAudioDevicePropertyDeviceIsRunningSomewhere`), toujours vrai pendant l'écoute continue du Sage. Piste : aide native CoreAudio `kAudioProcessPropertyIsRunningInput` (macOS 14.2+), en excluant le PID du service vocal
+
+## Base contexte, muet et apprendre (plan 16, à reprendre)
+- [ ] moments : horloge non monotone (un retour d'horloge en arrière n'est pas gardé)
+- [ ] textes : clés de traduction du plan 16 non regroupées sous des commentaires de section
+- [ ] sortie : `keepNewest` ne garde pas un plafond NaN ou fractionnaire (inatteignable aujourd'hui)
+- [ ] voix : `parse_mode` typé `str | None` au lieu d'un Literal ; pas de test « stop » + mot de mode ensemble
+- [ ] contexte : figer `DEFAULT_RULES` et `BROWSERS` ; `Object.hasOwn` redondant ; minuscules sans NFC réappliqué ; commentaire du test Safari + jeu Steam
+- [ ] mots : commentaire périmé dans `typed.ts` ; ordre des imports
+- [ ] titres : les lettres de remplissage Hangul passent le nettoyage (comparaison seulement, sans danger)
+- [ ] réglages : un `settings.json` qui vaut `null` fait échouer `loadAppSettings` ; commentaire de `update()` placé au-dessus de `plain()`
+- [ ] progression : bloc « mise de côté » dupliqué depuis `loadMemory` ; commentaires « five files » périmés ; une date `dernier` future épingle une entrée ; conservation limitée au nombre seulement
+- [ ] confirmations : un `onChange` qui s'abonne puis lève une erreur laisse un rappel inerte
+- [ ] contexte : sondage en pause pendant la question de permission ; une question refusée n'est jamais reposée ; un tick de la nouvelle chaîne peut rejoindre un ancien sondage silencieux
+- [ ] e2e moments : pas de délai d'attente avant la seconde vérification
+- [ ] muet : la marque de muet disparaît pendant une vidéo même si le muet manuel est actif
+- [ ] menu : ouvrir le menu pendant une vidéo avec une tâche en cours ne fait rien, sans phrase écrite pour le dire
+- [ ] muet : activer le muet ne coupe pas la phrase déjà en cours (seule la vidéo la coupe)
+- [ ] évolution : la séquence garde sa voix quand une vidéo passe au premier plan (couper la voix, garder l'image)
+- [ ] messages écrits : la file d'attente `waiting` n'a pas de plafond (plafonner les ordinaires, jamais les importants)
+- [ ] suggestions : un mot de mode dit moins de 2 s après le début d'une tâche compte comme une « coupure »
