@@ -1,0 +1,94 @@
+import type { MenuItemConstructorOptions } from "electron";
+import { type Category, isCategory } from "../core/activity.js";
+import { t } from "../core/i18n.js";
+import type { ModeWord } from "../core/modeWords.js";
+import type { Moment, MomentGate } from "../core/moments.js";
+import type { RunExtra } from "../core/orchestrator.js";
+import type { AideCode } from "../core/outputMode.js";
+import type { TitleAccess } from "./frontApp.js";
+
+/**
+ * The pieces of main.ts that carry the activity context, the moments and the written notes (plan 16, T18),
+ * kept apart so they can be tested without Electron. Only a category ever crosses here, never an app name or a title.
+ */
+
+/** A note id from the screen: short, plain characters only (ids are made by the orchestrator). */
+export const isNoteId = (id: unknown): id is string => typeof id === "string" && /^[\w:.-]{1,64}$/.test(id);
+
+interface NoteWindow { isDestroyed(): boolean; webContents: unknown }
+
+/** « note-close »: only the main window, only a valid id; anything else is ignored. */
+export function noteCloseHandler(win: NoteWindow, close: (id: string) => void): (event: { sender: unknown }, id: unknown) => void {
+  return (event, id) => {
+    if (win.isDestroyed() || event.sender !== win.webContents || !isNoteId(id)) return;
+    try {
+      close(id);
+    } catch {
+      // a closed note must never break the IPC
+    }
+  };
+}
+
+/** Opening and return moments: each moment the gate lets through goes to `deliver`, which may not break a power event. */
+export function makeMoments(gate: MomentGate, deliver: (m: Moment) => void, now: () => number = Date.now): { open(): void; wake(): void } {
+  const send = (m: Moment | null) => {
+    if (!m) return;
+    try {
+      deliver(m);
+    } catch {
+      // a power event must never throw
+    }
+  };
+  return { open: () => send(gate.open(now())), wake: () => send(gate.wake(now())) };
+}
+
+/**
+ * The browser title permission (D5): asked once with the native dialog, the answer kept for the session and saved in
+ * settings.json. Any failure (dialog, save) counts as the answer given, or « non »; it never throws.
+ */
+export function makeTitleAccess(o: { initial: "oui" | "non" | null; show(): Promise<number>; save(v: "oui" | "non"): void }): TitleAccess {
+  let state = o.initial;
+  return {
+    state: () => state,
+    ask: async () => {
+      let answer: "oui" | "non" = "non";
+      try {
+        answer = (await o.show()) === 0 ? "oui" : "non";
+      } catch {
+        answer = "non";
+      }
+      state = answer;
+      try {
+        o.save(answer);
+      } catch {
+        // kept in memory for this session: the question is not asked again before the next start
+      }
+      return answer;
+    },
+  };
+}
+
+/** e2e only: the category a test puts in front, as the watcher would (never a name or a title). */
+export function fakeFrontEntry(set: (c: Category) => void): (category: unknown) => boolean {
+  return (category) => {
+    if (!isCategory(category)) return false;
+    set(category);
+    return true;
+  };
+}
+
+/** What a run passes to the brain besides the request: mode, « tout accepter », pause gate and coding help. */
+export function taskModes(extra: RunExtra | undefined): Pick<RunExtra, "mode" | "acceptAll" | "pause" | "aide"> {
+  return { mode: extra?.mode, acceptAll: extra?.acceptAll, pause: extra?.pause, aide: extra?.aide };
+}
+
+/** Tray: « Mode muet » and « Aide au code »; a click takes the same path as the mode words (saved and announced). */
+export function modeMenuItems(now: { muet: boolean; aide: AideCode }, set: (mode: ModeWord) => void): [MenuItemConstructorOptions, MenuItemConstructorOptions] {
+  return [
+    { label: t("tray.mute"), type: "checkbox", checked: now.muet, click: (item) => set(item.checked ? "mute" : "unmute") },
+    { label: t("tray.aide"), submenu: [
+      { label: t("tray.aide.direct"), type: "radio", checked: now.aide === "direct", click: () => set("direct") },
+      { label: t("tray.aide.apprendre"), type: "radio", checked: now.aide === "apprendre", click: () => set("learn") },
+    ] },
+  ];
+}

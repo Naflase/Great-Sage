@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { PROTECTED_DATA_FILES } from "../secureFile.js";
 
 /**
- * Static guard: the five personal-data files are read and written only through secureFile.ts (readData/writeData),
+ * Static guard: the personal-data files (PROTECTED_DATA_FILES) are read and written only through secureFile.ts (readData/writeData),
  * never with readFileSync/writeFileSync, anywhere in app/core or app/electron.
  */
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -23,7 +23,7 @@ function sources(): { rel: string; text: string }[] {
 }
 
 describe("protected data files never go through raw fs", () => {
-  it("the five stores (and their shared helper) never import readFileSync or writeFileSync", () => {
+  it("the stores (and their shared helper) never import readFileSync or writeFileSync", () => {
     for (const n of STORES) expect(readFileSync(join(APP, "core", n), "utf8"), n).not.toMatch(RAW_IO);
   });
 
@@ -56,8 +56,11 @@ describe("protected data files never go through raw fs", () => {
 
   it("main.ts lists every protected file of the export as protected, and the two plain ones as plain", () => {
     const text = readFileSync(join(APP, "electron", "main.ts"), "utf8");
-    for (const v of ["memoryFile", "journalFile", "workFile", "suggestionsFile", "identityFile"])
+    for (const v of ["memoryFile", "journalFile", "workFile", "suggestionsFile", "identityFile", "progressionFile"]) {
       expect(text, v).toMatch(new RegExp(`path: ${v}, protected: true`));
+      expect(text, v).toMatch(new RegExp(`const protectedFiles = \\[[^\\]]*\\b${v}\\b`)); // unlocked and encrypted at rest
+    }
+    expect(text).toMatch(/\bmemory, progression,/); // the orchestrator holds the progression: « tout oublier » empties it too
     for (const v of ["growthFile", "onboardingFile"]) expect(text, v).toMatch(new RegExp(`path: ${v}, protected: false`));
   });
 });

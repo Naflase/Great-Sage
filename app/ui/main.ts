@@ -12,6 +12,8 @@ export interface SageBridge {
   onNotes(cb: (notes: Note[]) => void): void;
   closeNote(id: string): void;
   onPlay(cb: (p: { id: string; url: string | null; ms: number }) => void): void;
+  /** A video came in front: the phrase stops now; the main process ends it itself. */
+  onCut(cb: () => void): void;
   speechEnded(id: string): void;
   click(id: string, ok: boolean, all?: boolean): void;
   menuPick(key: string): void;
@@ -197,6 +199,13 @@ window.sage.onPlay(({ id, url, ms }) => {
   audio.onended = done;
   audio.onerror = byTime;
   audio.play().catch(byTime);
+});
+
+window.sage.onCut(() => {
+  current = null; // a late `ended` or timer of the cut phrase reports nothing
+  clearTimeout(fallback);
+  audio.pause();
+  root.dataset.speaking = "off";
 });
 
 const answer = (ok: boolean, all = false) => () => {

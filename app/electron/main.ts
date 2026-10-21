@@ -1,14 +1,14 @@
-import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell, systemPreferences } from "electron";
+import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, shell, systemPreferences } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { effectiveAnimations, loadAppSettings, saveAgents, saveConfirmation, saveTheme, saveThemeAuto, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveAgents, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
-  type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
+  type ProgressionPort, type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import { installOverlayInput } from "./overlayInput.js";
@@ -26,6 +26,7 @@ import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
 import { bonuses } from "../core/bonuses.js";
 import { loadMemory, saveMemory } from "../core/memoryStore.js";
+import { loadProgression, saveProgression } from "../core/progressionStore.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
@@ -52,6 +53,12 @@ import { TOKEN_PATH, startBeatServer } from "./beatServer.js";
 import { FallbackWatcher, fsWatch } from "./fileWatcher.js";
 import { HookRecency, watchable } from "../core/fallbackBeats.js";
 import { WorkHolder, startBeatsSafely } from "./workPort.js";
+import { MomentGate, type MomentKind } from "../core/moments.js";
+import { mergeRules } from "../core/activity.js";
+import type { ModeWord } from "../core/modeWords.js";
+import type { AideCode } from "../core/outputMode.js";
+import { ContextWatcher, execRunner } from "./frontApp.js";
+import { fakeFrontEntry, makeMoments, makeTitleAccess, modeMenuItems, noteCloseHandler, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
@@ -248,7 +255,7 @@ function update(onFailed: () => void, refresh: () => void): void {
 let backupActions: { now(): void; restore(): void } | null = null;
 
 function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean,
-  onUpdateFailed: () => void): Tray & { refreshMenu(): void } {
+  onUpdateFailed: () => void, modes: { now(): { muet: boolean; aide: AideCode }; set(mode: ModeWord): void }): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
   const refresh = () => {
     if (evolved()) {
@@ -272,6 +279,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: t("tray.confirmation.risky"), type: "radio", checked: current === "risque", click: choose("risque") },
         { label: t("tray.confirmation.auto"), type: "radio", checked: current === "auto", click: choose("auto") },
       ] },
+      ...modeMenuItems(modes.now(), modes.set),
       { label: t("tray.memory"), click: openMemoire },
       { label: t("tray.replayIntro"), click: openOnboarding },
       { label: t("tray.export"), click: () => exportAction?.() },
@@ -430,8 +438,11 @@ async function main(): Promise<void> {
     : join(ROOT, "data", "suggestions.json");
   // Editor heartbeats (plan 12): kept in data/travail.json, saved at most 30 s after a change and on quit.
   const workFile = FAKE ? process.env.SAGE_WORK_FILE ?? join(tmpdir(), "sage-fake-travail.json") : join(ROOT, "data", "travail.json");
-  // Encryption at rest of exactly these five files: key first, then the one-time migration, then the first read.
-  const protectedFiles = [memoryFile, journalFile, workFile, suggestionsFile, identityFile];
+  // Notions met in learning mode (plan 16): never shown, erased with the memory, encrypted like it.
+  const progressionFile = FAKE ? process.env.SAGE_PROGRESSION_FILE ?? join(tmpdir(), "sage-fake-progression.json")
+    : join(ROOT, "data", "progression.json");
+  // Encryption at rest of exactly these files: key first, then the one-time migration, then the first read.
+  const protectedFiles = [memoryFile, journalFile, workFile, suggestionsFile, identityFile, progressionFile];
   if (!(await unlockData(protectedFiles))) return;
   const migration = encryptAtRest(protectedFiles);
   if (migration.encrypted || migration.failed || migration.left) {
@@ -463,11 +474,13 @@ async function main(): Promise<void> {
       sendTo(win, "view", { ...view, animations: settings.animations });
     },
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
+    notes: (visible) => sendTo(win, "notes", visible),
+    cut: () => sendTo(win, "cut"), // a video came in front: the screen stops the phrase now
   };
   const brain: BrainPort = FAKE ? fakeBrain : {
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) =>
       runTask({ command, settings: applyFactors({ ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
-        preferences, resume: context, memory, restricted: workdir !== undefined, mode: extra?.mode, acceptAll: extra?.acceptAll, pause: extra?.pause }),
+        preferences, resume: context, memory, restricted: workdir !== undefined, ...taskModes(extra) }),
   };
 
   let escapeOn = false;
@@ -504,6 +517,9 @@ async function main(): Promise<void> {
     // fake mode only: the end-to-end tests pick the project folder their emergent signatures belong to
     get projectDir() { return FAKE && process.env.SAGE_PROJECT_DIR ? process.env.SAGE_PROJECT_DIR : loadBrainSettings().projectDir; },
   };
+  const loadedProgression = loadProgression(progressionFile);
+  const progression: ProgressionPort = { load: () => loadedProgression.data, save: (d) => saveProgression(progressionFile, d),
+    warning: loadedProgression.warning };
   const loadedJournal = loadJournal(journalFile);
   const journal: JournalPort = { load: () => loadedJournal.data, save: (j) => saveJournal(journalFile, j), warning: loadedJournal.warning };
   const loadedSuggestions = loadSuggestions(suggestionsFile);
@@ -535,6 +551,8 @@ async function main(): Promise<void> {
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
   let feelNow = { speed: settings.speed, intonation: settings.intonation };
   let languageNow = settings.language;
+  let muetNow = settings.muet;
+  let aideNow = settings.aideCode;
   const self: SelfPort = {
     language: () => languageNow,
     setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); realVoice?.setListeningLanguage(getLanguage());
@@ -551,6 +569,11 @@ async function main(): Promise<void> {
     addWakeVariant: (v) => addWakeVariant(v, settingsFile),
     setSilenceMs: (ms) => setSilenceMs(ms, settingsFile),
     setConfirmation: (v) => saveConfirmation(v, settingsFile),
+    // saved first (a failed write throws and the mode stays as it was), then kept for the tray
+    muet: () => muetNow,
+    setMuet: (on) => { saveMuet(on, settingsFile); muetNow = on; },
+    aideCode: () => aideNow,
+    setAideCode: (v) => { saveAideCode(v, settingsFile); aideNow = v; },
     readBacklog: () => (FAKE ? null : readIf(join(ROOT, "docs", "ameliorations.md"))),
     readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
   };
@@ -568,13 +591,22 @@ async function main(): Promise<void> {
     currentProject: () => work.data().battements.at(-1)?.project ?? null,
     refresh: () => orchRef?.refresh(),
   });
+  // Activity rules (settings.json contexte): read at start, read again when the Sage changes its settings.
+  let rulesNow = mergeRules(settings.contexte);
+  const refreshRules = (): void => {
+    try {
+      rulesNow = mergeRules(loadAppSettings(settingsFile).contexte);
+    } catch {
+      // unreadable settings.json: the rules stay as they were
+    }
+  };
   const orch = new Orchestrator(voice, ui, brain, {
     agents,
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
     growth, work, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
-    memory, onMemoryChanged: () => sendMemory(),
+    memory, progression, onMemoryChanged: () => sendMemory(),
     journal, narrate: FAKE ? fakeNarrate : (j, p, t) => narrate(j, p, t),
     nameSkill: FAKE ? fakeNameSkill : (req) => nameSkill(req.lignes, req.consigne),
     // read through the protected store at the moment of the greeting (at most every 5 min); the name is never logged
@@ -583,11 +615,42 @@ async function main(): Promise<void> {
     onImprovementReady: (v) => openImprovement(v, "pret"),
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
     onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
-    onSettingsChanged: () => tray?.refreshMenu(),
+    onSettingsChanged: () => {
+      refreshRules();
+      tray?.refreshMenu();
+    },
     openMemoire, openImprovements: openSuggestions, openOnboarding, openExport: () => exportAction?.(),
   });
 
   orchRef = orch;
+
+  // Moments of the day (D11): the opening at start (or at the end of the intro), then a return after a sleep or a lock.
+  const fakeMoments: MomentKind[] = [];
+  if (FAKE) (globalThis as { __sageMoments?: MomentKind[] }).__sageMoments = fakeMoments; // read by the e2e only
+  const moments = makeMoments(new MomentGate({ startLocked: !FAKE && powerMonitor.getSystemIdleState(1) === "locked" }), (m) => {
+    orch.moment(m);
+    log(`[moments] ${m.kind}\n`); // the kind only: nothing personal
+    if (FAKE) fakeMoments.push(m.kind);
+  });
+  powerMonitor.on("resume", () => moments.wake());
+  powerMonitor.on("unlock-screen", () => moments.wake());
+
+  // Activity context (spec §5.2): only a category leaves frontApp.ts; never in fake mode (no lsappinfo, osascript or permission).
+  const contextWatcher = FAKE ? null : new ContextWatcher({
+    exec: execRunner, // execFile without a shell, 1.5 s deadline, clean environment
+    rules: () => rulesNow,
+    titles: makeTitleAccess({
+      initial: settings.titresNavigateur,
+      show: async () => (await dialog.showMessageBox({ type: "question", title: t("app.name"), message: t("dialog.titles.message"),
+        detail: t("dialog.titles.detail", { name: t("app.name") }), buttons: [t("dialog.titles.allow"), t("dialog.titles.deny")],
+        defaultId: 0, cancelId: 1, noLink: true })).response,
+      save: (v) => saveTitresNavigateur(v, settingsFile),
+    }),
+    onCategory: (c) => orch.setCategory(c),
+    selfNames: [app.getName(), "Grand Sage", "Great Sage", "Electron"], // the Sage in front keeps the category (D4)
+    mayAsk: () => !onboardingActive, // never before the intro is over
+  });
+  if (FAKE) (globalThis as { __sageFakeFront?: unknown }).__sageFakeFront = fakeFrontEntry((c) => orch.setCategory(c));
   watcher.set(watchable(agentsNow.surveillance, work.data())); // off by default: the list is empty until the user opts a project in
   // Onboarding window (first launch and « Rejouer l'intro »): real parts behind installOnboardingIpc, fake voice status in fake mode.
   // The microphone as it was when the window opened (first launch: on). A replay closed while the Sage speaks must not reopen it.
@@ -598,6 +661,8 @@ async function main(): Promise<void> {
     overlayHeld = false;
     if (!win.isDestroyed() && !win.isVisible()) win.showInactive();
     if (micBeforeOnboarding) voice.setListening(true);
+    moments.open(); // the first end of the intro only: the gate opens once
+    contextWatcher?.start();
   };
   const ONBOARDING_CHANNELS = ["state", "setLanguage", "rescan", "openFolder", "setName", "finish", "done"].map((c) => `onboarding:${c}`);
   let fakeRvc = FAKE && process.env.SAGE_FAKE_RVC === "1";
@@ -652,6 +717,10 @@ async function main(): Promise<void> {
     app.focus({ steal: true });
   };
   if (onboardingActive) openOnboarding();
+  else {
+    moments.open();
+    contextWatcher?.start();
+  }
   memorySource = { snapshot: () => orch.memorySnapshot() };
   suggestionsSource = { snapshot: () => orch.suggestionsSnapshot() };
   orch.detectAll(); // suggestions from what was observed before this start
@@ -664,6 +733,7 @@ async function main(): Promise<void> {
     { name: "travail.json", path: workFile, protected: true },
     { name: "suggestions.json", path: suggestionsFile, protected: true },
     { name: "identite.json", path: identityFile, protected: true },
+    { name: "progression.json", path: progressionFile, protected: true },
     { name: "croissance.json", path: growthFile, protected: false },
     { name: "onboarding.json", path: onboardingFile, protected: false },
   ];
@@ -770,7 +840,8 @@ async function main(): Promise<void> {
     else orch.dispatch({ type: "click", id: String(id), ok: ok === true, all: all === true });
   });
   ipcMain.on("memoire-forget", (_e, kind, id) => orch.forgetMemoryItem(String(kind) as MemoryKind, String(id)));
-  ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory());
+  ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory()); // memory, journal entries and progression.json
+  ipcMain.on("note-close", noteCloseHandler(win, (id) => orch.closeNote(id))); // main window, a note id only
   ipcMain.on("suggestions-accept", (_e, id) => orch.acceptSuggestion(String(id)));
   ipcMain.on("suggestions-refuse", (_e, id) => orch.refuseSuggestion(String(id)));
   ipcMain.on("ameliore-prochaine", () => orch.improveNext());
@@ -799,6 +870,8 @@ async function main(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    contextWatcher?.stop();
+    orch.dispose();
     watcher.close();
     void beatServer?.close(); // first: stops accepting beats (token file rewritten with port 0 synchronously)
     work.flush(); // then saves, synchronously, before app.exit
@@ -806,7 +879,8 @@ async function main(): Promise<void> {
     realVoice?.stop();
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
   });
-  tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED));
+  tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED),
+    { now: () => ({ muet: muetNow, aide: aideNow }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }); // a refused save unticks the box
 
   win.webContents.once("did-finish-load", () => {
     orch.refresh();

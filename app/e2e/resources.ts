@@ -7,7 +7,7 @@ import { makeCodec, readData } from "../core/secureFile.js";
 
 /** Data key of every fake-mode test run (encryption at rest); never a real key. */
 export const TEST_DATA_KEY_HEX = "5a".repeat(32);
-/** A protected data file (memoire, journal, travail, suggestions, identite) as the app wrote it, decrypted with the test key. */
+/** A protected data file (memoire, journal, travail, suggestions, identite, progression) as the app wrote it, decrypted with the test key. */
 export const readDataFile = (path: string): string => readData(path, { codec: makeCodec(Buffer.from(TEST_DATA_KEY_HEX, "hex")) });
 
 /** Fake-mode environment where every state file lives in the test's own temp dir (main.ts would otherwise share $TMPDIR/sage-fake-*.json between tests). */
@@ -18,7 +18,7 @@ export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record
     SAGE_GROWTH_FILE: join(dir, "croissance.json"), SAGE_MEMORY_FILE: join(dir, "memoire.json"),
     SAGE_JOURNAL_FILE: join(dir, "journal.json"), SAGE_SUGGESTIONS_FILE: join(dir, "suggestions.json"),
     SAGE_WORK_FILE: join(dir, "travail.json"), SAGE_BEAT_TOKEN_FILE: join(dir, "battements.json"),
-    SAGE_SETTINGS_FILE: join(dir, "settings.json"),
+    SAGE_SETTINGS_FILE: join(dir, "settings.json"), SAGE_PROGRESSION_FILE: join(dir, "progression.json"),
     ...extra,
   };
 }

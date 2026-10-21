@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { SecureFileError, readData, writeData } from "./secureFile.js";
 
 /**
- * Shared read/write path of the five personal-data stores (memoire, journal, travail, suggestions, identite).
+ * Shared read/write path of the personal-data stores (memoire, journal, travail, suggestions, identite, progression).
  *
  * A file the codec refuses (wrong key, modified envelope, encrypted but no key) is LOCKED for this process: it is never
  * set aside, never overwritten, and every save to it is a no-op until the next start. Only a JSON or shape problem is

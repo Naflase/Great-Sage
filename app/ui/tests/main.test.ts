@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { View } from "../../core/types.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
@@ -11,6 +11,8 @@ const calls: Array<[string, unknown[]]> = [];
 let acceptTyped = true;
 let pushView: (v: View) => void = () => {};
 let closeFromMain: () => void = () => {};
+let playFromMain: (p: { id: string; url: string | null; ms: number }) => void = () => {};
+let cutFromMain: () => void = () => {};
 
 describe("screen bridge (review fixes)", () => {
   it("applies the language carried by the main-process view", () => {
@@ -25,7 +27,8 @@ describe("screen bridge (review fixes)", () => {
     document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
     (window as any).sage = {
       onView: (cb: (v: View) => void) => { pushView = cb; },
-      onPlay: () => {},
+      onPlay: (cb: (p: { id: string; url: string | null; ms: number }) => void) => { playFromMain = cb; },
+      onCut: (cb: () => void) => { cutFromMain = cb; },
       onNotes: (cb: (n: unknown[]) => void) => { pushNotes = cb; },
       closeNote: (...a: unknown[]) => calls.push(["closeNote", a]),
       speechEnded: (...a: unknown[]) => calls.push(["speechEnded", a]),
@@ -37,6 +40,21 @@ describe("screen bridge (review fixes)", () => {
       menuPick: (...a: unknown[]) => calls.push(["menuPick", a]),
     };
     await import("../main.js");
+  });
+
+  it("a cut from the main process stops the phrase at once and never reports it as heard", () => {
+    vi.useFakeTimers();
+    try {
+      const before = calls.length;
+      playFromMain({ id: "s1", url: null, ms: 1000 });
+      expect(document.getElementById("sage")!.dataset.speaking).toBe("on");
+      cutFromMain();
+      expect(document.getElementById("sage")!.dataset.speaking).toBe("off");
+      vi.advanceTimersByTime(2000);
+      expect(calls.slice(before).filter(([n]) => n === "speechEnded")).toEqual([]); // the orchestrator ends it itself
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("written notes: a close button sends the note id, a confirmation note answers through click", () => {
