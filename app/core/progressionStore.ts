@@ -4,7 +4,8 @@ import { t } from "./i18n.js";
 import { readProtected, writeProtected } from "./protectedStore.js";
 import { cleanNotion, cleanNotions, type Notion } from "./untrusted.js";
 
-export interface NotionStat { vues: number; dernier: string; difficulte: number }
+/** `somme` (sum of the difficulties received) keeps the mean exact; files written before it rebuild it from the mean. */
+export interface NotionStat { vues: number; dernier: string; difficulte: number; somme?: number }
 export interface ProgressionData { version: 1; notions: Record<string, NotionStat> }
 
 export const EMPTY_PROGRESSION: ProgressionData = { version: 1, notions: {} };
@@ -26,11 +27,12 @@ function coerce(raw: unknown): ProgressionData | null {
   for (const [key, value] of Object.entries(isObject(raw.notions) ? raw.notions : {})) {
     const nom = cleanNotion(key);
     if (nom === null || !isObject(value)) continue;
-    const { vues, dernier, difficulte } = value;
+    const { vues, dernier, difficulte, somme } = value;
     if (typeof vues !== "number" || !Number.isSafeInteger(vues) || vues < 1 ||
         typeof dernier !== "string" || !Number.isFinite(Date.parse(dernier)) ||
         typeof difficulte !== "number" || !Number.isFinite(difficulte) || difficulte < 1 || difficulte > 3) continue;
-    notions[nom] = { vues, dernier: new Date(dernier).toISOString(), difficulte: round(difficulte) };
+    const sum = typeof somme === "number" && Number.isFinite(somme) && somme >= vues && somme <= 3 * vues ? { somme } : {};
+    notions[nom] = { vues, dernier: new Date(dernier).toISOString(), difficulte: round(difficulte), ...sum };
   }
   return { version: 1, notions: bounded(notions) };
 }
@@ -40,11 +42,9 @@ export function recordNotions(d: ProgressionData, notions: Notion[], now: Date):
   const next = Object.fromEntries(Object.entries(d.notions).map(([nom, stat]) => [nom, { ...stat }]));
   for (const { nom, difficulte } of cleanNotions(notions)) {
     const previous = next[nom];
-    next[nom] = {
-      vues: (previous?.vues ?? 0) + 1,
-      dernier: now.toISOString(),
-      difficulte: previous ? round((previous.difficulte * previous.vues + difficulte) / (previous.vues + 1)) : difficulte,
-    };
+    const vues = (previous?.vues ?? 0) + 1;
+    const somme = (previous ? previous.somme ?? previous.difficulte * previous.vues : 0) + difficulte;
+    next[nom] = { vues, dernier: now.toISOString(), difficulte: round(somme / vues), somme };
   }
   return { version: 1, notions: bounded(next) };
 }

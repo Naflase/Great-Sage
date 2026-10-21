@@ -53,7 +53,7 @@ describe("learning mode and the progression", () => {
     const l = setup({ self: aideSelf("apprendre").port, progression: learning, now: () => Date.UTC(2026, 9, 21) });
     await say(l, "explique ce code");
     await finishTask(l, "analyse", LEARNED);
-    expect(learning.data.notions).toEqual({ "récursion": { vues: 1, dernier: "2026-10-21T00:00:00.000Z", difficulte: 3 } });
+    expect(learning.data.notions).toEqual({ "récursion": { vues: 1, dernier: "2026-10-21T00:00:00.000Z", difficulte: 3, somme: 3 } });
     await restAfter(l);
     l.orch.dispatch({ type: "run", command: "Amélioration : x", prompt: "p", workdir: "/copies/k1" });
     l.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, notions: [{ nom: "tri", difficulte: 1 }] }, estimatedCostUsd: 0 });

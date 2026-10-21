@@ -24,7 +24,7 @@ describe("progression.json", () => {
     const first = recordNotions(EMPTY_PROGRESSION, [{ nom: "récursion", difficulte: 3 }], NOW);
     const later = new Date(NOW.getTime() + 1000);
     const second = recordNotions(first, [{ nom: "récursion", difficulte: 1 }], later);
-    expect(second.notions["récursion"]).toEqual({ vues: 2, dernier: later.toISOString(), difficulte: 2 });
+    expect(second.notions["récursion"]).toEqual({ vues: 2, dernier: later.toISOString(), difficulte: 2, somme: 4 });
     const third = recordNotions(second, [{ nom: "récursion", difficulte: 1 }], later);
     expect(third.notions["récursion"].difficulte).toBe(1.67);
     expect(first.notions["récursion"].vues).toBe(1);
@@ -34,7 +34,25 @@ describe("progression.json", () => {
   it("validates and deduplicates incoming notions with the shared cleaner", () => {
     const notions = [{ nom: " RÉCURSION ", difficulte: 3 }, { nom: "récursion", difficulte: 1 },
       { nom: "src/x", difficulte: 2 }, { nom: "constructor", difficulte: 1 }, { nom: "boucles", difficulte: 9 }];
-    expect(recordNotions(EMPTY_PROGRESSION, notions as Notion[], NOW).notions).toEqual({ "récursion": { ...stat, difficulte: 3 } });
+    expect(recordNotions(EMPTY_PROGRESSION, notions as Notion[], NOW).notions).toEqual({ "récursion": { ...stat, difficulte: 3, somme: 3 } });
+  });
+
+  it("the mean keeps moving after hundreds of views (a running 2-decimal mean froze near 400)", () => {
+    let data = EMPTY_PROGRESSION;
+    for (let i = 0; i < 500; i++) data = recordNotions(data, [{ nom: "tri", difficulte: 1 }], NOW);
+    for (let i = 0; i < 500; i++) data = recordNotions(data, [{ nom: "tri", difficulte: 3 }], NOW);
+    expect(data.notions["tri"]).toMatchObject({ vues: 1000, difficulte: 2, somme: 2000 });
+  });
+
+  it("an older file without the sum keeps working: the sum is rebuilt from the mean", () => {
+    const p = file();
+    writeFileSync(p, JSON.stringify({ version: 1, notions: { tri: { vues: 400, dernier: NOW.toISOString(), difficulte: 1 } } }));
+    let data = loadProgression(p).data;
+    expect(data.notions["tri"]).toEqual({ vues: 400, dernier: NOW.toISOString(), difficulte: 1 });
+    for (let i = 0; i < 400; i++) data = recordNotions(data, [{ nom: "tri", difficulte: 3 }], NOW);
+    expect(data.notions["tri"]).toMatchObject({ vues: 800, difficulte: 2, somme: 1600 });
+    writeFileSync(p, JSON.stringify({ version: 1, notions: { tri: { vues: 2, dernier: NOW.toISOString(), difficulte: 2, somme: 99 } } }));
+    expect(loadProgression(p).data.notions["tri"]).toEqual({ vues: 2, dernier: NOW.toISOString(), difficulte: 2 }); // an impossible sum is dropped
   });
 
   it("keeps at most 200 notions, the least recently seen leaves", () => {
