@@ -496,16 +496,18 @@ export class Orchestrator {
   private hideQuestions(): void {
     const s = this.state;
     if (s.phase !== "confirmation" || !s.confirms.length) return;
-    const asked = s.confirms.map((c) => this.confirmEvents.get(c.id));
-    if (this.attempt && asked.every((e) => e !== undefined)) { // the task's: asked again from the held events
-      this.held = [...(asked as BrainEvent[]), ...this.held];
-      this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
-    } else { // menu, suggestion, evolution, site: an offer parked while the Sage stays at rest (requests and « stop » still work)
-      this.hidden = { state: s };
-      this.state = { ...INITIAL, speakSeq: s.speakSeq, warning: s.warning };
+    // the task's questions are held (asked again from their events, delay paused); only offers are parked and may be dropped
+    const taskAsked = this.attempt ? s.confirms.flatMap((c) => this.confirmEvents.get(c.id) ?? []) : [];
+    const offers = s.confirms.filter((c) => !taskAsked.some((e) => e.id === c.id));
+    if (taskAsked.length) this.held = [...taskAsked, ...this.held];
+    if (offers.length) { // menu, suggestion, evolution, site
+      this.hidden = { state: { ...s, confirms: offers } };
       clearTimeout(this.suggestTimer);
       clearTimeout(this.evolutionTimer);
     }
+    // a running task stays on screen (busy rules apply); otherwise the Sage waits at rest, requests and « stop » still work
+    this.state = this.attempt ? { ...s, phase: "travail", confirms: [], askedId: null, asked: false }
+      : { ...INITIAL, speakSeq: s.speakSeq, warning: s.warning };
     this.subtitle = null;
     this.opts.onPhase?.(this.state.phase);
   }

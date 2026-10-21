@@ -651,6 +651,53 @@ describe("output channel: voice, written notes, silence during a video", () => {
     expect(answered).toBeNull();
   });
 
+  it("final: a task question behind a menu question is held, never dropped, and no second task starts", async () => {
+    vi.useFakeTimers();
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const t = setup({ menuTimeoutMs: 10 * 60_000 });
+    t.hear({ wake: true, command: "corrige les tests" });
+    await flush();
+    t.orch.dispatch({ type: "menuOpen" }); // allowed before the mode is known
+    t.hear({ text: "recharger" });
+    await flush();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "menu:recharger" } });
+    const gated = withTimeout(t.task.confirmer!, 30_000, t.task.extra!.pause);
+    const q = { id: "c1", kind: "action" as const, tool: "Edit", detail: "Edit c1.ts", reason: "modification de fichier" };
+    let answered: unknown = null;
+    void gated(q, new AbortController().signal).then((a) => { answered = a; });
+    t.task.emit({ type: "confirm", ...q }); // queued behind the menu question
+    await flush();
+    t.orch.setCategory("video");
+    await flush();
+    expect(t.views.at(-1)!.phase).toBe("travail"); // a task is really running
+    t.hear({ wake: true, command: "quelle est la météo" });
+    await flush();
+    expect(t.task.runs).toBe(1);
+    expect(t.task.stopped).toBe(false);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(answered).toBeNull();
+    t.orch.setCategory("code");
+    await flush();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
+    expect(t.task.runs).toBe(1);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(answered).toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(answered).toBe(false);
+  });
+
+  it("final: with no task, an offer alone is parked at rest during a video", async () => {
+    const t = setup();
+    t.orch.dispatch({ type: "menuOpen" });
+    t.hear({ text: "recharger" });
+    await tick();
+    t.orch.setCategory("video");
+    expect(t.views.at(-1)).toMatchObject({ phase: "veille", confirm: null });
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "menu:recharger" } });
+  });
+
   it("order is kept: the question, then what the task did after it", async () => {
     const t = setup();
     await say(t, "corrige les tests");
