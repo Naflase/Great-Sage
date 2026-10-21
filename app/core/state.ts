@@ -94,7 +94,7 @@ function setMode(s: SageState, mode: ModeWord): Result {
 }
 
 /** Speak the question for `c`; spoken answers count only once it has been heard in full. */
-function ask(s: SageState, c: PendingConfirm): [SageState, Effect] {
+export function ask(s: SageState, c: PendingConfirm): [SageState, Effect] {
   const [state, eff] = say(s, confirmLine(c));
   return [{ ...state, askedId: eff.id, asked: false }, eff];
 }

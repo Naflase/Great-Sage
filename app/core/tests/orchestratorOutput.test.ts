@@ -3,7 +3,8 @@ import { withTimeout } from "../../brain/confirm.js";
 import { EMPTY_SUGGESTIONS, type SuggestionsData } from "../suggestions.js";
 import type { Moment } from "../moments.js";
 import type { Note } from "../notes.js";
-import { askConfirm, endSpeech, finishTask, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
+import { confirmLine } from "../lines.js";
+import { askConfirm, endSpeech, finishTask, growthPort, improvePort, journalPort, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
 
 const muted = () => selfPort({ muet: () => true, setMuet: () => {} });
 const lastNotes = (t: T): Note[] => t.notes.at(-1) ?? [];
@@ -41,7 +42,7 @@ describe("output channel: voice, written notes, silence during a video", () => {
   it("video: an unsolicited announcement waits and at most three are delivered at the exit, newest kept", async () => {
     const t = setup();
     t.orch.setCategory("video");
-    for (const n of [1, 2, 3, 4, 5]) t.orch.announce({ jp: `告${n}`, fr: `annonce ${n}` }); // main.ts: a failed update, a failed backup
+    for (const n of [1, 2, 3, 4, 5]) t.orch.announce({ jp: `告${n}`, fr: `annonce ${n}` }, null, { ordinary: true });
     await tick();
     expect(t.spoken).toEqual([]);
     expect(t.notes.flat()).toEqual([]);
@@ -49,7 +50,20 @@ describe("output channel: voice, written notes, silence during a video", () => {
     t.orch.setCategory("code");
     await tick();
     for (let i = 0; i < 4; i++) await endSpeech(t);
-    expect(t.spoken).toEqual(["告3", "告4", "告5"]);
+    expect(t.spoken).toEqual(["告3 告4 告5"]); // grouped in one announcement, the two oldest dropped
+    expect(t.views.some((v) => v.subtitle?.fr.includes("annonce 3") && v.subtitle.fr.includes("annonce 5"))).toBe(true);
+  });
+
+  it("video: errors are never dropped by the cap and come first", async () => {
+    const t = setup();
+    t.orch.setCategory("video");
+    t.orch.announce({ jp: "告。更新失敗", fr: "la mise à jour a échoué" }); // main.ts (F3): an error, held, never dropped
+    for (const n of [1, 2, 3, 4]) t.orch.announce({ jp: `告${n}`, fr: `annonce ${n}` }, null, { ordinary: true });
+    t.orch.announce({ jp: "告。保存失敗", fr: "la sauvegarde a échoué" });
+    t.orch.setCategory("code");
+    await tick();
+    for (let i = 0; i < 5; i++) await endSpeech(t);
+    expect(t.spoken).toEqual(["告。更新失敗", "告。保存失敗", "告2 告3 告4"]);
   });
 
   it("video: a requested answer is written over the video, without sound", async () => {
@@ -72,11 +86,12 @@ describe("output channel: voice, written notes, silence during a video", () => {
     await tick();
     expect(t.views.at(-1)!.phase).not.toBe("confirmation");
     expect(t.notes.flat().some((n) => n.confirm)).toBe(false);
-    const before = t.spoken.length;
+    const question = confirmLine({ id: "c1", kind: "action", detail: "Edit c1.ts", reason: "modification de fichier" }).jp;
+    expect(t.spoken).not.toContain(question);
     t.orch.setCategory("code");
     await tick();
     expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
-    expect(t.spoken.length).toBeGreaterThan(before);
+    expect(t.spoken.at(-1)).toBe(question);
     expect(answered).toBeNull();
   });
 
@@ -214,8 +229,9 @@ describe("output channel: voice, written notes, silence during a video", () => {
     t.orch.setCategory("code");
     await tick();
     for (let i = 0; i < 4; i++) await endSpeech(t);
-    expect(t.spoken.filter((s) => s === "告A")).toHaveLength(1);
-    expect(t.spoken.filter((s) => s === "告B")).toHaveLength(1);
+    // phrases cut by a flip are told again; each is played to the end exactly once
+    expect(t.plays.filter((p) => p.path !== null)).toHaveLength(2);
+    expect(t.spoken.slice(-2)).toEqual(["告A", "告B"]);
   });
 
   it("moment() records the last moment and calls onMoment without speaking", async () => {
@@ -320,6 +336,194 @@ describe("output channel: voice, written notes, silence during a video", () => {
     expect(answered).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
     expect(answered).toBe(false);
+  });
+
+  it("I1: a question held before the task mode is known survives a menu asked during the video", async () => {
+    const t = setup();
+    await say(t, "corrige les tests"); // reflexion, no mode yet: the menu would be allowed
+    t.orch.setCategory("video");
+    let answered: unknown = null;
+    void askConfirm(t, "c1").then((a) => { answered = a; });
+    await tick();
+    t.hear({ wake: true, command: "menu" });
+    t.orch.dispatch({ type: "menuOpen" });
+    await tick();
+    expect(t.views.at(-1)!.phase).not.toBe("menu");
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
+    expect(answered).toBeNull();
+  });
+
+  it("I1: a question held while a menu is open waits for the menu to close, then shows", async () => {
+    const t = setup();
+    await say(t, "corrige les tests");
+    t.orch.dispatch({ type: "menuOpen" }); // allowed before the mode is known
+    expect(t.views.at(-1)!.phase).toBe("menu");
+    t.orch.setCategory("video");
+    let answered: unknown = null;
+    void askConfirm(t, "c1").then((a) => { answered = a; });
+    await tick();
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)!.phase).toBe("menu");
+    t.orch.dispatch({ type: "menuClose" });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ text: "oui", confirm: "yes" });
+    await tick();
+    expect(answered).toBe(true);
+  });
+
+  it("I2: a narration ending during a video waits for its end", async () => {
+    let finish: (v: { jp: string; fr: string } | null) => void = () => {};
+    const journal = journalPort({ entries: [{ date: new Date(2026, 8, 27, 9).toISOString(), type: "tache", texte: "a", issue: "reussie" }] });
+    const t = setup({ growth: growthPort(), journal, now: () => new Date(2026, 8, 27, 10).getTime(),
+      narrate: () => new Promise((r) => { finish = r; }) });
+    t.hear({ wake: true, command: "raconte ta journée" });
+    await tick();
+    t.orch.setCategory("video");
+    finish({ jp: "解。今日は解析をしました。", fr: "Aujourd'hui, j'ai analysé." });
+    await tick();
+    expect(t.spoken).not.toContain("解。今日は解析をしました。");
+    expect(allNoteTexts(t)).not.toContain("Aujourd'hui, j'ai analysé.");
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.spoken.at(-1)).toBe("解。今日は解析をしました。");
+  });
+
+  it("I2: a site found during a video asks its question only after it", async () => {
+    let found: (v: string | null) => void = () => {};
+    const t = setup({ growth: growthPort({}, { lookupSite: () => new Promise((r) => { found = r; }) }) });
+    t.hear({ wake: true, command: "ajoute le site Netflix à mes raccourcis" });
+    await tick();
+    t.orch.setCategory("video");
+    found("https://www.netflix.com");
+    await tick();
+    expect(t.views.at(-1)!.phase).not.toBe("confirmation");
+    expect(t.notes.flat()).toEqual([]);
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "site:Netflix" } });
+  });
+
+  it("I2: an improvement failing during a video is told after it, never dropped", async () => {
+    let fail: (e: Error) => void = () => {};
+    const sugg = { data: { ...EMPTY_SUGGESTIONS, items: [{ id: "k1", cle: "code:k1", famille: "code", titre: "t", detail: "", etat: "nouvelle",
+      date: "d", maj: "d", action: { type: "code", source: "backlog", ligne: "x" } }] } as SuggestionsData };
+    const t = setup({ suggestions: { load: () => sugg.data, save: (d) => { sugg.data = d; }, warning: null }, self: selfPort(),
+      improve: improvePort({ prepare: () => new Promise((_r, j) => { fail = j; }) }) });
+    t.orch.acceptSuggestion("k1");
+    await tick();
+    await endSpeech(t);
+    t.orch.setCategory("video");
+    for (const n of [1, 2, 3]) t.orch.announce({ jp: `告${n}`, fr: `annonce ${n}` }, null, { ordinary: true });
+    fail(new Error("disque plein"));
+    await tick();
+    const before = t.spoken.length;
+    expect(t.notes.flat().some((n) => n.fr.includes("disque plein"))).toBe(false);
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.spoken.length).toBe(before + 1);
+    expect(t.views.at(-1)!.subtitle?.fr).toContain("disque plein");
+  });
+
+  it("M5: a suggestion on screen is hidden during a video, its delay suspended, then asked again with a full delay", async () => {
+    vi.useFakeTimers();
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const sugg = { data: { ...EMPTY_SUGGESTIONS, items: [{ id: "k1", cle: "cause:k1", famille: "projet", titre: "t", detail: "", etat: "nouvelle",
+      date: "d", maj: "d", action: { type: "cause", commande: "x" } }] } as SuggestionsData };
+    const t = setup({ suggestions: { load: () => sugg.data, save: (d) => { sugg.data = d; }, warning: null }, suggestTimeoutMs: 30_000,
+      now: () => new Date(2026, 8, 27, 10).getTime() });
+    t.hear({ wake: true, command: "quelle heure est-il" });
+    await flush();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await flush();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "sugg:k1" } });
+    await vi.advanceTimersByTimeAsync(20_000);
+    t.orch.setCategory("video");
+    await flush();
+    expect(t.views.at(-1)!.confirm).toBeNull();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    t.orch.setCategory("code");
+    await flush();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "sugg:k1" } });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "sugg:k1" } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.views.at(-1)!.confirm).toBeNull(); // put off after a full delay, never accepted
+    expect(sugg.data.items[0].etat).not.toBe("acceptee");
+  });
+
+  it("M5: a question from the ring menu is hidden during a video and asked again after it", async () => {
+    const t = setup();
+    t.orch.dispatch({ type: "menuOpen" });
+    t.hear({ text: "recharger" });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "menu:recharger" } });
+    t.orch.setCategory("video");
+    expect(t.views.at(-1)!.confirm).toBeNull();
+    t.hear({ text: "oui", confirm: "yes" });
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "menu:recharger" } });
+  });
+
+  it("M3: a phrase being spoken is cut when a video comes in front", async () => {
+    const t = setup();
+    const cut = vi.fn();
+    (t.ui as { cut?: () => void }).cut = cut;
+    t.orch.announce({ jp: "告。", fr: "une annonce" });
+    await tick();
+    expect(t.views.at(-1)!.phase).toBe("annonce");
+    t.orch.setCategory("video");
+    expect(cut).toHaveBeenCalledTimes(1);
+    expect(t.views.at(-1)!.phase).toBe("veille");
+    expect(t.listening.at(-1)).toBe(true);
+    t.orch.setCategory("code"); // the announcement cut short is told again
+    await tick();
+    expect(t.spoken).toEqual(["告。", "告。"]);
+    expect(t.views.at(-1)!.phase).toBe("annonce");
+  });
+
+  it("M3: a phrase still being synthesized when a video starts is never played", async () => {
+    const t = setup();
+    t.orch.announce({ jp: "告。", fr: "une annonce" });
+    t.orch.setCategory("video"); // speak() has not answered yet
+    await tick();
+    expect(t.plays.filter((p) => p.path !== null)).toEqual([]);
+  });
+
+  it("M1: another line during a written question never takes the question's note", async () => {
+    const t = setup({ self: muted() });
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "mode", mode: "execution" });
+    void askConfirm(t, "c1");
+    await tick();
+    await (t.orch as unknown as { say(id: string, l: { jp: string; fr: string }): Promise<void> }).say("x9", { jp: "了。", fr: "autre ligne" });
+    const q = lastNotes(t).filter((n) => n.id === "c1");
+    expect(q).toHaveLength(1);
+    expect(q[0].confirm).toBeDefined();
+    const other = lastNotes(t).find((n) => n.fr === "autre ligne")!;
+    expect(other).toMatchObject({ id: "x9", important: false });
+    expect(other.confirm).toBeUndefined();
+    t.orch.closeNote("x9");
+    expect(lastNotes(t).some((n) => n.id === "c1")).toBe(true);
+  });
+
+  it("M4: with a frozen clock the note timer does not keep re-arming, and dispose clears it", async () => {
+    vi.useFakeTimers();
+    const t = setup({ self: muted(), now: () => 1_000 });
+    t.hear({ wake: true, command: "combien de fichiers" });
+    await vi.advanceTimersByTimeAsync(0);
+    t.task.emit({ type: "done", mode: "analyse", summary: { status: "success", jp: "解。", fr: "Il y en a deux.", chips: [] }, estimatedCostUsd: 0 });
+    await vi.advanceTimersByTimeAsync(31_000);
+    const spy = vi.spyOn(globalThis, "setTimeout");
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(spy).not.toHaveBeenCalled();
+    t.orch.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("order is kept: the question, then what the task did after it", async () => {

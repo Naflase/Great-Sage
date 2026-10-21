@@ -30,7 +30,7 @@ import { GrowthTracker, safely } from "./growthTracker.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
-import { INITIAL, panelPinned, reduce, toView } from "./state.js";
+import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
@@ -68,6 +68,8 @@ export interface UiPort {
   readonly canConfirm: boolean;
   /** The written notes on screen (mute, game, video), sent only when they change. */
   notes?(visible: Note[]): void;
+  /** Stops the phrase playing now (a video came in front); the orchestrator ends it itself. */
+  cut?(): void;
 }
 
 /** The earlier conversation a request continues. */
@@ -245,6 +247,9 @@ export interface OrchestratorOptions {
   onMoment?: (m: Moment) => void;
 }
 
+/** Phases where the reducer shows a task's question (state.ts ACTIVE). */
+const TASK_PHASES: ReadonlySet<Phase> = new Set<Phase>(["reflexion", "travail", "confirmation"]);
+
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
 export class Orchestrator {
   private state: SageState = INITIAL;
@@ -255,7 +260,8 @@ export class Orchestrator {
   private lastSayId: string | null = null;
   private growthData: GrowthData | null = null;
   private workSummaryCache: { work: ReturnType<WorkPort["data"]>; day: string; summary: ReturnType<typeof timeSummary> } | null = null;
-  private announcements: Array<{ line: Line; celebration: Celebration | null; remark?: boolean }> = [];
+  /** `ordinary` (skills, remarks, what was learned) may be grouped and capped after a video; everything else is never dropped. */
+  private announcements: Array<{ line: Line; celebration: Celebration | null; remark?: boolean; ordinary?: boolean }> = [];
   private taskFiles: string[] = [];
   private pendingSites = new Map<string, { name: string; url: string }>();
   /** Token of the site lookup in flight (0 = none): a cancelled or late lookup is ignored. */
@@ -323,6 +329,17 @@ export class Orchestrator {
   private confirmEvents = new Map<string, Extract<BrainEvent, { type: "confirm" }>>();
   private pauseListeners = new Set<(paused: boolean) => void>();
   private momentSeen: Moment | null = null;
+  /** A question that is not the task's (menu, suggestion, evolution, site) hidden during a video, and the state parked meanwhile. */
+  private hidden: { state: SageState; parked: SageState } | null = null;
+  /** Async results (narration, site found) that arrived during a video: run in order at its end. */
+  private deferred: Array<() => void> = [];
+  /** Length of `announcements` when the video started: only what came after may be grouped and capped. */
+  private heldFrom = 0;
+  /** The phrase being spoken aloud (synthesis or playback): cut when a video comes in front. */
+  private speaking: string | null = null;
+  private speakingLine: Line | null = null;
+  private noteDue: number | null = null;
+  private draining = false;
   /** Suspends the refusal delay of a question while a video is in front; never throws. */
   private readonly gate: PauseGate = {
     paused: () => this.silent,
@@ -361,13 +378,19 @@ export class Orchestrator {
     const was = this.silent;
     this.output = { ...this.output, category: c };
     if (this.silent !== was) {
-      if (this.silent) this.hideQuestions();
+      if (this.silent) {
+        this.heldFrom = this.announcements.length;
+        this.hideQuestions();
+        this.cutSpeech();
+      }
       for (const cb of [...this.pauseListeners]) safely(() => cb(this.silent));
       if (!this.silent) {
-        const replay = this.held;
-        this.held = [];
-        for (const event of replay) this.handleEvent?.(event);
-        this.announcements = keepNewest(this.announcements);
+        this.showQuestions();
+        this.drainHeld();
+        const later = this.deferred;
+        this.deferred = [];
+        for (const run of later) safely(run);
+        this.regroupAnnouncements();
       }
       this.syncNotes();
       if (!this.silent && this.state.phase === "veille") this.flushAnnouncements();
@@ -375,15 +398,98 @@ export class Orchestrator {
     if (outputOf(this.output) !== before) this.refresh();
   }
 
-  /** The task's questions on screen when a video starts wait behind it; their delay is suspended by the pause gate. */
+  /** Runs `run` now, or at the end of the video when one is in front (an async result is not shown over it). */
+  private whenSeen(run: () => void): void {
+    if (this.silent) this.deferred.push(run);
+    else run();
+  }
+
+  /** An async answer (an improvement's result): told now, or after the video, never dropped. */
+  private replyLater(line: Line): void {
+    if (this.silent) this.announcements.push({ line, celebration: null });
+    else this.reply(line);
+  }
+
+  /** After a video: errors and answers kept in order and first; ordinary announcements of the video grouped, at most HELD_MAX. */
+  private regroupAnnouncements(): void {
+    const all = this.announcements;
+    const from = Math.min(this.heldFrom, all.length);
+    const during = all.slice(from);
+    const kept = keepNewest(during.filter((a) => a.ordinary));
+    const grouped = kept.length > 1 ? [{
+      line: { jp: kept.map((a) => a.line.jp).join(" "), fr: kept.map((a) => a.line.fr).join(" ") },
+      celebration: [...kept].reverse().find((a) => a.celebration)?.celebration ?? null, ordinary: true,
+    }] : kept;
+    this.announcements = [...all.slice(0, from), ...during.filter((a) => !a.ordinary), ...grouped];
+    this.heldFrom = 0;
+  }
+
+  /** Replays the held events in order; a question waits until a task phase can show it (never dropped by the reducer). */
+  private drainHeld(): void {
+    if (this.draining || this.silent) return;
+    this.draining = true;
+    try {
+      while (this.held.length) {
+        const next = this.held[0];
+        if (next.type === "confirm" && !TASK_PHASES.has(this.state.phase)) {
+          if (this.state.phase !== "veille" || !this.attempt) break; // a menu or a phrase first: asked once it is over
+          this.state = { ...this.state, phase: "travail", command: this.attempt.e.command }; // the task's screen was left: back to it
+        }
+        this.held.shift();
+        this.handleEvent?.(next);
+      }
+    } finally {
+      this.draining = false;
+    }
+  }
+
+  /** Stops the phrase being spoken when a video comes in front; it ends as if it had been heard. */
+  private cutSpeech(): void {
+    const id = this.speaking;
+    if (!id || this.evolving) return; // the evolution sequence plays to its end (a few seconds)
+    this.speaking = null;
+    const s = this.state;
+    if (s.phase === "annonce" && s.announceId === id && this.speakingLine) { // an announcement or an answer cut short is told again after
+      this.announcements.unshift({ line: this.speakingLine, celebration: s.celebration?.kind === "skill" ? s.celebration : null });
+      this.heldFrom++;
+    }
+    safely(() => this.ui.cut?.());
+    this.speechDone(id);
+  }
+
+  /** Every question on screen when a video starts waits behind it, its delay suspended (pause gate or its own timer). */
   private hideQuestions(): void {
     const s = this.state;
-    if (s.phase !== "confirmation" || !this.attempt) return;
+    if (s.phase !== "confirmation" || !s.confirms.length) return;
     const asked = s.confirms.map((c) => this.confirmEvents.get(c.id));
-    if (!asked.length || asked.some((e) => e === undefined)) return; // not the task's questions (menu, suggestion, evolution)
-    this.held = [...(asked as BrainEvent[]), ...this.held];
-    this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
+    if (this.attempt && asked.every((e) => e !== undefined)) { // the task's: asked again from the held events
+      this.held = [...(asked as BrainEvent[]), ...this.held];
+      this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
+    } else { // menu, suggestion, evolution, site: parked as they are, asked again afterwards
+      const parked: SageState = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
+      this.hidden = { state: s, parked };
+      this.state = parked;
+      clearTimeout(this.suggestTimer);
+      clearTimeout(this.evolutionTimer);
+    }
     this.subtitle = null;
+    this.opts.onPhase?.(this.state.phase);
+  }
+
+  /** The parked question comes back with a full delay, unless something else took the screen meanwhile. */
+  private showQuestions(): void {
+    const h = this.hidden;
+    this.hidden = null;
+    if (!h) return;
+    const c = h.state.confirms[0];
+    if (this.state !== h.parked || !c) {
+      if (c?.id === "evolution") this.evolutionActive = false; // offered again at a later rest
+      return;
+    }
+    const [state, effect] = ask(h.state, c);
+    this.state = state;
+    this.run(effect);
+    this.armQuestionTimer(c.id);
     this.opts.onPhase?.(this.state.phase);
   }
 
@@ -396,7 +502,7 @@ export class Orchestrator {
   }
 
   /** Drops answered questions and expired notes, sends the visible ones when they changed, arms one timer. */
-  private syncNotes(): void {
+  private syncNotes(fired = false): void {
     const now = this.now();
     this.notes = expireNotes(keepConfirms(this.notes, new Set(this.state.confirms.map((c) => c.id)), now), now);
     const visible = this.notes.visible;
@@ -404,17 +510,27 @@ export class Orchestrator {
       this.sentNotes = visible;
       this.ui.notes?.(visible);
     }
+    const next = nextExpiry(this.notes);
+    if (!fired && next === this.noteDue && this.noteTimer !== undefined) return; // already armed for it
     clearTimeout(this.noteTimer);
     this.noteTimer = undefined;
-    const next = nextExpiry(this.notes);
-    if (next !== null) this.noteTimer = setTimeout(() => this.syncNotes(), Math.max(0, next - now));
+    // fired and nothing expired (the clock did not move): not armed again until the notes change
+    this.noteDue = fired && next === this.noteDue ? null : next;
+    if (this.noteDue !== null) this.noteTimer = setTimeout(() => { this.noteTimer = undefined; this.syncNotes(true); }, Math.max(0, this.noteDue - now));
+  }
+
+  /** Stops every timer of the orchestrator (app quitting, tests). */
+  dispose(): void {
+    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer]) clearTimeout(timer);
+    this.noteTimer = undefined;
+    this.noteDue = null;
   }
 
   /** A phrase as a written note: no voice, the microphone stays open; questions and failures are important. */
   private write(id: string, line: Line): void {
     this.subtitle = null;
     const s = this.state;
-    const confirm = s.phase === "confirmation" ? s.confirms[0] : undefined;
+    const confirm = s.phase === "confirmation" && id === s.askedId ? s.confirms[0] : undefined; // only the question itself
     const important = confirm !== undefined || s.outcome?.type === "failed" || s.retry?.stage === "failed";
     this.notes = pushNote(this.notes, { id: confirm?.id ?? id, jp: line.jp, fr: line.fr, important, at: this.now(),
       ...(confirm ? { confirm: { kind: confirm.kind, allowAll: confirm.auto === true } } : {}) });
@@ -453,7 +569,7 @@ export class Orchestrator {
         if (facts) this.opts.onMemoryChanged?.(); // the Mémoire window lists the facts
         for (const u of unlocked) {
           this.announcements.push({ line: acquisitionLine(u), celebration: { kind: "skill", nom: u.nom, rang: u.rang, motif: u.motif,
-            ...(u.emergente ? { emergente: true } : {}), ...(u.aVenir ? { aVenir: true } : {}) } });
+            ...(u.emergente ? { emergente: true } : {}), ...(u.aVenir ? { aVenir: true } : {}) }, ordinary: true });
           this.note({ type: "competence", texte: u.nom });
         }
         // earned outside a dispatch (heartbeat): the panel gives way once the current input is done
@@ -543,7 +659,7 @@ export class Orchestrator {
           this.saveSuggestions(markProposed(this.suggestionsData, s.id, new Date(this.now())));
           this.dispatch({ type: "suggest", id: s.id, titre: s.titre });
           clearTimeout(this.suggestTimer);
-          this.suggestTimer = setTimeout(() => this.dismissSuggestion(`sugg:${s.id}`), this.opts.suggestTimeoutMs ?? 30_000);
+          this.armQuestionTimer(`sugg:${s.id}`);
           return;
         }
       }
@@ -653,7 +769,7 @@ export class Orchestrator {
       }).catch((e: unknown) => {
         if (this.improving === improving) this.improving = null;
         this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
-        this.reply(IMPROVE_FAILED(e instanceof Error ? e.message : String(e)));
+        this.replyLater(IMPROVE_FAILED(e instanceof Error ? e.message : String(e)));
       });
     } catch (e) {
       done("echouee");
@@ -707,7 +823,7 @@ export class Orchestrator {
     if (!r.ok) {
       await port.discard(imp.dir).catch(() => {});
       this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
-      this.reply(IMPROVE_FAILED(r.reason));
+      this.replyLater(IMPROVE_FAILED(r.reason));
       this.maybeReload();
       return r;
     }
@@ -715,7 +831,7 @@ export class Orchestrator {
     this.publishable = true;
     this.merged = true;
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
-    this.reply(IMPROVE_DONE);
+    this.replyLater(IMPROVE_DONE);
     return r;
   }
 
@@ -826,7 +942,7 @@ export class Orchestrator {
     if (!remark) { this.saveJournal(); return; }
     this.journalData = noteRemark(this.journalData!, remark.type, new Date(this.now()));
     this.note({ type: "remarque", texte: remark.type });
-    this.announcements.push({ line: remark.line, celebration: null, remark: true });
+    this.announcements.push({ line: remark.line, celebration: null, remark: true, ordinary: true });
   }
 
   /** A failed save is announced once and never blocks the Sage (same rule as the progression). False: the file is locked. */
@@ -861,7 +977,7 @@ export class Orchestrator {
     this.growth.apply(r.gain);
     this.saveMemory(r.memory);
     this.lastLearned = { record: r.record, at: this.now() };
-    this.announcements.push({ line: learnedLine(r.record), celebration: null });
+    this.announcements.push({ line: learnedLine(r.record), celebration: null, ordinary: true });
     this.note({ type: "appris", texte: [...r.record.faits, ...(r.record.lecon ? [r.record.lecon] : []),
       ...(r.record.projet ? [t("orchestrator.projectUpdated")] : [])].join(" ; ") });
   }
@@ -927,9 +1043,9 @@ export class Orchestrator {
   }
 
   /** The app's own messages (a failed update or backup): unsolicited, they wait while a video is in front. */
-  announce(line: Line, celebration: Celebration | null = null): void {
+  announce(line: Line, celebration: Celebration | null = null, opts: { ordinary?: boolean } = {}): void {
     if (this.silent) {
-      this.announcements.push({ line, celebration });
+      this.announcements.push({ line, celebration, ...(opts.ordinary ? { ordinary: true } : {}) });
       return;
     }
     this.reply(line, celebration);
@@ -986,11 +1102,11 @@ export class Orchestrator {
       if (!entries.length || !this.opts.narrate) return this.reply(localSummary(entries, cmd.periode));
       const token = ++this.narrationSeq;
       this.narration = token;
-      void this.opts.narrate(entries.map(describeEntry), periode, toneLine(this.stage)).catch(() => null).then((line) => {
+      void this.opts.narrate(entries.map(describeEntry), periode, toneLine(this.stage)).catch(() => null).then((line) => this.whenSeen(() => {
         if (this.narration !== token) return; // cancelled by Escape / "stop", or superseded
         this.narration = 0;
         this.reply(line ?? localSummary(entries, cmd.periode));
-      });
+      }));
       return;
     }
     if (cmd.kind === "projetSais") {
@@ -1057,13 +1173,13 @@ export class Orchestrator {
         if (this.isFixedShortcut(cmd.name)) return this.reply(alreadyShortcutLine(cmd.name));
         const token = ++this.lookupSeq;
         this.siteLookup = token;
-        void g.lookupSite(cmd.name).then((url) => {
+        void g.lookupSite(cmd.name).then((url) => this.whenSeen(() => {
           if (this.siteLookup !== token) return; // cancelled by Escape / "stop", or superseded
           this.siteLookup = 0;
           if (!url) return this.reply(siteNotFoundLine(cmd.name));
           this.pendingSites.set(`site:${cmd.name}`, { name: cmd.name, url });
           this.dispatch({ type: "siteFound", name: cmd.name, url });
-        });
+        }));
         return;
       }
     }
@@ -1197,6 +1313,8 @@ export class Orchestrator {
   }
 
   dispatch(input: Input): void {
+    // a held or hidden question must find the task on screen when the video ends: no menu over it meanwhile
+    if (input.type === "menuOpen" && (this.held.length || this.hidden || (this.silent && this.attempt))) return;
     const previous = this.state;
     const before = previous.phase;
     if (input.type === "heard" && this.suggestionsData) {
@@ -1242,6 +1360,7 @@ export class Orchestrator {
       this.opts.onReload?.();
       return;
     }
+    this.drainHeld();
     this.syncNotes();
     if (this.state.phase === "veille") this.flushAnnouncements();
     else if (!this.silent && this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); // a skill or a warning takes over the panel
@@ -1249,6 +1368,7 @@ export class Orchestrator {
 
   /** Called by the screen when a phrase finished playing (or its subtitle time elapsed). */
   speechDone(id: string): void {
+    if (this.speaking === id) this.speaking = null;
     if (id === this.lastSayId) this.voice.setListening(true); // an older phrase ending must not reopen the mic
     const wait = this.hold?.id === id ? this.hold.until - this.now() : 0;
     if (wait > 0) { // the herald plays to its end even when the line is shorter; « stop » still ends the announcement at once
@@ -1277,11 +1397,26 @@ export class Orchestrator {
       this.evolutionActive = false;
       return;
     }
+    if (this.silent) { // a video came in front: the offer waits for a later rest
+      this.evolutionActive = false;
+      this.dispatch({ type: "escape" });
+      return;
+    }
     this.dispatch({ type: "evolutionAsk" });
-    clearTimeout(this.evolutionTimer);
-    this.evolutionTimer = setTimeout(() => {
-      if (this.state.phase === "confirmation" && this.state.confirms[0]?.id === "evolution") this.dispatch({ type: "click", id: "evolution", ok: false });
-    }, this.opts.evolutionQuestionMs ?? 30_000);
+    this.armQuestionTimer("evolution");
+  }
+
+  /** A suggestion or the evolution offer left unanswered is put off after its delay (a full delay again after a video). */
+  private armQuestionTimer(id: string): void {
+    if (id === "evolution") {
+      clearTimeout(this.evolutionTimer);
+      this.evolutionTimer = setTimeout(() => {
+        if (this.state.phase === "confirmation" && this.state.confirms[0]?.id === "evolution") this.dispatch({ type: "click", id: "evolution", ok: false });
+      }, this.opts.evolutionQuestionMs ?? 30_000);
+    } else if (id.startsWith("sugg:")) {
+      clearTimeout(this.suggestTimer);
+      this.suggestTimer = setTimeout(() => this.dismissSuggestion(id), this.opts.suggestTimeoutMs ?? 30_000);
+    }
   }
 
   private answerEvolution(ok: boolean): void {
@@ -1636,11 +1771,15 @@ export class Orchestrator {
     this.hold = c?.kind === "skill" ? { id, until: this.now() + heraldMs(c.rang, this.bonus.annonce) * (this.opts.heraldScale ?? 1) } : null;
     if (channelFor(outputOf(this.output), true) !== "voix") return this.write(id, line);
     this.voice.setListening(false); // the Sage must not hear itself
+    this.speaking = id;
+    this.speakingLine = line;
     const spoken = await this.voice.speak(id, line.jp, voice).catch(() => null);
     if (this.lastSayId !== id) { // a newer phrase is already on screen: this one is over, it never replaces it
+      if (this.speaking === id) this.speaking = null;
       this.dispatch({ type: "speechEnded", id });
       return;
     }
+    if (this.speaking !== id) return; // cut by a video while it was being synthesized: already ended
     const ms = spoken ? Math.round(spoken.duration * 1000) : captionMs(line.fr, this.bonus.sousTitres);
     this.refresh();
     this.ui.play(id, spoken?.path ?? null, ms);
