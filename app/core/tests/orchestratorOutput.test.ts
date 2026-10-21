@@ -526,6 +526,78 @@ describe("output channel: voice, written notes, silence during a video", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("round 2: a held question blocked behind a menu after the video keeps its delay suspended until it is shown", async () => {
+    vi.useFakeTimers();
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const t = setup({ menuTimeoutMs: 10 * 60_000 });
+    t.hear({ wake: true, command: "corrige les tests" });
+    await flush();
+    t.orch.dispatch({ type: "menuOpen" }); // before the mode is known: allowed
+    t.orch.setCategory("video");
+    const gated = withTimeout(t.task.confirmer!, 30_000, t.task.extra!.pause);
+    const q = { id: "c1", kind: "action" as const, tool: "Edit", detail: "Edit c1.ts", reason: "modification de fichier" };
+    let answered: unknown = null;
+    void gated(q, new AbortController().signal).then((a) => { answered = a; });
+    t.task.emit({ type: "confirm", ...q });
+    await flush();
+    t.orch.setCategory("code");
+    await vi.advanceTimersByTimeAsync(5 * 60_000); // the menu stays open: the question is not shown yet
+    expect(t.views.at(-1)!.phase).toBe("menu");
+    expect(answered).toBeNull();
+    t.orch.dispatch({ type: "menuClose" });
+    await flush();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(answered).toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(answered).toBe(false);
+  });
+
+  it("round 2: a parked suggestion comes back even when the state changed during the video", async () => {
+    const sugg = { data: { ...EMPTY_SUGGESTIONS, items: [{ id: "k1", cle: "cause:k1", famille: "projet", titre: "t", detail: "", etat: "nouvelle",
+      date: "d", maj: "d", action: { type: "cause", commande: "x" } }] } as SuggestionsData };
+    const t = setup({ suggestions: { load: () => sugg.data, save: (d) => { sugg.data = d; }, warning: null },
+      now: () => new Date(2026, 8, 27, 10).getTime() });
+    await say(t, "quelle heure est-il");
+    await endSpeech(t);
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "sugg:k1" } });
+    t.orch.setCategory("video");
+    t.orch.dispatch({ type: "brain", event: { type: "session", sessionId: "late", apiKeySource: "none" } }); // a late event: a new state object
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "sugg:k1" } });
+  });
+
+  it("round 2: a skill announcement cut by a video leaves the screen at once and is told again after", async () => {
+    const t = setup({ heraldScale: 1 });
+    t.orch.announce({ jp: "告。技能獲得", fr: "compétence" }, { kind: "skill", nom: "Analyse", rang: "courante" });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", celebration: { kind: "skill" } });
+    t.orch.setCategory("video");
+    await tick();
+    expect(t.views.at(-1)!.phase).toBe("veille");
+    expect(t.views.at(-1)!.celebration).toBeNull();
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", celebration: { kind: "skill", nom: "Analyse" } });
+  });
+
+  it("round 2: a note timer firing a little early is armed again for the rest", async () => {
+    vi.useFakeTimers();
+    let clock = 1_000;
+    const t = setup({ self: muted(), now: () => clock });
+    t.hear({ wake: true, command: "combien de fichiers" });
+    await vi.advanceTimersByTimeAsync(0);
+    t.task.emit({ type: "done", mode: "analyse", summary: { status: "success", jp: "解。", fr: "Il y en a deux.", chips: [] }, estimatedCostUsd: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lastNotes(t).some((n) => n.fr === "Il y en a deux.")).toBe(true);
+    clock += 29_999; // the timer fires 1 ms before the note's end
+    await vi.advanceTimersByTimeAsync(30_000);
+    clock += 1;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lastNotes(t).some((n) => n.fr === "Il y en a deux.")).toBe(false);
+  });
+
   it("order is kept: the question, then what the task did after it", async () => {
     const t = setup();
     await say(t, "corrige les tests");

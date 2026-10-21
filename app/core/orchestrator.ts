@@ -330,7 +330,7 @@ export class Orchestrator {
   private pauseListeners = new Set<(paused: boolean) => void>();
   private momentSeen: Moment | null = null;
   /** A question that is not the task's (menu, suggestion, evolution, site) hidden during a video, and the state parked meanwhile. */
-  private hidden: { state: SageState; parked: SageState } | null = null;
+  private hidden: { state: SageState } | null = null;
   /** Async results (narration, site found) that arrived during a video: run in order at its end. */
   private deferred: Array<() => void> = [];
   /** Length of `announcements` when the video started: only what came after may be grouped and capped. */
@@ -339,10 +339,13 @@ export class Orchestrator {
   private speaking: string | null = null;
   private speakingLine: Line | null = null;
   private noteDue: number | null = null;
+  private noteArmedAt = 0;
+  /** What the pause gate last told its listeners. */
+  private toldPaused = false;
   private draining = false;
   /** Suspends the refusal delay of a question while a video is in front; never throws. */
   private readonly gate: PauseGate = {
-    paused: () => this.silent,
+    paused: () => this.gatePaused,
     onChange: (cb) => {
       this.pauseListeners.add(cb);
       return () => { this.pauseListeners.delete(cb); };
@@ -356,6 +359,19 @@ export class Orchestrator {
   /** A video is in front: nothing is spoken and nothing unsolicited is shown. */
   private get silent(): boolean {
     return outputOf(this.output) === "silence";
+  }
+
+  /** A video in front, or a task question still waiting to be shown: its refusal delay does not run. */
+  private get gatePaused(): boolean {
+    return this.silent || this.held[0]?.type === "confirm";
+  }
+
+  /** Tells the gate's listeners when the pause changes (each listener isolated: the gate never throws). */
+  private notifyGate(): void {
+    const paused = this.gatePaused;
+    if (paused === this.toldPaused) return;
+    this.toldPaused = paused;
+    for (const cb of [...this.pauseListeners]) safely(() => cb(paused));
   }
 
   get pauseGate(): PauseGate {
@@ -383,10 +399,11 @@ export class Orchestrator {
         this.hideQuestions();
         this.cutSpeech();
       }
-      for (const cb of [...this.pauseListeners]) safely(() => cb(this.silent));
+      this.notifyGate();
       if (!this.silent) {
         this.showQuestions();
         this.drainHeld();
+        this.notifyGate();
         const later = this.deferred;
         this.deferred = [];
         for (const run of later) safely(run);
@@ -454,6 +471,7 @@ export class Orchestrator {
       this.heldFrom++;
     }
     safely(() => this.ui.cut?.());
+    if (this.hold?.id === id) this.hold = null; // the herald card leaves with its phrase
     this.speechDone(id);
   }
 
@@ -466,9 +484,8 @@ export class Orchestrator {
       this.held = [...(asked as BrainEvent[]), ...this.held];
       this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
     } else { // menu, suggestion, evolution, site: parked as they are, asked again afterwards
-      const parked: SageState = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
-      this.hidden = { state: s, parked };
-      this.state = parked;
+      this.hidden = { state: s };
+      this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
       clearTimeout(this.suggestTimer);
       clearTimeout(this.evolutionTimer);
     }
@@ -482,11 +499,14 @@ export class Orchestrator {
     this.hidden = null;
     if (!h) return;
     const c = h.state.confirms[0];
-    if (this.state !== h.parked || !c) {
+    const s = this.state;
+    // still parked (no task, no other question took its place): the same question comes back, whatever else changed
+    const free = s.phase === "travail" && !s.confirms.length && !this.attempt && !this.task;
+    if (!free || !c) {
       if (c?.id === "evolution") this.evolutionActive = false; // offered again at a later rest
       return;
     }
-    const [state, effect] = ask(h.state, c);
+    const [state, effect] = ask({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning }, c);
     this.state = state;
     this.run(effect);
     this.armQuestionTimer(c.id);
@@ -515,7 +535,9 @@ export class Orchestrator {
     clearTimeout(this.noteTimer);
     this.noteTimer = undefined;
     // fired and nothing expired (the clock did not move): not armed again until the notes change
-    this.noteDue = fired && next === this.noteDue ? null : next;
+    // fired and nothing expired: armed again only if the clock moved (an early timer), not under a frozen clock
+    this.noteDue = fired && next === this.noteDue && now <= this.noteArmedAt ? null : next;
+    this.noteArmedAt = now;
     if (this.noteDue !== null) this.noteTimer = setTimeout(() => { this.noteTimer = undefined; this.syncNotes(true); }, Math.max(0, this.noteDue - now));
   }
 
@@ -1361,6 +1383,7 @@ export class Orchestrator {
       return;
     }
     this.drainHeld();
+    this.notifyGate();
     this.syncNotes();
     if (this.state.phase === "veille") this.flushAnnouncements();
     else if (!this.silent && this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); // a skill or a warning takes over the panel
@@ -1567,6 +1590,7 @@ export class Orchestrator {
       // during a video, from the first question or failure on, everything waits in order for its end
       if (this.held.length || (this.silent && (event.type === "confirm" || event.type === "failed"))) {
         this.held.push(event);
+        this.notifyGate();
         return;
       }
       handle(event);
