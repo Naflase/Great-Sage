@@ -500,14 +500,23 @@ export class Orchestrator {
     if (this.attempt && asked.every((e) => e !== undefined)) { // the task's: asked again from the held events
       this.held = [...(asked as BrainEvent[]), ...this.held];
       this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
-    } else { // menu, suggestion, evolution, site: parked as they are, asked again afterwards
+    } else { // menu, suggestion, evolution, site: an offer parked while the Sage stays at rest (requests and « stop » still work)
       this.hidden = { state: s };
-      this.state = { ...s, phase: "travail", confirms: [], askedId: null, asked: false };
+      this.state = { ...INITIAL, speakSeq: s.speakSeq, warning: s.warning };
       clearTimeout(this.suggestTimer);
       clearTimeout(this.evolutionTimer);
     }
     this.subtitle = null;
     this.opts.onPhase?.(this.state.phase);
+  }
+
+  /** The user started something during the video: the parked offer gives way, as when a command takes over. */
+  private dropHidden(): void {
+    const c = this.hidden?.state.confirms[0];
+    this.hidden = null;
+    if (c?.id === "evolution") this.evolutionActive = false; // offered again at a later rest
+    else if (c?.id.startsWith("site:")) this.pendingSites.delete(c.id); // not added
+    // a suggestion stays proposed and comes back in its turn; a menu question simply closes
   }
 
   /** The parked question comes back with a full delay, unless something else took the screen meanwhile. */
@@ -517,8 +526,8 @@ export class Orchestrator {
     if (!h) return;
     const c = h.state.confirms[0];
     const s = this.state;
-    // still parked (no task, no other question took its place): the same question comes back, whatever else changed
-    const free = s.phase === "travail" && !s.confirms.length && !this.attempt && !this.task;
+    // still at rest (no task, no other question took its place): the same question comes back, whatever else changed
+    const free = s.phase === "veille" && !s.confirms.length && !this.attempt && !this.task;
     if (!free || !c) {
       if (c?.id === "evolution") this.evolutionActive = false; // offered again at a later rest
       return;
@@ -1376,7 +1385,9 @@ export class Orchestrator {
 
   dispatch(input: Input): void {
     // a held or hidden question must find the task on screen when the video ends: no menu over it meanwhile
-    if (input.type === "menuOpen" && (this.held.length || this.hidden || (this.silent && this.attempt))) return;
+    if (this.hidden && ((input.type === "heard" && input.heard.wake && !input.heard.mode) || input.type === "hotkey"
+      || input.type === "escape" || input.type === "run" || input.type === "menuOpen")) this.dropHidden();
+    if (input.type === "menuOpen" && (this.held.length || (this.silent && this.attempt))) return;
     const previous = this.state;
     const before = previous.phase;
     if (input.type === "heard" && this.suggestionsData) {

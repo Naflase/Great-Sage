@@ -598,6 +598,59 @@ describe("output channel: voice, written notes, silence during a video", () => {
     expect(lastNotes(t).some((n) => n.fr === "Il y en a deux.")).toBe(false);
   });
 
+  it("final: a request during a video with a parked suggestion is answered in writing, and the offer is dropped", async () => {
+    const sugg = { data: { ...EMPTY_SUGGESTIONS, items: [{ id: "k1", cle: "cause:k1", famille: "projet", titre: "t", detail: "", etat: "nouvelle",
+      date: "d", maj: "d", action: { type: "cause", commande: "x" } }] } as SuggestionsData };
+    const t = setup({ suggestions: { load: () => sugg.data, save: (d) => { sugg.data = d; }, warning: null },
+      now: () => new Date(2026, 8, 27, 10).getTime() });
+    await say(t, "quelle heure est-il");
+    await endSpeech(t);
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "sugg:k1" } });
+    t.orch.setCategory("video");
+    expect(t.views.at(-1)!.phase).toBe("veille"); // at rest, not « working »
+    const spoken = t.spoken.length;
+    await say(t, "quelle heure est-il");
+    expect(t.views.at(-1)!.phase).toBe("annonce");
+    expect(t.spoken).toHaveLength(spoken);
+    expect(lastNotes(t).length).toBeGreaterThan(0);
+    await endSpeech(t);
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)!.confirm?.id).not.toBe("sugg:k1");
+    expect(sugg.data.items[0].etat).not.toBe("acceptee");
+  });
+
+  it("final: stop during a video drops a parked question", async () => {
+    const t = setup();
+    t.orch.dispatch({ type: "menuOpen" });
+    t.hear({ text: "recharger" });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "menu:recharger" } });
+    t.orch.setCategory("video");
+    t.hear({ wake: true, command: "stop", stop: true });
+    await tick();
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)!.phase).toBe("veille");
+    expect(t.views.at(-1)!.confirm).toBeNull();
+  });
+
+  it("final: a task question stays held when the user asks something else during the video", async () => {
+    const t = setup();
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.orch.setCategory("video");
+    let answered: unknown = null;
+    void askConfirm(t, "c1").then((a) => { answered = a; });
+    await tick();
+    await say(t, "quelle heure est-il"); // one task at a time: nothing changes
+    t.hear({ wake: true, command: "menu" });
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c1" } });
+    expect(answered).toBeNull();
+  });
+
   it("order is kept: the question, then what the task did after it", async () => {
     const t = setup();
     await say(t, "corrige les tests");
