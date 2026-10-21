@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions } from "electron";
-import { type Category, isCategory } from "../core/activity.js";
+import { type Category, type ContextRules, DEFAULT_RULES, isCategory } from "../core/activity.js";
 import { t } from "../core/i18n.js";
 import type { ModeWord } from "../core/modeWords.js";
 import type { Moment, MomentGate } from "../core/moments.js";
@@ -91,4 +91,38 @@ export function modeMenuItems(now: { muet: boolean; aide: AideCode }, set: (mode
       { label: t("tray.aide.apprendre"), type: "radio", checked: now.aide === "apprendre", click: () => set("learn") },
     ] },
   ];
+}
+
+/**
+ * A setting the orchestrator keeps for the session even when settings.json cannot be written: the value changes first,
+ * then the save runs and may throw (the orchestrator then says it was not saved). The tray reads `get`.
+ */
+export function sessionSetting<T>(initial: T, save: (v: T) => void): { get(): T; set(v: T): void } {
+  let value = initial;
+  return { get: () => value, set: (v) => { value = v; save(v); } };
+}
+
+/**
+ * The activity rules, read again only when settings.json changed on disk (`stamp`: its modification time, null when it
+ * cannot be read). A failed read keeps the last good rules (the defaults at first).
+ */
+export function makeRulesSource(stamp: () => number | null, load: () => ContextRules): () => ContextRules {
+  let rules: ContextRules = DEFAULT_RULES;
+  let seen: number | null | undefined;
+  return () => {
+    let now: number | null = null;
+    try {
+      now = stamp();
+    } catch {
+      now = null;
+    }
+    if (now === null || now === seen) return rules;
+    seen = now;
+    try {
+      rules = load();
+    } catch {
+      // unreadable settings.json: the last good rules stay
+    }
+    return rules;
+  };
 }

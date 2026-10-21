@@ -20,7 +20,7 @@ import { UPDATE_FAILED } from "../core/lines.js";
 import { FakeVoice, fakeBrain, fakeLookupSite, fakeNameSkill, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
-import { appendFileSync, copyFileSync, mkdirSync, openSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, openSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
 import { loadGrowth, saveGrowth } from "../core/growthStore.js";
@@ -58,7 +58,7 @@ import { mergeRules } from "../core/activity.js";
 import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode } from "../core/outputMode.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
-import { fakeFrontEntry, makeMoments, makeTitleAccess, modeMenuItems, noteCloseHandler, taskModes } from "./contextWiring.js";
+import { fakeFrontEntry, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
@@ -551,8 +551,9 @@ async function main(): Promise<void> {
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
   let feelNow = { speed: settings.speed, intonation: settings.intonation };
   let languageNow = settings.language;
-  let muetNow = settings.muet;
-  let aideNow = settings.aideCode;
+  // the session value changes even when the save fails, as in the orchestrator: the tray shows what the Sage really does
+  const muetNow = sessionSetting(settings.muet, (on) => saveMuet(on, settingsFile));
+  const aideNow = sessionSetting(settings.aideCode, (v) => saveAideCode(v, settingsFile));
   const self: SelfPort = {
     language: () => languageNow,
     setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); realVoice?.setListeningLanguage(getLanguage());
@@ -569,11 +570,10 @@ async function main(): Promise<void> {
     addWakeVariant: (v) => addWakeVariant(v, settingsFile),
     setSilenceMs: (ms) => setSilenceMs(ms, settingsFile),
     setConfirmation: (v) => saveConfirmation(v, settingsFile),
-    // saved first (a failed write throws and the mode stays as it was), then kept for the tray
-    muet: () => muetNow,
-    setMuet: (on) => { saveMuet(on, settingsFile); muetNow = on; },
-    aideCode: () => aideNow,
-    setAideCode: (v) => { saveAideCode(v, settingsFile); aideNow = v; },
+    muet: muetNow.get,
+    setMuet: muetNow.set, // a failed write throws: the orchestrator says it was not saved
+    aideCode: aideNow.get,
+    setAideCode: aideNow.set,
     readBacklog: () => (FAKE ? null : readIf(join(ROOT, "docs", "ameliorations.md"))),
     readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
   };
@@ -591,15 +591,6 @@ async function main(): Promise<void> {
     currentProject: () => work.data().battements.at(-1)?.project ?? null,
     refresh: () => orchRef?.refresh(),
   });
-  // Activity rules (settings.json contexte): read at start, read again when the Sage changes its settings.
-  let rulesNow = mergeRules(settings.contexte);
-  const refreshRules = (): void => {
-    try {
-      rulesNow = mergeRules(loadAppSettings(settingsFile).contexte);
-    } catch {
-      // unreadable settings.json: the rules stay as they were
-    }
-  };
   const orch = new Orchestrator(voice, ui, brain, {
     agents,
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
@@ -615,10 +606,7 @@ async function main(): Promise<void> {
     onImprovementReady: (v) => openImprovement(v, "pret"),
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
     onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
-    onSettingsChanged: () => {
-      refreshRules();
-      tray?.refreshMenu();
-    },
+    onSettingsChanged: () => tray?.refreshMenu(),
     openMemoire, openImprovements: openSuggestions, openOnboarding, openExport: () => exportAction?.(),
   });
 
@@ -638,12 +626,17 @@ async function main(): Promise<void> {
   // Activity context (spec §5.2): only a category leaves frontApp.ts; never in fake mode (no lsappinfo, osascript or permission).
   const contextWatcher = FAKE ? null : new ContextWatcher({
     exec: execRunner, // execFile without a shell, 1.5 s deadline, clean environment
-    rules: () => rulesNow,
+    // settings.json contexte, read again whenever the file changed on disk (by hand too)
+    rules: makeRulesSource(() => statSync(settingsFile ?? join(ROOT, "settings.json")).mtimeMs,
+      () => mergeRules(loadAppSettings(settingsFile).contexte)),
     titles: makeTitleAccess({
       initial: settings.titresNavigateur,
-      show: async () => (await dialog.showMessageBox({ type: "question", title: t("app.name"), message: t("dialog.titles.message"),
-        detail: t("dialog.titles.detail", { name: t("app.name") }), buttons: [t("dialog.titles.allow"), t("dialog.titles.deny")],
-        defaultId: 0, cancelId: 1, noLink: true })).response,
+      show: async () => {
+        app.focus({ steal: true }); // menu-bar app: the question must not open behind the browser
+        return (await dialog.showMessageBox({ type: "question", title: t("app.name"), message: t("dialog.titles.message"),
+          detail: t("dialog.titles.detail", { name: t("app.name") }), buttons: [t("dialog.titles.allow"), t("dialog.titles.deny")],
+          defaultId: 1, cancelId: 1, noLink: true })).response; // « Pas maintenant » by default: never accepted by a stray Enter
+      },
       save: (v) => saveTitresNavigateur(v, settingsFile),
     }),
     onCategory: (c) => orch.setCategory(c),
@@ -880,7 +873,7 @@ async function main(): Promise<void> {
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
   });
   tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED),
-    { now: () => ({ muet: muetNow, aide: aideNow }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }); // a refused save unticks the box
+    { now: () => ({ muet: muetNow.get(), aide: aideNow.get() }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }); // the tray shows the mode in use
 
   win.webContents.once("did-finish-load", () => {
     orch.refresh();

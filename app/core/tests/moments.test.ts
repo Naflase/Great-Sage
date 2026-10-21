@@ -31,12 +31,19 @@ describe("MomentGate", () => {
     expect(gate.open(100_000)).toBeNull();
   });
 
-  it("no wake before the opening", () => {
+  it("no wake before the opening, and an unlock during the intro is not lost", () => {
     for (const startLocked of [false, true]) {
       const gate = new MomentGate({ startLocked });
       expect(gate.wake(1)).toBeNull();
-      expect(gate.open(2)).toEqual(startLocked ? null : { kind: "ouverture", at: 2 });
+      expect(gate.open(2)).toEqual({ kind: "ouverture", at: 2 }); // a locked start unlocked during the intro opens at its end
+      expect(gate.wake(3)).toBeNull();
     }
+  });
+
+  it("a locked start that is still locked when the intro ends waits for the first unlock", () => {
+    const gate = new MomentGate({ startLocked: true });
+    expect(gate.open(2)).toBeNull();
+    expect(gate.wake(5)).toEqual({ kind: "ouverture", at: 5 });
   });
 
   it("emits at the exact merge boundary without extending it for merged wakes", () => {

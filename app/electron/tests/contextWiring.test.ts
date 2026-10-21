@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { MomentGate } from "../../core/moments.js";
 import type { PauseGate } from "../../brain/confirm.js";
-import { fakeFrontEntry, isNoteId, makeMoments, makeTitleAccess, modeMenuItems, noteCloseHandler, taskModes } from "../contextWiring.js";
+import { DEFAULT_RULES, type ContextRules } from "../../core/activity.js";
+import { fakeFrontEntry, isNoteId, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, noteCloseHandler, sessionSetting, taskModes } from "../contextWiring.js";
 
 const win = () => {
   const webContents = { mainFrame: {} };
@@ -120,5 +121,40 @@ describe("tray mute and coding help", () => {
     sub[1].click();
     (mute.click as (i: { checked: boolean }) => void)({ checked: true });
     expect(set.mock.calls).toEqual([["unmute"], ["direct"], ["learn"], ["mute"]]);
+  });
+});
+
+describe("tray state follows the session", () => {
+  it("a failed save keeps the new value for the session (as the orchestrator does) and still reports the failure", () => {
+    const muet = sessionSetting(false, () => { throw new Error("disk"); });
+    expect(() => muet.set(true)).toThrow("disk");
+    expect(muet.get()).toBe(true);
+    const ok = sessionSetting<"direct" | "apprendre">("direct", () => {});
+    ok.set("apprendre");
+    expect(ok.get()).toBe("apprendre");
+  });
+});
+
+describe("activity rules", () => {
+  it("are read again only when settings.json changed on disk, and a bad read keeps the last rules", () => {
+    let stamp: number | null = 1;
+    const other: ContextRules = { ...DEFAULT_RULES, titres: { vimeo: "video" } };
+    const loads: ContextRules[] = [DEFAULT_RULES, other];
+    const load = vi.fn(() => { const r = loads.shift(); if (!r) throw new Error("bad json"); return r; });
+    const rules = makeRulesSource(() => stamp, load);
+    expect(rules()).toBe(DEFAULT_RULES);
+    expect(rules()).toBe(DEFAULT_RULES);
+    expect(load).toHaveBeenCalledTimes(1);
+    stamp = 2; // edited by hand
+    expect(rules()).toBe(other);
+    stamp = 3;
+    expect(rules()).toBe(other); // unreadable: the last good rules stay
+    stamp = null; // file gone or unreadable stat
+    expect(rules()).toBe(other);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
+  it("a throwing first read falls back to the default rules", () => {
+    expect(makeRulesSource(() => 1, () => { throw new Error("x"); })()).toEqual(DEFAULT_RULES);
   });
 });
