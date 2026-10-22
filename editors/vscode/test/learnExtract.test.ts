@@ -1,0 +1,338 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as vscode from "vscode";
+import { __commands, __reset, FileType, Range, SymbolKind } from "./vscodeFake.js";
+import { extractAt, readRoadmapFiles } from "../src/learn/extract.js";
+import { outgoing, symbolAt, symbolNamed } from "../src/learn/symbols.js";
+import { fingerprint, MASKED_LINE } from "../../../app/core/learnExtract.js";
+import { validateExplain } from "../../../app/core/learnProtocol.js";
+import { EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, ROADMAP_FILE_MAX_BYTES, TRAJET_MAX } from "../../../app/core/learnTypes.js";
+
+const fake = vscode as unknown as {
+  workspace: {
+    getWorkspaceFolder: ReturnType<typeof vi.fn>;
+    fs: { readFile: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn>; readDirectory: ReturnType<typeof vi.fn> };
+  };
+  commands: { executeCommand: ReturnType<typeof vi.fn> };
+};
+
+const ROOT_PATH = "/Users/moi/projets/site";
+const ROOT = { scheme: "file", fsPath: ROOT_PATH } as unknown as vscode.Uri;
+
+interface FakeDoc { uri: { scheme: string; fsPath: string }; languageId: string; lineCount: number; reads: number; texts: number;
+  lineAt(n: number): { text: string }; getText(r?: Range): string }
+
+/** A document whose reads are counted; `line(n)` builds each line lazily so a huge file costs nothing. */
+function makeDoc(count: number, line: (n: number) => string, rel = "src/app.ts", o: { scheme?: string; root?: string; languageId?: string } = {}): FakeDoc {
+  const doc: FakeDoc = {
+    uri: { scheme: o.scheme ?? "file", fsPath: `${o.root ?? ROOT_PATH}/${rel}` }, languageId: o.languageId ?? "typescript", lineCount: count,
+    reads: 0, texts: 0,
+    lineAt(n: number) {
+      if (!Number.isInteger(n) || n < 0 || n >= count) throw new Error("bad line");
+      doc.reads++;
+      return { text: line(n) };
+    },
+    getText(r?: Range) {
+      doc.texts++;
+      const start = r ? r.start.line : 0, end = r ? Math.min(r.end.line, count - 1) : count - 1;
+      const out: string[] = [];
+      for (let i = start; i <= end; i++) out.push(line(i));
+      return out.join("\n");
+    },
+  };
+  return doc;
+}
+const fromLines = (lines: string[], rel?: string, o?: Parameters<typeof makeDoc>[3]) => makeDoc(lines.length, (n) => lines[n], rel, o);
+const asDoc = (d: FakeDoc) => d as unknown as vscode.TextDocument;
+
+function sym(name: string, kind: number, start: number, end: number, children: unknown[] = []) {
+  return { name, detail: "", kind, range: new Range(start, 0, end, 1), selectionRange: new Range(start, 0, start, 1), children };
+}
+
+/** A small file: 40 lines, function `run` in class `App` on lines 10..23 (0-based), short helper on 30..35. */
+function smallFile(): { doc: FakeDoc; symbols: unknown[] } {
+  const lines = Array.from({ length: 40 }, (_, i) => `  line ${i};`);
+  lines[10] = "  run(a) {";
+  lines[11] = "    const API_KEY = 'sk_live_abcdefghijklmnopqrstuvwxyz';";
+  lines[30] = "function helper() {";
+  const symbols = [
+    sym("App", SymbolKind.Class, 5, 25, [sym("run", SymbolKind.Method, 10, 23)]),
+    sym("helper", SymbolKind.Function, 30, 35),
+  ];
+  return { doc: fromLines(lines), symbols };
+}
+
+function stat(type: number = FileType.File, size = 100) {
+  return { type, size, ctime: 0, mtime: 0 };
+}
+
+let spies: ReturnType<typeof vi.spyOn>[] = [];
+beforeEach(() => {
+  __reset();
+  fake.commands.executeCommand.mockReset();
+  fake.workspace.fs.stat.mockResolvedValue(stat());
+  spies = (["log", "info", "warn", "error", "debug", "trace"] as const).map((m) => vi.spyOn(console, m));
+});
+afterEach(() => {
+  // « no path or code in the console »: the learn extraction never writes to the console at all.
+  for (const s of spies) expect(s).not.toHaveBeenCalled();
+  for (const s of spies) s.mockRestore();
+});
+
+describe("symbols", () => {
+  it("finds the smallest function containing the line, with its containers", async () => {
+    const { doc, symbols } = smallFile();
+    __commands({ "vscode.executeDocumentSymbolProvider": () => symbols });
+    const s = await symbolAt(asDoc(doc), 15);
+    expect(s).toMatchObject({ name: "run", containers: ["App"], range: { start: 10, end: 23 } });
+    expect(await symbolAt(asDoc(doc), 2)).toBeNull();
+    expect(await symbolNamed(asDoc(doc), "helper")).toMatchObject({ name: "helper", containers: [], range: { start: 30, end: 35 } });
+    expect(await symbolNamed(asDoc(doc), "App/run")).toMatchObject({ name: "run" });
+    expect(await symbolNamed(asDoc(doc), "missing")).toBeNull();
+  });
+
+  it("a provider that throws or is absent gives null", async () => {
+    const { doc } = smallFile();
+    __commands({ "vscode.executeDocumentSymbolProvider": () => { throw new Error("no provider"); } });
+    expect(await symbolAt(asDoc(doc), 15)).toBeNull();
+    __commands({ "vscode.executeDocumentSymbolProvider": () => undefined });
+    expect(await symbolAt(asDoc(doc), 15)).toBeNull();
+  });
+
+  it("two anonymous callbacks get distinct stable ranks", async () => {
+    const { doc } = smallFile();
+    __commands({ "vscode.executeDocumentSymbolProvider": () => [
+      sym("main", SymbolKind.Function, 0, 39, [sym("<function>", SymbolKind.Function, 2, 8), sym("map() callback", SymbolKind.Function, 12, 20)]),
+    ] });
+    expect(await symbolAt(asDoc(doc), 4)).toMatchObject({ name: null, containers: ["main"], anonRank: 1 });
+    expect(await symbolAt(asDoc(doc), 15)).toMatchObject({ name: null, containers: ["main"], anonRank: 2 });
+  });
+
+  it("outgoing keeps at most TRAJET_MAX calls and drops sensitive or outside files", async () => {
+    const { doc, symbols } = smallFile();
+    const item = { name: "run", uri: doc.uri, range: new Range(10, 0, 23, 1), selectionRange: new Range(10, 2, 10, 5) };
+    const to = (name: string, rel: string, root = ROOT_PATH) => ({ to: { name, uri: { scheme: "file", fsPath: `${root}/${rel}` } }, fromRanges: [] });
+    const calls = [
+      to("leak", ".env"), to("outside", "x.ts", "/etc"), to("key", "secrets/key.pem"),
+      ...Array.from({ length: 10 }, (_, i) => to(`f${i}`, `src/f${i}.ts`)),
+    ];
+    __commands({
+      "vscode.executeDocumentSymbolProvider": () => symbols,
+      "vscode.prepareCallHierarchy": () => [item],
+      "vscode.provideOutgoingCalls": (i: unknown) => (i === item ? calls : []),
+    });
+    fake.workspace.getWorkspaceFolder.mockReturnValue({ uri: ROOT });
+    const s = (await symbolAt(asDoc(doc), 15))!;
+    const out = await outgoing(asDoc(doc), s);
+    expect(out).toHaveLength(TRAJET_MAX);
+    expect(out[0]).toEqual({ nom: "f0", fichier: "src/f0.ts" });
+    expect(out.map((c) => c.fichier).join()).not.toMatch(/env|secrets|etc/);
+  });
+
+  it("outgoing without a call hierarchy gives no call", async () => {
+    const { doc, symbols } = smallFile();
+    __commands({ "vscode.executeDocumentSymbolProvider": () => symbols, "vscode.prepareCallHierarchy": () => { throw new Error("x"); } });
+    fake.workspace.getWorkspaceFolder.mockReturnValue({ uri: ROOT });
+    expect(await outgoing(asDoc(doc), (await symbolAt(asDoc(doc), 15))!)).toEqual([]);
+  });
+});
+
+describe("extractAt", () => {
+  it("a 14-line function gives its 14 lines with real line numbers, a masked secret and its fingerprint", async () => {
+    const { doc, symbols } = smallFile();
+    __commands({ "vscode.executeDocumentSymbolProvider": () => symbols });
+    const r = await extractAt(asDoc(doc), 15, ROOT);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const e = r.extrait;
+    expect(e.lignes).toHaveLength(14);
+    expect(e.debut).toBe(11);
+    expect(e.numeros).toEqual(Array.from({ length: 14 }, (_, i) => 11 + i));
+    expect(e.lignes[1]).toBe(MASKED_LINE);
+    expect(e).toMatchObject({ projet: ROOT_PATH, fichier: "src/app.ts", langage: "typescript", cle: "src/app.ts#App/run", symbole: "run",
+      replieesAvant: 0, replieesApres: 0, appels: [] });
+    const symbolText = Array.from({ length: 14 }, (_, i) => doc.lineAt(10 + i).text).join("\n");
+    expect(e.empreinte).toBe(fingerprint(symbolText));
+    expect(validateExplain({ fenetre: "abcdefgh12", extrait: e, niveau: 1, zoom: "lignes" })).not.toBeNull();
+  });
+
+  it("a 6-line function is completed to 10 lines of close context", async () => {
+    const { doc, symbols } = smallFile();
+    __commands({ "vscode.executeDocumentSymbolProvider": () => symbols });
+    const r = await extractAt(asDoc(doc), 31, ROOT);
+    if (!r.ok) throw new Error("expected an extract");
+    expect(r.extrait.lignes).toHaveLength(10);
+    expect(r.extrait.numeros[0]).toBe(r.extrait.debut);
+    expect(r.extrait.debut).toBeLessThanOrEqual(31);
+    expect(r.extrait.numeros.at(-1)).toBeGreaterThanOrEqual(36);
+    expect(r.extrait.cle).toBe("src/app.ts#helper");
+  });
+
+  it("a huge document never reads past the window (5000-line single function)", async () => {
+    const doc = makeDoc(5_000, (n) => (n === 0 ? "function giant() {" : `  step(${n});`));
+    __commands({ "vscode.executeDocumentSymbolProvider": () => [sym("giant", SymbolKind.Function, 0, 4_999)] });
+    const r = await extractAt(asDoc(doc), 2_500, ROOT);
+    if (!r.ok) throw new Error("expected an extract");
+    const e = r.extrait;
+    expect(e.lignes).toHaveLength(EXTRACT_MAX_LINES);
+    expect(e.numeros[0]).toBe(1);
+    expect(e.numeros[1]).toBeGreaterThan(2_400);
+    expect(e.numeros).toContain(2_501);
+    expect(e.replieesAvant + e.replieesApres + EXTRACT_MAX_LINES).toBe(5_000);
+    expect(doc.reads).toBeLessThanOrEqual(25 + 50);
+    expect(doc.texts).toBe(1); // the fingerprint, hashed and never sent
+    expect(e.empreinte).toBe(fingerprint(Array.from({ length: 5_000 }, (_, n) => (n === 0 ? "function giant() {" : `  step(${n});`)).join("\n")));
+  });
+
+  it("no symbol provider falls back to the indented block", async () => {
+    const lines = Array.from({ length: 3_000 }, (_, i) => `line ${i}`);
+    lines[100] = "if (x) {";
+    for (let i = 101; i <= 104; i++) lines[i] = `    body ${i}`;
+    lines[105] = "}";
+    for (const answer of [() => { throw new Error("none"); }, () => undefined]) {
+      const doc = fromLines(lines, "notes/plan.txt", { languageId: "plaintext" });
+      __commands({ "vscode.executeDocumentSymbolProvider": answer });
+      const r = await extractAt(asDoc(doc), 102, ROOT);
+      if (!r.ok) throw new Error("expected an extract");
+      expect(r.extrait.lignes.length).toBeGreaterThanOrEqual(10);
+      expect(r.extrait.lignes.length).toBeLessThanOrEqual(EXTRACT_MAX_LINES);
+      expect(r.extrait.lignes).toContain("if (x) {");
+      expect(r.extrait.lignes).toContain("}");
+      expect(r.extrait.cle.startsWith("notes/plan.txt#anonyme@")).toBe(true);
+      expect(doc.reads).toBeLessThanOrEqual(25 + 50);
+      expect(validateExplain({ fenetre: "abcdefgh12", extrait: r.extrait, niveau: 2, zoom: "lignes" })).not.toBeNull();
+    }
+  });
+
+  it("a sensitive file is refused without reading a line", async () => {
+    for (const rel of [".env.local", ".env", "secrets/key.pem"]) {
+      const doc = fromLines(["API=1", "B=2"], rel);
+      __commands({ "vscode.executeDocumentSymbolProvider": () => [] });
+      expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "sensible" });
+      expect(doc.reads + doc.texts).toBe(0);
+    }
+    expect(fake.commands.executeCommand).not.toHaveBeenCalled();
+    expect(fake.workspace.fs.stat).not.toHaveBeenCalled();
+  });
+
+  it("a symlinked file or folder yields nothing", async () => {
+    const doc = fromLines(["a", "b"], "src/link.ts");
+    fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File | FileType.SymbolicLink));
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "horsProjet" });
+    fake.workspace.fs.stat.mockImplementation(async (u: { fsPath: string }) => stat(u.fsPath.endsWith("/src") ? FileType.Directory | FileType.SymbolicLink : FileType.File));
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "horsProjet" });
+    fake.workspace.fs.stat.mockRejectedValue(new Error("gone"));
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "horsProjet" });
+    expect(doc.reads + doc.texts).toBe(0);
+  });
+
+  it("a minified file proposes the source and never reads either", async () => {
+    const doc = fromLines(["x".repeat(200_000)], "dist/app.min.js", { languageId: "javascript" });
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "genere", source: "src/app.js" });
+    expect(doc.reads + doc.texts).toBe(0);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+    expect(fake.workspace.fs.stat).toHaveBeenCalledWith(expect.objectContaining({ fsPath: `${ROOT_PATH}/src/app.js` }));
+    // The source is offered only if it exists as a plain file (never a symlink).
+    fake.workspace.fs.stat.mockImplementation(async (u: { fsPath: string }) => u.fsPath.endsWith("src/app.js") ? stat(FileType.File | FileType.SymbolicLink) : stat());
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "genere" });
+    fake.workspace.fs.stat.mockImplementation(async (u: { fsPath: string }) => { if (u.fsPath.endsWith("src/app.js")) throw new Error("none"); return stat(); });
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "genere" });
+  });
+
+  it("a file minified by content is refused after reading at most the header", async () => {
+    const doc = makeDoc(2, (n) => (n === 0 ? "var a=1;".repeat(25_000) : ""), "src/vendor.js", { languageId: "javascript" });
+    __commands({ "vscode.executeDocumentSymbolProvider": () => [] });
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "genere" });
+    expect(doc.reads).toBeLessThanOrEqual(50);
+    expect(doc.texts).toBe(0);
+  });
+
+  it("a document outside the project folder is refused", async () => {
+    for (const d of [
+      fromLines(["a"], "Untitled-1", { scheme: "untitled" }),
+      fromLines(["a"], "src/a.ts", { root: "/Users/moi/projets/autre" }),
+      fromLines(["a"], "../site2/a.ts"),
+    ]) {
+      expect(await extractAt(asDoc(d), 0, ROOT)).toEqual({ ok: false, raison: "horsProjet" });
+      expect(d.reads + d.texts).toBe(0);
+    }
+    expect(await extractAt(asDoc(fromLines(["a"], "a.ts", { root: "/" })), 0, { scheme: "file", fsPath: "/" } as unknown as vscode.Uri))
+      .toEqual({ ok: false, raison: "horsProjet" });
+  });
+
+  it("an empty document gives vide", async () => {
+    __commands({ "vscode.executeDocumentSymbolProvider": () => [] });
+    expect(await extractAt(asDoc(fromLines([], "src/empty.ts")), 0, ROOT)).toEqual({ ok: false, raison: "vide" });
+    expect(await extractAt(asDoc(fromLines(["", "   ", ""], "src/blank.ts")), 1, ROOT)).toEqual({ ok: false, raison: "vide" });
+  });
+
+  it("the extract text never exceeds EXTRACT_MAX_CHARS and each line is cut", async () => {
+    const lines = Array.from({ length: 100 }, (_, i) => (i >= 60 && i < 85 ? `  ${"y".repeat(400)}` : `l${i}`));
+    const doc = fromLines(lines, "src/wide.ts");
+    __commands({ "vscode.executeDocumentSymbolProvider": () => [sym("wide", SymbolKind.Function, 60, 84)] });
+    const r = await extractAt(asDoc(doc), 70, ROOT);
+    if (!r.ok) throw new Error("expected an extract");
+    expect(r.extrait.lignes.join("\n").length).toBeLessThanOrEqual(EXTRACT_MAX_CHARS);
+    expect(validateExplain({ fenetre: "abcdefgh12", extrait: r.extrait, niveau: 1, zoom: "lignes" })).not.toBeNull();
+  });
+
+  it("outgoing calls fill appels", async () => {
+    const { doc, symbols } = smallFile();
+    const item = { name: "run", uri: doc.uri };
+    __commands({
+      "vscode.executeDocumentSymbolProvider": () => symbols,
+      "vscode.prepareCallHierarchy": () => [item],
+      "vscode.provideOutgoingCalls": (i: unknown) => (i === item ? [{ to: { name: "save", uri: { scheme: "file", fsPath: `${ROOT_PATH}/src/db.ts` } }, fromRanges: [] }] : []),
+    });
+    fake.workspace.getWorkspaceFolder.mockReturnValue({ uri: ROOT });
+    const r = await extractAt(asDoc(doc), 15, ROOT);
+    if (!r.ok) throw new Error("expected an extract");
+    expect(r.extrait.appels).toEqual(["save"]);
+  });
+});
+
+describe("readRoadmapFiles", () => {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+
+  it("no pattern reads nothing and touches no disk", async () => {
+    expect(await readRoadmapFiles(ROOT, [])).toEqual([]);
+    expect(fake.workspace.fs.stat).not.toHaveBeenCalled();
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+    expect(fake.workspace.fs.readDirectory).not.toHaveBeenCalled();
+  });
+
+  it("reads a small listed file and masks secret lines", async () => {
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("# Site\nAPI_KEY=sk_live_abcdefghijklmnop\nfin"));
+    expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: `# Site\n${MASKED_LINE}\nfin` }]);
+  });
+
+  it("a file over ROADMAP_FILE_MAX_BYTES is skipped without being read", async () => {
+    fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File, 20_000));
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("x".repeat(20_000)));
+    expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([]);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+    // A file that grew between stat and read is dropped too.
+    fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File, 10));
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("x".repeat(ROADMAP_FILE_MAX_BYTES + 1)));
+    expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([]);
+  });
+
+  it("a symlink (to /etc/passwd) or a sensitive pattern is skipped", async () => {
+    fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File | FileType.SymbolicLink));
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("root:x:0:0"));
+    expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([]);
+    fake.workspace.fs.stat.mockResolvedValue(stat());
+    expect(await readRoadmapFiles(ROOT, [".env", "../x.md", "/etc/passwd", "secrets/a.md"])).toEqual([]);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+  });
+
+  it("expands a star within one folder, skipping links, at most ROADMAP_FILES_MAX files", async () => {
+    fake.workspace.fs.readDirectory.mockResolvedValue([
+      ...Array.from({ length: 8 }, (_, i) => [`n${i}.md`, FileType.File]),
+      ["link.md", FileType.File | FileType.SymbolicLink], ["sub", FileType.Directory], ["x.txt", FileType.File],
+    ]);
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("ok"));
+    const out = await readRoadmapFiles(ROOT, ["docs/*.md"]);
+    expect(out.map((f) => f.chemin)).toEqual(["docs/n0.md", "docs/n1.md", "docs/n2.md", "docs/n3.md", "docs/n4.md"]);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalledWith(expect.objectContaining({ fsPath: expect.stringContaining("link.md") }));
+  });
+});

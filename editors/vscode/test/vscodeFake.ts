@@ -32,6 +32,7 @@ export function __reset(): void {
   workspace.getWorkspaceFolder.mockReset();
   workspace.fs.readFile.mockReset();
   workspace.fs.stat.mockReset();
+  workspace.fs.readDirectory.mockReset();
   workspace.isTrusted = true;
 }
 
@@ -50,7 +51,7 @@ export const workspace = {
   onDidChangeTextDocument: event("change"),
   onDidSaveTextDocument: event("save"),
   onDidChangeWorkspaceFolders: event("folders"),
-  fs: { readFile: vi.fn(), stat: vi.fn() },
+  fs: { readFile: vi.fn(), stat: vi.fn(), readDirectory: vi.fn() },
 };
 
 export const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 } as const;
@@ -68,3 +69,25 @@ export const commands = {
   executeCommand: vi.fn(),
 };
 export const env = { appName: "Visual Studio Code" };
+
+// Learn mode: document symbols, call hierarchy and ranges.
+export class Position {
+  constructor(public readonly line: number, public readonly character: number) {}
+}
+export class Range {
+  readonly start: Position;
+  readonly end: Position;
+  constructor(startLine: number, startCharacter: number, endLine: number, endCharacter: number) {
+    this.start = new Position(startLine, startCharacter);
+    this.end = new Position(endLine, endCharacter);
+  }
+}
+export const SymbolKind = {
+  File: 0, Module: 1, Namespace: 2, Package: 3, Class: 4, Method: 5, Property: 6, Field: 7, Constructor: 8, Enum: 9,
+  Interface: 10, Function: 11, Variable: 12, Constant: 13, String: 14, Number: 15, Boolean: 16, Array: 17, Object: 18,
+} as const;
+
+/** Answers `commands.executeCommand(name, ...args)` from a table (symbols, call hierarchy); unknown commands give undefined. */
+export function __commands(table: Record<string, (...args: unknown[]) => unknown>): void {
+  commands.executeCommand.mockImplementation(async (name: string, ...args: unknown[]) => table[name]?.(...args));
+}
