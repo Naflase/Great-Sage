@@ -20,6 +20,9 @@ const SILENT_MARK = /[\u034F\u180B-\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
 const NAME_MAX = 80;
 const TITLE_MAX = 300;
 export const TASK_TEXT_MAX = 120;
+export const CITY_MAX = 40;
+export const TOPICS_MAX = 3;
+export const TOPIC_MAX = 30;
 const RULE_KEY_MAX = 60;
 const NOTION_MAX = 32;
 const NOTIONS_MAX = 3;
@@ -56,6 +59,21 @@ export function cleanTaskText(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const s = Array.from(tidy(v)).slice(0, TASK_TEXT_MAX).join("").trim();
   return s === "" ? null : s;
+}
+
+/** Cities and topics use closed alphabets: reject controls rather than repairing them. */
+export function cleanCity(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > CITY_MAX * BUDGET) return null;
+  const s = v.normalize("NFC").trim();
+  return !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(v) && length(s) <= CITY_MAX && /^[\p{L}\p{M} '\u2019-]+$/u.test(s)
+    && /\p{L}/u.test(s) && !SILENT_MARK.test(s) ? s : null;
+}
+
+export function cleanTopic(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > TOPIC_MAX * BUDGET) return null;
+  const s = v.normalize("NFC").trim();
+  return !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(v) && length(s) <= TOPIC_MAX
+    && /^[\p{L}\p{M}\p{N} -]+$/u.test(s) && /[\p{L}\p{N}]/u.test(s) && !SILENT_MARK.test(s) ? s : null;
 }
 
 export function cleanRuleKey(raw: unknown): string | null {
