@@ -83,6 +83,8 @@ export class RitualRunner {
   private pending = new Map<PendingKind, Pending>();
   private running = new Set<PendingKind>();
   private snaps = new Map<string, { at: number; snap: ProjectSnapshot | null; tasks: Task[] }>();
+  /** The snapshot being taken per project: a second check meanwhile waits for it instead of starting another. */
+  private inflight = new Map<string, Promise<void>>();
   private current: OpenProject | null = null;
   private editor: string | null = null;
   private choices: string[] = [];
@@ -183,12 +185,14 @@ export class RitualRunner {
 
   private valid(p: Pending, now: number): boolean {
     const today = dayKey(now) === p.day;
-    if (p.kind === "bonjour") return today && (greetingStillValid(p.day, now) || now - p.since < PENDING_MS);
+    // until noon (spec §5.8); a first opening after noon held by a video keeps a short grace
+    if (p.kind === "bonjour") return today && (greetingStillValid(p.day, now) || (!greetingStillValid(p.day, p.since) && now - p.since < PENDING_MS));
     if (p.kind === "reprise") return today;
     return now - p.since < PENDING_MS;
   }
 
-  private resume(): void {
+  /** Runs what waits and can start now (end of a video, back to rest); cheap and idempotent. */
+  resume(): void {
     const now = this.host.now();
     for (const p of [...this.pending.values()]) {
       if (!this.valid(p, now)) this.pending.delete(p.kind);
@@ -345,11 +349,20 @@ export class RitualRunner {
     const cached = this.snaps.get(dir);
     let fresh = false;
     if (!cached || now - cached.at >= PROJECT_CHECK_MS) {
-      const snap = await this.ports.snapshot(dir).catch(() => null);
-      this.snaps.set(dir, { at: now, snap, tasks: [] });
-      fresh = true;
+      const flight = this.inflight.get(dir);
+      if (flight) await flight;
+      else {
+        const run = (async () => {
+          let snap: ProjectSnapshot | null = null;
+          try { snap = await this.ports.snapshot(dir); } catch { /* degraded: dictated tasks only */ }
+          this.snaps.set(dir, { at: now, snap, tasks: [] });
+        })();
+        this.inflight.set(dir, run);
+        try { await run; } finally { this.inflight.delete(dir); }
+        fresh = true; // only the check that took the snapshot strikes from its commits
+      }
     }
-    const entry = this.snaps.get(dir)!;
+    const entry = this.snaps.get(dir) ?? { at: now, snap: null, tasks: [] };
     const p = this.data.taches[dir] ?? EMPTY_TASKS;
     const sources = { fichier: entry.snap?.fichier ?? [], dictees: p.dictees, todo: entry.snap?.todo ?? [] };
     entry.tasks = [...sources.fichier, ...sources.dictees, ...sources.todo];
@@ -422,7 +435,7 @@ export class RitualRunner {
     }
     const dir = this.current?.project ?? null;
     if (dir === null) {
-      if (c.kind === "tacheFaite" && c.texte !== null) return false;
+      if (c.kind === "tacheFaite") return false; // « c'est fait » / « X est fait » with no project: an ordinary request
       this.host.answer(projectLine("noProject"));
       return true;
     }
@@ -475,16 +488,16 @@ export class RitualRunner {
     return true;
   }
 
-  /** « non, elle n'est pas finie »: the last automatic strike comes back, never struck again by that commit. */
+  /** « non, elle n'est pas finie »: the latest strike comes back; an automatic one is never struck again by that commit. */
   private unstrike(dir: string): boolean {
     const p = this.data.taches[dir] ?? EMPTY_TASKS;
-    const last = [...p.rayees].reverse().find((s) => s.auto);
+    const last = p.rayees.at(-1);
     if (!last) {
       this.host.answer(taskLine("unknown"));
       return true;
     }
     this.updateTasks(dir, (x) => ({ ...x, rayees: x.rayees.filter((s) => s !== last && !(s.id === last.id && s.commit === last.commit)),
-      refusees: [...new Set([...x.refusees, `${last.id}|${last.commit}`])] }));
+      refusees: last.auto ? [...new Set([...x.refusees, `${last.id}|${last.commit}`])] : x.refusees }));
     const known = this.snaps.get(dir)?.tasks.find((x) => x.id === last.id);
     this.host.answer(taskLine("unstruck", { task: cleanTaskText(known?.texte ?? last.id) ?? "" }));
     return true;

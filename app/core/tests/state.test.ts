@@ -710,6 +710,20 @@ describe("rituals in the reducer", () => {
     expect(menuKey("projets", "blog", new Set(), ["great-sage", "blog"])).toBe("projet:1");
   });
 
+  it("an emergent routine phrase still wins over a broad « X est fait »", () => {
+    const r = reduce(INITIAL, heard({ wake: true, command: "le build est fait" }), { phrases: { "le build est fait": "lance les tests" } });
+    expect(r.effects).toEqual([{ type: "startTask", command: "lance les tests" }]);
+  });
+
+  it("on the projects page a rank counts only as the whole phrase or « le premier … »", () => {
+    const names = ["great-sage", "blog"];
+    expect(menuKey("projets", "ouvre un projet", new Set(), names)).toBeNull();
+    expect(menuKey("projets", "un", new Set(), names)).toBe("projet:0");
+    expect(menuKey("projets", "the first one", new Set(), names)).toBe("projet:0");
+    expect(menuKey("projets", "la deuxième", new Set(), names)).toBe("projet:1");
+    expect(menuKey("projets", "le deuxième projet", new Set(), names)).toBe("projet:1");
+  });
+
   it("a ritual phrase is handled by the app, not sent to Claude", () => {
     const { state, effects } = run([heard({ wake: true, command: "ajoute une tâche : écrire les tests" })]);
     expect(state.phase).toBe("reflexion");

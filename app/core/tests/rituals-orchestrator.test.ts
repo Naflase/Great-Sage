@@ -6,7 +6,8 @@ import type { Moment } from "../moments.js";
 import { EMPTY_RITUALS, type RitualData } from "../ritualStore.js";
 import type { Line } from "../lines.js";
 import type { OrchestratorOptions } from "../orchestrator.js";
-import { endSpeech, growthPort, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
+import { endSpeech, finishTask, growthPort, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
+import type { HeardLogEntry } from "../voiceLog.js";
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m).getTime();
 const HASH = "a".repeat(40);
@@ -340,16 +341,167 @@ describe("rituals in the orchestrator", () => {
     expect(r.store.data.prefs.ville).toBe("Lyon");
   });
 
-  it("the habit question waits while a game or a video is in front", async () => {
-    const clock = { now: at(22, 8) };
+  for (const category of ["jeu", "video"] as const) {
+    it(`the habit question waits while ${category === "jeu" ? "a game" : "a video"} is in front`, async () => {
+      const clock = { now: at(22, 8) };
+      const r = rituals();
+      const t = sage(r, clock);
+      t.orch.moment(opening(clock.now));
+      await settle();
+      if (category === "jeu") {
+        t.orch.setCategory("jeu");
+        await endSpeech(t);
+      } else {
+        await endSpeech(t);
+        expect(t.views.at(-1)!.confirm).toMatchObject({ id: "habit:meteo" }); // control: asked at rest
+        const r2 = rituals();
+        const t2 = sage(r2, clock);
+        t2.orch.moment(opening(clock.now));
+        await settle();
+        t2.orch.setCategory("video"); // the greeting is cut and held: no question over the video
+        await settle();
+        expect(t2.views.at(-1)!.confirm).toBeNull();
+        expect(r2.store.data.stamps.question).toBeNull();
+        return;
+      }
+      expect(t.views.at(-1)!.confirm).toBeNull();
+      expect(r.store.data.stamps.question).toBeNull();
+    });
+  }
+
+  it("« pas finie » restores the latest strike, manual or automatic; only an automatic one is refused for its commit", async () => {
+    const clock = { now: at(22, 14) };
+    const snap = snapshot({ fichier: [task("corriger le login"), task("écrire la doc")], commits: [{ hash: HASH, sujet: "corriger le login" }] });
+    const r = rituals({}, {}, snap);
+    const t = sage(r, clock);
+    t.orch.projectOpened({ project: "/p", editor: "Visual Studio Code" });
+    await say(t, "mes tâches");
+    await settle();
+    await endSpeech(t);
+    await say(t, "c'est fait");
+    await settle();
+    expect(frSaid(t).at(-1)).toBe("Tâche terminée : écrire la doc.");
+    await endSpeech(t);
+    await say(t, "non, elle n'est pas finie");
+    await settle();
+    expect(frSaid(t).at(-1)).toBe("Je remets la tâche en attente : écrire la doc.");
+    expect(r.store.data.taches["/p"].refusees).toEqual([]);
+    expect(r.store.data.taches["/p"].rayees).toMatchObject([{ id: "corriger le login", auto: true }]);
+    await endSpeech(t);
+    await say(t, "pas finie");
+    await settle();
+    expect(frSaid(t).at(-1)).toBe("Je remets la tâche en attente : corriger le login.");
+    expect(r.store.data.taches["/p"].refusees).toEqual([`corriger le login|${HASH}`]);
+  });
+
+  it("a failing ritual phrase never leaves the Sage thinking: it becomes an ordinary request", async () => {
+    const clock = { now: at(22, 14) };
     const r = rituals();
     const t = sage(r, clock);
+    (t.orch as unknown as { rituals: { command: () => Promise<boolean> } }).rituals.command = async () => { throw new Error("boom"); };
+    await say(t, "mes tâches");
+    await settle();
+    expect(t.task.command).toBe("mes tâches");
+    expect(t.task.runs).toBe(1);
+  });
+
+  it("a bare « c'est fait » without a project is an ordinary request", async () => {
+    const clock = { now: at(22, 14) };
+    const t = sage(rituals(), clock);
+    await say(t, "c'est fait");
+    await settle();
+    expect(t.task.command).toBe("c'est fait");
+  });
+
+  it("a greeting held before noon expires at noon; the grace applies only to a first opening after noon", async () => {
+    const clock = { now: at(22, 11, 58) };
+    const r = rituals();
+    const t = sage(r, clock, ["aurore"]);
+    t.orch.setCategory("video");
+    t.orch.moment(opening(clock.now));
+    clock.now = at(22, 12, 5);
+    t.orch.setCategory("code");
+    await settle();
+    expect(r.calls.write).toEqual([]);
+    expect(t.spoken).toEqual([]);
+
+    const late = { now: at(22, 12, 30) };
+    const r2 = rituals();
+    const t2 = sage(r2, late, ["aurore"]);
+    t2.orch.setCategory("video");
+    t2.orch.moment(opening(late.now));
+    late.now = at(22, 12, 35);
+    t2.orch.setCategory("code");
+    await settle();
+    expect(r2.calls.write).toHaveLength(1);
+  });
+
+  it("a greeting held by a task comes as soon as the Sage is at rest again", async () => {
+    const clock = { now: at(22, 8) };
+    const r = rituals({}, { asked: ["meteo", "actus", "soir"] });
+    const t = sage(r, clock);
+    await say(t, "combien de fichiers");
     t.orch.moment(opening(clock.now));
     await settle();
-    t.orch.setCategory("jeu");
+    expect(t.spoken.filter((s) => LOCAL_GREETINGS.includes(s))).toEqual([]);
+    await finishTask(t);
     await endSpeech(t);
-    expect(t.views.at(-1)!.confirm).toBeNull();
-    expect(r.store.data.stamps.question).toBeNull();
+    await settle();
+    expect(t.spoken.filter((s) => LOCAL_GREETINGS.includes(s))).toHaveLength(1);
+  });
+
+  it("mute turns a greeting written by Claude into a note", async () => {
+    const clock = { now: at(22, 8) };
+    const r = rituals();
+    const t = sage(r, clock, ["aurore"], { self: selfPort({ muet: () => true, setMuet: () => {} }) });
+    t.orch.moment(opening(clock.now));
+    await settle();
+    expect(r.calls.write).toHaveLength(1);
+    expect(t.spoken).toEqual([]);
+    expect(t.notes.flat().some((n) => n.fr === "[aurore]")).toBe(true);
+  });
+
+  it("« où j'en étais » without Ley Lines uses the local template", async () => {
+    const clock = { now: at(22, 14) };
+    const r = rituals({}, {}, snapshot({ fichier: [task("écrire les tests")] }));
+    const t = sage(r, clock, [], { memory: memoryWith({ "/p": { resume: "API en cours", maj: "2026-10-21" } }) });
+    t.orch.setCategory("code");
+    t.orch.projectOpened({ project: "/p", editor: "Visual Studio Code" });
+    await settle();
+    expect(t.plays).toEqual([]); // nothing automatic without the skill
+    await say(t, "où j'en étais");
+    await settle();
+    expect(r.calls.write).toEqual([]);
+    expect(frSaid(t).at(-1)).toContain("API en cours");
+    expect(frSaid(t).at(-1)).toContain("écrire les tests");
+  });
+
+  it("checks of one project during a slow snapshot share a single snapshot", async () => {
+    const clock = { now: at(22, 14) };
+    let release: (s: ProjectSnapshot) => void = () => {};
+    let count = 0;
+    const r = rituals({ snapshot: () => { count++; return new Promise<ProjectSnapshot>((resolve) => { release = resolve; }); } });
+    const t = sage(r, clock, ["lignes-force"]);
+    t.orch.setCategory("code");
+    t.orch.projectOpened({ project: "/p", editor: "Visual Studio Code" }); // the resume checks the project
+    await say(t, "mes tâches"); // and the phrase too, before the snapshot came back
+    await settle();
+    release(snapshot({ fichier: [task("écrire la doc")] }));
+    await settle();
+    expect(count).toBe(1);
+  });
+
+  it("the voice log keeps the kind of a private ritual phrase, never its text", async () => {
+    const clock = { now: at(22, 14) };
+    const log: HeardLogEntry[] = [];
+    const t = sage(rituals({}, {}, snapshot()), clock, [], { onHeardLog: (e) => log.push(e) });
+    await say(t, "ajoute une tâche : appeler Jeanne");
+    await say(t, "ma ville est Lyon");
+    await settle();
+    const text = JSON.stringify(log);
+    expect(text).not.toContain("Jeanne");
+    expect(text).not.toContain("Lyon");
+    expect(log.map((e) => e.text)).toEqual(["[ritual:ajouteTache]", "[ritual:ville]"]);
   });
 
   it("tasks are added, listed and removed on the current project", async () => {

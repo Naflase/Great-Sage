@@ -268,6 +268,8 @@ export interface OrchestratorOptions {
 
 const HABIT_QUESTIONS: readonly string[] = ["meteo", "actus", "soir"];
 const PROJECT_KANJI = ["一", "二", "三"];
+/** Ritual phrases that carry the user's own words (a task, a city, topics). */
+const PRIVATE_RITUALS: ReadonlySet<string> = new Set(["ajouteTache", "tacheFaite", "supprimeTache", "ville", "actus"]);
 
 /** Phases where the reducer shows a task's question (state.ts ACTIVE). */
 const TASK_PHASES: ReadonlySet<Phase> = new Set<Phase>(["reflexion", "travail", "confirmation"]);
@@ -1477,7 +1479,10 @@ export class Orchestrator {
     if (before === "annonce" && state.phase === "veille") this.announceEnded = true;
     if (input.type === "heard" && this.opts.onHeardLog) {
       const h = input.heard;
-      this.opts.onHeardLog({ at: this.now(), text: h.text, understood: understood(h), outcome: heardOutcome(h, previous, state, effects) });
+      // dictated tasks, a city or topics never reach the debug log: only the kind of the phrase
+      const ritual = effects.find((x): x is Extract<Effect, { type: "ritual" }> => x.type === "ritual")?.command;
+      const masked = ritual && PRIVATE_RITUALS.has(ritual.kind) && !(ritual.kind === "tacheFaite" && ritual.texte === null) ? `[ritual:${ritual.kind}]` : null;
+      this.opts.onHeardLog({ at: this.now(), text: masked ?? h.text, understood: masked ?? understood(h), outcome: heardOutcome(h, previous, state, effects) });
     }
     // A new conversation (listening or a new request) must not show the previous answer's subtitle.
     if (state.phase !== before && (state.phase === "ecoute" || state.phase === "reflexion")) {
@@ -1503,6 +1508,7 @@ export class Orchestrator {
     this.notifyGate();
     this.syncNotes();
     if (this.state.phase === "veille") this.flushAnnouncements();
+    if (this.state.phase === "veille" && before !== "veille") safely(() => this.rituals?.resume()); // a ritual held by a task or a phrase
     else if (!this.silent && this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); // a skill or a warning takes over the panel
   }
 
@@ -1847,7 +1853,8 @@ export class Orchestrator {
           if (!this.task && this.state.phase === "reflexion" && this.state.command === command) this.run({ type: "startTask", command });
         };
         if (!this.rituals) return toClaude();
-        void this.rituals.command(e.command).catch(() => true).then((handled) => { if (!handled) toClaude(); });
+        // a failure never leaves the Sage thinking: still in « reflexion » on this phrase, it goes to Claude (otherwise it was answered)
+        void this.rituals.command(e.command).then((handled) => { if (!handled) toClaude(); }, toClaude);
         return;
       }
       case "listenTimer":

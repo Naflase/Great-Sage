@@ -57,7 +57,11 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
 
 export const MENU_CLOSE = /^(?:stop|cancel|close|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;
 
-const RANKS = [/\b(?:premier|premiere|first|un|one|1)\b/, /\b(?:deuxieme|second|seconde|two|deux|2)\b/, /\b(?:troisieme|third|trois|three|3)\b/];
+// a rank is the whole phrase (« deux », « 2 ») or an ordinal form (« le premier », « the second one »): never « ouvre un projet »
+const RANK_PHRASE = (ordinal: string, cardinal: string) =>
+  new RegExp(`^(?:(?:le |la |the )?(?:${ordinal})(?: (?:projet|project|one))?|${cardinal})$`);
+const RANKS = [RANK_PHRASE("premier|premiere|first", "un|une|one|1"), RANK_PHRASE("deuxieme|second|seconde", "deux|two|2"),
+  RANK_PHRASE("troisieme|third", "trois|three|3")];
 
 /** A project of the « projets » page named by its rank or its shown name (compared without case, accents or punctuation). */
 function projectKey(n: string, names: readonly string[]): ProjectKey | null {

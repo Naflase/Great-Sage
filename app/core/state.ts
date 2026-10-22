@@ -57,10 +57,6 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
   if (growth) { // handled by the app; the orchestrator answers with an "announce" or "siteFound" input
     return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "growth", command: growth }] };
   }
-  const ritual = matchRitualCommand(command);
-  if (ritual) { // tasks and ritual preferences, handled by the app; an unknown « X est fait » goes back to Claude from there
-    return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "ritual", command: ritual }] };
-  }
   const quick = ctx.shortcuts ? matchQuick(command, ctx.shortcuts) : null;
   if (quick) { // opened at once, no Claude task; the acknowledgement is a short announcement
     const [state, eff] = say({ ...rest(s), phase: "annonce" }, quickLine(quick.name));
@@ -71,6 +67,9 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
   if (routine) { // the usual request, as an ordinary task: same confirmations, same policy, same retry
     return { state: { ...rest(s), phase: "reflexion", command: routine }, effects: [...before, { type: "startTask", command: routine }] };
   }
+  // after shortcuts and routines, so a broad « X est fait » keeps their path; an unknown one goes to Claude from the app
+  const ritual = matchRitualCommand(command);
+  if (ritual) return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "ritual", command: ritual }] };
   return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "startTask", command }] };
 }
 
