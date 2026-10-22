@@ -12,4 +12,13 @@ describe("learn panel theme", () => {
     expect(SAGE_CSS_VARS["--sage-fond"]).toBe("#02101a");
     expect(SAGE_CSS_VARS["--sage-texte"]).toBe("#e8fffb");
   });
+
+  it("the panel variables carry the expected hex values", () => {
+    expect(SAGE_CSS_VARS["--sage-cyan"]).toBe("#6ff5e8");
+    expect(SAGE_CSS_VARS["--sage-vert"]).toBe("#6dffa0");
+    expect(SAGE_CSS_VARS["--sage-bleu"]).toBe("#6aa8ff");
+    expect(SAGE_CSS_VARS["--sage-orange"]).toBe("#ffb45f");
+    expect(SAGE_CSS_VARS["--sage-fond"]).toBe("#02101a");
+    expect(SAGE_CSS_VARS["--sage-texte"]).toBe("#e8fffb");
+  });
 });

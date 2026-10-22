@@ -11,19 +11,26 @@ export type Zoom = "carte" | "trajet" | "lignes";
 
 export interface Extract {
   projet: string; fichier: string; langage: string; cle: string; empreinte: string; symbole: string;
-  debut: number;               // numéro (1-based) de la première ligne envoyée
+  // Invariants : numeros.length === lignes.length ; debut === numeros[0] ;
+  // numeros est strictement croissant mais PAS forcément contigu (ligne de signature + fenêtre
+  // quand une fonction est repliée) ; lignes n'est donc pas toujours un bloc continu.
+  debut: number;               // numéro (1-based) de la première ligne envoyée (= numeros[0])
   numeros: number[];           // numéro réel (1-based) de chaque entrée de `lignes`
   lignes: string[];            // EXTRACT_MIN_LINES..EXTRACT_MAX_LINES (moins si le fichier est plus court)
   replieesAvant: number; replieesApres: number;
   appels: string[];            // noms des fonctions appelées (≤ TRAJET_MAX)
 }
 export interface RoadmapStep { id: string; titre: string; minutes: number; fichiers: string[]; symbole: string | null; etat: StepEtat }
-export interface Roadmap { objectif: string; etapes: RoadmapStep[]; validee: boolean; maj: string }
-export interface AnimStep { ligne: number; texte: string; variables: { nom: string; valeur: string }[]; appel: string | null }
+export interface Roadmap { objectif: string; etapes: RoadmapStep[]; validee: boolean; maj: string } // maj : ISO 8601
+export interface AnimStep {
+  ligne: number;               // rang 1-based dans Extract.lignes ; la vraie ligne du fichier vaut Extract.numeros[ligne - 1]
+  texte: string; variables: { nom: string; valeur: string }[]; appel: string | null;
+}
 export interface Animation { cle: string; empreinte: string; titre: string; etapes: AnimStep[]; recap: string; idee: string; surTonCode: string; notions: string[]; exemple: true }
 export interface TrajetPlan { cle: string; empreinte: string; etapes: Omit<AnimStep, "texte">[]; notions: string[] } // sortie de l'appel 1 (D10)
-export interface Carte { fichiers: string[]; liens: [number, number][] }
+export interface Carte { fichiers: string[]; liens: [number, number][] } // liens : [indexSource, indexCible] dans Carte.fichiers
 export interface Trajet { action: string; fonctions: { nom: string; fichier: string }[] }
+// lignes : nombre de lignes de l'extrait ; secondes : durée estimée de l'animation, en secondes
 export interface Proposal { etape: RoadmapStep; fichier: string; symbole: string | null; lignes: number; secondes: number }
 
 export type Order =
@@ -36,7 +43,8 @@ export type Order =
   | { type: "verifier"; etape: string; fichier: string; symbole: string | null; tests: "non" | "confirmer" | "auto" }
   | { type: "montrerFeuille"; feuille: Roadmap }
   | { type: "montrerMemoire"; resume: { vues: string[]; aRevoir: string[]; pasVues: string[] } }
-  | { type: "controle"; action: "pause" | "rejouer" | "ralentir" | "passer" | "zoom"; vers?: Zoom | "remonter" }
+  | { type: "controle"; action: "pause" | "rejouer" | "ralentir" | "passer" }
+  | { type: "controle"; action: "zoom"; vers: Zoom | "remonter" }
   | { type: "arreter" };
 
 export interface WaitResponse { ordres: Order[]; langue: Language; mode: ProjectMode | null }
@@ -44,7 +52,7 @@ export interface WaitResponse { ordres: Order[]; langue: Language; mode: Project
 export type LearnEvent =
   | { type: "choixProjet"; projet: string; choix: ProjectMode | "plusTard" }
   | { type: "proposition"; projet: string; etape: string; choix: "lancer" | "plusTard" | "jeConnais" }
-  | { type: "etape"; cle: string; n: number }                     // la voix lit l'étape n
+  | { type: "etape"; cle: string; n: number }                     // la voix lit l'étape n (n 1-based)
   | { type: "fin"; cle: string; choix: "compris" | "rejouer" | "aRevoir" }
   | { type: "niveau"; cle: string; n: 1 | 2 | 3 }
   | { type: "montreCode"; cle: string }
