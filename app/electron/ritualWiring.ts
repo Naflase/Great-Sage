@@ -11,7 +11,7 @@ export function editorApp(editor: string | null): string {
   const e = (editor ?? "").toLowerCase();
   if (e === "cursor") return "Cursor";
   if (e === "vscodium") return "VSCodium";
-  if (e === "vscode-insiders" || e === "vscode insiders") return "Visual Studio Code - Insiders";
+  if (e.includes("insiders")) return "Visual Studio Code - Insiders";
   return "Visual Studio Code";
 }
 

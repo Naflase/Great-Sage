@@ -12,6 +12,7 @@ describe("editorApp", () => {
     expect(editorApp("cursor")).toBe("Cursor");
     expect(editorApp("vscodium")).toBe("VSCodium");
     expect(editorApp("vscode-insiders")).toBe("Visual Studio Code - Insiders");
+    expect(editorApp("Visual Studio Code - Insiders")).toBe("Visual Studio Code - Insiders");
     expect(editorApp("vscode")).toBe("Visual Studio Code");
     for (const x of [null, "", "Terminal; rm -rf /", "../../bin/sh", "x".repeat(500)]) expect(editorApp(x)).toBe("Visual Studio Code");
   });
