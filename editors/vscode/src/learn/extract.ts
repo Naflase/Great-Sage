@@ -29,13 +29,17 @@ const SCAN_MAX_CHARS = 2_000;
 /** Control (except tab), format (bidi, zero-width, tags), grapheme joiner and variation selectors. */
 const INVISIBLE = /(?!\t)[\p{Cc}\p{Cf}\u034f\u180e\ufe00-\ufe0f\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
 
-/** For each line of `lines`, whether it belongs to a private-key block (scanned from the first line). */
+/**
+ * For each line of `lines`, whether it belongs to a private-key block (scanned from the first line).
+ * Markers are searched on the whole line (linear regexes) once invisible characters are stripped,
+ * so neither a long line nor a zero-width character inside `BEGIN … PRIVATE KEY` hides a key.
+ */
 function pemLines(lines: readonly string[]): boolean[] {
   let inPem = false;
-  return lines.map((l) => {
-    const probe = l.slice(0, SCAN_MAX_CHARS);
-    if (inPem) { if (PEM_END.test(probe)) inPem = false; return true; }
-    if (PEM_BEGIN.test(probe)) { inPem = !PEM_END.test(probe); return true; }
+  return lines.map((raw) => {
+    const l = raw.replace(INVISIBLE, "");
+    if (inPem) { if (PEM_END.test(l)) inPem = false; return true; }
+    if (PEM_BEGIN.test(l)) { inPem = !PEM_END.test(l); return true; }
     return false;
   });
 }

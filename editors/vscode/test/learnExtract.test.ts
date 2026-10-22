@@ -311,6 +311,21 @@ describe("extractAt", () => {
     expect(e.lignes.slice(1).every((l) => l === MASKED_LINE)).toBe(true);
   });
 
+  it("a window inside a private key whose BEGIN holds an invisible character is masked", async () => {
+    for (const mark of ["\u200b", "\u034f", "\ufe0f", "\u{E0041}"]) {
+      const lines = Array.from({ length: 60 }, (_, i) => `  k${i}x;`);
+      lines[0] = "function keys() {";
+      lines[1] = `  const pem = \`-----BEGIN${mark} RSA PRIVATE KEY-----`;
+      lines[51] = "-----END RSA PRIVATE KEY-----`;";
+      lines[59] = "}";
+      const doc = fromLines(lines, "src/keys.ts");
+      __commands({ "vscode.executeDocumentSymbolProvider": () => [sym("keys", SymbolKind.Function, 0, 59)] });
+      const r = await extractAt(asDoc(doc), 40, ROOT);
+      if (!r.ok) throw new Error("expected an extract");
+      expect(r.extrait.lignes.slice(1).every((l) => l === MASKED_LINE)).toBe(true);
+    }
+  });
+
   it("outgoing calls fill appels", async () => {
     const { doc, symbols } = smallFile();
     const item = { name: "run", uri: doc.uri };
@@ -336,6 +351,18 @@ describe("readRoadmapFiles", () => {
     fake.workspace.fs.readFile.mockResolvedValue(bytes(`# Notes\n${secret}\n${harmless}\nfin`));
     const out = await readRoadmapFiles(ROOT, ["docs/notes.md"]);
     expect(out).toEqual([{ chemin: "docs/notes.md", texte: `# Notes\n${MASKED_LINE}\n${MASKED_LINE}\nfin` }]);
+  });
+
+  it("a private key whose BEGIN sits past 2000 characters, or holds an invisible character, is masked to its END", async () => {
+    const body = "MIIEowIBAAKCAQEA\nq1w2e3r4t5y6\nz9x8c7v6b5n4\n-----END RSA PRIVATE KEY-----\nfin";
+    const late = `${"the plan grows step by step. ".repeat(80).slice(0, 2_100)}-----BEGIN RSA PRIVATE KEY-----${"x".repeat(369)}`;
+    const masked = Array(5).fill(MASKED_LINE).join("\n");
+    fake.workspace.fs.readFile.mockResolvedValue(bytes(`${late}\n${body}`));
+    expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: `${masked}\nfin` }]);
+    for (const mark of ["\u200b", "\u034f", "\ufe0f", "\u{E0041}"]) {
+      fake.workspace.fs.readFile.mockResolvedValue(bytes(`-----BEGIN${mark} RSA PRIVATE KEY-----\n${body}`));
+      expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: `${masked}\nfin` }]);
+    }
   });
 
   it("invisible, bidi and tag characters are stripped from roadmap text", async () => {
