@@ -10,7 +10,7 @@ import { PROTECTED_DATA_FILES } from "../secureFile.js";
  */
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const RAW_IO = /\b(readFileSync|writeFileSync)\b/;
-const STORES = ["memoryStore.ts", "journalStore.ts", "workStore.ts", "suggestionsStore.ts", "identityStore.ts", "progressionStore.ts", "ritualStore.ts", "protectedStore.ts"];
+const STORES = ["memoryStore.ts", "journalStore.ts", "workStore.ts", "suggestionsStore.ts", "identityStore.ts", "progressionStore.ts", "ritualStore.ts", "learnStore.ts", "protectedStore.ts"];
 /** variables that hold a protected path in main.ts */
 const PATH_VARS = ["memoryFile", "journalFile", "workFile", "suggestionsFile", "identityFile", "progressionFile", "ritualsFile", "protectedFiles"];
 /** reads/writes the non-protected data files with raw fs, and the protected ones through the codec (checked below) */
@@ -23,6 +23,9 @@ function sources(): { rel: string; text: string }[] {
 }
 
 describe("protected data files never go through raw fs", () => {
+  it("includes learning data files", () => {
+    expect(PROTECTED_DATA_FILES).toEqual(expect.arrayContaining(["apprentissage.json", "explications.json"]));
+  });
   it("the stores (and their shared helper) never import readFileSync or writeFileSync", () => {
     for (const n of STORES) expect(readFileSync(join(APP, "core", n), "utf8"), n).not.toMatch(RAW_IO);
   });
