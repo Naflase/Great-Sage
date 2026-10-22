@@ -44,9 +44,20 @@ describe("ritual days and greetings", () => {
     expect(greetingStillValid("2026-10-22", at(22, 12))).toBe(false);
     expect(greetingStillValid("2026-10-21", at(22, 8))).toBe(false);
   });
+
+  it("a held greeting is not given at 2 am", () => {
+    expect(greetingStillValid("2026-10-21", at(22, 2))).toBe(false);
+    expect(greetingStillValid("2026-10-22", at(22, 5))).toBe(true);
+  });
 });
 
 describe("day habits", () => {
+  it("needs five distinct active days to detect evening work", () => {
+    const activity = [18, 19, 20, 21].flatMap((d) => [at(d, 18), at(d, 23)]);
+    expect(dayHabits(activity, at(22, 12))).toEqual(unknown);
+    expect(dayHabits([...activity, at(17, 23)], at(22, 12))).toEqual({ usualEnd: 1080, worksEvening: true });
+  });
+
   it("needs five distinct active days to know the usual end", () => {
     expect(dayHabits([18, 19, 20, 21].flatMap((d) => [at(d, 10), at(d, 16)]), at(22, 12))).toEqual(unknown);
     expect(dayHabits([], at(22, 12))).toEqual(unknown);
@@ -70,6 +81,38 @@ describe("day habits", () => {
 });
 
 describe("night and evening rituals", () => {
+  it("an early finisher gets no night reminder in the afternoon", () => {
+    const h = { usualEnd: 660, worksEvening: false };
+    for (const now of [at(22, 17), at(22, 21, 59), at(23, 5)]) {
+      expect(nightDue(h, now, stamps(), now)).toBe(false);
+    }
+    for (const now of [at(22, 22), at(23, 4, 59)]) {
+      expect(nightDue(h, now, stamps(), now)).toBe(true);
+    }
+  });
+
+  it("no evening review in the afternoon for an early finisher", () => {
+    const h = { usualEnd: 660, worksEvening: true };
+    for (const now of [at(22, 15, 45), at(22, 17, 59)]) {
+      expect(eveningDue(h, now, stamps(), true, now)).toBe(false);
+    }
+    const now = at(22, 18);
+    expect(eveningDue(h, now, stamps(), true, now)).toBe(true);
+  });
+
+  it("evening and night never fire together", () => {
+    for (const now of [at(22, 22, 1), at(23, 0), at(23, 4, 59)]) {
+      expect(nightDue(evening, now, stamps(), now)).toBe(true);
+      expect(eveningDue(evening, now, stamps(), true, now)).toBe(false);
+    }
+  });
+
+  it("allows a post-midnight evening review only for a post-midnight usual end", () => {
+    const now = at(23, 0, 45);
+    expect(eveningDue({ usualEnd: 1200, worksEvening: true }, now, stamps(), true, now)).toBe(true);
+    expect(eveningDue(evening, now, stamps({ nuit: now - minute }), true, now)).toBe(false);
+  });
+
   it("without habits reminds only after midnight while recently active", () => {
     const now = at(22, 0, 30);
     expect(nightDue(unknown, now - 2 * minute, stamps(), now)).toBe(true);

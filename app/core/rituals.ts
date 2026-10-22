@@ -30,7 +30,8 @@ export function onMoment(m: Moment, s: RitualStamps): "bonjour" | "rebonjour" | 
 }
 
 export function greetingStillValid(dayOfGreeting: string, now: number): boolean {
-  return dayOfGreeting === dayKey(now) && new Date(now).getHours() < GREETING_UNTIL_HOUR;
+  const hour = new Date(now).getHours();
+  return dayOfGreeting === dayKey(now) && hour >= DAY_START_HOUR && hour < GREETING_UNTIL_HOUR;
 }
 
 /** Minutes on the ritual day, so activity after midnight follows the evening. */
@@ -58,7 +59,7 @@ export function dayHabits(activity: number[], now: number): DayHabits {
   const middle = Math.floor(ends.length / 2);
   const usualEnd = ends.length < HABIT_MIN_DAYS ? null
     : ends.length % 2 ? ends[middle] : (ends[middle - 1] + ends[middle]) / 2;
-  const worksEvening = days.size > 0 && [...days.values()].filter((day) => day.evening).length / days.size >= EVENING_SHARE;
+  const worksEvening = days.size >= HABIT_MIN_DAYS && [...days.values()].filter((day) => day.evening).length / days.size >= EVENING_SHARE;
   return { usualEnd, worksEvening };
 }
 
@@ -67,13 +68,18 @@ function recentlyActive(lastActive: number | null, now: number): boolean {
 }
 
 export function nightDue(h: DayHabits, lastActive: number | null, s: RitualStamps, now: number): boolean {
+  const hour = new Date(now).getHours();
+  if (hour >= DAY_START_HOUR && hour < 22) return false;
   if (!recentlyActive(lastActive, now) || (s.nuit !== null && now - s.nuit < NIGHT_REPEAT_MS)) return false;
   if (h.usualEnd !== null) return dayMinutes(now) > h.usualEnd;
-  return new Date(now).getHours() < DAY_START_HOUR;
+  return hour < DAY_START_HOUR;
 }
 
 export function eveningDue(h: DayHabits, lastActive: number | null, s: RitualStamps, enabled: boolean, now: number): boolean {
+  const hour = new Date(now).getHours();
+  const inWindow = hour >= 18 || (hour < DAY_START_HOUR && h.usualEnd !== null && h.usualEnd >= (24 - DAY_START_HOUR) * 60);
   return enabled && h.worksEvening && h.usualEnd !== null && recentlyActive(lastActive, now)
+    && inWindow && !nightDue(h, lastActive, s, now)
     && s.soir !== dayKey(now) && dayMinutes(now) >= h.usualEnd - EVENING_LEAD_MS / 60_000;
 }
 
