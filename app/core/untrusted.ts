@@ -8,6 +8,8 @@
 // prefix; titles and task text are cut, never validated. No function throws.
 // Results are only ever compared, never interpreted.
 
+import { NOTION_ID_MAX } from "./learnTypes.js";
+
 export interface CleanFront { name: string; title: string | null; steamGame: boolean }
 export interface Notion { nom: string; difficulte: 1 | 2 | 3 }
 
@@ -52,6 +54,13 @@ export function cleanTitle(raw: unknown): string | null {
   if (s === "") return null;
   const points = Array.from(s);
   return points.length > TITLE_MAX ? points.slice(0, TITLE_MAX).join("") : s;
+}
+
+/** Short text stays data: same sanitising as titles, then cut to `max` code points. */
+export function cleanShort(v: unknown, max: number): string | null {
+  if (typeof v !== "string" || !(max >= 1)) return null;
+  const s = Array.from(tidy(v.slice(0, max * 8))).slice(0, max).join("").trim();
+  return s === "" ? null : s;
 }
 
 /** Task text stays data: strip invisible characters, then cut without splitting a code point. */
@@ -107,4 +116,17 @@ export function cleanNotions(raw: unknown): Notion[] {
     }
   } catch { /* a hostile array yields what was already kept */ }
   return out;
+}
+
+/**
+ * A notion id is `[a-z0-9-]{1,NOTION_ID_MAX}`: accents removed, lowercased, spaces and hyphens folded
+ * into one hyphen. Any other character (punctuation, control, silent mark, other script) refuses the
+ * whole input; an over-long input is refused, a long valid one is cut on the limit.
+ */
+export function cleanNotionId(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > NOTION_ID_MAX * BUDGET || SILENT_MARK.test(raw)) return null;
+  const s = raw.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  if (!/^[a-z0-9 -]*$/.test(s)) return null;
+  const id = s.replace(/[ -]+/g, "-").replace(/^-|-$/g, "").slice(0, NOTION_ID_MAX).replace(/-$/, "");
+  return id === "" || inherited(id) ? null : id;
 }
