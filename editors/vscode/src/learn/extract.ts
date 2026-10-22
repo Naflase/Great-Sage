@@ -24,6 +24,21 @@ const DIR_ENTRIES_MAX = 500;
 const CANDIDATES_MAX = 50;
 const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY/;
 const PEM_END = /-----END [A-Z ]*-----/;
+/** Same scan budget as boundLines (learnExtract.ts): a longer line could hide a secret past it, so it is masked whole. */
+const SCAN_MAX_CHARS = 2_000;
+/** Control (except tab), format (bidi, zero-width, tags), grapheme joiner and variation selectors. */
+const INVISIBLE = /(?!\t)[\p{Cc}\p{Cf}\u034f\u180e\ufe00-\ufe0f\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
+
+/** For each line of `lines`, whether it belongs to a private-key block (scanned from the first line). */
+function pemLines(lines: readonly string[]): boolean[] {
+  let inPem = false;
+  return lines.map((l) => {
+    const probe = l.slice(0, SCAN_MAX_CHARS);
+    if (inPem) { if (PEM_END.test(probe)) inPem = false; return true; }
+    if (PEM_BEGIN.test(probe)) { inPem = !PEM_END.test(probe); return true; }
+    return false;
+  });
+}
 
 const isLink = (type: unknown) => typeof type === "number" && (type & vscode.FileType.SymbolicLink) !== 0;
 const isFile = (type: unknown) => typeof type === "number" && (type & vscode.FileType.File) !== 0;
@@ -105,7 +120,7 @@ export async function extractAt(doc: vscode.TextDocument, line: number, root: vs
   const at = Math.max(0, Math.min(total - 1, Number.isFinite(line) ? Math.trunc(line) : 0));
   const symbol = await symbolAt(doc, at);
   let indices: number[];
-  let avant = 0, apres = 0, symbolText: string, cle: string;
+  let avant = 0, apres = 0, symbolText: string, cle: string, textStart: number;
   if (symbol) {
     const span = { start: Math.min(symbol.range.start, total - 1), end: Math.min(symbol.range.end, total - 1) };
     const w = windowAround(total, span, at);
@@ -113,6 +128,7 @@ export async function extractAt(doc: vscode.TextDocument, line: number, root: vs
     avant = w.avant;
     apres = w.apres;
     symbolText = doc.getText(new vscode.Range(span.start, 0, span.end, Number.MAX_SAFE_INTEGER));
+    textStart = span.start;
     cle = symbolKey(rel, symbol.containers, symbol.name, symbol.anonRank);
     if (cle.length > KEY_MAX) cle = symbolKey(rel, [], symbol.name, symbol.anonRank);
   } else {
@@ -124,6 +140,7 @@ export async function extractAt(doc: vscode.TextDocument, line: number, root: vs
     if (block.end < block.start) return { ok: false, raison: "vide" };
     indices = range(windowAround(slice.length, block, at - first).span, first);
     symbolText = slice.slice(block.start, block.end + 1).join("\n");
+    textStart = first + block.start;
     cle = symbolKey(rel, [], null, first + block.start + 1);
   }
   if (cle.length > KEY_MAX) return { ok: false, raison: "horsProjet" };
@@ -131,7 +148,9 @@ export async function extractAt(doc: vscode.TextDocument, line: number, root: vs
   const raw = indices.map(lineText);
   if (longest > GENERATED_LINE_CHARS) return generated();
   if (raw.every((l) => !l.trim())) return { ok: false, raison: "vide" };
-  const lignes = boundLines(raw);
+  // A window that starts inside a private key: the block state comes from the whole symbol text (already in memory).
+  const pem = pemLines(symbolText.replace(/\r\n?/g, "\n").split("\n"));
+  const lignes = boundLines(raw).map((l, i) => (pem[indices[i] - textStart] ? MASKED_LINE : l));
   const appels = symbol ? [...new Set((await outgoing(doc, symbol)).map((c) => c.nom))].slice(0, TRAJET_MAX) : [];
   const numeros = indices.map((i) => i + 1);
   return {
@@ -146,11 +165,12 @@ export async function extractAt(doc: vscode.TextDocument, line: number, root: vs
 
 /** Secret-looking lines (same rules as the extract) and private-key blocks are masked. */
 function maskText(text: string): string {
-  let inPem = false;
-  return text.replace(/\r\n?/g, "\n").split("\n").map((l) => {
-    if (inPem) { if (PEM_END.test(l)) inPem = false; return MASKED_LINE; }
-    if (PEM_BEGIN.test(l)) { inPem = !PEM_END.test(l); return MASKED_LINE; }
-    return boundLines([l])[0] === MASKED_LINE ? MASKED_LINE : l;
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const pem = pemLines(lines);
+  return lines.map((l, i) => {
+    if (pem[i] || l.length > SCAN_MAX_CHARS) return MASKED_LINE;
+    const clean = l.replace(INVISIBLE, "");
+    return boundLines([l])[0] === MASKED_LINE || boundLines([clean])[0] === MASKED_LINE ? MASKED_LINE : clean;
   }).join("\n");
 }
 

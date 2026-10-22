@@ -275,6 +275,42 @@ describe("extractAt", () => {
     expect(validateExplain({ fenetre: "abcdefgh12", extrait: r.extrait, niveau: 1, zoom: "lignes" })).not.toBeNull();
   });
 
+  it("a silent symbol or call provider never blocks the extract (3 s at most)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { doc, symbols } = smallFile();
+      __commands({ "vscode.executeDocumentSymbolProvider": () => new Promise(() => {}) });
+      const p = extractAt(asDoc(doc), 15, ROOT);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const r = await p;
+      if (!r.ok) throw new Error("expected an extract");
+      expect(r.extrait.cle.startsWith("src/app.ts#anonyme@")).toBe(true);
+      __commands({ "vscode.executeDocumentSymbolProvider": () => symbols, "vscode.prepareCallHierarchy": () => new Promise(() => {}) });
+      fake.workspace.getWorkspaceFolder.mockReturnValue({ uri: ROOT });
+      const q = extractAt(asDoc(doc), 15, ROOT);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const r2 = await q;
+      if (!r2.ok) throw new Error("expected an extract");
+      expect(r2.extrait).toMatchObject({ cle: "src/app.ts#App/run", appels: [] });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a window starting inside a private key block is masked", async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `  k${i}x;`);
+    lines[0] = "function keys() {";
+    lines[1] = "  const pem = `-----BEGIN RSA PRIVATE KEY-----";
+    lines[51] = "-----END RSA PRIVATE KEY-----`;";
+    lines[59] = "}";
+    const doc = fromLines(lines, "src/keys.ts");
+    __commands({ "vscode.executeDocumentSymbolProvider": () => [sym("keys", SymbolKind.Function, 0, 59)] });
+    const r = await extractAt(asDoc(doc), 40, ROOT);
+    if (!r.ok) throw new Error("expected an extract");
+    const e = r.extrait;
+    expect(e.numeros[0]).toBe(1);
+    e.numeros.forEach((n, i) => { if (n >= 2 && n <= 52) expect(e.lignes[i]).toBe(MASKED_LINE); });
+    expect(e.lignes.slice(1).every((l) => l === MASKED_LINE)).toBe(true);
+  });
+
   it("outgoing calls fill appels", async () => {
     const { doc, symbols } = smallFile();
     const item = { name: "run", uri: doc.uri };
@@ -292,6 +328,20 @@ describe("extractAt", () => {
 
 describe("readRoadmapFiles", () => {
   const bytes = (s: string) => new TextEncoder().encode(s);
+
+  it("a line over 2000 characters is masked whole, secret or not", async () => {
+    const prose = (n: number) => "the plan grows step by step. ".repeat(Math.ceil(n / 29)).slice(0, n);
+    const secret = `${prose(2_500)} "api_key": "sk_live_abcdefghijklmnopqrstuvwx" ${prose(440)}`;
+    const harmless = prose(3_000);
+    fake.workspace.fs.readFile.mockResolvedValue(bytes(`# Notes\n${secret}\n${harmless}\nfin`));
+    const out = await readRoadmapFiles(ROOT, ["docs/notes.md"]);
+    expect(out).toEqual([{ chemin: "docs/notes.md", texte: `# Notes\n${MASKED_LINE}\n${MASKED_LINE}\nfin` }]);
+  });
+
+  it("invisible, bidi and tag characters are stripped from roadmap text", async () => {
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("hello\u{E0041}\u{E0042}\u200b wor\u202eld\ufe0f\u0007\tend"));
+    expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: "hello world\tend" }]);
+  });
 
   it("no pattern reads nothing and touches no disk", async () => {
     expect(await readRoadmapFiles(ROOT, [])).toEqual([]);

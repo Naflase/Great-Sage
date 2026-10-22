@@ -19,6 +19,20 @@ const FUNCTION_KINDS = new Set<number>([vscode.SymbolKind.Function, vscode.Symbo
 /** Names editors give to anonymous functions: `<function>`, `(anonymous)`, `map() callback`... */
 const ANONYMOUS = /^(?:<[^>]*>|\(anonymous\)|anonymous|.*\bcallback)$/i;
 
+/** A silent provider never blocks the extract: every editor command gives up after this delay. */
+export const COMMAND_TIMEOUT_MS = 3_000;
+
+/** `vscode.commands.executeCommand`, raced against a timer: undefined on timeout or error. */
+export async function command(name: string, ...args: unknown[]): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(vscode.commands.executeCommand<unknown>(name, ...args)),
+      new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), COMMAND_TIMEOUT_MS); }),
+    ]);
+  } catch { return undefined; } finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
 interface Node { name: string; kind: number; range: Span; at: { line: number; character: number }; children: Node[]; container: string | null }
 
 /** A symbol name is untrusted data: cleaned, bounded, without the key separators `/` and `#`. */
@@ -60,7 +74,7 @@ function toNodes(raw: unknown, budget: { left: number }): Node[] {
 
 async function documentSymbols(doc: vscode.TextDocument): Promise<Node[]> {
   try {
-    const raw = await vscode.commands.executeCommand<unknown>("vscode.executeDocumentSymbolProvider", doc.uri);
+    const raw = await command("vscode.executeDocumentSymbolProvider", doc.uri);
     return toNodes(raw, { left: WALK_MAX });
   } catch { return []; }
 }
@@ -120,7 +134,7 @@ interface CallItem { name?: unknown; uri?: { scheme?: unknown; fsPath?: unknown 
 
 async function outgoingOf(item: unknown): Promise<CallItem[]> {
   try {
-    const calls = await vscode.commands.executeCommand<unknown>("vscode.provideOutgoingCalls", item);
+    const calls = await command("vscode.provideOutgoingCalls", item);
     if (!Array.isArray(calls)) return [];
     return calls.slice(0, WALK_MAX).map((c) => (c && typeof c === "object" ? (c as { to?: CallItem }).to : undefined)).filter((t): t is CallItem => !!t && typeof t === "object");
   } catch { return []; }
@@ -133,7 +147,7 @@ export async function outgoing(doc: vscode.TextDocument, s: FoundSymbol): Promis
     const root = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri;
     if (!root || root.scheme !== "file") return out;
     const at = s.at ?? { line: s.range.start, character: 0 };
-    const prepared = await vscode.commands.executeCommand<unknown>("vscode.prepareCallHierarchy", doc.uri, new vscode.Position(at.line, at.character));
+    const prepared = await command("vscode.prepareCallHierarchy", doc.uri, new vscode.Position(at.line, at.character));
     const first = Array.isArray(prepared) ? prepared[0] : undefined;
     if (!first) return out;
     const seen = new Set<string>();
