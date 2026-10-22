@@ -672,3 +672,47 @@ describe("mode words in the menu", () => {
     expect(reduce(open, heard({ text: "muet" }), { muet: false }).effects).toEqual([{ type: "setMode", mode: "mute" }]);
   });
 });
+
+describe("rituals in the reducer", () => {
+  it("a habit question is asked from rest like a suggestion; Escape and « stop » close it unanswered", () => {
+    const { state, effects } = run([{ type: "habit", question: "meteo" }]);
+    expect(state.phase).toBe("confirmation");
+    expect(state.confirms[0]).toMatchObject({ id: "habit:meteo", kind: "habitude", detail: "meteo" });
+    expect(effects[0]).toMatchObject({ type: "say", fr: "Tu veux la météo le matin ?" });
+    const yes = reduce({ ...state, asked: true }, { type: "click", id: "habit:meteo", ok: true });
+    expect(yes.effects).toEqual([{ type: "answer", id: "habit:meteo", ok: true }]);
+    expect(yes.state.phase).toBe("reflexion");
+    const no = reduce({ ...state, asked: true }, heard({ text: "non", confirm: "no" }));
+    expect(no.effects).toEqual([{ type: "answer", id: "habit:meteo", ok: false }]);
+    expect(reduce(state, { type: "escape" })).toEqual({ state: { ...INITIAL, speakSeq: state.speakSeq }, effects: [] });
+    expect(reduce(state, heard({ wake: true, stop: true })).effects).toEqual([]);
+    expect(reduce(state, heard({ wake: true, stop: true })).state.phase).toBe("veille");
+    expect(run([{ type: "habit", question: "actus" }], working()).state.phase).toBe("travail"); // never during a task
+  });
+
+  it("the projects page lists choices; a pick opens one, an unknown key changes nothing", () => {
+    const r = reduce(INITIAL, { type: "projectMenu" });
+    expect(r.state).toMatchObject({ phase: "menu", menu: { page: "projets" } });
+    expect(r.effects[0]).toMatchObject({ type: "say", fr: "Tu veux commencer quel projet ?" });
+    const pick = reduce(r.state, { type: "menuPick", key: "projet:1" });
+    expect(pick.effects).toEqual([{ type: "menuAction", action: "projet", index: 1 }]);
+    expect(pick.state.phase).toBe("veille");
+    expect(reduce(r.state, { type: "menuPick", key: "projet:7" as never }).effects).toEqual([]);
+    expect(run([{ type: "projectMenu" }], working()).state.phase).toBe("travail");
+  });
+
+  it("a project is chosen by voice by its rank or its name", () => {
+    const s = { ...reduce(INITIAL, { type: "projectMenu" }).state, asked: true };
+    const ctx = { projects: ["great-sage", "blog"] };
+    expect(reduce(s, heard({ text: "le deuxième" }), ctx).effects).toEqual([{ type: "menuAction", action: "projet", index: 1 }]);
+    expect(reduce(s, heard({ text: "great sage" }), ctx).effects).toEqual([{ type: "menuAction", action: "projet", index: 0 }]);
+    expect(reduce(s, heard({ text: "le troisième" }), ctx).effects).toEqual([]);
+    expect(menuKey("projets", "blog", new Set(), ["great-sage", "blog"])).toBe("projet:1");
+  });
+
+  it("a ritual phrase is handled by the app, not sent to Claude", () => {
+    const { state, effects } = run([heard({ wake: true, command: "ajoute une tâche : écrire les tests" })]);
+    expect(state.phase).toBe("reflexion");
+    expect(effects).toEqual([{ type: "ritual", command: { kind: "ajouteTache", texte: "écrire les tests" } }]);
+  });
+});

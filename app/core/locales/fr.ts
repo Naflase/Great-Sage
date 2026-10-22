@@ -42,6 +42,11 @@ export const fr = {
   "ritual.pref.what.meteo": "la météo",
   "ritual.pref.what.actus": "les actus",
   "ritual.pref.what.soir": "le bilan du soir",
+  "ritual.task.full": "La liste est pleine : {max} tâches au plus.",
+  "ritual.city.saved": "C’est noté : {city}.",
+  "ritual.city.unclear": "Je n’ai pas compris la ville. Dis-moi par exemple « ma ville est Lyon ».",
+  "ritual.topics.unclear": "Je n’ai pas compris les sujets. Dis-moi par exemple « mes actus : tech, science ».",
+  "ritual.soir.1": "La journée touche à sa fin. Pense à t’arrêter quand tu veux.",
 
   "orchestrator.mute.on": "Mode muet : je t'écris au lieu de parler.",
   "orchestrator.mute.off": "Je reparle à voix haute.",

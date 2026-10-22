@@ -3,8 +3,10 @@ import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
 import { type ModeWord, modeOf } from "./modeWords.js";
 import type { AideCode } from "./outputMode.js";
-import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, VOIX_QUESTION, languageQuestion,
-  menuKey } from "./menu.js";
+import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, PROJECT_KEY, VOIX_QUESTION,
+  languageQuestion, menuKey } from "./menu.js";
+import { matchRitualCommand } from "./ritualWords.js";
+import { projectLine } from "./ritualLines.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
 import { retryLine } from "./retry.js";
@@ -36,6 +38,8 @@ export interface ReduceContext {
   /** Current mute switch and coding help mode: the menu entries toggle them. */
   muet?: boolean;
   aide?: AideCode;
+  /** Names shown on the « projets » page, in order: a project is chosen by voice by its rank or its name. */
+  projects?: readonly string[];
 }
 
 const ACTIVE = new Set(["reflexion", "travail", "confirmation"]);
@@ -52,6 +56,10 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
   const growth = matchGrowthCommand(command);
   if (growth) { // handled by the app; the orchestrator answers with an "announce" or "siteFound" input
     return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "growth", command: growth }] };
+  }
+  const ritual = matchRitualCommand(command);
+  if (ritual) { // tasks and ritual preferences, handled by the app; an unknown « X est fait » goes back to Claude from there
+    return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "ritual", command: ritual }] };
   }
   const quick = ctx.shortcuts ? matchQuick(command, ctx.shortcuts) : null;
   if (quick) { // opened at once, no Claude task; the acknowledgement is a short announcement
@@ -73,6 +81,9 @@ function withoutNotions(summary: Extract<BrainEvent, { type: "done" }>["summary"
   delete kept.notions;
   return kept;
 }
+
+/** A ritual preference question is on screen (spec rituels §5.5): Escape or « stop » leave it unanswered. */
+const habitAsked = (s: SageState): boolean => s.phase === "confirmation" && s.confirms[0]?.kind === "habitude";
 
 export const panelPinned = (s: SageState) => s.phase === "annonce" && s.celebration?.kind === "croissance";
 
@@ -108,6 +119,11 @@ export function ask(s: SageState, c: PendingConfirm): [SageState, Effect] {
 
 /** An option of the ring menu (spec: « Grand Sage, menu »). */
 function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
+  const project = PROJECT_KEY.exec(key);
+  if (s.menu?.page === "projets" || project) { // a recent project, only on its own page
+    return project && s.menu?.page === "projets" ? { state: rest(s), effects: [{ type: "menuAction", action: "projet", index: Number(project[1]) }] }
+      : { state: s, effects: [] };
+  }
   const needed = NEEDS[key];
   if (needed && !ctx.abilities?.has(needed)) return { state: s, effects: [] };
   switch (key) {
@@ -176,6 +192,7 @@ function answer(s: SageState, ok: boolean, all = false): Result {
     const effect: Effect = current.id === "menu:recharger" ? { type: "growth", command: { kind: "recharge" } } : { type: "menuAction", action: "majour" };
     return { state: { ...rest(s), phase: "reflexion" }, effects: [effect] };
   }
+  if (current.kind === "habitude") return { state: { ...rest(s), phase: "reflexion" }, effects: [{ type: "answer", id: current.id, ok }] };
   // « tout accepter »: the ordinary questions waiting behind it are answered too; dangerous ones are still asked
   const queued = all ? waiting.filter((c) => !c.auto) : waiting;
   const effects: Effect[] = all
@@ -280,7 +297,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (s.phase === "ecoute") return { state: rest(s), effects: [{ type: "listenTimer", on: false }] };
       return same;
     case "escape":
-      if (s.phase === "menu") return { state: rest(s), effects: [] };
+      if (s.phase === "menu" || habitAsked(s)) return { state: rest(s), effects: [] }; // a habit question closes unanswered
       if (ACTIVE.has(s.phase)) return { state: s, effects: [{ type: "stopTask" }] };
       if (s.phase === "ecoute") return { state: rest(s), effects: [{ type: "listenTimer", on: false }] };
       if (s.phase === "annonce") return { state: rest(s), effects: [] };
@@ -316,6 +333,17 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (s.phase !== "veille" && !panelPinned(s)) return same;
       const c = { id: `sugg:${input.id}`, kind: "suggestion" as const, detail: input.titre, reason: t("state.suggestion") };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
+      return { state, effects: [eff] };
+    }
+    case "habit": {
+      if (s.phase !== "veille") return same;
+      const c = { id: `habit:${input.question}`, kind: "habitude" as const, detail: input.question, reason: "" };
+      const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);
+      return { state, effects: [eff] };
+    }
+    case "projectMenu": {
+      if (s.phase !== "veille") return same;
+      const [state, eff] = say({ ...rest(s), phase: "menu", menu: { page: "projets" } }, projectLine("choose"));
       return { state, effects: [eff] };
     }
     case "menuOpen": {
@@ -359,10 +387,11 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (s.phase === "menu" && s.menu) { // the menu listens without the wake word
         if ((h.wake && h.stop) || MENU_CLOSE.test(norm(h.wake ? h.command : h.text))) return { state: rest(s), effects: [] };
         if (h.wake && h.command.trim()) return start(rest(s), h.command.trim(), ctx);
-        const key = menuKey(s.menu.page, h.wake ? h.command : h.text, ctx.abilities);
+        const key = menuKey(s.menu.page, h.wake ? h.command : h.text, ctx.abilities, ctx.projects);
         return key ? menuPick(s, key, ctx) : same;
       }
       if (ACTIVE.has(s.phase)) {
+        if (h.wake && h.stop && habitAsked(s)) return { state: rest(s), effects: [] };
         if (h.wake && h.stop) return { state: s, effects: [{ type: "stopTask" }] };
         if (s.phase === "confirmation" && h.confirm && s.asked) return answer(s, h.confirm !== "no", h.confirm === "all");
         return same; // one task at a time; a stray "oui" approves nothing

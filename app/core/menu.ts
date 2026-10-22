@@ -6,10 +6,14 @@ import { norm } from "./quick.js";
 import { type LanguageSetting, t } from "./i18n.js";
 
 /** The ring menu (« Grand Sage, menu »): what can be chosen, by voice or by click. */
-export type MenuPage = "main" | "confirmations" | "voix" | "langue" | "agents";
+export type MenuPage = "main" | "confirmations" | "voix" | "langue" | "agents" | "projets";
 export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration" | "intro" | "export" | "recharger" | "majour"
   | "toujours" | "risque" | "auto" | "retour" | "theme" | "voix" | "vitesse" | "intonation"
-  | "langue" | "langAuto" | "francais" | "english" | "agents" | "muet" | "aide" | AgentMenuKey;
+  | "langue" | "langAuto" | "francais" | "english" | "agents" | "muet" | "aide" | AgentMenuKey | ProjectKey;
+
+/** A recent project on the « projets » page, by its rank (at most RECENT_PROJECTS). */
+export type ProjectKey = `projet:${0 | 1 | 2}`;
+export const PROJECT_KEY = /^projet:([0-2])$/;
 
 export const MENU_QUESTION: Line = { jp: "問。どれを開きますか？", get fr() { return t("menu.question"); } };
 export const CONFIRMATION_QUESTION: Line = { jp: "問。確認の方法は？", get fr() { return t("menu.confirmationQuestion"); } };
@@ -45,6 +49,7 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
   voix: [
     ["vitesse", /\b(?:vitesse|speed)\b/], ["intonation", /\bintonation\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
+  projets: [], // the names change: see projectKey
   confirmations: [
     ["toujours", /\b(?:toujours|always)\b/], ["risque", /\brisquee?s?\b|\brisky\b/], ["auto", /\bauto(?:matique|matic)?\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
@@ -52,9 +57,19 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
 
 export const MENU_CLOSE = /^(?:stop|cancel|close|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;
 
+const RANKS = [/\b(?:premier|premiere|first|un|one|1)\b/, /\b(?:deuxieme|second|seconde|two|deux|2)\b/, /\b(?:troisieme|third|trois|three|3)\b/];
+
+/** A project of the « projets » page named by its rank or its shown name (compared without case, accents or punctuation). */
+function projectKey(n: string, names: readonly string[]): ProjectKey | null {
+  const named = names.findIndex((name) => norm(name) !== "" && norm(name) === n);
+  const index = named >= 0 ? named : RANKS.findIndex((re) => re.test(n));
+  return index >= 0 && index < Math.min(names.length, RANKS.length) ? `projet:${index as 0 | 1 | 2}` : null;
+}
+
 /** The option a phrase names on this page, or null; an entry that needs an ability only counts when `can` has it. */
-export function menuKey(page: MenuPage, text: string, can: ReadonlySet<Ability> = new Set()): MenuKey | null {
+export function menuKey(page: MenuPage, text: string, can: ReadonlySet<Ability> = new Set(), projects: readonly string[] = []): MenuKey | null {
   const n = norm(text);
+  if (page === "projets") return projectKey(n, projects);
   return WORDS[page].find(([key, re]) => (!NEEDS[key] || can.has(NEEDS[key]!)) && re.test(n))?.[0] ?? null;
 }
 
