@@ -6,7 +6,7 @@
 // `__proto__` / `constructor` keys and getters never reach the result); a cleaner (`cleanAnimation`,
 // `cleanRoadmap`) reads only known fields of Claude's output, drops what is invalid and cuts what
 // is too long. Strings are NFC, without control or bidi characters, bounded. No function throws.
-import { isSensitivePath, safeProject, safeRelPath } from "./beatRules.js";
+import { isSensitivePath, LANGUAGE_ID, safeProject, safeRelPath, secretPath } from "./beatRules.js";
 import { looksSecret } from "./learning.js";
 import {
   ANIM_MAX_MS, ANIM_STEPS_MAX, ANIM_TEXT_MAX, EXPLAIN_MAX, EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, GOAL_MAX, LINE_MAX_CHARS,
@@ -24,6 +24,8 @@ export const QUESTION_MAX = 300;
 const KEY_MAX = 512;
 const NAME_MAX = 80;
 const PATTERN_MAX = 120;
+/** Stars allowed per pattern (the matcher is linear anyway; this keeps patterns simple). */
+const STARS_MAX = 4;
 const FOLDED_MAX = 1_000_000;
 const LINE_NUMBER_MAX = 10_000_000;
 /** Entries read from an array produced by Claude before giving up on it. */
@@ -78,13 +80,16 @@ function items(v: unknown, max: number): unknown[] | null {
 const safe = <T>(fn: () => T | null): T | null => { try { return fn(); } catch { return null; } };
 const oneOf = <T extends string | number>(list: readonly T[]) => (v: unknown): v is T => list.includes(v as T);
 const int = (v: unknown, low: number, high: number): v is number => Number.isSafeInteger(v) && (v as number) >= low && (v as number) <= high;
-const explainable = (rel: unknown): rel is string => typeof rel === "string" && safeRelPath(rel) && !isSensitivePath(rel);
+/** Same rule as `canExplain` in learnExtract.ts (a test compares both on a set of paths). */
+export const explainable = (rel: unknown): rel is string => typeof rel === "string" && safeRelPath(rel) && !isSensitivePath(rel);
 const project = (v: unknown): v is string => typeof v === "string" && safeProject(v);
 const window_ = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v);
 const stepId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(v) && !(v in Object.prototype);
 /** A string accepted only if cleaning leaves it unchanged (validators refuse rather than repair). */
 const exact = (max: number) => (v: unknown): v is string => typeof v === "string" && v.length <= max && cleanShort(v, max) === v;
 const name = exact(NAME_MAX);
+/** A function name: letters, digits, `_`, `$` and `.` only. */
+const identifier = (v: unknown): v is string => typeof v === "string" && /^[\p{L}\p{N}_$.]{1,80}$/u.test(v);
 /** `<relative file>#<containers>/<name>`: the file part must be explainable. */
 const symbolKey = (v: unknown): v is string => {
   if (!exact(KEY_MAX)(v)) return false;
@@ -105,11 +110,13 @@ function check(v: unknown, shape: Shape, optional: Shape = {}): Rec | null {
   return r;
 }
 
-const INVISIBLE_IN_CODE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/g;
+/** Format characters (bidi, zero-width, tags...), silent marks, variation selectors, separators. */
+const INVISIBLE_MARKS = /[\p{Cf}\u034F\u180B-\u180F\uFE00-\uFE0F\u2028\u2029\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+const INVISIBLE_IN_CODE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 /** A code line keeps its tabs; invisible characters are stripped and secret-looking lines masked again. */
 const codeLine = (line: string): string => {
-  const clean = line.replace(LONE_SURROGATE, "").replace(INVISIBLE_IN_CODE, "");
+  const clean = line.replace(LONE_SURROGATE, "").replace(INVISIBLE_IN_CODE, "").replace(INVISIBLE_MARKS, "");
   return looksSecret(line) || looksSecret(clean) ? PROTOCOL_MASKED_LINE : clean;
 };
 
@@ -126,7 +133,7 @@ function codeLines(v: unknown, max: number): string[] | null {
 
 function validateExtract(v: unknown): Extract | null {
   const r = check(v, {
-    projet: project, fichier: explainable, langage: (x) => typeof x === "string" && /^[A-Za-z0-9+#._-]{1,32}$/.test(x),
+    projet: project, fichier: explainable, langage: (x) => typeof x === "string" && LANGUAGE_ID.test(x),
     cle: symbolKey, empreinte: (x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x),
     symbole: (x) => x === "" || name(x), debut: (x) => int(x, 1, LINE_NUMBER_MAX),
     numeros: () => true, lignes: () => true,
@@ -140,7 +147,7 @@ function validateExtract(v: unknown): Extract | null {
     if (!int(numeros[i], 1, LINE_NUMBER_MAX) || (i > 0 && (numeros[i] as number) <= (numeros[i - 1] as number))) return null;
   }
   const appels = items(r.appels, TRAJET_MAX + 1);
-  if (!appels || appels.length > TRAJET_MAX || !appels.every(name)) return null;
+  if (!appels || appels.length > TRAJET_MAX || !appels.every(identifier)) return null;
   return {
     projet: r.projet as string, fichier: r.fichier as string, langage: r.langage as string, cle: r.cle as string,
     empreinte: r.empreinte as string, symbole: r.symbole as string, debut: r.debut as number, numeros: numeros as number[], lignes,
@@ -163,13 +170,32 @@ export function validateExplain(v: unknown): ExplainRequest | null {
   });
 }
 
-/** Simple patterns: literal segments and `*` within one segment. Never `..`, never absolute. */
+/** One segment against one pattern segment, `*` = any run of characters: greedy with one back-off point, linear. */
+function segmentMatches(text: string, pat: string): boolean {
+  if (text.startsWith(".") && !pat.startsWith(".")) return false; // `*` never reaches a hidden name
+  let t = 0, p = 0, star = -1, mark = 0;
+  while (t < text.length) {
+    if (p < pat.length && pat[p] !== "*" && pat[p] === text[t]) { t++; p++; }
+    else if (p < pat.length && pat[p] === "*") { star = p++; mark = t; }
+    else if (star >= 0) { p = star + 1; t = ++mark; }
+    else return false;
+  }
+  while (p < pat.length && pat[p] === "*") p++;
+  return p === pat.length;
+}
+
+/**
+ * Simple patterns: literal segments and `*` within one segment (at most STARS_MAX). The candidate
+ * must be explainable (never sensitive, never `..`, never absolute) and `*` never matches a hidden name.
+ */
 export function matchesPattern(rel: string, pattern: string): boolean {
-  if (typeof rel !== "string" || typeof pattern !== "string" || pattern.length > PATTERN_MAX || rel.length > KEY_MAX) return false;
-  const bad = (p: string) => p === "" || p.startsWith("/") || p.includes("\\") || p.split("/").some(s => s === "" || s === "." || s === "..");
-  if (bad(rel) || bad(pattern)) return false;
-  const re = new RegExp(`^${pattern.split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`);
-  return re.test(rel);
+  try {
+    if (typeof rel !== "string" || typeof pattern !== "string" || pattern.length > PATTERN_MAX || rel.length > KEY_MAX) return false;
+    const bad = (p: string) => p === "" || p.startsWith("/") || p.includes("\\") || p.split("/").some(s => s === "" || s === "." || s === "..");
+    if (bad(rel) || bad(pattern) || !explainable(rel) || pattern.split("*").length - 1 > STARS_MAX) return false;
+    const a = rel.split("/"), b = pattern.split("/");
+    return a.length === b.length && a.every((seg, i) => segmentMatches(seg, b[i]));
+  } catch { return false; }
 }
 
 const utf8Bytes = (s: string): number => {
@@ -269,7 +295,9 @@ function notionList(v: unknown): string[] | null {
   return list && list.length <= NOTIONS_MAX && list.every(notionId) ? list as string[] : null;
 }
 
-const pattern = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9_.*\/ -]{1,120}$/.test(x) && matchesPattern(x.replace(/\*/g, "a"), x);
+/** A file pattern sent to the extension: simple, never naming a sensitive or secret file by itself. */
+const pattern = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9_.*\/ -]{1,120}$/.test(x)
+  && !isSensitivePath(x) && !secretPath(x) && matchesPattern(x.replace(/\*/g, "a"), x);
 
 /** Extension side: an order sent by the Sage is validated again before it drives the editor. */
 export function validateOrder(v: unknown): Order | null {
@@ -368,7 +396,8 @@ function cleanAnimStep(v: unknown, lignes: number): AnimStep | null {
     const nom = x && cleanShort(x.nom, VAR_NAME_MAX), valeur = x && cleanValue(x.valeur);
     if (nom && valeur !== null) variables.push({ nom, valeur });
   }
-  return { ligne: r.ligne as number, texte, variables, appel: cleanShort(r.appel, NAME_MAX) };
+  const appel = cleanShort(r.appel, NAME_MAX);
+  return { ligne: r.ligne as number, texte, variables, appel: identifier(appel) ? appel : null };
 }
 
 /** D9: Claude's animation, bounded and tied to the extract it explains. Null when no step survives. */
@@ -410,7 +439,8 @@ export function cleanRoadmap(raw: unknown, min = ROADMAP_MIN): Roadmap | null {
       if (etapes.length >= ROADMAP_MAX) break;
       const s = loose(item, ["id", "titre", "minutes", "fichiers", "symbole", "etat"]);
       const titre = s && cleanShort(s.titre, STEP_TITLE_MAX);
-      if (!s || !titre || typeof s.minutes !== "number" || !Number.isFinite(s.minutes)) continue;
+      const minutes = typeof s?.minutes === "string" && /^\d{1,4}$/.test(s.minutes.trim()) ? Number(s.minutes.trim()) : s?.minutes;
+      if (!s || !titre || typeof minutes !== "number" || !Number.isFinite(minutes)) continue;
       const fichiers: string[] = [];
       for (const f of items(s.fichiers, READ_MAX) ?? []) {
         if (fichiers.length < STEP_FILES_MAX && explainable(f) && !fichiers.includes(f)) fichiers.push(f);
@@ -418,7 +448,7 @@ export function cleanRoadmap(raw: unknown, min = ROADMAP_MIN): Roadmap | null {
       let id = stepId(s.id) && !etapes.some(e => e.id === s.id) ? s.id : `etape-${etapes.length + 1}`;
       for (let n = etapes.length + 1; etapes.some(e => e.id === id); n++) id = `etape-${n}`;
       etapes.push({
-        id, titre, minutes: Math.min(STEP_MINUTES_MAX, Math.max(1, Math.round(s.minutes))), fichiers,
+        id, titre, minutes: Math.min(STEP_MINUTES_MAX, Math.max(1, Math.round(minutes))), fichiers,
         symbole: cleanShort(s.symbole, NAME_MAX), etat: isEtat(s.etat) ? s.etat : "a_faire",
       });
     }
@@ -429,12 +459,14 @@ export function cleanRoadmap(raw: unknown, min = ROADMAP_MIN): Roadmap | null {
 }
 
 /**
- * Code and files sent to Claude sit between data fences: a tag-like `<name` / `</name`, or a run of
+ * Code and files sent to Claude sit between data fences. Format characters, silent marks, variation
+ * selectors and tag characters are removed first, and fullwidth / small `<` `>` folded to ASCII, so
+ * nothing invisible can split a marker; then a tag-like `<name` / `</name`, or a run of
  * three backticks or tildes, is replaced with a look-alike that closes nothing. Comparisons such as
  * `a < b` are left as they are.
  */
 export function neutraliseFence(line: string): string {
-  return line
+  return String(line).replace(LONE_SURROGATE, "").replace(INVISIBLE_MARKS, "").replace(/[\uFF1C\uFE64]/g, "<").replace(/[\uFF1E\uFE65]/g, ">")
     .replace(/<(?=[\p{L}_!?])|<(\s*\/\s*)(?=[\p{L}_])/gu, (_m, close: string | undefined) => `\u2039${close ?? ""}`)
     .replace(/`{3,}/g, (m) => "\u02CB".repeat(m.length))
     .replace(/~{3,}/g, (m) => "\u02DC".repeat(m.length));

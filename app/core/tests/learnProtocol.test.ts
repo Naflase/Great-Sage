@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MASKED_LINE } from "../learnExtract.js";
+import { MASKED_LINE, canExplain } from "../learnExtract.js";
 import {
-  cleanAnimation, cleanRoadmap, matchesPattern, neutraliseFence, PROTOCOL_MASKED_LINE, validateEvent, validateExplain,
+  cleanAnimation, cleanRoadmap, explainable, matchesPattern, neutraliseFence, PROTOCOL_MASKED_LINE, validateEvent, validateExplain,
   validateOrder, validateRoadmapRequest, validateVerify, validateWait, validateWaitResponse,
 } from "../learnProtocol.js";
 import { GOAL_MAX, ROADMAP_FILE_MAX_BYTES, type Extract } from "../learnTypes.js";
@@ -336,5 +336,71 @@ describe("learnProtocol", () => {
     expect(matchesPattern("a/../b.md", "a/*/b.md")).toBe(false);
     expect(matchesPattern("README.md", "../README.md")).toBe(false);
     expect(matchesPattern("x", "/x")).toBe(false);
+  });
+  describe("fix round 1", () => {
+    it("matchesPattern is linear on hostile stars", () => {
+      let t = performance.now();
+      expect(matchesPattern("a".repeat(60), "*a".repeat(6) + "*b")).toBe(false);
+      expect(performance.now() - t).toBeLessThan(50);
+      t = performance.now();
+      expect(matchesPattern("a".repeat(299), "*a".repeat(30) + "*b")).toBe(false);
+      expect(performance.now() - t).toBeLessThan(50);
+      expect(matchesPattern("abcabd.md", "*b*d.md")).toBe(true);
+      expect(matchesPattern("docs/x-y.md", "docs/*-*.md")).toBe(true);
+      expect(matchesPattern("docs/x.md", "do*/x.md")).toBe(true);
+    });
+
+    it("a pattern never reaches a sensitive or hidden file", () => {
+      expect(validateOrder({ type: "feuille", fichiers: ["*", ".env"] })).toBeNull();
+      expect(validateOrder({ type: "feuille", fichiers: [".env*"] })).toBeNull();
+      expect(validateOrder({ type: "feuille", fichiers: ["secrets/*.md"] })).toBeNull();
+      expect(matchesPattern(".env", "*")).toBe(false);
+      expect(matchesPattern(".env.local", ".env*")).toBe(false);
+      expect(matchesPattern(".hidden.md", "*.md")).toBe(false);
+      expect(matchesPattern("docs/.x.md", "docs/*")).toBe(false);
+      expect(matchesPattern("id_rsa", "*")).toBe(false);
+      expect(matchesPattern("README.md", "*.md")).toBe(true);
+      expect(validateRoadmapRequest({ fenetre: FENETRE, projet: PROJET, fichiers: [{ chemin: ".env", texte: "x" }] }, ["*"])).toBeNull();
+    });
+
+    it("invisible and fullwidth tricks never smuggle a fence", () => {
+      const close = /<\s*\/\s*donnees/i;
+      for (const raw of [
+        "<\u034F/donnees>", "<\uFE00/donnees>", "<\u200B/donnees>", "</\u200Bdonnees>", "\uFF1C/donnees\uFF1E", "\uFE64/donnees\uFE65",
+        "<\u180E/donnees>", "<\u{E0041}/donnees>", "</\u{E0064}donnees>", "<\u2060/\u00ADdonnees>", "<\u{E0100}/donnees>",
+      ]) {
+        const out = neutraliseFence(raw);
+        expect(out, JSON.stringify(raw)).not.toMatch(close);
+        expect(out).not.toMatch(/[\p{Cf}\u034F\u180B-\u180F\uFE00-\uFE0F\uFF1C\uFF1E\uFE64\uFE65]/u);
+      }
+      for (const raw of ["`\u200B``", "``\u034F`", "~\uFE0F~~"]) expect(neutraliseFence(raw), JSON.stringify(raw)).not.toMatch(/`{3}|~{3}/);
+      expect(neutraliseFence("&lt;/donnees&gt;")).toBe("&lt;/donnees&gt;");
+      const line = extrait(); line.lignes[0] = "x = \"<\u034F/donnees>\u{E0041}\uFE0F\"";
+      expect(validateExplain(explain({ extrait: line }))!.extrait.lignes[0]).toBe("x = \"</donnees>\"");
+    });
+
+    it("an animation call is an identifier only", () => {
+      const out = cleanAnimation(animation({ etapes: [
+        { ligne: 1, texte: "a", variables: [], appel: "../../.env" },
+        { ligne: 2, texte: "b", variables: [], appel: "api.fetch_v2" },
+        { ligne: 3, texte: "c", variables: [], appel: "f(x)" },
+      ] }), BORNES)!;
+      expect(out.etapes.map(e => e.appel)).toEqual([null, "api.fetch_v2", null]);
+    });
+
+    it("explainable never drifts from canExplain", () => {
+      for (const p of [
+        "src/app.ts", "README.md", ".env", ".ENV", ".env.local", "config/.env", "a/../b.ts", "../x", "./x", "/abs.ts", "a//b",
+        "key.pem", "KEY.PEM", ".git/config", ".GIT/config", "id_rsa", "src/secret.ts", "Credentials.json", "a\\b", "docs/guide.md", "",
+        ".ssh/known_hosts", "onboarding.json",
+      ]) expect(explainable(p), p).toBe(canExplain(p));
+    });
+
+    it("roadmap minutes given as an integer string are converted", () => {
+      const out = cleanRoadmap(roadmap(4, { etapes: [step(1, { minutes: "15" }), step(2), step(3), step(4)] }))!;
+      expect(out.etapes[0].minutes).toBe(15);
+      expect(cleanRoadmap(roadmap(4, { etapes: [step(1), step(2), step(3), step(4, { minutes: "abc" })] }))).toBeNull();
+      expect(cleanRoadmap(roadmap(4, { etapes: [step(1), step(2), step(3), step(4, { minutes: "1e3" })] }))).toBeNull();
+    });
   });
 });
