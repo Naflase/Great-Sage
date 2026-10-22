@@ -5,6 +5,12 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, 
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { validateBeats, validateDependencies, validateOpenProject, type Beat, type Dependencies, type OpenProject } from "../core/beats.js";
+import { LEARN_ROUTES, type LearnRoute } from "../core/beatTransport.js";
+import { validateEvent, validateExplain, validateOrder, validateRoadmapRequest, validateVerify, validateWait } from "../core/learnProtocol.js";
+import {
+  ORDERS_MAX, WAIT_MS, type Animation, type ExplainRequest, type Language, type LearnEvent, type Order, type ProjectMode,
+  type Roadmap, type RoadmapRequest, type VerifyRequest, type WaitRequest, type WaitResponse,
+} from "../core/learnTypes.js";
 
 /** Where the editor extension finds the port and the token (spec §5 bis): readable by the user only. */
 export const TOKEN_PATH = join(homedir(), "Library", "Application Support", "Grand Sage", "battements.json");
@@ -47,6 +53,28 @@ export function writeTokenFile(file: string, t: TokenFile): void {
   renameSync(tmp, file);
 }
 
+/**
+ * The learn mode's ports (plan 18, T12): the server validates every request, then hands it over; the runner
+ * (T15) never reads the project's disk. Every port may throw or reject: the server answers as if it had nothing.
+ */
+export interface LearnPorts {
+  /** Resolves as soon as an order exists, else [] at WAIT_MS; `signal` aborts when the wait is superseded or the editor leaves. */
+  wait(r: WaitRequest, signal: AbortSignal): Promise<Order[]>;
+  explain(r: ExplainRequest): Promise<{ animation: Animation | null; raison: "cache" | "nouveau" | "horsLigne" | "refuse" }>;
+  roadmap(r: RoadmapRequest): Promise<{ feuille: Roadmap | null }>;
+  verify(r: VerifyRequest): Promise<{ tient: boolean; raison: string } | null>;
+  event(e: LearnEvent): void;
+  /** Roadmap file patterns (empty by default: no file may be sent). */
+  allowedFiles(): readonly string[];
+  /** Language and project mode sent with each wait answer (default: "fr", null). */
+  context?(projet: string | null): { langue: Language; mode: ProjectMode | null };
+  /** Global pause: every learn route is refused with 503 while it holds. */
+  paused?(): boolean;
+}
+
+/** At most this many long waits held at once (one per editor window); more are refused with 503. */
+export const LEARN_WAITS_MAX = 16;
+
 export interface BeatServerOptions {
   tokenFile: string;
   now(): number;
@@ -58,12 +86,53 @@ export interface BeatServerOptions {
   idleMs?: number;
   /** Diagnostics, one line each; never given the token (default: stderr). */
   log?(line: string): void;
+  /** Absent: every /apprendre/* route answers 404. */
+  learn?: LearnPorts;
+  /** How long a wait is held at most (default WAIT_MS; tests shorten it). */
+  waitMs?: number;
 }
 
 export interface BeatServer { port: number; address(): string; close(): Promise<void> }
 
 const LIMITS: Record<string, number> = { "/battement": 64 * 1024, "/dependances": 32 * 1024, "/projet": 2048 };
 const WINDOW_MS = 60_000;
+
+/** A port's result, or null when it throws or rejects. */
+async function settled<T>(f: () => Promise<T>): Promise<T | null> {
+  try {
+    return await f();
+  } catch {
+    return null;
+  }
+}
+
+function paused(learn: LearnPorts): boolean {
+  try {
+    return learn.paused?.() === true;
+  } catch {
+    return true;
+  }
+}
+
+function allowed(learn: LearnPorts): readonly string[] {
+  try {
+    const list = learn.allowedFiles();
+    return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function context(learn: LearnPorts, projet: string | null): { langue: Language; mode: ProjectMode | null } {
+  try {
+    const c = learn.context?.(projet);
+    const langue: Language = c?.langue === "en" ? "en" : "fr";
+    const mode = c?.mode === "apprendre" || c?.mode === "direct" || c?.mode === "non" ? c.mode : null;
+    return { langue, mode };
+  } catch {
+    return { langue: "fr", mode: null };
+  }
+}
 
 /** Every refusal has no body: nothing from the request is ever sent back. */
 function refuse(res: ServerResponse, status: number): void {
@@ -73,7 +142,12 @@ function refuse(res: ServerResponse, status: number): void {
 }
 
 function answer(res: ServerResponse, recus: number, refuses: number): void {
-  const body = JSON.stringify({ recus, refuses });
+  json(res, { recus, refuses });
+}
+
+function json(res: ServerResponse, value: unknown): void {
+  if (res.headersSent || res.destroyed) return;
+  const body = JSON.stringify(value);
   res.writeHead(200, {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": String(Buffer.byteLength(body)),
@@ -143,14 +217,27 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
     return true;
   };
 
+  const waitMs = o.waitMs ?? WAIT_MS;
+  /** One wait per editor window; a newer one aborts the older. */
+  const waits = new Map<string, AbortController>();
+
+  const learnRoute = (path: string): LearnRoute | null => {
+    if (!o.learn || !path.startsWith("/apprendre/")) return null;
+    const name = path.slice("/apprendre/".length);
+    return Object.hasOwn(LEARN_ROUTES, name) ? (name as LearnRoute) : null;
+  };
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = req.url ?? "";
-    const limit = Object.hasOwn(LIMITS, path) ? LIMITS[path] : undefined;
+    const route = learnRoute(path);
+    const limit = route ? LEARN_ROUTES[route].limit : Object.hasOwn(LIMITS, path) ? LIMITS[path] : undefined;
     if (limit === undefined) return refuse(res, 404);
     if (req.method !== "POST") return refuse(res, 405);
     const h = req.headers;
     if (h.host !== `127.0.0.1:${port}` || h.origin !== undefined || h["sec-fetch-site"] !== undefined) return refuse(res, 403);
     if (!sameSecret(h.authorization, expected)) return refuse(res, 401);
+    // Only an authenticated learn request may hold its socket past idleMs (C2): the long wait, Claude's calls.
+    if (route) req.socket.setTimeout(LEARN_ROUTES[route].budgetMs);
     const type = (h["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
     if (type !== "application/json") return refuse(res, 415);
     const declared = h["content-length"];
@@ -169,6 +256,8 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
     } catch {
       return refuse(res, 400);
     }
+
+    if (route) return learnRequest(route, parsed, req, res);
 
     if (path === "/battement") {
       const result = validateBeats(parsed, o.now());
@@ -205,6 +294,79 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
       // same as above
     }
     return answer(res, 1, 0);
+  }
+
+  async function learnRequest(route: LearnRoute, parsed: unknown, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const learn = o.learn!;
+    if (paused(learn)) return refuse(res, 503);
+    switch (route) {
+      case "attente": {
+        const r = validateWait(parsed);
+        if (!r) return refuse(res, 400);
+        if (!waits.has(r.fenetre) && waits.size >= LEARN_WAITS_MAX) return refuse(res, 503);
+        if (!withinRate(LEARN_ROUTES.attente.cost)) return refuse(res, 429);
+        return holdWait(learn, r, req, res);
+      }
+      case "evenement": {
+        const e = validateEvent(parsed);
+        if (!e) return refuse(res, 400);
+        if (!withinRate(LEARN_ROUTES.evenement.cost)) return refuse(res, 429);
+        try {
+          learn.event(e);
+        } catch {
+          // valid data: the runner's failure is the Sage's own problem
+        }
+        return answer(res, 1, 0);
+      }
+      case "expliquer": {
+        const r = validateExplain(parsed);
+        if (!r) return refuse(res, 400);
+        if (!withinRate(LEARN_ROUTES.expliquer.cost)) return refuse(res, 429);
+        const out = await settled(() => learn.explain(r));
+        return json(res, out ? { animation: out.animation, raison: out.raison } : { animation: null, raison: "horsLigne" });
+      }
+      case "feuille": {
+        const r = validateRoadmapRequest(parsed, allowed(learn));
+        if (!r) return refuse(res, 400);
+        if (!withinRate(LEARN_ROUTES.feuille.cost)) return refuse(res, 429);
+        const out = await settled(() => learn.roadmap(r));
+        return json(res, { feuille: out?.feuille ?? null });
+      }
+      case "verifier": {
+        const r = validateVerify(parsed);
+        if (!r) return refuse(res, 400);
+        if (!withinRate(LEARN_ROUTES.verifier.cost)) return refuse(res, 429);
+        const out = await settled(() => learn.verify(r));
+        return json(res, out ? { tient: out.tient, raison: out.raison } : null);
+      }
+    }
+  }
+
+  /** Held until an order, WAIT_MS, a newer wait from the same window, or the editor leaving; always answered (or dropped) once. */
+  async function holdWait(learn: LearnPorts, r: WaitRequest, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const ac = new AbortController();
+    waits.get(r.fenetre)?.abort();
+    waits.set(r.fenetre, ac);
+    const gone = (): void => ac.abort();
+    res.once("close", gone);
+    req.socket.once("close", gone);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ended = new Promise<Order[]>((resolve) => {
+      timer = setTimeout(resolve, waitMs, []);
+      ac.signal.addEventListener("abort", () => resolve([]), { once: true });
+    });
+    try {
+      const found = await Promise.race([settled(() => learn.wait(r, ac.signal)).then((x) => x ?? []), ended]);
+      const ordres = (Array.isArray(found) ? found : []).map(validateOrder).filter((x): x is Order => x !== null).slice(-ORDERS_MAX);
+      const body: WaitResponse = { ordres, ...context(learn, r.projet) };
+      json(res, body);
+    } finally {
+      clearTimeout(timer);
+      ac.abort();
+      res.off("close", gone);
+      req.socket.off("close", gone);
+      if (waits.get(r.fenetre) === ac) waits.delete(r.fenetre);
+    }
   }
 
   // connectionsCheckingInterval: slow header drippers are cut about headersTimeout after they start.

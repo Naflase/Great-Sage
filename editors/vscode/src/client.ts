@@ -1,6 +1,6 @@
 import { MAX_BATCH } from "../../../app/core/beatRules.js";
 import type { Beat, OpenProject } from "../../../app/core/beats.js";
-import { TOKEN_FILE, postLocal, readTokenFile } from "../../../app/core/beatTransport.js";
+import { TOKEN_FILE, postLocal, readTokenFile, requestLocal } from "../../../app/core/beatTransport.js";
 
 export { TOKEN_FILE, readTokenFile };
 
@@ -8,6 +8,8 @@ export interface ClientDeps {
   readToken(): Promise<{ port: number; jeton: string } | null>;
   /** Returns the HTTP status; throws when the Sage is unreachable. */
   post(url: string, token: string, body: string): Promise<number>;
+  /** Status and bounded body (learn routes, C1); throws when the Sage is unreachable, too slow or `signal` aborts. */
+  request?(url: string, token: string, body: string, deadlineMs: number, maxBytes: number, signal?: AbortSignal): Promise<{ status: number; body: string }>;
 }
 
 const MAX_QUEUE = 500;
@@ -15,7 +17,16 @@ const MAX_QUEUE = 500;
 export const defaultClientDeps: ClientDeps = {
   readToken: () => readTokenFile(TOKEN_FILE),
   post: (url, token, body) => postLocal(url, token, body),
+  request: (url, token, body, deadlineMs, maxBytes, signal) => requestLocal(url, token, body, deadlineMs, maxBytes, signal),
 };
+
+/** Re-read at each send: the Sage may have restarted on another port. Port 0 = off, the token is never sent there. */
+export async function sageTarget(d: Pick<ClientDeps, "readToken">): Promise<{ base: string; jeton: string } | null> {
+  let t: { port: number; jeton: string } | null;
+  try { t = await d.readToken(); } catch { t = null; }
+  if (!t || !Number.isInteger(t.port) || t.port < 1 || t.port > 65_535) return null;
+  return { base: `http://127.0.0.1:${t.port}`, jeton: t.jeton };
+}
 
 /** The seven fields of a heartbeat and nothing else, whatever object was pushed. */
 const pick = (b: Beat): Beat => ({
@@ -96,11 +107,7 @@ export class BeatClient {
     }
   }
 
-  /** Re-read at each send: the Sage may have restarted on another port. Port 0 = off, the token is never sent there. */
-  private async target(): Promise<{ base: string; jeton: string } | null> {
-    let t: { port: number; jeton: string } | null;
-    try { t = await this.d.readToken(); } catch { t = null; }
-    if (!t || !Number.isInteger(t.port) || t.port < 1 || t.port > 65_535) return null;
-    return { base: `http://127.0.0.1:${t.port}`, jeton: t.jeton };
+  private target(): Promise<{ base: string; jeton: string } | null> {
+    return sageTarget(this.d);
   }
 }
