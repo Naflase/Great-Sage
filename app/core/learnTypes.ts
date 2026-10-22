@@ -1,0 +1,107 @@
+// Types et seuils du mode apprentissage, partagés par l'app et l'extension.
+// Pur : aucun import Node, Electron ni `vscode`.
+import type { Language } from "./i18n.js";
+
+export type { Language };
+export type ProjectMode = "apprendre" | "direct" | "non";
+export type Niveau = "debutant" | "intermediaire";
+export type NotionEtat = "vue" | "a_revoir" | "pas_vue";
+export type StepEtat = "a_faire" | "en_cours" | "faite";
+export type Zoom = "carte" | "trajet" | "lignes";
+
+export interface Extract {
+  projet: string; fichier: string; langage: string; cle: string; empreinte: string; symbole: string;
+  debut: number;               // numéro (1-based) de la première ligne envoyée
+  numeros: number[];           // numéro réel (1-based) de chaque entrée de `lignes`
+  lignes: string[];            // EXTRACT_MIN_LINES..EXTRACT_MAX_LINES (moins si le fichier est plus court)
+  replieesAvant: number; replieesApres: number;
+  appels: string[];            // noms des fonctions appelées (≤ TRAJET_MAX)
+}
+export interface RoadmapStep { id: string; titre: string; minutes: number; fichiers: string[]; symbole: string | null; etat: StepEtat }
+export interface Roadmap { objectif: string; etapes: RoadmapStep[]; validee: boolean; maj: string }
+export interface AnimStep { ligne: number; texte: string; variables: { nom: string; valeur: string }[]; appel: string | null }
+export interface Animation { cle: string; empreinte: string; titre: string; etapes: AnimStep[]; recap: string; idee: string; surTonCode: string; notions: string[]; exemple: true }
+export interface TrajetPlan { cle: string; empreinte: string; etapes: Omit<AnimStep, "texte">[]; notions: string[] } // sortie de l'appel 1 (D10)
+export interface Carte { fichiers: string[]; liens: [number, number][] }
+export interface Trajet { action: string; fonctions: { nom: string; fichier: string }[] }
+export interface Proposal { etape: RoadmapStep; fichier: string; symbole: string | null; lignes: number; secondes: number }
+
+export type Order =
+  | { type: "annonce"; projet: string }                         // affiche « Nouveau projet … » dans l'éditeur aussi
+  | { type: "proposer"; proposition: Proposal }
+  | { type: "expliquerCurseur" }                                 // voix « explique ça »
+  | { type: "jouer"; animation: Animation; numeros: number[]; niveau: 1 | 2 | 3 }
+  | { type: "code"; cle: string; lignes: string[] }              // « Montre le code »
+  | { type: "feuille"; fichiers: string[] }                      // motifs à lire (vide par défaut)
+  | { type: "verifier"; etape: string; fichier: string; symbole: string | null; tests: "non" | "confirmer" | "auto" }
+  | { type: "montrerFeuille"; feuille: Roadmap }
+  | { type: "montrerMemoire"; resume: { vues: string[]; aRevoir: string[]; pasVues: string[] } }
+  | { type: "controle"; action: "pause" | "rejouer" | "ralentir" | "passer" | "zoom"; vers?: Zoom | "remonter" }
+  | { type: "arreter" };
+
+export interface WaitResponse { ordres: Order[]; langue: Language; mode: ProjectMode | null }
+
+export type LearnEvent =
+  | { type: "choixProjet"; projet: string; choix: ProjectMode | "plusTard" }
+  | { type: "proposition"; projet: string; etape: string; choix: "lancer" | "plusTard" | "jeConnais" }
+  | { type: "etape"; cle: string; n: number }                     // la voix lit l'étape n
+  | { type: "fin"; cle: string; choix: "compris" | "rejouer" | "aRevoir" }
+  | { type: "niveau"; cle: string; n: 1 | 2 | 3 }
+  | { type: "montreCode"; cle: string }
+  | { type: "question"; cle: string; texte: string }
+  | { type: "tests"; projet: string; etape: string; resultat: "ok" | "echec" | "refuse" | "absent" | "delai" }
+  | { type: "feuilleModif"; projet: string; feuille: Roadmap }
+  | { type: "objectif"; projet: string; texte: string }
+  | { type: "enregistre"; projet: string; fichier: string };
+export interface WaitRequest { fenetre: string; projet: string | null }
+export interface ExplainRequest { fenetre: string; extrait: Extract; niveau: 1 | 2 | 3; zoom: Zoom }
+export interface RoadmapRequest { fenetre: string; projet: string; fichiers: { chemin: string; texte: string }[] }
+export interface VerifyRequest { fenetre: string; projet: string; etape: string; extrait: Extract }
+
+// Seuils (spec et plan 18, « Global Constraints »).
+export const EXTRACT_MIN_LINES = 10;
+export const EXTRACT_MAX_LINES = 25;
+export const EXTRACT_MAX_CHARS = 4_000;
+export const LINE_MAX_CHARS = 200;
+export const GENERATED_LINE_CHARS = 500;
+export const GENERATED_AVG_CHARS = 160;
+export const ANIM_STEPS_MAX = 6;
+export const STEP_MS = 4_000;
+export const ANIM_MAX_MS = 30_000;
+export const SLOW_FACTOR = 1.5;
+export const ANIM_TEXT_MAX = 140;
+export const VARS_MAX = 4;
+export const VAR_NAME_MAX = 24;
+export const VAR_VALUE_MAX = 40;
+export const RECAP_MAX = 160;
+export const EXPLAIN_MAX = 400;
+export const SHOW_CODE_MAX_LINES = 25;
+export const TRAJET_MAX = 6;
+export const CARTE_FILES_MAX = 8;
+export const ROADMAP_MIN = 4;
+export const ROADMAP_MAX = 8;
+export const STEP_TITLE_MAX = 80;
+export const STEP_FILES_MAX = 3;
+export const STEP_MINUTES_MAX = 120;
+export const GOAL_MAX = 200;
+// BLOQUÉ : liste à fournir par l'utilisateur (spec §9) — ne rien ajouter sans sa décision
+export const ROADMAP_FILES: readonly string[] = [];
+export const ROADMAP_FILES_MAX = 5;
+export const ROADMAP_FILE_MAX_BYTES = 8_192;
+export const CACHE_MAX = 300;
+export const CACHE_TTL_DAYS = 60;
+export const CACHE_ENTRY_MAX_CHARS = 8_000;
+export const PROJECTS_MAX = 30;
+export const NOTIONS_MAX = 100;
+export const NOTION_ID_MAX = 40;
+export const NOTIONS_PER_ANIM = 3;
+export const PLUS_TARD_MAX = 3;
+export const LEARN_PAUSE_MS = 3_600_000;
+export const WAIT_MS = 20_000;
+export const ORDERS_MAX = 5;
+export const VERIFY_DEBOUNCE_MS = 30_000;
+export const VERIFY_MIN_MS = 5 * 60_000;
+export const TESTS_TIMEOUT_MS = 5 * 60_000;
+export const PLAN_TIMEOUT_MS = 25_000;
+export const TEXT_TIMEOUT_MS = 20_000;
+export const LEARN_MAX_TURNS = 2;
