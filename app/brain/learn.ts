@@ -34,6 +34,26 @@ const NO_TEXT = "-";
 // Same classes as tidy() in core/untrusted.ts (format, control, separators, silent marks), the tab kept for
 // code, plus the whole tag block U+E0000..E007F (some of it unassigned, so outside \p{Cf}).
 const INVISIBLE_IN_CODE = /(?!\t)[\p{Cc}\p{Cf}\u2028\u2029\u034F\u180B-\u180F\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+const FULLWIDTH_LT = /[\uFF1C\uFE64]/g;
+const FULLWIDTH_GT = /[\uFF1E\uFE65]/g;
+
+/**
+ * Every string that goes into a prompt passes here (prompt() applies it to the whole data object): format,
+ * control (tab kept), separator, silent-mark, variation-selector and tag characters removed, and the
+ * fullwidth / small brackets turned into < > so that the JSON escaping that follows catches them.
+ */
+function promptText(s: string): string {
+  return s.replace(LONE_SURROGATE, "").replace(INVISIBLE_IN_CODE, "").replace(FULLWIDTH_LT, "<").replace(FULLWIDTH_GT, ">");
+}
+
+/** Deep copy of the data with every string through promptText (keys are ours, values are untrusted). */
+function scrub(v: unknown): unknown {
+  if (typeof v === "string") return promptText(v);
+  if (Array.isArray(v)) return v.map(scrub);
+  if (typeof v === "object" && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x)]));
+  return v;
+}
+
 /** A look-alike bracket from an older escaping step: given back as the real character in code from Claude. */
 const LOOK_ALIKE_LT = /\u2039/g;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -157,7 +177,7 @@ function prompt(lang: Language, consignes: string[], data: unknown): string {
     ...consignes,
     translate(lang, "brain.learn.fence"),
     "<data>",
-    JSON.stringify(data, null, 1).replace(/</g, "\\u003c").replace(/>/g, "\\u003e"),
+    JSON.stringify(scrub(data), null, 1).replace(/</g, "\\u003c").replace(/>/g, "\\u003e"),
     "</data>",
   ].join("\n");
 }
@@ -189,7 +209,8 @@ export async function planRoadmap(i: { projet: string; objectif: string | null; 
   for (const f of list(i.fichiers)) {
     if (fichiers.length >= ROADMAP_FILES_MAX) break;
     const chemin = field(f, "chemin"), texte = field(f, "texte");
-    if (typeof chemin !== "string" || typeof texte !== "string" || !safeRelPath(chemin) || isSensitivePath(chemin)) continue;
+    // A file name is attacker-controlled (cloned repo): one carrying hidden characters is left out entirely.
+    if (typeof chemin !== "string" || typeof texte !== "string" || promptText(chemin) !== chemin || !safeRelPath(chemin) || isSensitivePath(chemin)) continue;
     // ROADMAP_FILE_MAX_BYTES is applied here in UTF-16 characters (an upper bound for the Sage);
     // the extension measures the real UTF-8 bytes before sending (validateRoadmapRequest checks them again).
     const lignes = boundedCode(texte.slice(0, ROADMAP_FILE_MAX_BYTES).split("\n"), ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_BYTES);
@@ -279,6 +300,7 @@ export async function showCode(e: Extract, etape: RoadmapStep | null, langue: La
   return ask(text, CODE_SCHEMA, (v) => {
     const raw = field(v, "lignes");
     if (!Array.isArray(raw)) return null;
+    // Safe only because the panel renders these lines with textContent, never as HTML (D8; T14 tests it).
     const strings = raw.slice(0, READ_MAX).filter((l): l is string => typeof l === "string").map((l) => l.replace(LOOK_ALIKE_LT, "<"));
     const lines = boundedCode(strings, SHOW_CODE_MAX_LINES, EXTRACT_MAX_CHARS);
     return lines.length ? lines : null;
