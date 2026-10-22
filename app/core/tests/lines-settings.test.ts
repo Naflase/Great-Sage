@@ -51,7 +51,7 @@ describe("app settings", () => {
     writeFileSync(p, JSON.stringify({ voice_service: { port: 9000, voice: { speaker: 14 } },
       app: { hotkey: "Alt+S", listenTimeoutMs: 5000, python: "venv/bin/python" } }));
     expect(loadAppSettings(p)).toEqual({ hotkey: "Alt+S", listenTimeoutMs: 5000, python: resolve(ROOT, "venv/bin/python"),
-      voicePort: 9000, speaker: 14, speed: 0.95, intonation: 0.8, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet", theme: "defaut", themeAuto: true, language: "auto", agentsPause: false, surveillance: [], muet: false, aideCode: "direct", contexte: {}, titresNavigateur: null });
+      voicePort: 9000, speaker: 14, speed: 0.95, intonation: 0.8, shortcuts: APP_DEFAULTS.shortcuts, objectif: APP_DEFAULTS.objectif, animations: "complet", theme: "defaut", themeAuto: true, language: "auto", agentsPause: false, surveillance: [], muet: false, aideCode: "direct", contexte: {}, titresNavigateur: null, rituels: { soir: true, exclus: [] } });
   });
 
   it("a malformed file falls back to defaults when reading", () => {

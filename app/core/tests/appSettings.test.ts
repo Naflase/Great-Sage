@@ -109,3 +109,13 @@ it("strict reading throws on a damaged or refused settings.json instead of falli
     expect(() => loadAppSettings(p, { strict: true }), text).toThrow();
   }
 });
+
+it("reads rituels.soir and excluded projects, drops relative paths", () => {
+  expect(loadAppSettings(settingsPath()).rituels).toEqual({ soir: true, exclus: [] });
+  const many = Array.from({ length: 40 }, (_, i) => `/Users/u/p${i}`);
+  const s = loadAppSettings(settingsPath({ rituels: { soir: false, projetsExclus: ["/Users/u/a", "rel/b", "../c", 5, "/Users/u/d\u0000x", ...many] } }));
+  expect(s.rituels.soir).toBe(false);
+  expect(s.rituels.exclus.slice(0, 2)).toEqual(["/Users/u/a", "/Users/u/p0"]);
+  expect(s.rituels.exclus).toHaveLength(30);
+  expect(loadAppSettings(settingsPath({ rituels: "oui" })).rituels).toEqual({ soir: true, exclus: [] });
+});

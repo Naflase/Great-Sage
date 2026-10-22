@@ -1,4 +1,5 @@
 import { t } from "../core/i18n.js";
+import { askLine } from "../core/ritualLines.js";
 import { RAPHAEL_RANKS, heraldMs, heraldOf } from "../core/ranks.js";
 import type { View } from "../core/types.js";
 import { miniMarkup } from "./mini.js";
@@ -60,7 +61,8 @@ export function render(doc: Document, v: View): void {
   const all = doc.getElementById("all");
   if (all) all.hidden = !(c?.kind === "action" && !c.id.includes(":"));
   setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? t("ui.render.continueTask")
-    : c.kind === "suggestion" ? t("ui.render.suggestion", { detail: c.detail }) : t("ui.render.reasonDetail", { reason: c.reason, detail: c.detail }));
+    : c.kind === "suggestion" ? t("ui.render.suggestion", { detail: c.detail })
+    : c.kind === "habitude" && (c.detail === "meteo" || c.detail === "actus" || c.detail === "soir") ? askLine(c.detail).fr : t("ui.render.reasonDetail", { reason: c.reason, detail: c.detail }));
 
   const result = doc.getElementById("result");
   const o = v.outcome;

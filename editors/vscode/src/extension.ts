@@ -17,6 +17,7 @@ export interface StartDeps {
 
 const FLUSH_MS = 30_000;
 const FLUSH_AT = 10;
+const PROJECT_MS = 10_000;
 const DEPS_MS = 10 * 60_000;
 const MAX_DEP_BYTES = 1_048_576;
 const ASK = "Autoriser Grand Sage à observer ce projet ?";
@@ -27,6 +28,7 @@ interface Doc { uri: vscode.Uri; languageId: string }
 /**
  * Wires the editor events to heartbeats. What leaves the editor: a heartbeat's 7 fields (consented project, not paused,
  * not git-ignored, not a protected file) and, only when the per-project option is on, dependency names.
+ * The open workspace folder is sent independently of project consent, unless globally paused.
  */
 export function start(context: vscode.ExtensionContext, d: StartDeps): { flush(): Promise<void> } {
   const consent = new Consent(context.globalState);
@@ -35,6 +37,7 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
   const asked = new Set<string>();
   const depsSentAt = new Map<string, number>();
   const depsSending = new Set<string>();
+  const projectsSentAt = new Map<string | null, number>();
   let reachable = true;
 
   const folderOf = (uri: vscode.Uri): string | undefined =>
@@ -70,6 +73,21 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
       await flush();
     } catch {
       // the beats stay queued for the next flush
+    }
+  };
+
+  const sendProject = async (): Promise<void> => {
+    if (consent.paused()) return;
+    const project = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+    const now = d.now();
+    const last = projectsSentAt.get(project);
+    if (last !== undefined && now - last < PROJECT_MS) return;
+    // Reserve before awaiting the client: overlapping focus events still cost one send.
+    projectsSentAt.set(project, now);
+    try {
+      await d.client.sendProject({ project, editor: d.appName });
+    } catch {
+      // the next event after the throttle window can retry
     }
   };
 
@@ -154,6 +172,8 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
   };
 
   context.subscriptions.push(
+    vscode.window.onDidChangeWindowState((state) => { if (state.focused) return sendProject(); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => sendProject()),
     vscode.workspace.onDidOpenTextDocument((doc) => watch(doc, false)),
     // Only e.document is read: never e.contentChanges.
     vscode.workspace.onDidChangeTextDocument((e) => watch(e.document, false)),
@@ -210,6 +230,7 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
   const timer = setInterval(() => void flushQuietly(), FLUSH_MS);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
   updateStatus();
+  void sendProject();
   return { flush };
 }
 

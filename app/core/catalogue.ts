@@ -34,7 +34,7 @@ export interface Bonus {
 /** The colour themes a birth skill unlocks (spec onboarding §5); the default look is always allowed. */
 export type ThemeId = "aube" | "plein-jour" | "crepuscule" | "nuit";
 /** What an aptitude or an activation switches on (read by themes.ts abilities()). */
-export type Ability = "reglages-voix" | "nom-dit";
+export type Ability = "reglages-voix" | "nom-dit" | "bonjour-matin" | "pause-nuit" | "matin-soir" | "reprise-projet";
 
 export type EffectType = "titre" | "bonus" | "aptitude" | "activation" | "theme";
 export interface Effet {
@@ -151,13 +151,13 @@ export const CATALOGUE: SkillDef[] = [
     [45, "commande-rapide", "高速詠唱", "Commande rapide", evo("commande", "commandes", 1000), titre()],
     [46, "clairvoyance", "千里眼", "Clairvoyance", evo("regard-lointain", "pagesWeb", 200), titre()],
     [47, "reseau-informations", "情報網", "Réseau d'informations", evo("veille", "recherchesWeb", 200), titre()],
-    [48, "aurore", "暁", "Aurore", evo("aube", "tachesAube", 50), aptitude("un bonjour du matin avec ce qui t'attend")],
-    [49, "maitre-nuit", "夜の支配者", "Maître de la nuit", evo("nocturne", "tachesNuit", 50), aptitude("rappel de pause la nuit")],
+    [48, "aurore", "暁", "Aurore", evo("aube", "tachesAube", 50), { ...aptitude("un bonjour du matin avec ce qui t'attend"), capacite: "bonjour-matin" }],
+    [49, "maitre-nuit", "夜の支配者", "Maître de la nuit", evo("nocturne", "tachesNuit", 50), { ...aptitude("rappel de pause la nuit"), capacite: "pause-nuit" }],
     [50, "constance", "不屈", "Constance", evo("assiduite", "serie", 30), titre()],
     [51, "conquerant", "開拓者", "Conquérant", evo("pionnier", "projets", 20), titre()],
     [52, "balise", "道標", "Balise", evo("guide", "raccourcisAjoutes", 15), titre()],
     [53, "maitre-dialogue", "対話の達人", "Maître du dialogue", evo("dialogue", "dialogues", 200), bonus("la conversation se garde deux fois plus longtemps", { conversation: 2 })],
-    [54, "archiviste", "記録者", "Archiviste", evo("conteur", "recits", 30), aptitude("récit de la semaine proposé le dimanche")],
+    [54, "archiviste", "記録者", "Archiviste", evo("conteur", "recits", 30), titre()],
     [55, "auto-perfection", "自己改良", "Auto-perfection", evo("reparateur", "ameliorations", 10), titre()],
     [56, "stratege", "参謀", "Stratège", evo("conseil", "suggestions", 30), titre()],
     [57, "tenacite", "粘り強さ", "Ténacité", evo("perseverance", "reprisesReussies", 30), bonus("consigne de reprise plus précise")],
@@ -176,17 +176,17 @@ export const CATALOGUE: SkillDef[] = [
       evo("execution-precise", "serie", 15)],
     [66, "palais-memoire", "記憶の宮殿", "Palais de mémoire", fusion("memoire-etendue", "archiviste"), bonus("250 faits et 200 leçons", { faits: 250, lecons: 200 }),
       evo("memoire-etendue", "recits", 15)],
-    [67, "lignes-force", "地脈", "Lignes de force", fusion("cartographe", "conquerant"), aptitude("rappelle où tu en étais sur le projet au premier lancement du jour"),
+    [67, "lignes-force", "地脈", "Lignes de force", fusion("cartographe", "conquerant"), { ...aptitude("rappelle où tu en étais sur le projet au premier lancement du jour"), capacite: "reprise-projet" },
       evo("cartographe", "projets", 10)],
     [68, "celerite", "神速", "Célérité", fusion("commande-rapide", "scribe"), bonus("annonces plus brèves")],
     [69, "oeil-celeste", "天眼", "Œil céleste", fusion("clairvoyance", "reseau-informations"), activation("recherches web sans confirmation")],
-    [70, "aube-crepuscule", "暁と宵", "Aube et crépuscule", fusion("aurore", "maitre-nuit"), aptitude("résumé du matin et bilan du soir"),
+    [70, "aube-crepuscule", "暁と宵", "Aube et crépuscule", fusion("aurore", "maitre-nuit"), { ...aptitude("résumé du matin et bilan du soir"), capacite: "matin-soir" },
       evo("aurore", "tachesNuit", 25)],
     [71, "guide-supreme", "導き手", "Guide suprême", fusion("balise", "stratege"), aptitude("propose des raccourcis pour les sites que tu ouvres souvent")],
     [72, "resonance", "共鳴", "Résonance", fusion("maitre-dialogue", "ecoute-parfaite"), bonus("écoute plus longue après une question")],
     [73, "auto-evolution", "自己進化", "Auto-évolution", fusion("auto-perfection", "stratege"), aptitude("propose lui-même des lignes pour ameliorations.md")],
     [74, "lien-confiance", "信頼の絆", "Lien de confiance", fusion("confiance-totale", "discernement"), activation("« tout accepter » proposé pour les tâches répétitives")],
-    [75, "roi-archives", "記録の王", "Roi des archives", fusion("archiviste", "chroniqueur"), aptitude("bilan du mois"),
+    [75, "roi-archives", "記録の王", "Roi des archives", fusion("archiviste", "chroniqueur"), titre(),
       evo("archiviste", "notices", 250)],
     [76, "volonte-acier", "鋼の意志", "Volonté d'acier", fusion("constance", "expert"), bonus("+25 % de points de croissance", { points: 1.25 }),
       evo("expert", "serie", 15)],

@@ -3,6 +3,8 @@ import { EVOLUTION_QUESTION } from "./evolutionSteps.js";
 import type { TaskOutcome } from "../brain/events.js";
 import type { Mode } from "../brain/policy.js";
 import type { PendingConfirm } from "./types.js";
+import { askLine } from "./ritualLines.js";
+import type { HabitQuestion } from "./rituals.js";
 
 export interface Line {
   jp: string;
@@ -30,6 +32,8 @@ export const confirmLine = (c: PendingConfirm): Line =>
       ? { jp: "問。提案があります。", fr: t("lines.confirmSuggestion", { detail: c.detail }) }
       : c.kind === "evolution"
       ? EVOLUTION_QUESTION
+      : c.kind === "habitude"
+      ? askLine(c.detail as HabitQuestion)
       : { jp: "問。この操作を実行してもよろしいですか？", fr: t("lines.confirmAction", { reason: c.reason, detail: c.detail }) };
 
 export const REPEAT: Line = { jp: "問。もう一度お願いします。", get fr() { return t("lines.repeat"); } };

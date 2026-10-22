@@ -2,6 +2,9 @@ import type { fr_ui } from "./fr.ui.js";
 
 /** en messages, area « ui »: exactly the keys of fr.ui.ts (American English). Spread into en.ts. */
 export const en_ui: Record<keyof typeof fr_ui, string> = {
+  "menu.projets.title": "Recent projects",
+  "menu.projets.empty": "No recent projects",
+
   "ui.notes.close": "Close",
   "ui.notes.yes": "Yes",
   "ui.notes.no": "No",

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MomentGate } from "../../core/moments.js";
 import type { PauseGate } from "../../brain/confirm.js";
 import { DEFAULT_RULES, type ContextRules } from "../../core/activity.js";
-import { fakeFrontEntry, isNoteId, makeMoments, makeRulesSource, makeTitleAccess, readContextRules, modeMenuItems, noteCloseHandler, sessionSetting, taskModes } from "../contextWiring.js";
+import { fakeFrontEntry, isNoteId, loadLatch, makeMoments, makeRulesSource, makeTitleAccess, readContextRules, modeMenuItems, noteCloseHandler, sessionSetting, taskModes } from "../contextWiring.js";
 
 const win = () => {
   const webContents = { mainFrame: {} };
@@ -38,6 +38,33 @@ describe("note-close from the screen", () => {
 });
 
 describe("speaking moments", () => {
+  it("passes absence from the gate to the receiver", () => {
+    let now = 0;
+    const gate = new MomentGate({ startLocked: false });
+    const deliver = vi.fn();
+    const m = makeMoments(gate, deliver, () => now);
+    m.open();
+    gate.sleep(100_000);
+    now = 1_300_000;
+    m.wake();
+    expect(deliver.mock.calls).toEqual([
+      [{ kind: "ouverture", at: 0, absentMs: null }],
+      [{ kind: "retour", at: 1_300_000, absentMs: 1_200_000 }],
+    ]);
+  });
+
+  it("a sleep before a wake gives the absence", () => {
+    let now = 0;
+    const seen: Array<number | null> = [];
+    const m = makeMoments(new MomentGate({ startLocked: false }), (x) => seen.push(x.absentMs), () => now);
+    m.open();
+    now = 100_000;
+    m.sleep();
+    now = 100_000 + 40 * 60_000;
+    m.wake();
+    expect(seen).toEqual([null, 40 * 60_000]);
+  });
+
   it("delivers the opening once, then merges a wake within a minute", () => {
     let now = 1_000;
     const seen: string[] = [];
@@ -190,5 +217,36 @@ describe("activity rules", () => {
 
   it("a throwing first read falls back to the default rules", () => {
     expect(makeRulesSource(() => 1, () => { throw new Error("x"); })()).toEqual(DEFAULT_RULES);
+  });
+});
+
+describe("the overlay page load latch", () => {
+  const contents = () => {
+    const listeners: Array<() => void> = [];
+    return { once: (_e: "did-finish-load", cb: () => void) => { listeners.push(cb); }, fire: () => { for (const cb of listeners) cb(); } };
+  };
+
+  it("not loaded yet: runs at the load event, once, and says it is loaded", () => {
+    const c = contents();
+    const latch = loadLatch(c);
+    const run = vi.fn();
+    latch.whenLoaded(run);
+    expect(latch.loaded).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    c.fire();
+    c.fire(); // a second event (a reload) never runs it again
+    expect(latch.loaded).toBe(true);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("already loaded (the event came during the start-up awaits): runs now, once", () => {
+    const c = contents();
+    const latch = loadLatch(c);
+    c.fire();
+    const run = vi.fn();
+    latch.whenLoaded(run);
+    expect(run).toHaveBeenCalledTimes(1);
+    c.fire();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

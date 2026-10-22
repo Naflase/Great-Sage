@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTitle } from "../untrusted.js";
+import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX } from "../untrusted.js";
 
 // Claim under test: every non-null result is NFC, bounded in length and free of control,
 // bidi, zero-width and line-separator characters; app names carry no path separator; rule
@@ -9,6 +9,39 @@ import { cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTitle } fro
 const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029\u034F]/u;
 
 describe("untrusted", () => {
+  it("cities accept Unicode letters, spaces, hyphens and apostrophes only", () => {
+    expect(CITY_MAX).toBe(40);
+    expect(cleanCity("Saint-Étienne")).toBe("Saint-Étienne");
+    expect(cleanCity("  L’Haÿ-les-Roses  ")).toBe("L’Haÿ-les-Roses");
+    expect(cleanCity("Saint-E\u0301tienne")).toBe("Saint-Étienne");
+    expect(cleanCity("a".repeat(40))).toBe("a".repeat(40));
+    for (const bad of ["<script>", "Paris; rm -rf", "Paris\u0000", "Paris\u202E", "a".repeat(41), "a".repeat(500), "", "---", "a\u034F", 1, {}, null]) {
+      expect(cleanCity(bad)).toBeNull();
+    }
+  });
+
+  it("topics accept letters, digits, spaces and hyphens within their limit", () => {
+    expect(TOPICS_MAX).toBe(3);
+    expect(TOPIC_MAX).toBe(30);
+    expect(cleanTopic("jeux vidéo")).toBe("jeux vidéo");
+    expect(cleanTopic("  science 2026  ")).toBe("science 2026");
+    expect(cleanTopic("a".repeat(30))).toBe("a".repeat(30));
+    for (const bad of ["a".repeat(31), "<script>", "news; ls", "news\n", "news\u202E", "a/b", "l'actu", "---", "", null, {}]) {
+      expect(cleanTopic(bad)).toBeNull();
+    }
+    expect(cleanTaskText("\u202Eabc")).toBe("abc");
+  });
+
+  it("task text is stripped, trimmed and cut to 120 characters", () => {
+    expect(TASK_TEXT_MAX).toBe(120);
+    expect(cleanTaskText("  Écrire\u0000 le tri\u202E\u2069  ")).toBe("Écrire le tri");
+    expect(cleanTaskText("x".repeat(10_000))).toBe("x".repeat(120));
+    expect(cleanTaskText("Re\u0301cursion")).toBe("Récursion");
+    expect(cleanTaskText("a\uD800b")).toBe("ab");
+    expect(cleanTaskText("x".repeat(119) + "😀😀")).toBe("x".repeat(119) + "😀");
+    for (const bad of [null, undefined, 12, {}, "", " \u0000\u202E "]) expect(cleanTaskText(bad)).toBeNull();
+  });
+
   it("app names: trimmed, controls stripped, length and separators bounded", () => {
     expect(cleanAppName("  Safari\u200E ")).toBe("Safari");
     expect(cleanAppName("Google Chrome")).toBe("Google Chrome");
@@ -75,7 +108,7 @@ describe("untrusted", () => {
   it("no function throws on hostile objects, and every result stays clean", () => {
     const trap = new Proxy({}, { get() { throw new Error("trap"); }, getPrototypeOf() { throw new Error("trap"); } });
     const throwing = [{ get nom() { throw new Error("getter"); }, difficulte: 1 }];
-    for (const fn of [cleanAppName, cleanTitle, cleanRuleKey, cleanNotion]) {
+    for (const fn of [cleanAppName, cleanTitle, cleanRuleKey, cleanNotion, cleanCity, cleanTopic]) {
       for (const input of [trap, Symbol("s"), 10n, [], () => "x", new String("Safari")]) {
         expect(() => fn(input)).not.toThrow();
         expect(fn(input)).toBeNull();
@@ -85,7 +118,7 @@ describe("untrusted", () => {
     expect(cleanNotions(throwing)).toEqual([]);
     const sample = Array.from({ length: 2000 }, (_, i) => String.fromCodePoint(i * 37 % 0x2100) + "ab\u202Ec\u0085d" + String.fromCodePoint(i));
     for (const raw of sample) {
-      for (const out of [cleanAppName(raw), cleanTitle(raw), cleanRuleKey(raw), cleanNotion(raw)]) {
+      for (const out of [cleanAppName(raw), cleanTitle(raw), cleanRuleKey(raw), cleanNotion(raw), cleanCity(raw), cleanTopic(raw)]) {
         if (out !== null) {
           expect(out).not.toMatch(INVISIBLE);
           expect(out).toBe(out.normalize("NFC"));

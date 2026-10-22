@@ -27,7 +27,7 @@ export function heardOutcome(h: Heard, before: SageState, after: SageState, effe
   const has = <T extends Effect["type"]>(type: T) => effects.find((e): e is Extract<Effect, { type: T }> => e.type === type);
   if (has("startTask")) return t("voiceLog.taskStarted");
   if (has("open")) return t("voiceLog.quickCommand");
-  if (has("growth")) return t("voiceLog.appCommand");
+  if (has("growth") || has("ritual")) return t("voiceLog.appCommand");
   if (has("stopTask")) return t("voiceLog.stopRequested");
   if (has("setMode")) return t("voiceLog.modeChanged");
   const answer = has("answer");

@@ -30,15 +30,19 @@ function doc(fsPath: string, languageId = "typescript") {
 
 let ctx: { subscriptions: { dispose(): unknown }[]; globalState: ReturnType<typeof memory> };
 let posts: { url: string; body: string }[];
+let projects: { url: string; body: string }[];
+let windowState: (e: { focused: boolean }) => unknown;
 let ignored: Set<string>;
 let gitCalls: number;
 let answerFor: (url: string) => number | Promise<number>;
 let t: number;
 let flush: () => Promise<void>;
 
-function boot(answer?: string) {
+function boot(answer?: string, paused = false) {
   ctx = { subscriptions: [], globalState: memory() };
   posts = [];
+  projects = [];
+  ctx.globalState.data.set("grandSage.pause", paused);
   ignored = new Set();
   gitCalls = 0;
   answerFor = () => 200;
@@ -49,7 +53,7 @@ function boot(answer?: string) {
     uri.fsPath.startsWith("/p/") ? { uri: { scheme: "file", fsPath: "/p" }, name: "p", index: 0 } : undefined);
   const client = new BeatClient({
     readToken: async () => ({ port: 4000, jeton: "a".repeat(64) }),
-    post: async (url, _token, body) => { posts.push({ url, body }); return answerFor(url); },
+    post: async (url, _token, body) => { (url.endsWith("/projet") ? projects : posts).push({ url, body }); return answerFor(url); },
   });
   const deps: StartDeps = {
     git: {
@@ -64,7 +68,14 @@ function boot(answer?: string) {
   return client;
 }
 
-beforeEach(() => __reset());
+beforeEach(() => {
+  __reset();
+  Object.assign(vscode.workspace, { workspaceFolders: undefined });
+  Object.assign(vscode.window, { onDidChangeWindowState: (fn: typeof windowState) => {
+    windowState = fn;
+    return { dispose() {} };
+  } });
+});
 afterEach(() => ctx?.subscriptions.forEach((d) => d.dispose()));
 
 describe("extension", () => {
@@ -310,3 +321,82 @@ describe("extension", () => {
   });
 });
 
+
+
+describe("open project", () => {
+  const folders = (...paths: string[]) => Object.assign(vscode.workspace, { workspaceFolders: paths.map((fsPath, index) => ({ uri: { scheme: "file", fsPath }, name: "project", index })) });
+  it("sends the first workspace folder at activation without project consent", async () => {
+    folders("/p", "/second");
+    boot();
+    await vi.waitFor(() => expect(projects).toHaveLength(1));
+    expect(JSON.parse(projects[0].body)).toEqual({ project: "/p", editor: "Visual Studio Code" });
+    expect(fake.window.showInformationMessage).not.toHaveBeenCalled();
+  });
+  it("sends null for an empty window and the folder on focus and workspace changes", async () => {
+    boot();
+    await vi.waitFor(() => expect(projects).toHaveLength(1));
+    expect(JSON.parse(projects[0].body)).toEqual({ project: null, editor: "Visual Studio Code" });
+    folders("/p");
+    await ctx.globalState.update("grandSage.consent", { "/p": "non" });
+    await windowState({ focused: false });
+    expect(projects).toHaveLength(1);
+    await windowState({ focused: true });
+    expect(JSON.parse(projects[1].body).project).toBe("/p");
+    folders("/other");
+    await __fire("folders", {});
+    expect(JSON.parse(projects[2].body).project).toBe("/other");
+  });
+  it("never sends while paused, including activation", async () => {
+    folders("/p");
+    boot(undefined, true);
+    await windowState({ focused: true });
+    await __fire("folders", {});
+    expect(projects).toHaveLength(0);
+    await __run("grandSage.togglePause");
+    await windowState({ focused: true });
+    expect(projects).toHaveLength(1);
+    await __run("grandSage.togglePause");
+    t += 10_000;
+    await windowState({ focused: true });
+    expect(projects).toHaveLength(1);
+  });
+  it("two focuses in 5 s send once per folder, including pending sends", async () => {
+    boot();
+    await vi.waitFor(() => expect(projects).toHaveLength(1));
+    folders("/p");
+    let finish!: (status: number) => void;
+    answerFor = () => new Promise<number>((resolve) => { finish = resolve; });
+    const first = windowState({ focused: true });
+    await vi.waitFor(() => expect(projects).toHaveLength(2));
+    t += 5_000;
+    await windowState({ focused: true });
+    expect(projects).toHaveLength(2);
+    finish(200);
+    await first;
+    answerFor = () => 200;
+    t += 5_000;
+    await windowState({ focused: true });
+    expect(projects).toHaveLength(3);
+    folders("/other");
+    await __fire("folders", {});
+    folders("/p");
+    await __fire("folders", {});
+    expect(projects).toHaveLength(4);
+  });
+});
+
+
+it("sendProject sends only the two fields and reports unavailable or refused sends", async () => {
+  const post = vi.fn(async () => 200);
+  const client = new BeatClient({ readToken: async () => ({ port: 4000, jeton: "test-token" }), post });
+  expect(await client.sendProject({ project: null, editor: "Visual Studio Code", content: "secret" } as never)).toBe(true);
+  expect(post).toHaveBeenCalledWith("http://127.0.0.1:4000/projet", "test-token", '{"project":null,"editor":"Visual Studio Code"}');
+  post.mockResolvedValueOnce(400);
+  expect(await client.sendProject({ project: "/p", editor: "Code" })).toBe(false);
+  post.mockRejectedValueOnce(new Error("offline"));
+  expect(await client.sendProject({ project: "/p", editor: "Code" })).toBe(false);
+  const stopped = new BeatClient({ readToken: async () => ({ port: 0, jeton: "test-token" }), post });
+  post.mockClear();
+  expect(await stopped.sendProject({ project: null, editor: "Code" })).toBe(false);
+  expect(post).not.toHaveBeenCalled();
+});

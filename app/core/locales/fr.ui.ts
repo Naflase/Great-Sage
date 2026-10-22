@@ -1,5 +1,8 @@
 /** fr messages, area « ui » (windows: main overlay, onboarding, memory, suggestions, improvement, voice log, recovery). Spread into fr.ts. */
 export const fr_ui = {
+  "menu.projets.title": "Projets récents",
+  "menu.projets.empty": "Aucun projet récent",
+
   "ui.notes.close": "Fermer",
   "ui.notes.yes": "Oui",
   "ui.notes.no": "Non",

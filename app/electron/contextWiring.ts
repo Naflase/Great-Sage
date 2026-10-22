@@ -31,7 +31,7 @@ export function noteCloseHandler(win: NoteWindow, close: (id: string) => void): 
 }
 
 /** Opening and return moments: each moment the gate lets through goes to `deliver`, which may not break a power event. */
-export function makeMoments(gate: MomentGate, deliver: (m: Moment) => void, now: () => number = Date.now): { open(): void; wake(): void } {
+export function makeMoments(gate: MomentGate, deliver: (m: Moment) => void, now: () => number = Date.now): { open(): void; wake(): void; sleep(): void } {
   const send = (m: Moment | null) => {
     if (!m) return;
     try {
@@ -40,7 +40,11 @@ export function makeMoments(gate: MomentGate, deliver: (m: Moment) => void, now:
       // a power event must never throw
     }
   };
-  return { open: () => send(gate.open(now())), wake: () => send(gate.wake(now())) };
+  return {
+    open: () => send(gate.open(now())),
+    wake: () => send(gate.wake(now())),
+    sleep: () => { try { gate.sleep(now()); } catch { /* a power event must never throw */ } },
+  };
 }
 
 /**
@@ -131,4 +135,22 @@ export function makeRulesSource(stamp: () => number | null, load: () => ContextR
 /** settings.json contexte merged with the defaults; throws when the file cannot be read or is damaged (see makeRulesSource). */
 export function readContextRules(path?: string): ContextRules {
   return mergeRules(loadAppSettings(path, { strict: true }).contexte);
+}
+
+/**
+ * The overlay page's load, registered right after loadFile(): a did-finish-load fired during the start-up awaits is not
+ * missed. `whenLoaded` runs now when the page has loaded, otherwise at the event; each callback runs exactly once.
+ */
+export function loadLatch(contents: { once(event: "did-finish-load", cb: () => void): unknown }): { readonly loaded: boolean; whenLoaded(run: () => void): void } {
+  let loaded = false;
+  const waiting: Array<() => void> = [];
+  contents.once("did-finish-load", () => {
+    if (loaded) return;
+    loaded = true;
+    for (const run of waiting.splice(0)) run();
+  });
+  return {
+    get loaded() { return loaded; },
+    whenLoaded(run) { if (loaded) run(); else waiting.push(run); },
+  };
 }

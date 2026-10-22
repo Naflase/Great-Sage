@@ -14,6 +14,8 @@ import type { Scene } from "./scene.js";
 import type { Mood } from "./persona.js";
 import type { AideCode, Output } from "./outputMode.js";
 import type { Motif, Rank } from "./ranks.js";
+import type { HabitQuestion } from "./rituals.js";
+import type { RitualCommand } from "./ritualWords.js";
 
 /** A phrase heard by the voice service (voice/README.md). */
 export interface Heard {
@@ -34,7 +36,7 @@ export interface ToolLine {
 
 export interface PendingConfirm {
   id: string;
-  kind: "action" | "continue" | "suggestion" | "evolution";
+  kind: "action" | "continue" | "suggestion" | "evolution" | "habitude";
   detail: string;
   reason: string;
   /** « tout accepter » answers it too (an ordinary action of the task). */
@@ -91,6 +93,10 @@ export type Input =
   | { type: "menuOpen" }
   | { type: "menuPick"; key: MenuKey }
   | { type: "menuClose" }
+  /** A ritual preference question (spec rituels §5.5), asked from rest after the greeting. */
+  | { type: "habit"; question: HabitQuestion }
+  /** « Tu veux commencer quel projet ? »: the ring menu opens on the recent projects. */
+  | { type: "projectMenu" }
   | { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean };
 
 export type Effect =
@@ -109,7 +115,10 @@ export type Effect =
   | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation";
       value?: Confirmation }
   | { type: "menuAction"; action: "langue"; language: LanguageSetting }
-  | { type: "menuAction"; action: "agents"; key: AgentMenuKey };
+  | { type: "menuAction"; action: "agents"; key: AgentMenuKey }
+  | { type: "menuAction"; action: "projet"; index: number }
+  /** A ritual or task phrase (« ajoute une tâche : … »), handled by the app. */
+  | { type: "ritual"; command: RitualCommand };
 
 /** Everything the screen needs. */
 export interface View {

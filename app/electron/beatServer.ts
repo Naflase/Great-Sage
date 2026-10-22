@@ -4,7 +4,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { validateBeats, validateDependencies, type Beat, type Dependencies } from "../core/beats.js";
+import { validateBeats, validateDependencies, validateOpenProject, type Beat, type Dependencies, type OpenProject } from "../core/beats.js";
 
 /** Where the editor extension finds the port and the token (spec §5 bis): readable by the user only. */
 export const TOKEN_PATH = join(homedir(), "Library", "Application Support", "Grand Sage", "battements.json");
@@ -52,6 +52,7 @@ export interface BeatServerOptions {
   now(): number;
   onBeats(beats: Beat[]): void;
   onDependencies(d: Dependencies): void;
+  onProject?(p: OpenProject): void;
   maxPerMinute?: number;
   /** A connection with no traffic for this long is destroyed (default 10 000 ms). */
   idleMs?: number;
@@ -61,7 +62,7 @@ export interface BeatServerOptions {
 
 export interface BeatServer { port: number; address(): string; close(): Promise<void> }
 
-const LIMITS: Record<string, number> = { "/battement": 64 * 1024, "/dependances": 32 * 1024 };
+const LIMITS: Record<string, number> = { "/battement": 64 * 1024, "/dependances": 32 * 1024, "/projet": 2048 };
 const WINDOW_MS = 60_000;
 
 /** Every refusal has no body: nothing from the request is ever sent back. */
@@ -181,6 +182,18 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
         }
       }
       return answer(res, result.beats.length, result.refused);
+    }
+
+    if (path === "/projet") {
+      const p = validateOpenProject(parsed);
+      if (!p) return refuse(res, 400);
+      if (!withinRate(1)) return refuse(res, 429);
+      try {
+        o.onProject?.(p);
+      } catch {
+        // same as above
+      }
+      return answer(res, 1, 0);
     }
 
     const d = validateDependencies(parsed);

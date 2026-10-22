@@ -54,6 +54,10 @@ import { noteRemark, pickRemark } from "./remarks.js";
 import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat, syncBacklog, requestSuggestion } from "./suggestions.js";
 import { detectCode, detectFailures, detectSelf, variantFrom } from "./detectors.js";
 import type { Summary } from "../brain/events.js";
+import type { OpenProject } from "./beats.js";
+import { habitsView } from "./habits.js";
+import { RitualRunner, type RitualPorts } from "./ritualRunner.js";
+import type { HabitQuestion } from "./rituals.js";
 
 export interface VoicePort {
   speak(id: string, text: string, voice?: "world"): Promise<{ path: string; duration: number } | null>;
@@ -72,6 +76,11 @@ export interface UiPort {
   notes?(visible: Note[]): void;
   /** Stops the phrase playing now (a video came in front); the orchestrator ends it itself. */
   cut?(): void;
+  /**
+   * False until the screen can play a phrase (main.ts: its page has loaded). A phrase sent before would be lost and its
+   * announcement would never end: announcements and rituals wait, then flushAnnouncements() tells them. Absent: always ready.
+   */
+  ready?(): boolean;
 }
 
 /** The earlier conversation a request continues. */
@@ -258,7 +267,14 @@ export interface OrchestratorOptions {
   agents?: AgentsPort;
   /** A moment of the day (opening, return): recorded only, nothing is said yet. */
   onMoment?: (m: Moment) => void;
+  /** Greetings, night and evening rituals, the code resume and the project tasks (plan 17); absent: none of them. */
+  rituals?: RitualPorts;
 }
+
+const HABIT_QUESTIONS: readonly string[] = ["meteo", "actus", "soir"];
+const PROJECT_KANJI = ["一", "二", "三"];
+/** Ritual phrases that carry the user's own words (a task, a city, topics). */
+const PRIVATE_RITUALS: ReadonlySet<string> = new Set(["ajouteTache", "tacheFaite", "supprimeTache", "ville", "actus"]);
 
 /** Phases where the reducer shows a task's question (state.ts ACTIVE). */
 const TASK_PHASES: ReadonlySet<Phase> = new Set<Phase>(["reflexion", "travail", "confirmation"]);
@@ -360,6 +376,8 @@ export class Orchestrator {
   /** What the pause gate last told its listeners. */
   private toldPaused = false;
   private draining = false;
+  private habitTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly rituals: RitualRunner | null;
   /** Suspends the refusal delay of a question while a video is in front; never throws. */
   private readonly gate: PauseGate = {
     paused: () => this.gatePaused,
@@ -371,6 +389,11 @@ export class Orchestrator {
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
+  }
+
+  /** The screen can play a phrase now (see UiPort.ready). */
+  private get screenReady(): boolean {
+    try { return this.ui.ready?.() !== false; } catch { return true; }
   }
 
   /** A video is in front: nothing is spoken and nothing unsolicited is shown. */
@@ -399,10 +422,52 @@ export class Orchestrator {
     return this.momentSeen;
   }
 
-  /** Records a moment of the day for later projects; says nothing. */
+  /** Records a moment of the day; the first of the day greets, a return after a while says « rebonjour » (rituals). */
   moment(m: Moment): void {
     this.momentSeen = m;
     safely(() => this.opts.onMoment?.(m));
+    safely(() => this.rituals?.moment(m));
+  }
+
+  /** The folders offered on the « projets » page now; main.ts lets only these be opened. */
+  offeredProjects(): string[] { return this.rituals?.offered() ?? []; }
+
+  /** Every TICK_MS (main.ts): night and evening rituals, and the rituals waiting for rest or for the end of a video. */
+  tick(now?: number): void {
+    const at = now ?? this.now();
+    safely(() => this.rituals?.tick(at));
+  }
+
+  /** The editor's « projet ouvert » signal: the current project of the task phrases, and the resume with Ley Lines. */
+  projectOpened(p: OpenProject): void {
+    safely(() => this.rituals?.projectOpened(p));
+  }
+
+  /** What the rituals borrow from the orchestrator: clock, screen and what it knows of the user (never a path in a line). */
+  private ritualHost(): ConstructorParameters<typeof RitualRunner>[1] {
+    return {
+      now: () => this.now(),
+      free: () => this.screenReady && !this.silent && !this.evolving && this.state.phase === "veille" && !this.task,
+      silent: () => this.silent,
+      category: () => this.output.category,
+      abilities: () => abilities(this.ownedNow),
+      tell: (line) => {
+        if (this.silent || !this.screenReady || this.state.phase !== "veille") this.announcements.push({ line, celebration: null });
+        else this.reply(line);
+      },
+      answer: (line) => this.reply(line),
+      showProjects: () => this.dispatch({ type: "projectMenu" }),
+      yesterday: () => this.journalData
+        ? entriesFor(this.journalData, "hier", new Date(this.now())).filter((e) => e.type === "tache").map((e) => e.texte) : [],
+      habits: () => this.memoryData ? habitsView(this.memoryData.habitudes, new Date(this.now())).slice(0, 5).map((h) => h.libelle) : [],
+      tone: () => toneLine(this.stage),
+      name: () => {
+        const c = this.opts.nameCall?.();
+        return c?.name && c.sayName === true && abilities(this.ownedNow).has("nom-dit") ? { name: c.name, reading: c.reading ?? null } : null;
+      },
+      summaries: () => this.memoryData?.projets ?? {},
+      beatDirs: () => [...(this.opts.work?.data().battements ?? [])].sort((a, b) => b.time - a.time).map((b) => b.project),
+    };
   }
 
   /** The one entry of the context watcher. Leaving a video replays the held events, then the newest announcements. */
@@ -430,6 +495,7 @@ export class Orchestrator {
       if (!this.silent && this.state.phase === "veille") this.flushAnnouncements();
     }
     if (outputOf(this.output) !== before) this.refresh();
+    safely(() => this.rituals?.categoryChanged(c)); // a greeting held by a video, or a resume waiting for the editor
   }
 
   /** Runs `run` now, or at the end of the video when one is in front (an async result is not shown over it). */
@@ -500,10 +566,11 @@ export class Orchestrator {
     const taskAsked = this.attempt ? s.confirms.flatMap((c) => this.confirmEvents.get(c.id) ?? []) : [];
     const offers = s.confirms.filter((c) => !taskAsked.some((e) => e.id === c.id));
     if (taskAsked.length) this.held = [...taskAsked, ...this.held];
-    if (offers.length) { // menu, suggestion, evolution, site
+    if (offers.length) { // menu, suggestion, evolution, site, habit question
       this.hidden = { state: { ...s, confirms: offers } };
       clearTimeout(this.suggestTimer);
       clearTimeout(this.evolutionTimer);
+      clearTimeout(this.habitTimer);
     }
     // a running task stays on screen (busy rules apply); otherwise the Sage waits at rest, requests and « stop » still work
     this.state = this.attempt ? { ...s, phase: "travail", confirms: [], askedId: null, asked: false }
@@ -571,7 +638,7 @@ export class Orchestrator {
 
   /** Stops every timer of the orchestrator (app quitting, tests). */
   dispose(): void {
-    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer]) clearTimeout(timer);
+    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer]) clearTimeout(timer);
     this.noteTimer = undefined;
     this.noteDue = null;
   }
@@ -659,6 +726,7 @@ export class Orchestrator {
       this.journalData = opts.journal.load();
       if (opts.journal.warning) this.announcements.push({ line: journalCorruptLine(opts.journal.warning), celebration: null });
     }
+    this.rituals = opts.rituals ? new RitualRunner(opts.rituals, this.ritualHost()) : null;
     if (opts.growth && this.growthData) { // the catalogue is checked at start-up too (spec compétences §3)
       const g = opts.growth, d = this.growthData;
       safely(() => this.growth.apply(settleNow(d, g.objectif, new Date(this.now()).toISOString())));
@@ -689,7 +757,13 @@ export class Orchestrator {
 
   /** Plays queued announcements (skills, evolution, warnings) one by one, only while the Sage is at rest. */
   flushAnnouncements(): void {
-    if (this.state.phase !== "veille") return;
+    if (this.state.phase !== "veille" || !this.screenReady) return; // main.ts calls it again once the page has loaded
+    this.flushOnce();
+    // whatever path the flush took, a ritual held (screen not ready, a task, a video) may start if the Sage is still at rest
+    if (this.state.phase === "veille" && this.screenReady) safely(() => this.rituals?.resume());
+  }
+
+  private flushOnce(): void {
     if (this.silent) { // a video in front: announcements wait, the user's own queued requests do not
       const waiting = this.pendingRuns.shift();
       if (waiting) this.dispatch({ type: "run", ...waiting });
@@ -699,6 +773,13 @@ export class Orchestrator {
     if (!next) {
       const waiting = this.pendingRuns.shift();
       if (waiting) return this.dispatch({ type: "run", ...waiting });
+      let question: HabitQuestion | null = null;
+      safely(() => { question = this.rituals?.dueQuestion() ?? null; });
+      if (question) { // the habit question of the day, right after the greeting (never over a video or a game)
+        this.dispatch({ type: "habit", question });
+        this.armQuestionTimer(`habit:${question}`);
+        return;
+      }
       const g = this.opts.growth;
       if (g && this.growthData && !this.evolutionActive && evolutionOffered(this.growthData, g.objectif, new Date(this.now()))) {
         void this.offerEvolution();
@@ -1106,8 +1187,10 @@ export class Orchestrator {
     this.conversation = null; // Claude's session still holds what was said: the next request starts afresh
     const memoryOk = this.saveMemory(r.memory);
     const progressionOk = this.saveProgression(structuredClone(EMPTY_PROGRESSION));
+    let ritualsOk = true;
+    safely(() => { ritualsOk = this.rituals?.forgetAll() ?? true; });
     const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")]),
-      ...(progressionOk ? [] : [t("orchestrator.progressionFile")])];
+      ...(progressionOk ? [] : [t("orchestrator.progressionFile")]), ...(ritualsOk ? [] : [t("orchestrator.ritualsFile")])];
     if (!locked.length) return null;
     const files = locked.length > 1 ? `${locked.slice(0, -1).join(", ")}${t("orchestrator.and")}${locked.at(-1)}` : locked[0];
     const warning = t("orchestrator.forgetLocked", { files, locked: plural(locked.length, { one: t("orchestrator.lockedOne"), other: t("orchestrator.lockedOther") }), name: t("app.name") });
@@ -1126,7 +1209,7 @@ export class Orchestrator {
 
   /** The Sage answers what the user just did or asked (written over a video). */
   private reply(line: Line, celebration: Celebration | null = null): void {
-    if (this.evolving) { // the sequence plays to the end: the announcement waits for rest
+    if (this.evolving || !this.screenReady) { // the sequence plays to the end, or the page is not loaded yet: it waits for rest
       this.announcements.push({ line, celebration });
       return;
     }
@@ -1301,6 +1384,9 @@ export class Orchestrator {
         { key: "retour", k: "戻る", fr: t("menu.back") },
       ] };
     }
+    if (m.page === "projets") { // names only (last segment of the folder, cleaned), never the path
+      return { page: m.page, items: (this.rituals?.projectNames() ?? []).map((fr, i) => ({ key: `projet:${i as 0 | 1 | 2}` as const, k: PROJECT_KANJI[i], fr })) };
+    }
     if (m.page === "confirmations") {
       const KANJI = { toujours: "毎回", risque: "危険", auto: "自動" } as const;
       return { page: m.page, items: [...(["toujours", "risque", "auto"] as const).map((key) => ({ key, k: KANJI[key], fr: CONFIRMATION_LABELS[key],
@@ -1406,14 +1492,18 @@ export class Orchestrator {
     this.inputType = input.type;
     this.growth.input(input);
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined,
-      abilities: this.voiceFeelOwned ? abilities(this.ownedNow) : new Set(), muet: this.output.manual, aide: this.aide });
+      abilities: this.voiceFeelOwned ? abilities(this.ownedNow) : new Set(), muet: this.output.manual, aide: this.aide,
+      ...(this.state.menu?.page === "projets" && this.rituals ? { projects: this.rituals.projectNames() } : {}) });
     this.state = state;
     if (state.phase === "menu" && before !== "menu") this.growth.bump("menu");
     if (input.type === "listenTimeout" && before === "ecoute") this.growth.bump("repetitions");
     if (before === "annonce" && state.phase === "veille") this.announceEnded = true;
     if (input.type === "heard" && this.opts.onHeardLog) {
       const h = input.heard;
-      this.opts.onHeardLog({ at: this.now(), text: h.text, understood: understood(h), outcome: heardOutcome(h, previous, state, effects) });
+      // dictated tasks, a city or topics never reach the debug log: only the kind of the phrase
+      const ritual = effects.find((x): x is Extract<Effect, { type: "ritual" }> => x.type === "ritual")?.command;
+      const masked = ritual && PRIVATE_RITUALS.has(ritual.kind) && !(ritual.kind === "tacheFaite" && ritual.texte === null) ? `[ritual:${ritual.kind}]` : null;
+      this.opts.onHeardLog({ at: this.now(), text: masked ?? h.text, understood: masked ?? understood(h), outcome: heardOutcome(h, previous, state, effects) });
     }
     // A new conversation (listening or a new request) must not show the previous answer's subtitle.
     if (state.phase !== before && (state.phase === "ecoute" || state.phase === "reflexion")) {
@@ -1439,6 +1529,7 @@ export class Orchestrator {
     this.notifyGate();
     this.syncNotes();
     if (this.state.phase === "veille") this.flushAnnouncements();
+    if (this.state.phase === "veille" && before !== "veille") safely(() => this.rituals?.resume()); // a ritual held by a task or a phrase
     else if (!this.silent && this.announcements.length && panelPinned(this.state)) this.dispatch({ type: "escape" }); // a skill or a warning takes over the panel
   }
 
@@ -1492,6 +1583,11 @@ export class Orchestrator {
     } else if (id.startsWith("sugg:")) {
       clearTimeout(this.suggestTimer);
       this.suggestTimer = setTimeout(() => this.dismissSuggestion(id), this.opts.suggestTimeoutMs ?? 30_000);
+    } else if (id.startsWith("habit:")) { // left unanswered: closed, asked again another day
+      clearTimeout(this.habitTimer);
+      this.habitTimer = setTimeout(() => {
+        if (this.state.phase === "confirmation" && this.state.confirms[0]?.id === id) this.dispatch({ type: "escape" });
+      }, this.opts.suggestTimeoutMs ?? 30_000);
     }
   }
 
@@ -1724,6 +1820,13 @@ export class Orchestrator {
           this.answerEvolution(e.ok);
           return;
         }
+        if (e.id.startsWith("habit:")) {
+          clearTimeout(this.habitTimer);
+          const q = e.id.slice(6);
+          if (this.rituals && HABIT_QUESTIONS.includes(q)) this.rituals.answer(q as HabitQuestion, e.ok);
+          else this.reply({ jp: "了。", fr: t("orchestrator.understood") });
+          return;
+        }
         if (e.id.startsWith("sugg:")) {
           const id = e.id.slice(5);
           clearTimeout(this.suggestTimer);
@@ -1763,6 +1866,16 @@ export class Orchestrator {
           safely(() => this.growth.apply(record(data, { type: "confirmation" }, g.objectif, new Date().toISOString())));
         }
         resolve?.(e.all ? "all" : e.ok);
+        return;
+      }
+      case "ritual": { // tasks and ritual preferences; an unknown « X est fait » becomes an ordinary request
+        const command = this.state.command;
+        const toClaude = () => {
+          if (!this.task && this.state.phase === "reflexion" && this.state.command === command) this.run({ type: "startTask", command });
+        };
+        if (!this.rituals) return toClaude();
+        // a failure never leaves the Sage thinking: still in « reflexion » on this phrase, it goes to Claude (otherwise it was answered)
+        void this.rituals.command(e.command).then((handled) => { if (!handled) toClaude(); }, toClaude);
         return;
       }
       case "listenTimer":
@@ -1810,6 +1923,9 @@ export class Orchestrator {
           const agents = this.opts.agents;
           safely(() => agents.act(e.key));
           this.refresh();
+        } else if (e.action === "projet") {
+          const index = e.index;
+          safely(() => this.rituals?.pickProject(index));
         } else if (e.action === "confirmation" && e.value && this.opts.self) {
           const value = e.value;
           safely(() => this.opts.self!.setConfirmation(value));
