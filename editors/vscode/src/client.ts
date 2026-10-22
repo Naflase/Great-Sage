@@ -14,7 +14,7 @@ export interface ClientDeps {
 
 const MAX_QUEUE = 500;
 
-export const defaultClientDeps: ClientDeps = {
+export const defaultClientDeps: ClientDeps & Required<Pick<ClientDeps, "request">> = {
   readToken: () => readTokenFile(TOKEN_FILE),
   post: (url, token, body) => postLocal(url, token, body),
   request: (url, token, body, deadlineMs, maxBytes, signal) => requestLocal(url, token, body, deadlineMs, maxBytes, signal),

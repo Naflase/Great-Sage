@@ -365,9 +365,20 @@ describe("/apprendre/*", () => {
       verify: vi.fn<LearnPorts["verify"]>(async () => ({ tient: true, raison: "ok" })),
       event: vi.fn<LearnPorts["event"]>(),
       allowedFiles: vi.fn<LearnPorts["allowedFiles"]>(() => []),
+      context: vi.fn<LearnPorts["context"]>(() => ({ langue: "fr", mode: null })),
+      paused: vi.fn<LearnPorts["paused"]>(() => false),
       ...over,
     };
   }
+
+  it("paused and context are required ports (no silent default)", () => {
+    const { paused: _p, context: _c, ...rest } = ports();
+    // @ts-expect-error a learn option without paused must not compile
+    const noPause: LearnPorts = { ...rest, context: () => ({ langue: "en", mode: null }) };
+    // @ts-expect-error a learn option without context must not compile
+    const noContext: LearnPorts = { ...rest, paused: () => false };
+    expect([noPause, noContext]).toHaveLength(2);
+  });
   const post = (port: number, route: string, headers: Record<string, string>, body = bodies[route]!) => raw(port, "POST", `/apprendre/${route}`, headers, body);
   /** A wait whose port never answers (until aborted). */
   const forever: LearnPorts["wait"] = (_r, signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve([])));
@@ -439,7 +450,7 @@ describe("/apprendre/*", () => {
   it("a failing port never breaks the door", async () => {
     const boom = async () => { throw new Error("runner down"); };
     const learn = ports({ explain: boom, roadmap: boom, verify: boom, wait: boom, event: () => { throw new Error("x"); }, allowedFiles: () => { throw new Error("x"); } });
-    const { server, good } = await start({ learn });
+    const { server, good } = await start({ learn, waitMs: 50 });
     expect(JSON.parse((await post(server.port, "expliquer", good)).body)).toEqual({ animation: null, raison: "horsLigne" });
     expect(JSON.parse((await post(server.port, "feuille", good)).body)).toEqual({ feuille: null });
     expect(JSON.parse((await post(server.port, "verifier", good)).body)).toBeNull();
@@ -461,6 +472,67 @@ describe("/apprendre/*", () => {
     const { server, good } = await start({ learn: ports({ wait: async () => [{ type: "pirate" } as unknown as Order, ...many] }) });
     const a = JSON.parse((await post(server.port, "attente", good)).body) as { ordres: Order[] };
     expect(a.ordres).toEqual(many.slice(-5));
+  });
+
+  it("a throwing wait is held until WAIT_MS, never answered at once (no tight retry loop)", async () => {
+    const wait = vi.fn<LearnPorts["wait"]>(async () => { throw new Error("runner down"); });
+    const { server, good } = await start({ learn: ports({ wait }), waitMs: 400 });
+    const t0 = Date.now();
+    const a = await post(server.port, "attente", good);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(350);
+    expect(JSON.parse(a.body)).toEqual({ ordres: [], langue: "fr", mode: null });
+  });
+
+  it("an editor that leaves right after its body never holds a wait slot", async () => {
+    const signals: AbortSignal[] = [];
+    const wait: LearnPorts["wait"] = async (r, s) => {
+      if (r.fenetre === "derniere-fenetre") return [order];
+      signals.push(s);
+      return forever(r, s);
+    };
+    const { server, good, saved } = await start({ learn: ports({ wait }), waitMs: 10_000 });
+    for (let i = 0; i < LEARN_WAITS_MAX + 4; i++) {
+      const body = JSON.stringify({ fenetre: `fenetre-${String(i).padStart(4, "0")}`, projet: null });
+      await new Promise<void>((resolve) => {
+        const s = connect(server.port, "127.0.0.1", () => {
+          s.end(`POST /apprendre/attente HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nAuthorization: Bearer ${saved.jeton}\r\n`
+            + `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+          s.destroy();
+        });
+        s.on("error", () => undefined);
+        s.on("close", () => resolve());
+      });
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(signals.every((sig) => sig.aborted)).toBe(true);
+    const last = await post(server.port, "attente", good, JSON.stringify({ fenetre: "derniere-fenetre", projet: null }));
+    expect(last.status).toBe(200);
+  });
+
+  it("beats and /projet still answer while LEARN_WAITS_MAX waits are held", async () => {
+    const wait = vi.fn<LearnPorts["wait"]>(forever);
+    const { server, good, onBeats } = await start({ learn: ports({ wait }), waitMs: 10_000 });
+    const held = Array.from({ length: LEARN_WAITS_MAX }, (_, i) =>
+      post(server.port, "attente", good, JSON.stringify({ fenetre: `fenetre-${String(i).padStart(4, "0")}`, projet: null })).catch(() => null));
+    await vi.waitFor(() => expect(wait).toHaveBeenCalledTimes(LEARN_WAITS_MAX));
+    expect((await raw(server.port, "POST", "/battement", good, beatsBody(valid))).status).toBe(200);
+    expect(onBeats).toHaveBeenCalled();
+    expect((await raw(server.port, "POST", "/projet", good, JSON.stringify({ project: PROJET, editor: "vscode" }))).status).toBe(200);
+    expect((await post(server.port, "attente", good, JSON.stringify({ fenetre: "une-de-trop", projet: null }))).status).toBe(503);
+    await open.pop()!.close();
+    await Promise.all(held);
+  });
+
+  it("closing the server releases a pending wait", async () => {
+    let signal: AbortSignal | undefined;
+    const { server, good } = await start({ learn: ports({ wait: (r, s) => { signal = s; return forever(r, s); } }), waitMs: 10_000 });
+    const pending = post(server.port, "attente", good).then((a) => a.status, () => 0);
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    const t0 = Date.now();
+    await open.pop()!.close();
+    await pending;
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(signal!.aborted).toBe(true);
   });
 
   it("an idle wait ends empty after WAIT_MS", async () => {

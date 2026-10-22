@@ -66,10 +66,10 @@ export interface LearnPorts {
   event(e: LearnEvent): void;
   /** Roadmap file patterns (empty by default: no file may be sent). */
   allowedFiles(): readonly string[];
-  /** Language and project mode sent with each wait answer (default: "fr", null). */
-  context?(projet: string | null): { langue: Language; mode: ProjectMode | null };
-  /** Global pause: every learn route is refused with 503 while it holds. */
-  paused?(): boolean;
+  /** Language and project mode sent with each wait answer (required: no silent default language). */
+  context(projet: string | null): { langue: Language; mode: ProjectMode | null };
+  /** Global pause: every learn route is refused with 503 while it holds (required: no code leaves while the Sage is paused). */
+  paused(): boolean;
 }
 
 /** At most this many long waits held at once (one per editor window); more are refused with 503. */
@@ -108,7 +108,7 @@ async function settled<T>(f: () => Promise<T>): Promise<T | null> {
 
 function paused(learn: LearnPorts): boolean {
   try {
-    return learn.paused?.() === true;
+    return learn.paused() !== false;
   } catch {
     return true;
   }
@@ -125,7 +125,7 @@ function allowed(learn: LearnPorts): readonly string[] {
 
 function context(learn: LearnPorts, projet: string | null): { langue: Language; mode: ProjectMode | null } {
   try {
-    const c = learn.context?.(projet);
+    const c = learn.context(projet);
     const langue: Language = c?.langue === "en" ? "en" : "fr";
     const mode = c?.mode === "apprendre" || c?.mode === "direct" || c?.mode === "non" ? c.mode : null;
     return { langue, mode };
@@ -344,6 +344,8 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
 
   /** Held until an order, WAIT_MS, a newer wait from the same window, or the editor leaving; always answered (or dropped) once. */
   async function holdWait(learn: LearnPorts, r: WaitRequest, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // The editor may have left between its body and here: its close event is already gone, never hold a slot for it.
+    if (res.destroyed || req.socket.destroyed) return;
     const ac = new AbortController();
     waits.get(r.fenetre)?.abort();
     waits.set(r.fenetre, ac);
@@ -356,7 +358,8 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
       ac.signal.addEventListener("abort", () => resolve([]), { once: true });
     });
     try {
-      const found = await Promise.race([settled(() => learn.wait(r, ac.signal)).then((x) => x ?? []), ended]);
+      // A failing runner is held like an idle one: answering at once would make every window retry in a tight loop.
+      const found = await Promise.race([settled(() => learn.wait(r, ac.signal)).then((x) => x ?? ended), ended]);
       const ordres = (Array.isArray(found) ? found : []).map(validateOrder).filter((x): x is Order => x !== null).slice(-ORDERS_MAX);
       const body: WaitResponse = { ordres, ...context(learn, r.projet) };
       json(res, body);
@@ -415,6 +418,7 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
           const code = (e as { code?: unknown } | null)?.code;
           (o.log ?? ((l: string) => process.stderr.write(l)))(`[battements] port 0 non écrit à l'arrêt (${typeof code === "string" ? code : "erreur"})\n`);
         }
+        for (const ac of waits.values()) ac.abort();
         server.close(() => resolve());
         server.closeAllConnections();
       }),

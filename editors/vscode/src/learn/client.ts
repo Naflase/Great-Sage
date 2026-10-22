@@ -19,9 +19,15 @@ export const PAUSE_POLL_MS = 5_000;
 
 const RAISONS = ["cache", "nouveau", "horsLigne", "refuse"] as const;
 
+/** The learn client needs the body of the answers: `request` is required here (the heartbeat client does not use it). */
+export type LearnClientDeps = ClientDeps & Required<Pick<ClientDeps, "request">>;
+
+/** Client deadline = the route's server budget + this margin: the server always gives up first. */
+export const CLIENT_MARGIN_MS = 1_000;
+
 export interface LearnClientOptions {
-  /** The extension's pause (consent.paused()): no request at all while it holds. */
-  paused?(): boolean;
+  /** The extension's pause (consent.paused()): no request at all while it holds. Required: no silent default. */
+  paused(): boolean;
   /** Resolves after `ms`, or at once when `signal` aborts (tests give a fake). */
   sleep?(ms: number, signal: AbortSignal): Promise<void>;
 }
@@ -54,8 +60,9 @@ export class LearnClient {
   /** Language and project mode of the last valid wait answer (null before the first). */
   context: { langue: Language; mode: ProjectMode | null } | null = null;
 
-  constructor(private readonly d: ClientDeps, private readonly fenetre: string, o: LearnClientOptions = {}) {
-    this.paused = o.paused ?? (() => false);
+  constructor(private readonly d: LearnClientDeps, private readonly fenetre: string, o: LearnClientOptions) {
+    if (typeof d?.request !== "function" || typeof o?.paused !== "function") throw new TypeError("LearnClient: request and paused are required");
+    this.paused = o.paused;
     this.sleep = o.sleep ?? realSleep;
   }
 
@@ -127,14 +134,14 @@ export class LearnClient {
 
   /** The parsed JSON of a 2xx answer, or undefined (paused, invalid request, too big, Sage off or unreachable, other status). */
   private async call(route: LearnRoute, req: unknown, signal?: AbortSignal): Promise<unknown> {
-    if (req === null || this.isPaused() || !this.d.request) return undefined;
+    if (req === null || this.isPaused()) return undefined;
     const r = LEARN_ROUTES[route];
     const body = JSON.stringify(req);
     if (Buffer.byteLength(body, "utf8") > r.limit) return undefined;
     const target = await sageTarget(this.d);
     if (!target || signal?.aborted || this.isPaused()) return undefined;
     try {
-      const a = await this.d.request(`${target.base}/apprendre/${route}`, target.jeton, body, r.budgetMs, r.answerMax, signal);
+      const a = await this.d.request(`${target.base}/apprendre/${route}`, target.jeton, body, r.budgetMs + CLIENT_MARGIN_MS, r.answerMax, signal);
       return a.status >= 200 && a.status < 300 ? parse(a.body) : undefined;
     } catch {
       return undefined;

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Extract, Order } from "../../../app/core/learnTypes.js";
 import { startBeatServer, type LearnPorts } from "../../../app/electron/beatServer.js";
 import { defaultClientDeps, readTokenFile, type ClientDeps } from "../src/client.js";
-import { BACKOFF_MAX_MS, LearnClient } from "../src/learn/client.js";
+import { BACKOFF_MAX_MS, LearnClient, type LearnClientDeps } from "../src/learn/client.js";
 
 const JETON = "a".repeat(64);
 const FENETRE = "f0a1b2c3d4e5f607";
@@ -25,7 +25,7 @@ function setup(answer: (url: string, body: string) => Answer | Promise<Answer>, 
   const stop = new AbortController();
   let limit = Infinity;
   const sleeps: number[] = [];
-  const deps: ClientDeps = {
+  const deps: LearnClientDeps = {
     readToken: vi.fn(async () => ({ port: 4000, jeton: JETON })),
     post: vi.fn(async () => 200),
     request: vi.fn(async (url, token, body, deadline, max) => {
@@ -44,6 +44,14 @@ function setup(answer: (url: string, body: string) => Answer | Promise<Answer>, 
 }
 
 describe("LearnClient", () => {
+  it("the pause and the request transport are required (no silent default)", () => {
+    const deps: ClientDeps = { readToken: async () => null, post: async () => 200 };
+    // @ts-expect-error without the extension's pause the client must not compile
+    expect(() => new LearnClient({ ...deps, request: async () => ({ status: 200, body: "{}" }) }, FENETRE)).toThrow();
+    // @ts-expect-error a dependency set without request must not compile
+    expect(() => new LearnClient(deps, FENETRE, { paused: () => false })).toThrow();
+  });
+
   it("long wait: valid orders are handed over, an invalid one ignored, language and mode kept", async () => {
     const got: Order[] = [];
     const { client, calls } = setup(() => ({ status: 200, body: waitAnswer([{ type: "pirate" }, annonce, { type: "annonce", projet: "relatif" }]) }));
@@ -54,7 +62,7 @@ describe("LearnClient", () => {
     expect(calls[0]!.url).toBe("http://127.0.0.1:4000/apprendre/attente");
     expect(calls[0]!.token).toBe(JETON);
     expect(JSON.parse(calls[0]!.body)).toEqual({ fenetre: FENETRE, projet: PROJET });
-    expect(calls[0]!.deadline).toBe(25_000);
+    expect(calls[0]!.deadline).toBe(26_000); // the server's budget + 1 s: the server gives up first
   });
 
   it("a malformed answer (too many orders, bad language, not JSON) counts as an error", async () => {
@@ -164,7 +172,7 @@ describe("LearnClient", () => {
     expect(out?.animation?.empreinte).toBe("0123456789abcdef");
     expect(out?.animation?.etapes.map((s) => s.ligne)).toEqual([1]);
     expect(calls[0]!.url).toBe("http://127.0.0.1:4000/apprendre/expliquer");
-    expect(calls[0]!.deadline).toBe(50_000);
+    expect(calls[0]!.deadline).toBe(51_000);
     reply = { animation: null, raison: "pirate" };
     expect(await client.explain({ extrait: extrait(), niveau: 2, zoom: "lignes" })).toBeNull();
     reply = { animation: null, raison: "horsLigne" };
@@ -194,9 +202,10 @@ describe("LearnClient through the real door", () => {
     const learn: LearnPorts = {
       wait: async () => [annonce], explain: async () => ({ animation: null, raison: "horsLigne" }), roadmap: async () => ({ feuille: null }),
       verify: async () => ({ tient: true, raison: "ok" }), event, allowedFiles: () => [], context: () => ({ langue: "fr", mode: "apprendre" }),
+      paused: () => false,
     };
     servers.push(await startBeatServer({ tokenFile, now: () => Date.now(), onBeats: () => undefined, onDependencies: () => undefined, learn }));
-    const client = new LearnClient({ ...defaultClientDeps, readToken: () => readTokenFile(tokenFile) }, FENETRE);
+    const client = new LearnClient({ ...defaultClientDeps, readToken: () => readTokenFile(tokenFile) }, FENETRE, { paused: () => false });
     const got: Order[] = [];
     const stop = new AbortController();
     await client.loop(() => PROJET, (o) => { got.push(o); stop.abort(); }, stop.signal);
@@ -214,10 +223,10 @@ describe("LearnClient through the real door", () => {
     const learn: LearnPorts = {
       wait: (_r, s) => { signal = s; return new Promise((resolve) => s.addEventListener("abort", () => resolve([]))); },
       explain: async () => ({ animation: null, raison: "horsLigne" }), roadmap: async () => ({ feuille: null }), verify: async () => null,
-      event: () => undefined, allowedFiles: () => [],
+      event: () => undefined, allowedFiles: () => [], context: () => ({ langue: "en", mode: null }), paused: () => false,
     };
     servers.push(await startBeatServer({ tokenFile, now: () => Date.now(), onBeats: () => undefined, onDependencies: () => undefined, learn }));
-    const client = new LearnClient({ ...defaultClientDeps, readToken: () => readTokenFile(tokenFile) }, FENETRE);
+    const client = new LearnClient({ ...defaultClientDeps, readToken: () => readTokenFile(tokenFile) }, FENETRE, { paused: () => false });
     const stop = new AbortController();
     const loop = client.loop(() => null, () => undefined, stop.signal);
     await vi.waitFor(() => expect(signal).toBeDefined());
