@@ -51,11 +51,13 @@ export function blockAround(lines: readonly string[], cursor: number): Span {
 }
 
 // Motifs orientés code, en plus de looksSecret (réglé pour la prose). Tous linéaires.
-const KEYWORD = "(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|credential|(?<![A-Za-z])pass(?![A-Za-z]))s?(?!type|count|name|field|length|label|kind|size|expir)[A-Za-z0-9_-]*";
+const KEYWORD = "(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|credential|(?<![A-Za-z])pass(?![A-Za-z]))s?(?!type|count|name|field|length|label|kind|size|expir|hint|placeholder|message|error|help)[A-Za-z0-9_-]*";
+const SEP = "(?::=|=>|[:=])";
 const CODE_SECRETS: readonly RegExp[] = [
-  new RegExp(`${KEYWORD}["'\`]?\\s*[:=]\\s*["'\`][^"'\`]{4,}`, "i"),
-  new RegExp(`${KEYWORD}["'\`]?\\s*[:=]\\s*[A-Za-z0-9_/+.=@-]{8,}\\s*[;,]?\\s*$`, "i"),
-  /\b[A-Z0-9_]{0,60}_KEY["']?\s*[:=]\s*["']?[^\s"']{6,}/,
+  new RegExp(`${KEYWORD}["'\`]?\\s*${SEP}\\s*["'\`][^"'\`]{4,}`, "i"),
+  new RegExp(`${KEYWORD}["'\`]?\\s*${SEP}\\s*[A-Za-z0-9_/+.=@-]{8,}\\s*[;,]?\\s*$`, "i"),
+  new RegExp(`\\b[A-Z0-9_]{0,60}_KEY["']?\\s*${SEP}\\s*["']?[^\\s"']{6,}`),
+  new RegExp(`(?<=[a-z])Pass(?![a-z])[A-Za-z0-9_-]*["'\`]?\\s*${SEP}\\s*["'\`][^"'\`]{4,}`),
   /(?:sk|rk|pk)_(?:live|test)_/i,
   /bearer\s+\S{16,}/i,
   /authorization["']?\s*[:=]\s*["']?basic\s+\S{8,}/i,

@@ -169,3 +169,14 @@ describe("fix round 2", () => {
     expect(performance.now() - t).toBeLessThan(1000);
   });
 });
+
+describe("fix round 3", () => {
+  it("masks other assignment operators and camelCase pass", () => {
+    const secrets = ['AWS_SECRET_ACCESS_KEY := "wJalrXUtnFEMIK7MDENG"', 'PASSWORD := "Zx81kLmQ2pWv93"', 'secret => "wJalrXUtnFEMIK7MDENG"', '$secret => "wJalrXUtnFEMIK7MDENG"', '"password" => "Zx81kLmQ2pWv93"', 'dbPass = "Zx81kLmQ2pWv93"', "GITHUB_KEY := abcdef123456"];
+    expect(boundLines(secrets)).toEqual(Array(secrets.length).fill(MASKED_LINE));
+  });
+  it("keeps bypass and hint-like names visible", () => {
+    const fine = ["bypass = true", 'bypass = "abcdefgh1"', 'passwordHint: "Enter your password"', 'passwordPlaceholder = "Type your password"', 'tokenError: "Invalid token value"', 'passportNo = "abcdefgh1"'];
+    expect(boundLines(fine)).toEqual(fine);
+  });
+});
