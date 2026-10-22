@@ -21,6 +21,7 @@ The Grand Sage is a local macOS application with an optional VS Code extension. 
 | `suggestions.json` | the Sage's suggestions | offer and follow them | `data/` | 100 most recent suggestions | encrypted (AES-256-GCM) |
 | `identite.json` | your first name, whether the Sage may say it, and its katakana pronunciation if you gave one | address you by name when it starts listening (« Nom reçu » skill, at most once every 5 minutes) | the app's user data folder (`userData`), outside the project; file mode 0600 | until deleted or changed | encrypted (AES-256-GCM) |
 | `progression.json` | learned topics: notions seen, last seen, and difficulty (written only in learning mode, for your own tasks) | the Sage's learning | the app's user data folder (`userData`), outside the project; file mode 0600 | same as memory: until « Forget everything »; exported, and included in backups | encrypted (AES-256-GCM) |
+| `rituels.json` | morning and evening rituals: preferences (weather, news, evening), city, news topics, tasks you dictated, tasks struck, ritual timestamps, your last 5 greetings | greet you, resume a project, keep your task list | the app's user data folder (`userData`), outside the project; file mode 0600 | until changed or « Forget everything »; exported, and included in backups | encrypted (AES-256-GCM) |
 | `croissance.json` | points, rank, skills, preferences, growth journal | the Sage's progression | `data/` | growth journal: 500 entries | not encrypted |
 | `onboarding.json` | whether first launch is done, skills awarded | do not replay the intro | `data/` | until deleted | not encrypted |
 | `settings.json` | settings (voice, confirmation, animations, interface language…) | configure the app | project root | until changed | not encrypted |
@@ -34,7 +35,7 @@ Notes:
 
 - `data/` is ignored by git. Your name is neither in `data/` nor in the backup (`identite.json` and `onboarding.json` are excluded from backups).
 - An unreadable file is set aside (suffix `.corrompu-<date>`), not deleted.
-- Encryption at rest covers exactly `memoire.json`, `journal.json`, `travail.json`, `suggestions.json`, `identite.json` and `progression.json` (AES-256-GCM, file mode 0600). Files written in clear text by an older version are encrypted at the next start: each one is encrypted to a temporary file, read back and checked against the original before replacing it; if the check fails the original is left untouched. The migration leaves no clear-text copy behind; clear-text copies made BEFORE it stay in clear text (see « Known limits », section 5). A clear-text file that is not valid JSON is left as it is and set aside as before.
+- Encryption at rest covers exactly `memoire.json`, `journal.json`, `travail.json`, `suggestions.json`, `identite.json`, `progression.json` and `rituels.json` (AES-256-GCM, file mode 0600). Files written in clear text by an older version are encrypted at the next start: each one is encrypted to a temporary file, read back and checked against the original before replacing it; if the check fails the original is left untouched. The migration leaves no clear-text copy behind; clear-text copies made BEFORE it stay in clear text (see « Known limits », section 5). A clear-text file that is not valid JSON is left as it is and set aside as before.
 - A file that cannot be decrypted (wrong key, modified file) is never set aside, overwritten or emptied: the Sage starts with that part empty, says so, and writes nothing to it until the next start.
 - The backup bundle holds the decrypted JSON, encrypted as a whole by the separate backup key; on restore, the protected files are encrypted again with the data key of the Mac they are restored on.
 - Beats never record file contents, only names and relative paths.
@@ -52,12 +53,22 @@ Notes:
 - The application name and the window title are untrusted. They are checked, used only in memory, and never written to disk, logged, sent, or passed through IPC. The Sage's own window does not change the category.
 - Browser tab titles are read only for Safari, Google Chrome, Brave Browser, Arc and Microsoft Edge, with a fixed script per browser. macOS asks once for the Automation permission, which is optional: a refusal, or an error, counts the browser as `autre`, and the question is never asked again. Firefox and other browsers count as `autre`. Steam games are recognised by their package path under `/steamapps/common/`.
 - Learned topics and their difficulty (learning mode, for your own tasks only) are kept in `progression.json`: encrypted (AES-256-GCM), included in « Exporter mes données » and in backups, and erased by « Tout oublier ».
+- Rituals (`rituels.json`) are likewise encrypted, exported, included in backups and erased by « Tout oublier ».
+
+### Rituals and open project (optional)
+
+- Habits are observed (hours of activity); only the rituals and their habit questions use them. Rituals live in `rituels.json` (see section 2): city, topics, preferences, dictated tasks, strikes, timestamps and your last 5 greetings.
+- Morning web search: only after you said yes to the weather or the news. The search call is a separate Claude call, allowed only the WebSearch tool, and it receives only the city and the topics (plus the date). Never a path, a project name, a task, code or a commit. The greeting itself is written by another call that has no tools.
+- Open project signal: the VS Code extension sends `POST /projet` with the folder path and the editor name, nothing else, on activation, when the window regains focus and when the folder changes, at most once per 10 s per folder. It does so for every open project, even one without per-project consent (a deliberate choice), but never while the global pause is on.
+- Local reading of the open project: whatever the project, the Sage reads `TODO.md` / `TASKS.md` (64 KiB at most, no symlink pointing outside the project), `TODO` comments through `git grep`, the number of changed files (`git status`) and the subjects of recent commits. All of it stays on your Mac, and nothing is written to the project. Git runs hardened: no fsmonitor, no hooks, no lazy fetch, no signature programs, no submodules; the status is skipped when the repository's own configuration defines a filter. To exclude a project, list it in `rituels.projetsExclus` in `settings.json`.
+- The optional debug voice log records ritual task, city and topic phrases only as `[ritual:<kind>]`.
 
 ## 3. What leaves your machine, and to whom
 
 | Destination | What | When |
 |---|---|---|
 | Anthropic, through Claude Code | your requests and the context a task needs (memory excerpts, project names, files the task reads) | on every request; governed by your login and Anthropic's terms |
+| Anthropic, web search tool | the city and the news topics (and the date), nothing else | once, in the morning, only after you said yes to weather or news |
 | Private GitHub repository you configure | an encrypted backup (`memoire.gsm`) | only if you enable it; at most once every 24 h |
 | Hugging Face | model downloads (Whisper, base RVC) | on first use |
 | VOICEVOX | voice engine download | when the engine is installed |
@@ -78,7 +89,7 @@ These rights matter mostly where someone else is the controller. On your own Mac
 
 ## 5. Security measures
 
-- Encryption at rest of the six files listed in section 2. The 32-byte data key is held in the macOS Keychain (item « Grand Sage — données »). A copy wrapped by a recovery phrase (scrypt, AES-256-GCM) sits in `cle-secours.json` in the app's user data folder; the phrase is shown once, at first start, and the Sage itself never stores or logs it (see « Known limits » for the clipboard). If `cle-secours.json` disappears, or a phrase was never confirmed (« J'ai noté la phrase »), a NEW phrase is created and shown; the old one no longer works, and the dialog says so.
+- Encryption at rest of the seven files listed in section 2. The 32-byte data key is held in the macOS Keychain (item « Grand Sage — données »). A copy wrapped by a recovery phrase (scrypt, AES-256-GCM) sits in `cle-secours.json` in the app's user data folder; the phrase is shown once, at first start, and the Sage itself never stores or logs it (see « Known limits » for the clipboard). If `cle-secours.json` disappears, or a phrase was never confirmed (« J'ai noté la phrase »), a NEW phrase is created and shown; the old one no longer works, and the dialog says so.
 - Lost Keychain item (new Mac, reinstall), or a Keychain holding a key that opens none of the data present (data copied from another Mac): the Sage asks for the recovery phrase in a dedicated window (5 tries, then a 30 s wait), puts the right key back into the Keychain and restarts. Closing that window quits without touching any data. A Keychain key that does not open the data is never wrapped into `cle-secours.json`. The Sage never creates a new key while encrypted files exist, including the copies set aside (`*.corrompu-*`, `avant-restauration-*/`).
 - Encrypted backups (AES-256-GCM, key in the Keychain); GitHub only sees an unreadable file; a wrong key or a modified file is rejected on read.
 - Strict IPC checks: payloads validated (type, length, control characters removed).

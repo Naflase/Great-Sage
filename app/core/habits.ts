@@ -2,7 +2,7 @@ import { t } from "./i18n.js";
 import { looksSecret } from "./learning.js";
 import { norm } from "./quick.js";
 
-/** Habits are only observed (spec mémoire §6): nothing is proposed or started from them. */
+/** Habits are observed; only the rituals and their habit questions (plan 17) use them. */
 export interface Habit { libelle: string; fois: string[] }
 export type Habits = Record<string, Habit>;
 export interface HabitView { cle: string; libelle: string; fois: number }

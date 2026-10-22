@@ -99,3 +99,10 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] évolution : la séquence garde sa voix quand une vidéo passe au premier plan (couper la voix, garder l'image)
 - [ ] messages écrits : la file d'attente `waiting` n'a pas de plafond (plafonner les ordinaires, jamais les importants)
 - [ ] suggestions : un mot de mode dit moins de 2 s après le début d'une tâche compte comme une « coupure »
+
+## Rituels et reprise de code (plan 17, à reprendre)
+- [ ] tâches : « ajoute une tâche:X » sans espace après les deux-points n'est pas reconnu
+- [ ] météo : le suffixe « le matin / le soir » de « donne-moi la météo » est ignoré
+- [ ] projet : une recherche `git grep` qui dépasse 1 Mio ou 1,5 s ne donne aucun `TODO` (au lieu d'un résultat partiel)
+- [ ] orchestrator : `orchestrator.ts` dépasse environ 1 950 lignes, à découper
+- [ ] rituels : un `rituels.json` verrouillé (déchiffrement impossible) ne prévient pas l'utilisateur, comme `progression.json`
