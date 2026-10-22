@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, it } from "vitest";
 
@@ -89,36 +90,67 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
   },
 };
 
-it("has no French-looking literal outside core/locales and the explicit allow-list", () => {
-  const root = join(import.meta.dirname, "../..");
+const FRENCH = /[àâçéèêëîïôùûüÿœ]|\b(?:bonjour|français|langue|croissance|mémoire|voix|retour|toujours|demander|réussite|compétence)\b/i;
+// Skip comments and regex literals (including quotes/backticks in character classes).
+const TOKENS = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/(?!\s)(?:\\[\s\S]|\[(?:\\[\s\S]|[^\]\\])*\]|[^/\\\n])+\/[dgimsuvy]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
+
+/** French-looking literals of one source, as `file:line: text` lines (empty when clean). */
+const scanSource = (file: string, source: string, allowed: Map<string, Set<string>>): string[] => {
+  const offenders: string[] = [];
+  for (const match of source.matchAll(TOKENS)) {
+    if (match[0].startsWith("/") || !FRENCH.test(match[0])) continue;
+    const text = match[0].slice(1, -1);
+    if (file === "core/catalogue.ts" || allowed.get(file)?.has(text)) continue;
+    const line = source.slice(0, match.index).split("\n").length;
+    offenders.push(`${file}:${line}: ${JSON.stringify(text.slice(0, 120))} — utilise t() ou ajoute à la liste blanche avec raison`);
+  }
+  return offenders;
+};
+
+const scanDir = (root: string, dir: string, allowed: Map<string, Set<string>>, skipLocales: boolean): string[] => {
+  const offenders: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "tests" && !(skipLocales && relative(root, path) === "core/locales")) offenders.push(...scanDir(root, path, allowed, skipLocales));
+    } else if (/\.(?:ts|cts)$/.test(entry.name)) {
+      offenders.push(...scanSource(relative(root, path), readFileSync(path, "utf8"), allowed));
+    }
+  }
+  return offenders;
+};
+
+const allowedMap = (): Map<string, Set<string>> => {
   const allowed = new Map<string, Set<string>>();
   for (const group of Object.values(ALLOWED)) {
     for (const [file, texts] of Object.entries(group.files)) {
       allowed.set(file, new Set([...(allowed.get(file) ?? []), ...texts]));
     }
   }
+  return allowed;
+};
+
+it("has no French-looking literal outside core/locales and the explicit allow-list", () => {
+  const root = join(import.meta.dirname, "../..");
+  const allowed = allowedMap();
   const offenders: string[] = [];
-  const french = /[àâçéèêëîïôùûüÿœ]|\b(?:bonjour|français|langue|croissance|mémoire|voix|retour|toujours|demander|réussite|compétence)\b/i;
-  const visitDir = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== "tests" && relative(root, path) !== "core/locales") visitDir(path);
-      } else if (/\.(?:ts|cts)$/.test(entry.name)) {
-        const file = relative(root, path);
-        const source = readFileSync(path, "utf8");
-        // Skip comments and regex literals (including quotes/backticks in character classes).
-        const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/(?!\s)(?:\\[\s\S]|\[(?:\\[\s\S]|[^\]\\])*\]|[^/\\\n])+\/[dgimsuvy]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
-        for (const match of source.matchAll(tokens)) {
-          if (match[0].startsWith("/") || !french.test(match[0])) continue;
-          const text = match[0].slice(1, -1);
-          if (file === "core/catalogue.ts" || allowed.get(file)?.has(text)) continue;
-          const line = source.slice(0, match.index).split("\n").length;
-          offenders.push(`${file}:${line}: ${JSON.stringify(text.slice(0, 120))} — utilise t() ou ajoute à la liste blanche avec raison`);
-        }
-      }
-    }
-  };
-  for (const dir of ["brain", "core", "electron", "ui"]) visitDir(join(root, dir));
+  for (const dir of ["brain", "core", "electron", "ui"]) offenders.push(...scanDir(root, join(root, dir), allowed, true));
+  // The VS Code extension's learn panel code is scanned too, once it exists (a missing folder is ignored).
+  const learnDir = join(root, "../editors/vscode/src/learn");
+  if (existsSync(learnDir)) offenders.push(...scanDir(join(root, "../editors/vscode"), learnDir, allowed, false));
   expect(offenders).toEqual([]);
+});
+
+it("catches a French literal in an editors/vscode/src/learn file (fixture)", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "sage-learn-guard-"));
+  try {
+    const dir = join(tmp, "src/learn");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "x.ts"), 'export const label = "Expliquer avec le Sage, à toi";\nexport const ok = "explain";\n');
+    const offenders = scanDir(tmp, dir, new Map(), false);
+    expect(offenders).toHaveLength(1);
+    expect(offenders[0]).toContain("src/learn/x.ts:1");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

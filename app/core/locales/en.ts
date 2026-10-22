@@ -2,6 +2,7 @@ import { en_ui } from "./en.ui.js";
 import { en_electron } from "./en.electron.js";
 import { en_skills } from "./en.skills.js";
 import { en_brain } from "./en.brain.js";
+import { en_learn } from "./en.learn.js";
 import type { Messages } from "./fr.js";
 
 /**
@@ -65,6 +66,7 @@ export const en = {
   ...en_electron,
   ...en_skills,
   ...en_brain,
+  ...en_learn,
   "app.name": "Great Sage",
   "onboarding.title": "Birth — {name}",
   "onboarding.intro.title": "Unique skill “{name}” acquired.",
