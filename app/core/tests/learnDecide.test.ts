@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterPlusTard, canPropose, canVerify, mayExplain, onProjectOpen, silentAnnounce, testsPermission, type LearnCtx } from "../learnDecide.js";
+import { afterPlusTard, canPropose, canVerify, markObjectifDemande, mayExplain, onProjectOpen, resetPlusTard, silentAnnounce, testsPermission, type LearnCtx } from "../learnDecide.js";
 import type { LearnProject } from "../learnStore.js";
 import { dayKey } from "../journal.js";
 
@@ -20,8 +20,49 @@ describe("project activation", () => {
     expect(onProjectOpen(null, ctx({ auto: false }))).toBe("rien");
     expect(onProjectOpen(null, ctx({ pauseJusqua: now + 1 }))).toBe("rien");
     expect(onProjectOpen(null, ctx({ output: "silence" }))).toBe("attendre");
-    expect(onProjectOpen(null, ctx({ output: "ecrit" }))).toBe("rien");
-    expect(onProjectOpen(project(), ctx({ output: "ecrit" }))).toBe("rien");
+  });
+  it("announces by written note only (never a panel order) in written output", () => {
+    const ecrit = ctx({ output: "ecrit" });
+    const results = [
+      onProjectOpen(null, ecrit),
+      onProjectOpen(project({ mode: null, annonce: null }), ecrit),
+      onProjectOpen(project(), ecrit),
+    ];
+    expect(results).toEqual(["note", "note", "demanderObjectifNote"]);
+    for (const r of results) expect(["annoncer", "demanderObjectif"]).not.toContain(r);
+    expect(onProjectOpen(project(), { ...ecrit, fichiersFeuille: 0 })).toBe("demanderObjectifNote");
+    expect(onProjectOpen(project(), { ...ecrit, fichiersFeuille: 1 })).toBe("rien");
+    expect(onProjectOpen(project({ mode: "direct" }), ecrit)).toBe("rien");
+  });
+  it("covers silence, normal announce, and same-day postponement", () => {
+    expect(onProjectOpen(project(), ctx({ output: "silence" }))).toBe("attendre");
+    expect(onProjectOpen(project({ mode: null, annonce: null }), ctx())).toBe("annoncer");
+    expect(onProjectOpen(project({ dernierPlusTard: dayKey(new Date(now)) }), ctx())).toBe("rien");
+    expect(onProjectOpen(null, ctx({ output: "ecrit" }))).toBe("note");
+  });
+});
+
+describe("runner helpers and deferral edge cases", () => {
+  it("resets the counter and marks the goal as asked, immutably", () => {
+    const p = project({ plusTard: 2, dernierPlusTard: "2026-10-22" });
+    const r = resetPlusTard(p);
+    expect(r.plusTard).toBe(0);
+    expect(p.plusTard).toBe(2);
+    const d = new Date(now);
+    expect(markObjectifDemande(p, d).objectifDemande).toBe(d.toISOString());
+    expect(markObjectifDemande(p, "2026-10-23T10:00:00.000Z").objectifDemande).toBe("2026-10-23T10:00:00.000Z");
+    expect(p.objectifDemande).toBeNull();
+    expect(onProjectOpen(markObjectifDemande(project(), d), ctx())).toBe("rien");
+  });
+  it("handles ISO-date deferral and the local day boundary", () => {
+    const iso = new Date(2026, 9, 23, 8).toISOString();
+    expect(onProjectOpen(project({ dernierPlusTard: iso }), ctx())).toBe("rien");
+    const isoOther = new Date(2026, 9, 22, 8).toISOString();
+    expect(onProjectOpen(project({ dernierPlusTard: isoOther }), ctx())).toBe("demanderObjectif");
+    const hier2359 = new Date(2026, 9, 22, 23, 59).toISOString();
+    const minuit = new Date(2026, 9, 23, 0, 0).getTime();
+    expect(canPropose(project({ dernierPlusTard: hier2359 }), ctx({ now: minuit - 60_000 + 1 }))).toBe("non");
+    expect(canPropose(project({ dernierPlusTard: hier2359 }), ctx({ now: minuit }))).toBe("oui");
   });
 });
 

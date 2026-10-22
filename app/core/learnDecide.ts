@@ -7,9 +7,13 @@ export interface LearnCtx {
   now: number; output: Output; auto: boolean; pauseJusqua: number | null;
   extensionVivante: boolean; fichiersFeuille: number;
 }
-export type Announce = "annoncer" | "demanderObjectif" | "attendre" | "rien";
+// Runner contract: after the user accepts an offer call resetPlusTard, and once
+// "Que veux-tu construire ?" has been asked (panel or note) call markObjectifDemande.
+// "note" / "demanderObjectifNote" = written note only, never a panel order.
+export type Announce = "annoncer" | "demanderObjectif" | "note" | "demanderObjectifNote" | "attendre" | "rien";
 
 const paused = (ctx: LearnCtx): boolean => ctx.pauseJusqua !== null && ctx.pauseJusqua > ctx.now;
+// dernierPlusTard uses the local calendar day (dayKey of journal), not DAY_START_HOUR.
 const deferred = (p: LearnProject, now: number): boolean => {
   if (p.dernierPlusTard === null) return false;
   const jour = p.dernierPlusTard.length === 10 ? p.dernierPlusTard : dayKey(new Date(p.dernierPlusTard));
@@ -23,8 +27,16 @@ export function onProjectOpen(p: LearnProject | null, ctx: LearnCtx): Announce {
     : p.mode === "apprendre" && p.feuille === null && p.objectifDemande === null && ctx.fichiersFeuille === 0 ? "demanderObjectif" : "rien";
   if (action === "rien") return action;
   if (ctx.output === "silence") return "attendre";
-  // Written output is handled as a note by the runner, never as a panel order.
-  return ctx.output === "ecrit" ? "rien" : action;
+  if (ctx.output === "ecrit") return action === "annoncer" ? "note" : "demanderObjectifNote";
+  return action;
+}
+
+export function resetPlusTard(p: LearnProject): LearnProject {
+  return { ...p, plusTard: 0 };
+}
+
+export function markObjectifDemande(p: LearnProject, now: Date | string): LearnProject {
+  return { ...p, objectifDemande: typeof now === "string" ? now : now.toISOString() };
 }
 
 export function afterPlusTard(p: LearnProject, now: number): { projet: LearnProject; proposerDesactiver: boolean } {
