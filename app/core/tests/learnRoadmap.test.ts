@@ -61,4 +61,37 @@ describe("learnRoadmap", () => {
     const step = roadmap().etapes[0];
     expect(proposalFor(step, 14)).toEqual({ etape: step, fichier: "src/tasks.ts", symbole: "tasks", lignes: 0, secondes: 0 });
   });
+  it("undoLast falls back to the latest strike whose step is still done", () => {
+    let f = roadmap();
+    const a = markDone(f, "s1", "c1", now)!; f = a.feuille;
+    const b = markDone(f, "s2", "c2", now)!; f = b.feuille;
+    f = { ...f, etapes: f.etapes.map(s => s.id === "s2" ? { ...s, etat: "a_faire" as const } : s) };
+    expect(undoLast(f, [a.rayure, b.rayure])!.annulee).toEqual(a.rayure);
+    expect(undoLast(roadmap(), [a.rayure, b.rayure])).toBeNull();
+  });
+  it("documents the edit conventions", () => {
+    const r = roadmap();
+    expect(editRoadmap(r, { type: "ajouter", titre: "N", apres: "s2" }, now).etapes.map(s => s.id).slice(0, 4)).toEqual(["s1", "s2", "etape-1", "s3"]);
+    expect(editRoadmap(r, { type: "ajouter", titre: "N", apres: null }, now).etapes[0].id).toBe("etape-1");
+    expect(editRoadmap(r, { type: "ajouter", titre: "  ", apres: null }, now)).toEqual(r);
+    expect(editRoadmap(r, { type: "ajouter", titre: "N", apres: "nope" }, now)).toEqual(r);
+    for (const vers of [0, 5, 1.5]) expect(editRoadmap(r, { type: "deplacer", id: "s1", vers }, now)).toEqual(r);
+    expect(editRoadmap(r, { type: "modifier", id: "nope", titre: "X" }, now)).toEqual(r);
+    const del = editRoadmap(r, { type: "supprimer", id: "s1" }, now);
+    expect(del.etapes.map(s => s.etat)).toEqual(["en_cours", "a_faire", "a_faire"]);
+    expect(del.etapes[0].id).toBe("s2");
+    const multi = roadmap(); multi.etapes[0].etat = "faite"; multi.etapes[1].etat = multi.etapes[2].etat = "en_cours";
+    expect(currentStep(multi)!.id).toBe("s2");
+    expect(editRoadmap(multi, { type: "valider" }, now).etapes.map(s => s.etat)).toEqual(["faite", "en_cours", "a_faire", "a_faire"]);
+  });
+  it("guards a corrupted file setting", () => {
+    expect(roadmapFiles("oops" as never)).toEqual([]);
+    expect(roadmapFiles({} as never)).toEqual([]);
+    expect(roadmapFiles(["README.md", "docs/résumé.md"])).toEqual(["README.md"]);
+  });
+  it("bounds the strike source", () => {
+    const d = markDone(roadmap(), "s1", `a\u0007\u202e${"x".repeat(10000)}`, now)!;
+    expect(d.rayure.commit.length).toBeLessThanOrEqual(200);
+    expect(d.rayure.commit).not.toMatch(/[\u0000-\u001f\u202e]/);
+  });
 });

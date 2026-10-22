@@ -3,8 +3,13 @@ import { ROADMAP_FILES, ROADMAP_FILES_MAX, ROADMAP_MAX, STEP_TITLE_MAX, type Pro
 import { strikesFrom, type Strike } from "./tasks.js";
 import { cleanShort } from "./untrusted.js";
 
+// Same character rule as the protocol validator (`pattern` in learnProtocol.ts, not exported).
+const PATTERN_CHARS = /^[A-Za-z0-9_.*\/ -]{1,120}$/;
+const SOURCE_MAX = 200;
+
 export function roadmapFiles(setting: readonly string[] | undefined): readonly string[] {
-  return [...new Set(setting ?? ROADMAP_FILES)].filter(p => matchesPattern(p, p)).slice(0, ROADMAP_FILES_MAX);
+  const list = setting === undefined ? ROADMAP_FILES : Array.isArray(setting) ? setting : [];
+  return [...new Set(list)].filter(p => typeof p === "string" && PATTERN_CHARS.test(p) && matchesPattern(p, p)).slice(0, ROADMAP_FILES_MAX);
 }
 
 function normalise(r: Roadmap): Roadmap {
@@ -21,6 +26,7 @@ export function currentStep(r: Roadmap): RoadmapStep | null {
   return normalise(r).etapes.find(s => s.etat === "en_cours") ?? null;
 }
 
+/** `vers` is 1-based (1 = head, n = tail); `apres: null` inserts at the head. */
 export type RoadmapEdit =
   | { type: "modifier"; id: string; titre: string }
   | { type: "ajouter"; titre: string; apres: string | null }
@@ -71,13 +77,14 @@ export function markDone(r: Roadmap, id: string, source: string, now: string): {
   if (!step || step.etat === "faite") return null;
   return {
     feuille: normalise({ ...r, maj: now, etapes: r.etapes.map(s => s.id === id ? { ...s, etat: "faite" } : s) }),
-    rayure: { id, commit: source, at: now, auto: true },
+    rayure: { id, commit: cleanShort(source, SOURCE_MAX) ?? "", at: now, auto: true },
   };
 }
 
+/** Undoes the latest automatic strike whose step is still done. The caller removes the returned `annulee` from its strike list. */
 export function undoLast(r: Roadmap, rayures: Strike[]): { feuille: Roadmap; annulee: Strike } | null {
-  const annulee = [...rayures].reverse().find(s => s.auto);
-  if (!annulee || !r.etapes.some(s => s.id === annulee.id && s.etat === "faite")) return null;
+  const annulee = [...rayures].reverse().find(s => s.auto && r.etapes.some(e => e.id === s.id && e.etat === "faite"));
+  if (!annulee) return null;
   return {
     feuille: normalise({ ...r, etapes: r.etapes.map(s => s.id === annulee.id ? { ...s, etat: "a_faire" } : s) }),
     annulee,
