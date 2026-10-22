@@ -332,6 +332,7 @@ export const fr = {
   "orchestrator.memoryFile": "la mémoire (memoire.json)",
   "orchestrator.journalFile": "le journal (journal.json)",
   "orchestrator.progressionFile": "la progression (progression.json)",
+  "orchestrator.ritualsFile": "les rituels (rituels.json)",
   "orchestrator.forgotRecent": "ce que je venais d'apprendre",
   "orchestrator.alreadyEvolved": "J'ai déjà évolué en Raphael.",
   "orchestrator.journalSaveFailed": "Impossible d'enregistrer le journal (data/journal.json).",

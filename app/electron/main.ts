@@ -601,13 +601,14 @@ async function main(): Promise<void> {
     refresh: () => orchRef?.refresh(),
   });
   // Rituals (plan 17): the folders offered on the « projets » page are the recent ones (memory summaries, heartbeats); never logged.
-  const knownProjects = (): string[] => [...Object.keys(loadedMemory.data.projets), ...work.data().battements.map((b) => b.project)];
+  const knownProjects = (): string[] => orchRef?.offeredProjects() ?? [];
+  const ritualStore = new RitualStore(ritualsFile);
   const ritualBase = {
-    store: new RitualStore(ritualsFile),
+    store: ritualStore,
     openProject: makeOpenProject({ known: knownProjects, exec: openExec }),
     activity: () => activityTimes(work.data().battements, journalNow.entries, Date.now()),
   };
-  const ritualPorts: RitualPorts = FAKE ? fakeRitualPorts(ritualBase) : {
+  const ritualPorts: RitualPorts = FAKE ? fakeRitualPorts(ritualBase, () => loadAppSettings(settingsFile).rituels) : {
     ...ritualBase,
     snapshot: (dir) => projectSnapshot(dir),
     write: (i) => writeRitual(i),

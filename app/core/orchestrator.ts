@@ -419,6 +419,9 @@ export class Orchestrator {
     safely(() => this.rituals?.moment(m));
   }
 
+  /** The folders offered on the « projets » page now; main.ts lets only these be opened. */
+  offeredProjects(): string[] { return this.rituals?.offered() ?? []; }
+
   /** Every TICK_MS (main.ts): night and evening rituals, and the rituals waiting for rest or for the end of a video. */
   tick(now?: number): void {
     const at = now ?? this.now();
@@ -1168,9 +1171,10 @@ export class Orchestrator {
     this.conversation = null; // Claude's session still holds what was said: the next request starts afresh
     const memoryOk = this.saveMemory(r.memory);
     const progressionOk = this.saveProgression(structuredClone(EMPTY_PROGRESSION));
-    safely(() => this.rituals?.forgetAll());
+    let ritualsOk = true;
+    safely(() => { ritualsOk = this.rituals?.forgetAll() ?? true; });
     const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")]),
-      ...(progressionOk ? [] : [t("orchestrator.progressionFile")])];
+      ...(progressionOk ? [] : [t("orchestrator.progressionFile")]), ...(ritualsOk ? [] : [t("orchestrator.ritualsFile")])];
     if (!locked.length) return null;
     const files = locked.length > 1 ? `${locked.slice(0, -1).join(", ")}${t("orchestrator.and")}${locked.at(-1)}` : locked[0];
     const warning = t("orchestrator.forgetLocked", { files, locked: plural(locked.length, { one: t("orchestrator.lockedOne"), other: t("orchestrator.lockedOther") }), name: t("app.name") });

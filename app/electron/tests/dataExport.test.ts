@@ -92,6 +92,7 @@ describe("dataExport", () => {
     expect(JSON.parse(readFileSync(r.file, "utf8")).files["rituels.json"]).toEqual({ prefs: { ville: "Lyon" } });
     setDataCodec(makeCodec(randomBytes(32)));
     const locked = writeExport(out, i, { now: () => NOW });
+    expect(locked.ok).toBe(true);
     if (locked.ok) expect(JSON.parse(readFileSync(locked.file, "utf8")).unreadable).toContain("rituels.json");
   });
 

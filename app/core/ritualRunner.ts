@@ -17,7 +17,7 @@ import { TOPICS_MAX, cleanCity, cleanTaskText, cleanTitle, cleanTopic } from "./
 
 /** What the rituals need from outside the core (main.ts wires them; tests pass fakes). */
 export interface RitualPorts {
-  store: { load(): RitualData; save(d: RitualData): void };
+  store: { load(): RitualData; save(d: RitualData): void; /** Erases the file and its set-aside copies; false when it could not (locked). */ forget?(): boolean };
   snapshot(dir: string): Promise<ProjectSnapshot | null>;
   /** brain/ritual.ts writeRitual: Claude without tools; null → the local phrase. */
   write(i: RitualInput): Promise<Line | null>;
@@ -88,6 +88,7 @@ export class RitualRunner {
   private current: OpenProject | null = null;
   private editor: string | null = null;
   private choices: string[] = [];
+  private opening: string | null = null;
   private signalDay: string | null = null;
   private chooseDay: string | null = null;
   private codeSince: number | null = null;
@@ -312,10 +313,20 @@ export class RitualRunner {
   }
 
   /** « Tout oublier »: preferences, tasks and stamps are emptied (a locked file keeps its bytes, the store skips the save). */
-  forgetAll(): void {
+  forgetAll(): boolean {
     this.pending.clear();
     this.choices = [];
-    this.update(() => structuredClone(EMPTY_RITUALS));
+    this.loaded = structuredClone(EMPTY_RITUALS);
+    try {
+      if (this.ports.store.forget) return this.ports.store.forget();
+      this.ports.store.save(this.loaded);
+    } catch { return false; }
+    return true;
+  }
+
+  /** The folders of the « projets » page right now (D6): the only ones that can be opened. */
+  offered(): string[] {
+    return [...this.choices, ...(this.opening === null ? [] : [this.opening])];
   }
 
   // ── projects ────────────────────────────────────────────────────────────────────────────────
@@ -347,7 +358,9 @@ export class RitualRunner {
   pickProject(index: number): void {
     const dir = this.choices[index];
     this.choices = [];
-    if (dir !== undefined) this.ports.openProject(dir, this.editor);
+    if (dir === undefined || this.excluded(dir)) return;
+    this.opening = dir;
+    try { this.ports.openProject(dir, this.editor); } finally { this.opening = null; }
   }
 
   /** A fresh snapshot at most once per PROJECT_CHECK_MS: the commits strike tasks (announced), the rest stays open. */

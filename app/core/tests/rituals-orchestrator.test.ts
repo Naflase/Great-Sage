@@ -558,4 +558,32 @@ describe("rituals in the orchestrator", () => {
     t.orch.forgetAllMemory();
     expect(r.store.data).toEqual(EMPTY_RITUALS);
   });
+
+  it("forget all over a locked rituals file says so", () => {
+    const clock = { now: at(22, 8) };
+    const r = rituals();
+    r.ports.store.forget = () => false;
+    const t = sage(r, clock, [], { growth: growthPort(), memory: { load: () => structuredClone(EMPTY_MEMORY), save: () => {}, warning: null, projectDir: "/p" } });
+    const warning = t.orch.forgetAllMemory();
+    expect(warning).toContain("rituels.json");
+    expect(warning).not.toContain("memoire.json");
+  });
+
+  it("only the folders currently offered can be opened, and an excluded one never", async () => {
+    const clock = { now: at(22, 8) };
+    const excl: string[] = [];
+    const r = rituals({ settings: () => ({ soir: true, exclus: excl }) });
+    const t = sage(r, clock, ["lignes-force"], { memory: memoryWith({ "/Users/u/alpha": { resume: "r", maj: "2026-10-20" }, "/Users/u/beta": { resume: "r", maj: "2026-10-19" } }) });
+    expect(t.orch.offeredProjects()).toEqual([]);
+    t.orch.setCategory("code");
+    clock.now += 10_000;
+    t.orch.tick();
+    clock.now += 30_000;
+    t.orch.tick();
+    await settle();
+    expect(t.orch.offeredProjects()).toEqual(["/Users/u/alpha", "/Users/u/beta"]);
+    excl.push("/Users/u/alpha");
+    t.orch.dispatch({ type: "menuPick", key: "projet:0" });
+    expect(r.calls.opened).toEqual([]);
+  });
 });

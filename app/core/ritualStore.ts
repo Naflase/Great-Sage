@@ -1,4 +1,5 @@
-import { renameSync, rmSync } from "node:fs";
+import { readdirSync, renameSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { readProtected, writeProtected } from "./protectedStore.js";
 import { dataCodec, makeCodec, setDataCodec, type DataCodec } from "./secureFile.js";
 import type { HabitQuestion, RitualStamps } from "./rituals.js";
@@ -109,6 +110,26 @@ export class RitualStore {
       // Probe with this store's codec even if another store has already checked the path.
       if (readProtected(this.file).kind === "locked") return;
       writeProtected(this.file, JSON.stringify(coerce(d) ?? structuredClone(EMPTY_RITUALS), null, 2) + "\n");
+    });
+  }
+
+  /**
+   * « Tout oublier »: the file is emptied and every `rituels.json.corrompu-*` copy next to it is removed (they may hold the
+   * city, the topics and the tasks). False, and nothing touched, when the file is locked (wrong key).
+   */
+  forget(): boolean {
+    return this.withCodec(() => {
+      if (readProtected(this.file).kind === "locked") return false;
+      writeProtected(this.file, JSON.stringify(structuredClone(EMPTY_RITUALS), null, 2) + "\n");
+      const dir = dirname(this.file);
+      let ok = true;
+      try {
+        for (const e of readdirSync(dir)) {
+          if (!e.startsWith(`${basename(this.file)}.corrompu-`)) continue;
+          try { rmSync(join(dir, e), { force: true }); } catch { ok = false; }
+        }
+      } catch { ok = false; }
+      return ok;
     });
   }
 

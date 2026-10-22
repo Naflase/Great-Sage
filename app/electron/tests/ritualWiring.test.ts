@@ -70,11 +70,13 @@ describe("fake rituals", () => {
     expect(s?.commits).toEqual([]);
     expect(await p.snapshot(join(dir, "absent"))).toBeNull();
     expect(p.settings()).toEqual({ soir: true, exclus: [] });
+    const custom = fakeRitualPorts({ store: p.store, openProject: () => {}, activity: () => [] }, () => ({ soir: false, exclus: ["/x"] }));
+    expect(custom.settings()).toEqual({ soir: false, exclus: ["/x"] });
   });
 });
 
 describe("rituels.json is a protected file", () => {
-  it("is encrypted at rest, exported, backed up and forgotten with its set-aside copies", () => {
+  it("is listed as protected, and its set-aside copies are found", () => {
     expect(PROTECTED_DATA_FILES).toContain("rituels.json");
     const dir = mkdtempSync(join(tmpdir(), "sage-copies-"));
     writeFileSync(join(dir, "rituels.json"), "{}");

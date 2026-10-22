@@ -127,4 +127,28 @@ describe("RitualStore", () => {
     expect(existsSync(p)).toBe(false);
     expect(store.load()).toEqual(EMPTY_RITUALS);
   });
+
+  it("forget empties the file and removes every set-aside copy", () => {
+    const p = file();
+    const key = randomBytes(32);
+    const store = new RitualStore(p, key);
+    store.save(sample());
+    writeFileSync(`${p}.corrompu-x`, "secret Saint-Étienne");
+    writeFileSync(`${p}.corrompu-y`, "secret");
+    expect(store.forget()).toBe(true);
+    expect(existsSync(`${p}.corrompu-x`)).toBe(false);
+    expect(existsSync(`${p}.corrompu-y`)).toBe(false);
+    expect(new RitualStore(p, key).load()).toEqual(EMPTY_RITUALS);
+    expect(readFileSync(p, "utf8")).not.toContain("Saint");
+  });
+
+  it("forget over a locked file reports false and touches nothing", () => {
+    const p = file();
+    new RitualStore(p, randomBytes(32)).save(sample());
+    writeFileSync(`${p}.corrompu-x`, "copy");
+    const before = readFileSync(p);
+    expect(new RitualStore(p, randomBytes(32)).forget()).toBe(false);
+    expect(readFileSync(p).equals(before)).toBe(true);
+    expect(existsSync(`${p}.corrompu-x`)).toBe(true);
+  });
 });

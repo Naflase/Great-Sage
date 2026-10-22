@@ -58,12 +58,13 @@ function fakeSnapshot(dir: string): ProjectSnapshot | null {
   }
 }
 
-export function fakeRitualPorts(base: Pick<RitualPorts, "store" | "openProject" | "activity">): RitualPorts {
+export function fakeRitualPorts(base: Pick<RitualPorts, "store" | "openProject" | "activity">,
+  settings: RitualPorts["settings"] = () => ({ soir: true, exclus: [] })): RitualPorts {
   return {
     ...base,
     snapshot: async (dir) => fakeSnapshot(dir),
     write: async (i) => ({ jp: "おはよう。", fr: `[rituel] ${i.kind}` }),
     search: async () => null,
-    settings: () => ({ soir: true, exclus: [] }),
+    settings,
   };
 }
