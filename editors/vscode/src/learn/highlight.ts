@@ -1,9 +1,38 @@
 import * as vscode from "vscode";
 import { fingerprint, type Span } from "../../../../app/core/learnExtract.js";
+import { EXTRACT_MAX_LINES } from "../../../../app/core/learnTypes.js";
 import { SAGE_CSS_VARS } from "../../../../app/core/learnTheme.js";
-import { symbolNamed } from "./symbols.js";
+import { command, relativeTo, symbolNamed } from "./symbols.js";
 
 const KEY_MAX = 512;
+/** Lines searched above and below the recorded start of a block that moved. */
+const SHIFT_MAX = 200;
+const WALK_MAX = 5_000;
+/** The last segment of the key of an anonymous function or of an indentation block. */
+const ANONYMOUS_KEY = /(?:^|\/)anonyme@(\d{1,9})$/;
+const FUNCTION_KINDS = new Set<number>([vscode.SymbolKind.Function, vscode.SymbolKind.Method, vscode.SymbolKind.Constructor]);
+
+/** Every function-like symbol range (0-based lines), anonymous ones included. */
+function functionRanges(raw: unknown): Span[] {
+  const out: Span[] = [];
+  let left = WALK_MAX;
+  const walk = (items: unknown, depth: number): void => {
+    if (!Array.isArray(items) || depth > 16) return;
+    for (const item of items) {
+      if (left-- <= 0) return;
+      if (!item || typeof item !== "object") continue;
+      const r = item as { kind?: unknown; range?: { start?: { line?: unknown }; end?: { line?: unknown } }; location?: { range?: { start?: { line?: unknown }; end?: { line?: unknown } } }; children?: unknown };
+      const range = r.range ?? r.location?.range;
+      const start = range?.start?.line, end = range?.end?.line;
+      if (typeof r.kind === "number" && FUNCTION_KINDS.has(r.kind) && Number.isSafeInteger(start) && Number.isSafeInteger(end) && (start as number) >= 0 && (end as number) >= (start as number)) {
+        out.push({ start: start as number, end: end as number });
+      }
+      walk(r.children, depth + 1);
+    }
+  };
+  walk(raw, 0);
+  return out;
+}
 
 /** Colours of the three decorations, from the Sage palette. */
 const PROPOSED = SAGE_CSS_VARS["--sage-cyan"];
@@ -34,7 +63,10 @@ export class LineLight implements vscode.Disposable {
   private expected = "";
   private base: number | null = null;
   private shift = 0;
-  private queue: Promise<void> = Promise.resolve();
+  private running: Promise<void> | null = null;
+  private again = false;
+  /** The followed text changed: nothing is lit again until the next follow(). */
+  private stale = false;
   private done = false;
 
   constructor(editor: vscode.TextEditor) {
@@ -42,37 +74,44 @@ export class LineLight implements vscode.Disposable {
     const doc = editor.document;
     this.listeners.push(
       vscode.workspace.onDidChangeTextDocument((e) => (e.document === doc ? this.check() : undefined)),
+      // On close: clear() without onChanged, the caller (T18) listens for the close itself.
       vscode.workspace.onDidCloseTextDocument((d) => { if (d === doc) { this.clear(); this.editor = undefined; } }),
     );
   }
 
   /** Lines (0-based, inclusive) proposed for the explanation. */
   range(lines: Span): void {
-    if (!Number.isSafeInteger(lines?.start) || !Number.isSafeInteger(lines?.end) || lines.start < 0 || lines.end < lines.start) return;
+    if (this.stale || !Number.isSafeInteger(lines?.start) || !Number.isSafeInteger(lines?.end) || lines.start < 0 || lines.end < lines.start) return;
     this.proposed = { start: lines.start, end: lines.end };
     this.draw();
   }
 
   /** `ligne` is the 1-based rank of the animation's line in the extract; the real line is `numeros[ligne - 1]` (1-based). */
   step(numeros: readonly number[], ligne: number): void {
+    if (this.stale) return;
     const real = Array.isArray(numeros) && Number.isInteger(ligne) && ligne >= 1 ? numeros[ligne - 1] : undefined;
     if (!Number.isSafeInteger(real) || (real as number) < 1) return;
     this.current = (real as number) - 1;
     this.draw();
   }
 
-  /** Follows the function named by `key` (`file#containers/name`): a changed fingerprint stops the light, once. */
-  follow(key: string, empreinte: string): void {
-    const name = typeof key === "string" && key.length <= KEY_MAX ? key.slice(key.indexOf("#") + 1) : "";
-    this.key = name && key.includes("#") ? name : "";
+  /**
+   * Follows the function or block named by `key` (`file#containers/name`, or `file#anonyme@N`): a changed fingerprint,
+   * another file or a vanished target stops the light, once. `debut` is the 1-based line where the followed text
+   * started when it was extracted (default: where it is found first); the light shifts relative to it.
+   */
+  follow(key: string, empreinte: string, debut?: number): void {
+    const cut = typeof key === "string" && key.length <= KEY_MAX ? key.lastIndexOf("#") : -1;
+    this.key = cut > 0 && cut < key.length - 1 ? key : "";
     this.expected = typeof empreinte === "string" ? empreinte : "";
-    this.base = null;
+    this.base = Number.isSafeInteger(debut) && (debut as number) >= 1 ? (debut as number) - 1 : null;
     this.shift = 0;
-    this.check();
+    this.stale = false;
+    void this.check();
   }
 
   /** Resolves when the checks started so far are done. */
-  settled(): Promise<void> { return this.queue; }
+  settled(): Promise<void> { return this.running ?? Promise.resolve(); }
 
   clear(): void {
     this.proposed = null;
@@ -93,32 +132,70 @@ export class LineLight implements vscode.Disposable {
     this.emitter.dispose();
   }
 
+  /** One check at a time: changes arriving meanwhile only ask for one more run, so the last state wins. */
   private check(): Promise<void> {
-    if (this.key === null) return this.queue;
-    const key = this.key;
-    this.queue = this.queue.then(async () => {
-      const editor = this.editor;
-      if (this.done || this.key !== key || !editor) return;
-      let found: Awaited<ReturnType<typeof symbolNamed>> = null;
-      let same = false;
+    if (this.key === null) return this.running ?? Promise.resolve();
+    if (this.running) { this.again = true; return this.running; }
+    this.running = (async () => {
       try {
-        found = key ? await symbolNamed(editor.document, key) : null;
-        if (found) {
-          const text = editor.document.getText(new vscode.Range(found.range.start, 0, found.range.end, Number.MAX_SAFE_INTEGER));
-          same = fingerprint(text) === this.expected;
-        }
-      } catch { found = null; }
-      if (this.done || this.key !== key || !this.editor) return;
-      if (!found || !same) {
-        this.clear();
-        this.emitter.fire();
-        return;
+        do {
+          this.again = false;
+          await this.checkOnce();
+        } while (this.again && this.key !== null && !this.done);
+      } catch { /* a failed check leaves the light as it was */ }
+      this.running = null;
+    })();
+    return this.running;
+  }
+
+  private async checkOnce(): Promise<void> {
+    const key = this.key;
+    const editor = this.editor;
+    if (this.done || key === null || !editor) return;
+    let start: number | null = null;
+    try { start = await this.locate(editor.document, key); } catch { start = null; }
+    if (this.done || this.key !== key || !this.editor) return;
+    if (start === null) {
+      this.clear();
+      this.stale = true;
+      this.emitter.fire();
+      return;
+    }
+    if (this.base === null) this.base = start;
+    const shift = start - this.base;
+    if (shift !== this.shift) { this.shift = shift; this.draw(); }
+  }
+
+  /** The 0-based first line of the followed text, or null when it is not the same file, or has changed or vanished. */
+  private async locate(doc: vscode.TextDocument, key: string): Promise<number | null> {
+    const cut = key.lastIndexOf("#");
+    const root = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri;
+    if (!key || !root || doc.uri.scheme !== "file" || relativeTo(root.fsPath, doc.uri.fsPath) !== key.slice(0, cut)) return null;
+    const name = key.slice(cut + 1);
+    const textOf = (start: number, end: number) => doc.getText(new vscode.Range(start, 0, end, Number.MAX_SAFE_INTEGER));
+    const matches = (start: number, end: number) => fingerprint(textOf(start, end)) === this.expected;
+    const anonymous = ANONYMOUS_KEY.exec(name);
+    if (!anonymous) {
+      const found = await symbolNamed(doc, name);
+      return found && matches(found.range.start, found.range.end) ? found.range.start : null;
+    }
+    // No name to look for: an anonymous function is found by its fingerprint, an indentation block around its recorded start.
+    const hint = this.base ?? Math.max(0, Number(anonymous[1]) - 1);
+    let best: number | null = null;
+    for (const r of functionRanges(await command("vscode.executeDocumentSymbolProvider", doc.uri))) {
+      if (matches(r.start, r.end) && (best === null || Math.abs(r.start - hint) < Math.abs(best - hint))) best = r.start;
+    }
+    if (best !== null) return best;
+    const total = doc.lineCount;
+    const block = Number(anonymous[1]) - 1;
+    const origin = this.base ?? block;
+    for (let d = 0; d <= SHIFT_MAX; d++) {
+      for (const start of d === 0 ? [origin] : [origin + d, origin - d]) {
+        if (start < 0 || start >= total) continue;
+        for (let end = start; end < Math.min(total, start + EXTRACT_MAX_LINES); end++) if (matches(start, end)) return start;
       }
-      if (this.base === null) this.base = found.range.start;
-      const shift = found.range.start - this.base;
-      if (shift !== this.shift) { this.shift = shift; this.draw(); }
-    }).catch(() => undefined);
-    return this.queue;
+    }
+    return null;
   }
 
   private draw(): void {

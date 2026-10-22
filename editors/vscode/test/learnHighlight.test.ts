@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import { __commands, __fire, __reset, Range, SymbolKind } from "./vscodeFake.js";
+import { ExplainLens } from "../src/learn/lens.js";
 import { LineLight } from "../src/learn/highlight.js";
 import { fingerprint } from "../../../app/core/learnExtract.js";
 import { SAGE_CSS_VARS } from "../../../app/core/learnTheme.js";
@@ -11,6 +12,8 @@ const fake = vscode as unknown as { window: { createTextEditorDecorationType: Re
 function makeDoc(lines: string[]) {
   const doc = {
     lines,
+    get lineCount() { return doc.lines.length; },
+    uri: { scheme: "file", fsPath: "/Users/moi/projets/site/src/app.ts" },
     getText(r: Range) { return doc.lines.slice(r.start.line, Math.min(r.end.line, doc.lines.length - 1) + 1).join("\n"); },
   };
   return doc;
@@ -21,9 +24,10 @@ const symbols = (doc: { lines: string[] }) => () => {
   return start < 0 ? [] : [{ name: "run", kind: SymbolKind.Function, range: new Range(start, 0, start + 4, 1), selectionRange: new Range(start, 0, start, 1), children: [] }];
 };
 
-function setup() {
+function setup(provider?: (doc: ReturnType<typeof makeDoc>) => () => unknown) {
   const doc = makeDoc(["// top", "", ...BODY]);
-  __commands({ "vscode.executeDocumentSymbolProvider": symbols(doc) });
+  __commands({ "vscode.executeDocumentSymbolProvider": (provider ?? symbols)(doc) });
+  (vscode.workspace.getWorkspaceFolder as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ uri: { scheme: "file", fsPath: "/Users/moi/projets/site" } });
   const calls: { type: unknown; ranges: Range[] }[] = [];
   const editor = {
     document: doc,
@@ -36,7 +40,7 @@ function setup() {
 const FP = fingerprint(BODY.join("\n"));
 const NUMEROS = [3, 4, 5, 6, 7]; // 1-based real lines of BODY in the document above
 
-beforeEach(() => __reset());
+beforeEach(() => { __reset(); fake.window.createTextEditorDecorationType.mockClear(); });
 afterEach(() => vi.restoreAllMocks());
 
 describe("LineLight", () => {
@@ -139,5 +143,80 @@ describe("LineLight", () => {
     await __fire("change", { document: doc });
     light.step(NUMEROS, 1);
     expect(editor.setDecorations).not.toHaveBeenCalled();
+  });
+
+  it("follows an anonymous function through lines added above", async () => {
+    const anon = (doc: { lines: string[] }) => () => {
+      const start = doc.lines.indexOf("function run() {");
+      return [{ name: "<function>", kind: SymbolKind.Function, range: new Range(start, 0, start + 4, 1), selectionRange: new Range(start, 0, start, 1), children: [] }];
+    };
+    const { doc, light, stepLines } = setup(anon);
+    const changed = vi.fn();
+    light.onChanged(changed);
+    light.follow("src/app.ts#anonyme@1", FP);
+    await light.settled();
+    expect(changed).not.toHaveBeenCalled();
+    doc.lines.unshift("// a", "// b", "// c");
+    await __fire("change", { document: doc });
+    light.step(NUMEROS, 2);
+    expect(stepLines()).toEqual([6]);
+    doc.lines[6] = "  const b = 3;";
+    await __fire("change", { document: doc });
+    await __fire("change", { document: doc });
+    expect(stepLines()).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows an indentation block (key anonyme@N) through lines added above", async () => {
+    const { doc, light, stepLines } = setup(() => () => []);
+    doc.lines.splice(0, doc.lines.length, "// top", "", "if (x) {", "    a();", "    b();", "}");
+    const changed = vi.fn();
+    light.onChanged(changed);
+    light.follow("src/app.ts#anonyme@4", fingerprint("    a();\n    b();"));
+    await light.settled();
+    expect(changed).not.toHaveBeenCalled();
+    doc.lines.unshift("// a", "// b", "// c");
+    await __fire("change", { document: doc });
+    expect(changed).not.toHaveBeenCalled();
+    light.step([4, 5], 1);
+    expect(stepLines()).toEqual([6]);
+    doc.lines[7] = "    c();";
+    await __fire("change", { document: doc });
+    await __fire("change", { document: doc });
+    expect(stepLines()).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("a key of another file does not light a same-named function", async () => {
+    const { light, stepLines } = setup();
+    const changed = vi.fn();
+    light.onChanged(changed);
+    light.follow("src/other.ts#run", FP);
+    await light.settled();
+    light.step(NUMEROS, 2);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(stepLines()).toEqual([]);
+  });
+
+  it("fast successive changes are coalesced", async () => {
+    const { doc, light } = setup();
+    light.follow("src/app.ts#run", FP);
+    await light.settled();
+    const exec = (vscode.commands.executeCommand as unknown as ReturnType<typeof vi.fn>);
+    exec.mockClear();
+    await Promise.all(Array.from({ length: 20 }, () => __fire("change", { document: doc })));
+    await light.settled();
+    expect(exec.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("ExplainLens.dispose", () => {
+  it("stops notifying", () => {
+    const lens = new ExplainLens(() => true);
+    const seen = vi.fn();
+    lens.onDidChangeCodeLenses(seen);
+    lens.dispose();
+    lens.refresh();
+    expect(seen).not.toHaveBeenCalled();
   });
 });
