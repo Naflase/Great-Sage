@@ -15,6 +15,11 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.ritual.kind.soir": "A brief review of the day, without inventing accomplishments.",
   "brain.ritual.kind.reprise": "A project recap using only the supplied data.",
   "brain.ritual.search": "Search only for the weather in the supplied city and the supplied news topics. Add no other data to the search.",
+  "brain.ritual.length": "Write 2 or 3 sentences.",
+  "brain.ritual.lengthOne": "Write a single sentence.",
+  "brain.ritual.recents": "Do not repeat the phrasings in « recents » (your latest rituals).",
+  "brain.ritual.format": "jp: in Japanese, read aloud, starting with 「告。」, without paths or code. fr: the same text in English, for the subtitles.",
+  "brain.ritual.searchFormat": "Answer with meteo (one short sentence, or null if there is no city) and infos (at most 3 short headlines, one per topic).",
 
   "brain.prompt.apprendre": "LEARNING mode: the user wants to improve. Explain the why, guide with hints and short questions; do not write the full solution unless explicitly asked.",
   "brain.prompt.notions": "- notions: 0 to 3 programming notions covered (1 to 3 words, no code or path), each with difficulte 1 (easy), 2 or 3 (hard) for the user.",
