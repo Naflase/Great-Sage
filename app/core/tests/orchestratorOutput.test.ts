@@ -238,7 +238,7 @@ describe("output channel: voice, written notes, silence during a video", () => {
     const seen: Moment[] = [];
     const t = setup({ onMoment: (m) => seen.push(m) });
     expect(t.orch.lastMoment).toBeNull();
-    const m: Moment = { kind: "retour", at: 1 };
+    const m: Moment = { kind: "retour", at: 1, absentMs: null };
     t.orch.moment(m);
     await tick();
     expect(t.orch.lastMoment).toEqual(m);

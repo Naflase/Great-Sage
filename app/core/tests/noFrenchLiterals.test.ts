@@ -16,6 +16,7 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
       "core/types.ts": ["croissance", "langue"],
       "core/memory.ts": ["croissance"],
       "core/moments.ts": ["retour"],
+      "core/rituals.ts": ["bonjour", "retour"],
       "core/remarks.ts": ["retour"],
       "core/onboarding.ts": ["voix-choisie"],
       "core/onboardingStore.ts": ["croissance.json"],

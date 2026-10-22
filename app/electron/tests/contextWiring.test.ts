@@ -38,6 +38,21 @@ describe("note-close from the screen", () => {
 });
 
 describe("speaking moments", () => {
+  it("passes absence from the gate to the receiver", () => {
+    let now = 0;
+    const gate = new MomentGate({ startLocked: false });
+    const deliver = vi.fn();
+    const m = makeMoments(gate, deliver, () => now);
+    m.open();
+    gate.sleep(100_000);
+    now = 1_300_000;
+    m.wake();
+    expect(deliver.mock.calls).toEqual([
+      [{ kind: "ouverture", at: 0, absentMs: null }],
+      [{ kind: "retour", at: 1_300_000, absentMs: 1_200_000 }],
+    ]);
+  });
+
   it("delivers the opening once, then merges a wake within a minute", () => {
     let now = 1_000;
     const seen: string[] = [];
