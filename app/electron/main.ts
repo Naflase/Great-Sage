@@ -473,8 +473,10 @@ async function main(): Promise<void> {
 
   let confirmationPending = false;
   let typingOpen = false;
+  let pageLoaded = false; // a phrase sent before the page listens is lost: its announcement would never end
   const ui: UiPort = {
     canConfirm: true,
+    ready: () => pageLoaded,
     render: (view) => {
       confirmationPending = view.confirm !== null;
       if (confirmationPending) typingOpen = false;
@@ -906,6 +908,7 @@ async function main(): Promise<void> {
     { now: () => ({ muet: muetNow.get(), aide: aideNow.get() }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }); // the tray shows the mode in use
 
   win.webContents.once("did-finish-load", () => {
+    pageLoaded = true;
     orch.refresh();
     orch.flushAnnouncements();
     const demo = process.env.SAGE_DEMO;

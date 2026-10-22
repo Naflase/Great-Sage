@@ -76,6 +76,11 @@ export interface UiPort {
   notes?(visible: Note[]): void;
   /** Stops the phrase playing now (a video came in front); the orchestrator ends it itself. */
   cut?(): void;
+  /**
+   * False until the screen can play a phrase (main.ts: its page has loaded). A phrase sent before would be lost and its
+   * announcement would never end: announcements and rituals wait, then flushAnnouncements() tells them. Absent: always ready.
+   */
+  ready?(): boolean;
 }
 
 /** The earlier conversation a request continues. */
@@ -386,6 +391,11 @@ export class Orchestrator {
     return (this.opts.now ?? Date.now)();
   }
 
+  /** The screen can play a phrase now (see UiPort.ready). */
+  private get screenReady(): boolean {
+    try { return this.ui.ready?.() !== false; } catch { return true; }
+  }
+
   /** A video is in front: nothing is spoken and nothing unsolicited is shown. */
   private get silent(): boolean {
     return outputOf(this.output) === "silence";
@@ -437,12 +447,12 @@ export class Orchestrator {
   private ritualHost(): ConstructorParameters<typeof RitualRunner>[1] {
     return {
       now: () => this.now(),
-      free: () => !this.silent && !this.evolving && this.state.phase === "veille" && !this.task,
+      free: () => this.screenReady && !this.silent && !this.evolving && this.state.phase === "veille" && !this.task,
       silent: () => this.silent,
       category: () => this.output.category,
       abilities: () => abilities(this.ownedNow),
       tell: (line) => {
-        if (this.silent || this.state.phase !== "veille") this.announcements.push({ line, celebration: null });
+        if (this.silent || !this.screenReady || this.state.phase !== "veille") this.announcements.push({ line, celebration: null });
         else this.reply(line);
       },
       answer: (line) => this.reply(line),
@@ -747,7 +757,7 @@ export class Orchestrator {
 
   /** Plays queued announcements (skills, evolution, warnings) one by one, only while the Sage is at rest. */
   flushAnnouncements(): void {
-    if (this.state.phase !== "veille") return;
+    if (this.state.phase !== "veille" || !this.screenReady) return; // main.ts calls it again once the page has loaded
     if (this.silent) { // a video in front: announcements wait, the user's own queued requests do not
       const waiting = this.pendingRuns.shift();
       if (waiting) this.dispatch({ type: "run", ...waiting });
@@ -794,6 +804,7 @@ export class Orchestrator {
         }
       }
       this.lastWasRemark = false;
+      safely(() => this.rituals?.resume()); // nothing else to tell: a ritual held (screen not ready, a task, a video) may start
       return;
     }
     this.lastWasRemark = next.remark === true;
@@ -1193,7 +1204,7 @@ export class Orchestrator {
 
   /** The Sage answers what the user just did or asked (written over a video). */
   private reply(line: Line, celebration: Celebration | null = null): void {
-    if (this.evolving) { // the sequence plays to the end: the announcement waits for rest
+    if (this.evolving || !this.screenReady) { // the sequence plays to the end, or the page is not loaded yet: it waits for rest
       this.announcements.push({ line, celebration });
       return;
     }

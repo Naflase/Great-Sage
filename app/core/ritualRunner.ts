@@ -275,7 +275,7 @@ export class RitualRunner {
 
   // ── habit questions ─────────────────────────────────────────────────────────────────────────
 
-  /** The question to ask now (after a greeting, never over a video or a game, one a day), stamped as asked; or null. */
+  /** The question to ask now (after a greeting, never over a video or a game, one a day, only for an owned skill), stamped; or null. */
   dueQuestion(): HabitQuestion | null {
     const now = this.host.now();
     const day = dayKey(now);
@@ -286,7 +286,10 @@ export class RitualRunner {
     this.questionDay = null;
     let activity: number[] = [];
     try { activity = this.ports.activity(); } catch { /* no habits */ }
-    const q = nextQuestion(this.data.asked, dayHabits(activity, now), this.data.stamps, now);
+    // R11: only what a skill owned will use — weather and news feed Aurore / Aube et crépuscule, the evening review the latter
+    const morning = this.has("bonjour-matin") || this.has("matin-soir");
+    const useless: HabitQuestion[] = [...(morning ? [] : ["meteo", "actus"] as const), ...(this.has("matin-soir") ? [] : ["soir"] as const)];
+    const q = nextQuestion([...this.data.asked, ...useless], dayHabits(activity, now), this.data.stamps, now);
     if (q) this.stamp({ question: day });
     return q;
   }

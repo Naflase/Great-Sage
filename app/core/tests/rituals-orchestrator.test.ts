@@ -77,6 +77,26 @@ describe("rituals in the orchestrator", () => {
     expect(t.spoken.at(-1)).toBe("告。おはよう。");
   });
 
+  it("a greeting given before the screen is ready waits for it, is shown, and ends", async () => {
+    const clock = { now: at(22, 8) };
+    const r = rituals({}, { asked: ["meteo", "actus", "soir"] });
+    const t = sage(r, clock);
+    let ready = false;
+    t.ui.ready = () => ready;
+    t.orch.moment(opening(clock.now)); // main.ts opens the moments before the page has loaded
+    t.orch.tick();
+    await settle();
+    expect(t.plays).toEqual([]); // a phrase sent now would be lost and the announcement would never end
+    expect(t.orch.phase).toBe("veille");
+    ready = true;
+    t.orch.flushAnnouncements(); // main.ts, did-finish-load
+    await settle();
+    expect(t.spoken.filter((s) => LOCAL_GREETINGS.includes(s))).toHaveLength(1);
+    expect(t.orch.phase).toBe("annonce");
+    await endSpeech(t);
+    expect(t.orch.phase).toBe("veille");
+  });
+
   it("Aurore greets with the morning search only when asked", async () => {
     const clock = { now: at(22, 8) };
     const r = rituals({}, { prefs: { meteo: true, actus: null, ville: "Lyon", soir: null } });
@@ -316,7 +336,7 @@ describe("rituals in the orchestrator", () => {
   it("one habit question a day, after the greeting", async () => {
     const clock = { now: at(22, 8) };
     const r = rituals();
-    const t = sage(r, clock);
+    const t = sage(r, clock, ["aurore"]);
     t.orch.moment(opening(clock.now));
     await settle();
     expect(t.views.at(-1)!.confirm).toBeNull();
@@ -345,7 +365,7 @@ describe("rituals in the orchestrator", () => {
     it(`the habit question waits while ${category === "jeu" ? "a game" : "a video"} is in front`, async () => {
       const clock = { now: at(22, 8) };
       const r = rituals();
-      const t = sage(r, clock);
+      const t = sage(r, clock, ["aurore"]);
       t.orch.moment(opening(clock.now));
       await settle();
       if (category === "jeu") {
@@ -355,7 +375,7 @@ describe("rituals in the orchestrator", () => {
         await endSpeech(t);
         expect(t.views.at(-1)!.confirm).toMatchObject({ id: "habit:meteo" }); // control: asked at rest
         const r2 = rituals();
-        const t2 = sage(r2, clock);
+        const t2 = sage(r2, clock, ["aurore"]);
         t2.orch.moment(opening(clock.now));
         await settle();
         t2.orch.setCategory("video"); // the greeting is cut and held: no question over the video
@@ -368,6 +388,26 @@ describe("rituals in the orchestrator", () => {
       expect(r.store.data.stamps.question).toBeNull();
     });
   }
+
+  it("a habit question is asked only for a skill that uses the answer (R11)", async () => {
+    const days = [15, 16, 17, 18, 19, 20, 21];
+    const evenings = () => [...days.flatMap((d) => [at(d, 10), at(d, 21)])];
+    const greetThenAsk = async (skills: string[], seed: Partial<RitualData> = {}) => {
+      const clock = { now: at(22, 8) };
+      const r = rituals({ activity: evenings }, seed);
+      const t = sage(r, clock, skills);
+      t.orch.moment(opening(clock.now));
+      await settle();
+      await endSpeech(t);
+      return { confirm: t.views.at(-1)!.confirm, stamp: r.store.data.stamps.question };
+    };
+    expect(await greetThenAsk([])).toEqual({ confirm: null, stamp: null }); // no skill: nothing is asked
+    expect((await greetThenAsk(["maitre-nuit", "lignes-force"])).confirm).toBeNull();
+    expect((await greetThenAsk(["aurore"])).confirm).toMatchObject({ id: "habit:meteo" });
+    // Aurore alone never asks for the evening review, even to someone who works evenings
+    expect(await greetThenAsk(["aurore"], { asked: ["meteo", "actus"] })).toEqual({ confirm: null, stamp: null });
+    expect((await greetThenAsk(["aube-crepuscule"], { asked: ["meteo", "actus"] })).confirm).toMatchObject({ id: "habit:soir" });
+  });
 
   it("« pas finie » restores the latest strike, manual or automatic; only an automatic one is refused for its commit", async () => {
     const clock = { now: at(22, 14) };
