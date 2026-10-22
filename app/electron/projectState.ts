@@ -8,7 +8,7 @@ import { gitEnv } from "./gitCheck.js";
 export interface ProjectSnapshot {
   fichier: Task[];
   todo: Task[];
-  git: { modifies: number; dernier: { sujet: string; quand: string } | null } | null;
+  git: { modifies: number | null; dernier: { sujet: string; quand: string } | null } | null;
   commits: { hash: string; sujet: string }[];
 }
 export type ExecFn = (file: string, args: string[], opts: {
@@ -65,6 +65,16 @@ function modifiedCount(status: string): number {
   return count;
 }
 
+function hasRepositoryFilter(config: string): boolean {
+  // --show-scope -z emits alternating scope and key\nvalue fields.
+  const fields = config.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const key = fields[i + 1].split("\n", 1)[0];
+    if ((fields[i] === "local" || fields[i] === "worktree") && /^filter\..+\.(clean|smudge|process)$/i.test(key)) return true;
+  }
+  return false;
+}
+
 export async function snapshot(dir: string, exec: ExecFn = run, fs: ProjectFs = nativeFs): Promise<ProjectSnapshot | null> {
   try {
     const info = await fs.stat(dir);
@@ -76,17 +86,21 @@ export async function snapshot(dir: string, exec: ExecFn = run, fs: ProjectFs = 
         return await exec("git", [...HARDEN, ...args], { cwd: dir, env: gitEnv(), timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_BUFFER });
       } catch { return null; }
     };
-    const status = await git(["status", "--porcelain=v1", "-z"]);
-    if (status !== null) {
-      result.git = { modifies: modifiedCount(status), dernier: null };
-      const latest = await git(["log", "-1", "--format=%s%x1f%cr"]);
+    const config = await git(["config", "--list", "--show-scope", "-z"]);
+    // Repository filters can execute programs during status; user-installed filters are allowed.
+    const status = config !== null && !hasRepositoryFilter(config)
+      ? await git(["status", "--porcelain=v1", "-z", "--ignore-submodules=all"])
+      : null;
+    const latest = await git(["log", "-1", "--no-show-signature", "--format=%s%x1f%cr"]);
+    if (status !== null || latest !== null) {
+      result.git = { modifies: status === null ? null : modifiedCount(status), dernier: null };
       if (latest !== null) {
         const separator = latest.lastIndexOf("\x1f");
         const sujet = separator < 0 ? null : cleanTaskText(latest.slice(0, separator));
         const quand = separator < 0 ? null : cleanTaskText(latest.slice(separator + 1));
         if (sujet !== null && quand !== null) result.git.dernier = { sujet, quand };
       }
-      const history = await git(["log", "-n", "50", "--since=14.days", "--format=%H%x1f%s"]);
+      const history = await git(["log", "-n", "50", "--no-show-signature", "--since=14.days", "--format=%H%x1f%s"]);
       for (const line of (history ?? "").split(/\r?\n/).slice(0, COMMITS_MAX)) {
         const separator = line.indexOf("\x1f");
         if (separator < 0) continue;
@@ -95,6 +109,7 @@ export async function snapshot(dir: string, exec: ExecFn = run, fs: ProjectFs = 
         if (/^[0-9a-f]{40,64}$/i.test(hash) && sujet !== null) result.commits.push({ hash, sujet });
       }
       const todos = await git(["grep", "-n", "-I", "-E", "TODO[:( ]", "--", "."]);
+      // If git grep exceeds the 1 MiB output or 1.5 s time limit, return no TODOs at all.
       result.todo = parseTodoLines((todos ?? "").split(/\r?\n/).slice(0, TASKS_PER_SOURCE).join("\n"));
     }
     const final = await fs.stat(dir);

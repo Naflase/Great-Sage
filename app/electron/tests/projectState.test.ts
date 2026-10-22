@@ -34,9 +34,10 @@ function fake(files: Record<string, string | Buffer> = { "TODO.md": "- [ ] Write
   const io = { realpath, stat, readFile } as unknown as Pick<typeof fs, "realpath" | "stat" | "readFile">;
   const exec = vi.fn<ExecFn>(async (_file, args) => {
     switch (args.slice(4).join(" ")) {
-      case "status --porcelain=v1 -z": return " M src/a.ts\0?? new.ts\0";
-      case "log -1 --format=%s%x1f%cr": return "Write tests\x1f2 hours ago\n";
-      case "log -n 50 --since=14.days --format=%H%x1f%s": return `${HASH}\x1fWrite tests\n`;
+      case "config --list --show-scope -z": return "local\0core.bare\nfalse\0";
+      case "status --porcelain=v1 -z --ignore-submodules=all": return " M src/a.ts\0?? new.ts\0";
+      case "log -1 --no-show-signature --format=%s%x1f%cr": return "Write tests\x1f2 hours ago\n";
+      case "log -n 50 --no-show-signature --since=14.days --format=%H%x1f%s": return `${HASH}\x1fWrite tests\n`;
       case "grep -n -I -E TODO[:( ] -- .": return "src/a.ts:3:// TODO: Add coverage\n";
       default: throw new Error("unexpected arguments");
     }
@@ -59,9 +60,10 @@ describe("project snapshot", () => {
       commits: [{ hash: HASH, sujet: "Write tests" }],
     });
     expect(f.exec.mock.calls.map(([file, args]) => [file, args])).toEqual([
-      ["git", [...HARDEN, "status", "--porcelain=v1", "-z"]],
-      ["git", [...HARDEN, "log", "-1", "--format=%s%x1f%cr"]],
-      ["git", [...HARDEN, "log", "-n", "50", "--since=14.days", "--format=%H%x1f%s"]],
+      ["git", [...HARDEN, "config", "--list", "--show-scope", "-z"]],
+      ["git", [...HARDEN, "status", "--porcelain=v1", "-z", "--ignore-submodules=all"]],
+      ["git", [...HARDEN, "log", "-1", "--no-show-signature", "--format=%s%x1f%cr"]],
+      ["git", [...HARDEN, "log", "-n", "50", "--no-show-signature", "--since=14.days", "--format=%H%x1f%s"]],
       ["git", [...HARDEN, "grep", "-n", "-I", "-E", "TODO[:( ]", "--", "."]],
     ]);
     for (const [, , opts] of f.exec.mock.calls) {
@@ -70,6 +72,37 @@ describe("project snapshot", () => {
       expect(Object.keys(opts.env).filter((k) => k.toUpperCase().startsWith("GIT_")).sort()).toEqual(["GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
       expect(opts).not.toHaveProperty("shell");
     }
+  });
+
+  it.each([
+    ["local", "filter.x.clean"],
+    ["local", "filter.x.smudge"],
+    ["local", "FILTER.X.PROCESS"],
+    ["worktree", "filter.x.clean"],
+    ["worktree", "filter.x.smudge"],
+    ["worktree", "filter.x.process"],
+  ])("skips status for a %s-scope %s filter and still reads commits", async (scope, key) => {
+    const f = fake();
+    f.exec.mockResolvedValueOnce(`global\0core.editor\neditor\0${scope}\0${key}\ntouch PWNED; cat\0`);
+    const result = await snapshot(DIR, f.exec, f.io);
+    expect(f.exec.mock.calls.some(([, args]) => args[4] === "status")).toBe(false);
+    expect(result?.git).toEqual({ modifies: null, dernier: { sujet: "Write tests", quand: "2 hours ago" } });
+    expect(result?.commits).toEqual([{ hash: HASH, sujet: "Write tests" }]);
+  });
+
+  it.each(["global", "system"])("allows status for a %s-scope filter", async (scope) => {
+    const f = fake();
+    f.exec.mockResolvedValueOnce(`${scope}\0filter.lfs.process\ngit-lfs filter-process\0local\0core.bare\nfalse\0`);
+    expect((await snapshot(DIR, f.exec, f.io))?.git?.modifies).toBe(2);
+    expect(f.exec.mock.calls.some(([, args]) => args[4] === "status")).toBe(true);
+  });
+
+  it("skips status when config inspection fails and still reads the last commit", async () => {
+    const f = fake();
+    f.exec.mockRejectedValueOnce(new Error("config inspection failed"));
+    const result = await snapshot(DIR, f.exec, f.io);
+    expect(f.exec.mock.calls.some(([, args]) => args[4] === "status")).toBe(false);
+    expect(result?.git).toEqual({ modifies: null, dernier: { sujet: "Write tests", quand: "2 hours ago" } });
   });
 
   it("a folder without git gives tasks only", async () => {
@@ -172,6 +205,7 @@ describe("project snapshot", () => {
     const f = fake();
     f.readFile.mockRejectedValue(new Error("unreadable task file"));
     f.exec.mockImplementation(async (_file, args) => {
+      if (args[4] === "config") return "";
       if (args[4] === "status") return "";
       throw new Error("empty repository or no matches");
     });
@@ -188,6 +222,7 @@ describe("project snapshot", () => {
     const f = fake();
     const subject = "\u202e" + "x".repeat(150) + "\u0007";
     f.exec.mockImplementation(async (_file, args) => {
+      if (args[4] === "config") return "";
       if (args[4] === "status") return "";
       if (args[4] === "grep") return Array.from({ length: 60 }, (_, i) => `a.ts:${i + 1}:// TODO: Item ${i}`).join("\n");
       if (args[5] === "-1") return `${subject}\x1f2 hours ago\n`;
@@ -230,6 +265,28 @@ describe("project snapshot", () => {
       expect(result?.commits).toEqual([{ hash: expect.stringMatching(/^[0-9a-f]{40,64}$/), sujet: "Write tests" }]);
       await fs.rm(dir, { recursive: true, force: true });
       expect(await snapshot(dir)).toBeNull();
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  }, 15_000);
+
+  it("does not execute a repository clean filter while taking a real snapshot", async () => {
+    const dir = await fs.mkdtemp(join(tmpdir(), "sage filter "));
+    const run = promisify(execFile);
+    const git = (args: string[]) => run("git", [...HARDEN, ...args], { cwd: dir, env: gitEnv(), timeout: 1_500, maxBuffer: 1_048_576 });
+    try {
+      await git(["init"]);
+      await fs.writeFile(join(dir, "tracked.txt"), "original\n");
+      await git(["add", "--", "tracked.txt"]);
+      await git(["-c", "user.name=Snapshot Test", "-c", "user.email=snapshot@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "Initial commit"]);
+      await git(["config", "filter.x.clean", "touch PWNED; cat"]);
+      await fs.writeFile(join(dir, ".gitattributes"), "* filter=x\n");
+      // Keep the size unchanged so status has to compare content through the clean filter.
+      await fs.writeFile(join(dir, "tracked.txt"), "modified\n");
+
+      const result = await snapshot(dir);
+
+      await expect(fs.stat(join(dir, "PWNED"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(result?.git).toMatchObject({ modifies: null, dernier: { sujet: "Initial commit" } });
+      expect(result?.commits).toHaveLength(1);
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   }, 15_000);
 });
