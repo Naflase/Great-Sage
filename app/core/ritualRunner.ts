@@ -311,6 +311,13 @@ export class RitualRunner {
     return preferenceLine("saved");
   }
 
+  /** « Tout oublier »: preferences, tasks and stamps are emptied (a locked file keeps its bytes, the store skips the save). */
+  forgetAll(): void {
+    this.pending.clear();
+    this.choices = [];
+    this.update(() => structuredClone(EMPTY_RITUALS));
+  }
+
   // ── projects ────────────────────────────────────────────────────────────────────────────────
 
   private recentDirs(): string[] {

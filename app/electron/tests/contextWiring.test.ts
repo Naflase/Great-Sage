@@ -53,6 +53,18 @@ describe("speaking moments", () => {
     ]);
   });
 
+  it("a sleep before a wake gives the absence", () => {
+    let now = 0;
+    const seen: Array<number | null> = [];
+    const m = makeMoments(new MomentGate({ startLocked: false }), (x) => seen.push(x.absentMs), () => now);
+    m.open();
+    now = 100_000;
+    m.sleep();
+    now = 100_000 + 40 * 60_000;
+    m.wake();
+    expect(seen).toEqual([null, 40 * 60_000]);
+  });
+
   it("delivers the opening once, then merges a wake within a minute", () => {
     let now = 1_000;
     const seen: string[] = [];

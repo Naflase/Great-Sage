@@ -1168,6 +1168,7 @@ export class Orchestrator {
     this.conversation = null; // Claude's session still holds what was said: the next request starts afresh
     const memoryOk = this.saveMemory(r.memory);
     const progressionOk = this.saveProgression(structuredClone(EMPTY_PROGRESSION));
+    safely(() => this.rituals?.forgetAll());
     const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")]),
       ...(progressionOk ? [] : [t("orchestrator.progressionFile")])];
     if (!locked.length) return null;

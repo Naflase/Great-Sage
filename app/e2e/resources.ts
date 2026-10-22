@@ -19,6 +19,7 @@ export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record
     SAGE_JOURNAL_FILE: join(dir, "journal.json"), SAGE_SUGGESTIONS_FILE: join(dir, "suggestions.json"),
     SAGE_WORK_FILE: join(dir, "travail.json"), SAGE_BEAT_TOKEN_FILE: join(dir, "battements.json"),
     SAGE_SETTINGS_FILE: join(dir, "settings.json"), SAGE_PROGRESSION_FILE: join(dir, "progression.json"),
+    SAGE_RITUALS_FILE: join(dir, "rituels.json"),
     ...extra,
   };
 }

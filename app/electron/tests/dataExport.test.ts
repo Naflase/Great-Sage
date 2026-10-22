@@ -83,6 +83,18 @@ describe("dataExport", () => {
     expect(sanitizeSettings({ a: { cle_secours: 1, remote: "git@x", x: [{ token: "t", ok: 1 }] } }, root)).toEqual({ a: { cle_secours: 1, x: [{ ok: 1 }] } });
   });
 
+  it("includes rituels.json, decrypted, and reports it when locked", () => {
+    const i = input();
+    i.sources.push({ name: "rituels.json", path: protectedFile("rituels.json", { prefs: { ville: "Lyon" } }), protected: true });
+    const r = writeExport(out, i, { now: () => NOW });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(JSON.parse(readFileSync(r.file, "utf8")).files["rituels.json"]).toEqual({ prefs: { ville: "Lyon" } });
+    setDataCodec(makeCodec(randomBytes(32)));
+    const locked = writeExport(out, i, { now: () => NOW });
+    if (locked.ok) expect(JSON.parse(readFileSync(locked.file, "utf8")).unreadable).toContain("rituels.json");
+  });
+
   it("a locked file goes to the unreadable list instead of failing the export", () => {
     const i = input();
     setDataCodec(makeCodec(randomBytes(32))); // another key: every protected file is refused

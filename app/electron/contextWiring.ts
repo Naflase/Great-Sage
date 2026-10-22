@@ -31,7 +31,7 @@ export function noteCloseHandler(win: NoteWindow, close: (id: string) => void): 
 }
 
 /** Opening and return moments: each moment the gate lets through goes to `deliver`, which may not break a power event. */
-export function makeMoments(gate: MomentGate, deliver: (m: Moment) => void, now: () => number = Date.now): { open(): void; wake(): void } {
+export function makeMoments(gate: MomentGate, deliver: (m: Moment) => void, now: () => number = Date.now): { open(): void; wake(): void; sleep(): void } {
   const send = (m: Moment | null) => {
     if (!m) return;
     try {
@@ -40,7 +40,11 @@ export function makeMoments(gate: MomentGate, deliver: (m: Moment) => void, now:
       // a power event must never throw
     }
   };
-  return { open: () => send(gate.open(now())), wake: () => send(gate.wake(now())) };
+  return {
+    open: () => send(gate.open(now())),
+    wake: () => send(gate.wake(now())),
+    sleep: () => { try { gate.sleep(now()); } catch { /* a power event must never throw */ } },
+  };
 }
 
 /**

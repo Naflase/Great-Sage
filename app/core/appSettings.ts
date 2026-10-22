@@ -37,6 +37,8 @@ export interface AppSettings {
   aideCode: AideCode;
   contexte: Partial<ContextRules>;
   titresNavigateur: "oui" | "non" | null;
+  /** settings.json rituels: the evening review (on by default) and the projects the rituals leave alone (absolute paths, at most 30). */
+  rituels: { soir: boolean; exclus: string[] };
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -59,6 +61,7 @@ export const APP_DEFAULTS: AppSettings = {
   aideCode: "direct",
   contexte: {},
   titresNavigateur: null,
+  rituels: { soir: true, exclus: [] },
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -84,7 +87,14 @@ export function loadAppSettings(path: string = SETTINGS, opts: { strict?: boolea
   const data = readLoose(path, opts.strict === true);
   const a = data.app ?? {};
   const vs = data.voice_service ?? {};
-  const s: AppSettings = { ...APP_DEFAULTS, contexte: {} };
+  const s: AppSettings = { ...APP_DEFAULTS, contexte: {}, rituels: { soir: true, exclus: [] } };
+  const r = data.rituels;
+  if (r && typeof r === "object" && !Array.isArray(r)) {
+    if (typeof r.soir === "boolean") s.rituels.soir = r.soir;
+    if (Array.isArray(r.projetsExclus)) {
+      s.rituels.exclus = r.projetsExclus.filter((p: unknown): p is string => typeof p === "string" && safeProject(p)).slice(0, 30);
+    }
+  }
   if (typeof a.muet === "boolean") s.muet = a.muet;
   if (isAideCode(a.aideCode)) s.aideCode = a.aideCode;
   const contexte = data.contexte;

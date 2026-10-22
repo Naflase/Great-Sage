@@ -27,6 +27,11 @@ import { loadGrowth, saveGrowth } from "../core/growthStore.js";
 import { bonuses } from "../core/bonuses.js";
 import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadProgression, saveProgression } from "../core/progressionStore.js";
+import { RitualStore } from "../core/ritualStore.js";
+import { TICK_MS, type RitualPorts } from "../core/ritualRunner.js";
+import { searchMorning, writeRitual } from "../brain/ritual.js";
+import { snapshot as projectSnapshot } from "./projectState.js";
+import { activityTimes, fakeRitualPorts, makeOpenProject, openExec } from "./ritualWiring.js";
 import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
@@ -440,8 +445,11 @@ async function main(): Promise<void> {
   // Notions met in learning mode (plan 16): never shown, erased with the memory, encrypted like it.
   const progressionFile = FAKE ? process.env.SAGE_PROGRESSION_FILE ?? join(tmpdir(), "sage-fake-progression.json")
     : join(ROOT, "data", "progression.json");
+  // Greetings, preferences and project tasks (plan 17): encrypted, erased with the memory, never in the project tree.
+  const ritualsFile = FAKE ? process.env.SAGE_RITUALS_FILE ?? join(tmpdir(), "sage-fake-rituels.json")
+    : join(ROOT, "data", "rituels.json");
   // Encryption at rest of exactly these files: key first, then the one-time migration, then the first read.
-  const protectedFiles = [memoryFile, journalFile, workFile, suggestionsFile, identityFile, progressionFile];
+  const protectedFiles = [memoryFile, journalFile, workFile, suggestionsFile, identityFile, progressionFile, ritualsFile];
   if (!(await unlockData(protectedFiles))) return;
   const migration = encryptAtRest(protectedFiles);
   if (migration.encrypted || migration.failed || migration.left) {
@@ -520,7 +528,8 @@ async function main(): Promise<void> {
   const progression: ProgressionPort = { load: () => loadedProgression.data, save: (d) => saveProgression(progressionFile, d),
     warning: loadedProgression.warning };
   const loadedJournal = loadJournal(journalFile);
-  const journal: JournalPort = { load: () => loadedJournal.data, save: (j) => saveJournal(journalFile, j), warning: loadedJournal.warning };
+  let journalNow = loadedJournal.data; // the rituals read the habits from the entries the orchestrator last saved
+  const journal: JournalPort = { load: () => loadedJournal.data, save: (j) => { journalNow = j; return saveJournal(journalFile, j); }, warning: loadedJournal.warning };
   const loadedSuggestions = loadSuggestions(suggestionsFile);
   const suggestions: SuggestionsPort = { load: () => loadedSuggestions.data, save: (d) => saveSuggestions(suggestionsFile, d),
     warning: loadedSuggestions.warning };
@@ -544,7 +553,8 @@ async function main(): Promise<void> {
     paused: () => agentsNow.agentsPause });
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
     ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
-      onBeats: (b) => { const kept = connectedOnly(dropPausedAgents(b, agentsNow.agentsPause)); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); }, onDependencies: (d) => work.dependencies(d), log }), log)
+      onBeats: (b) => { const kept = connectedOnly(dropPausedAgents(b, agentsNow.agentsPause)); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); },
+      onProject: (p) => orchRef?.projectOpened(p), onDependencies: (d) => work.dependencies(d), log }), log)
     : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
@@ -590,8 +600,22 @@ async function main(): Promise<void> {
     currentProject: () => work.data().battements.at(-1)?.project ?? null,
     refresh: () => orchRef?.refresh(),
   });
+  // Rituals (plan 17): the folders offered on the « projets » page are the recent ones (memory summaries, heartbeats); never logged.
+  const knownProjects = (): string[] => [...Object.keys(loadedMemory.data.projets), ...work.data().battements.map((b) => b.project)];
+  const ritualBase = {
+    store: new RitualStore(ritualsFile),
+    openProject: makeOpenProject({ known: knownProjects, exec: openExec }),
+    activity: () => activityTimes(work.data().battements, journalNow.entries, Date.now()),
+  };
+  const ritualPorts: RitualPorts = FAKE ? fakeRitualPorts(ritualBase) : {
+    ...ritualBase,
+    snapshot: (dir) => projectSnapshot(dir),
+    write: (i) => writeRitual(i),
+    search: (p) => searchMorning(p),
+    settings: () => loadAppSettings(settingsFile).rituels,
+  };
   const orch = new Orchestrator(voice, ui, brain, {
-    agents,
+    agents, rituals: ritualPorts,
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
@@ -621,6 +645,11 @@ async function main(): Promise<void> {
   });
   powerMonitor.on("resume", () => moments.wake());
   powerMonitor.on("unlock-screen", () => moments.wake());
+  powerMonitor.on("suspend", () => moments.sleep());
+  powerMonitor.on("lock-screen", () => moments.sleep());
+  const ritualTimer = setInterval(() => orch.tick(), TICK_MS);
+  app.on("before-quit", () => clearInterval(ritualTimer));
+  if (FAKE) (globalThis as { __sageProject?: unknown }).__sageProject = (p: Parameters<Orchestrator["projectOpened"]>[0]) => orch.projectOpened(p); // e2e only
 
   // Activity context (spec §5.2): only a category leaves frontApp.ts; never in fake mode (no lsappinfo, osascript or permission).
   const contextWatcher = FAKE ? null : new ContextWatcher({
@@ -726,6 +755,7 @@ async function main(): Promise<void> {
     { name: "suggestions.json", path: suggestionsFile, protected: true },
     { name: "identite.json", path: identityFile, protected: true },
     { name: "progression.json", path: progressionFile, protected: true },
+    { name: "rituels.json", path: ritualsFile, protected: true },
     { name: "croissance.json", path: growthFile, protected: false },
     { name: "onboarding.json", path: onboardingFile, protected: false },
   ];

@@ -549,4 +549,13 @@ describe("rituals in the orchestrator", () => {
     expect(t.task.command).toBe("le café est fait");
     expect(t.task.runs).toBe(1);
   });
+
+  it("forget all empties the rituals data too", () => {
+    const clock = { now: at(22, 8) };
+    const r = rituals({}, { asked: ["meteo"], bonjours: ["x"], prefs: { meteo: true, actus: null, ville: "Lyon", soir: null } });
+    const t = sage(r, clock, [], { growth: growthPort(), memory: { load: () => structuredClone(EMPTY_MEMORY), save: () => {}, warning: null, projectDir: "/p" } });
+    t.orch.moment(opening(clock.now));
+    t.orch.forgetAllMemory();
+    expect(r.store.data).toEqual(EMPTY_RITUALS);
+  });
 });
