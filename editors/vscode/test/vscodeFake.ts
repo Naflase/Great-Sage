@@ -41,6 +41,7 @@ export const window = {
   showInformationMessage: vi.fn(),
   createStatusBarItem: vi.fn(() => __statusItem),
   onDidChangeActiveTextEditor: event("activeEditor"),
+  createTextEditorDecorationType: vi.fn((options: unknown) => ({ key: "decoration", options, dispose: vi.fn() })),
 };
 
 export const workspace = {
@@ -49,6 +50,7 @@ export const workspace = {
   getWorkspaceFolder: vi.fn(),
   onDidOpenTextDocument: event("open"),
   onDidChangeTextDocument: event("change"),
+  onDidCloseTextDocument: event("close"),
   onDidSaveTextDocument: event("save"),
   onDidChangeWorkspaceFolders: event("folders"),
   fs: { readFile: vi.fn(), stat: vi.fn(), readDirectory: vi.fn() },
@@ -91,3 +93,18 @@ export const SymbolKind = {
 export function __commands(table: Record<string, (...args: unknown[]) => unknown>): void {
   commands.executeCommand.mockImplementation(async (name: string, ...args: unknown[]) => table[name]?.(...args));
 }
+
+// Learn mode: code lenses, change events and editor decorations.
+export class EventEmitter<T> {
+  private fns: ((e: T) => unknown)[] = [];
+  readonly event = (fn: (e: T) => unknown) => {
+    this.fns.push(fn);
+    return { dispose: () => { this.fns = this.fns.filter((f) => f !== fn); } };
+  };
+  fire(e: T): void { for (const fn of [...this.fns]) fn(e); }
+  dispose(): void { this.fns = []; }
+}
+export class CodeLens {
+  constructor(public range: Range, public command?: { title: string; command: string; arguments?: unknown[] }) {}
+}
+export const OverviewRulerLane = { Left: 1, Center: 2, Right: 4, Full: 7 } as const;
