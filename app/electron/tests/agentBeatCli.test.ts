@@ -12,6 +12,7 @@ import { postLocal, readTokenFile } from "../../core/beatTransport.js";
 import { startBeatServer } from "../beatServer.js";
 import { addOurHooks, commandLine } from "../../core/agentHooks.js";
 import { agentConnected, appSettingsFile, fileRecents, gitProbe, makeGitIgnored, readPause, readStdin, recentKey, runAgentBeat, type CliDeps } from "../agentBeatCli.js";
+import { gitEnv } from "../gitCheck.js";
 
 const PROJ = "/Users/u/proj";
 const NOW = Date.parse("2026-10-12T10:00:00Z");
@@ -311,6 +312,11 @@ describe("grand-sage-beat review fixes", () => {
   });
 
   describe("fix round 2", () => {
+    it("gitEnv disables lazy fetch even when the inherited environment enables it", () => {
+      expect(gitEnv({ PATH: "/usr/bin", GIT_DIR: "/unrelated/.git", GIT_NO_LAZY_FETCH: "0", git_no_lazy_fetch: "0" })).toEqual({
+        PATH: "/usr/bin", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1",
+      });
+    });
     const repos = () => {
       const a = realpathSync(mkdtempSync(join(tmpdir(), "sage-gia-")));
       const b = realpathSync(mkdtempSync(join(tmpdir(), "sage-gib-")));
@@ -329,8 +335,9 @@ describe("grand-sage-beat review fixes", () => {
       const calls: Array<{ env?: Record<string, string | undefined> }> = [];
       withEnv({ GIT_DIR: "/x", GIT_CONFIG_GLOBAL: "/y" }, () => makeGitIgnored((_c, _a, o) => { calls.push(o as never); return { status: 1 }; })(a, "src/a.ts", 800));
       for (const o of calls) {
-        expect(Object.keys(o.env ?? {}).filter((k) => k.startsWith("GIT_") && k !== "GIT_OPTIONAL_LOCKS" && k !== "GIT_TERMINAL_PROMPT")).toEqual([]);
+        expect(Object.keys(o.env ?? {}).filter((k) => k.startsWith("GIT_") && k !== "GIT_OPTIONAL_LOCKS" && k !== "GIT_TERMINAL_PROMPT" && k !== "GIT_NO_LAZY_FETCH")).toEqual([]);
         expect(o.env?.GIT_OPTIONAL_LOCKS).toBe("0");
+        expect(o.env?.GIT_NO_LAZY_FETCH).toBe("1");
       }
     });
     it("a hostile .git/config (core.fsmonitor) never runs its command", () => {

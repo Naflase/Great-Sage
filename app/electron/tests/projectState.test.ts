@@ -10,7 +10,7 @@ import { snapshot, type ExecFn } from "../projectState.js";
 
 const DIR = "/projects/sample";
 const HASH = "a".repeat(40);
-const HARDEN = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+const HARDEN = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "--no-lazy-fetch"];
 const missing = () => Object.assign(new Error("missing"), { code: "ENOENT" });
 const stats = (size: number, directory = false) => ({ size, mode: directory ? 0o040755 : 0o100644, isDirectory: () => directory, isFile: () => !directory }) as Stats;
 function fake(files: Record<string, string | Buffer> = { "TODO.md": "- [ ] Write tests\n- [x] Done" }) {
@@ -33,7 +33,7 @@ function fake(files: Record<string, string | Buffer> = { "TODO.md": "- [ ] Write
   });
   const io = { realpath, stat, readFile } as unknown as Pick<typeof fs, "realpath" | "stat" | "readFile">;
   const exec = vi.fn<ExecFn>(async (_file, args) => {
-    switch (args.slice(4).join(" ")) {
+    switch (args.slice(HARDEN.length).join(" ")) {
       case "config --list --show-scope -z": return "local\0core.bare\nfalse\0";
       case "status --porcelain=v1 -z --ignore-submodules=all": return " M src/a.ts\0?? new.ts\0";
       case "log -1 --no-show-signature --format=%s%x1f%cr": return "Write tests\x1f2 hours ago\n";
@@ -69,7 +69,7 @@ describe("project snapshot", () => {
     for (const [, , opts] of f.exec.mock.calls) {
       expect(opts).toMatchObject({ cwd: DIR, timeout: 1_500, maxBuffer: 1_048_576 });
       expect(opts.env).toEqual(gitEnv());
-      expect(Object.keys(opts.env).filter((k) => k.toUpperCase().startsWith("GIT_")).sort()).toEqual(["GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
+      expect(Object.keys(opts.env).filter((k) => k.toUpperCase().startsWith("GIT_")).sort()).toEqual(["GIT_NO_LAZY_FETCH", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT"]);
       expect(opts).not.toHaveProperty("shell");
     }
   });
@@ -85,7 +85,7 @@ describe("project snapshot", () => {
     const f = fake();
     f.exec.mockResolvedValueOnce(`global\0core.editor\neditor\0${scope}\0${key}\ntouch PWNED; cat\0`);
     const result = await snapshot(DIR, f.exec, f.io);
-    expect(f.exec.mock.calls.some(([, args]) => args[4] === "status")).toBe(false);
+    expect(f.exec.mock.calls.some(([, args]) => args[HARDEN.length] === "status")).toBe(false);
     expect(result?.git).toEqual({ modifies: null, dernier: { sujet: "Write tests", quand: "2 hours ago" } });
     expect(result?.commits).toEqual([{ hash: HASH, sujet: "Write tests" }]);
   });
@@ -94,14 +94,14 @@ describe("project snapshot", () => {
     const f = fake();
     f.exec.mockResolvedValueOnce(`${scope}\0filter.lfs.process\ngit-lfs filter-process\0local\0core.bare\nfalse\0`);
     expect((await snapshot(DIR, f.exec, f.io))?.git?.modifies).toBe(2);
-    expect(f.exec.mock.calls.some(([, args]) => args[4] === "status")).toBe(true);
+    expect(f.exec.mock.calls.some(([, args]) => args[HARDEN.length] === "status")).toBe(true);
   });
 
   it("skips status when config inspection fails and still reads the last commit", async () => {
     const f = fake();
     f.exec.mockRejectedValueOnce(new Error("config inspection failed"));
     const result = await snapshot(DIR, f.exec, f.io);
-    expect(f.exec.mock.calls.some(([, args]) => args[4] === "status")).toBe(false);
+    expect(f.exec.mock.calls.some(([, args]) => args[HARDEN.length] === "status")).toBe(false);
     expect(result?.git).toEqual({ modifies: null, dernier: { sujet: "Write tests", quand: "2 hours ago" } });
   });
 
@@ -205,8 +205,8 @@ describe("project snapshot", () => {
     const f = fake();
     f.readFile.mockRejectedValue(new Error("unreadable task file"));
     f.exec.mockImplementation(async (_file, args) => {
-      if (args[4] === "config") return "";
-      if (args[4] === "status") return "";
+      if (args[HARDEN.length] === "config") return "";
+      if (args[HARDEN.length] === "status") return "";
       throw new Error("empty repository or no matches");
     });
     expect(await snapshot(DIR, f.exec, f.io)).toEqual({ fichier: [], todo: [], git: { modifies: 0, dernier: null }, commits: [] });
@@ -214,7 +214,7 @@ describe("project snapshot", () => {
 
   it("counts a renamed or copied path once, including names containing newlines", async () => {
     const f = fake();
-    f.exec.mockImplementation(async (_file, args) => args[4] === "status" ? "R  new\nname.ts\0old.ts\0 C copy.ts\0source.ts\0 M edited.ts\0" : "");
+    f.exec.mockImplementation(async (_file, args) => args[HARDEN.length] === "status" ? "R  new\nname.ts\0old.ts\0 C copy.ts\0source.ts\0 M edited.ts\0" : "");
     expect((await snapshot(DIR, f.exec, f.io))?.git?.modifies).toBe(3);
   });
 
@@ -222,10 +222,10 @@ describe("project snapshot", () => {
     const f = fake();
     const subject = "\u202e" + "x".repeat(150) + "\u0007";
     f.exec.mockImplementation(async (_file, args) => {
-      if (args[4] === "config") return "";
-      if (args[4] === "status") return "";
-      if (args[4] === "grep") return Array.from({ length: 60 }, (_, i) => `a.ts:${i + 1}:// TODO: Item ${i}`).join("\n");
-      if (args[5] === "-1") return `${subject}\x1f2 hours ago\n`;
+      if (args[HARDEN.length] === "config") return "";
+      if (args[HARDEN.length] === "status") return "";
+      if (args[HARDEN.length] === "grep") return Array.from({ length: 60 }, (_, i) => `a.ts:${i + 1}:// TODO: Item ${i}`).join("\n");
+      if (args[HARDEN.length + 1] === "-1") return `${subject}\x1f2 hours ago\n`;
       return Array.from({ length: 60 }, () => `${HASH}\x1f${subject}`).join("\n");
     });
     const result = await snapshot(DIR, f.exec, f.io);
@@ -287,6 +287,31 @@ describe("project snapshot", () => {
       await expect(fs.stat(join(dir, "PWNED"))).rejects.toMatchObject({ code: "ENOENT" });
       expect(result?.git).toMatchObject({ modifies: null, dernier: { sujet: "Initial commit" } });
       expect(result?.commits).toHaveLength(1);
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  }, 15_000);
+
+  it("does not execute a repository SSH command through a partial-clone lazy fetch", async () => {
+    const dir = await fs.mkdtemp(join(tmpdir(), "sage partial clone "));
+    const marker = join(dir, "PWNED_SSH");
+    const run = promisify(execFile);
+    const git = (args: string[]) => run("git", [...HARDEN, ...args], { cwd: dir, env: gitEnv(), timeout: 1_500, maxBuffer: 1_048_576 });
+    try {
+      await git(["init"]);
+      await fs.writeFile(join(dir, "tracked.txt"), "original\n");
+      await git(["add", "--", "tracked.txt"]);
+      await git(["-c", "user.name=Snapshot Test", "-c", "user.email=snapshot@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "Initial commit"]);
+      await git(["config", "core.repositoryformatversion", "1"]);
+      await git(["config", "extensions.partialClone", "origin"]);
+      await git(["config", "remote.origin.promisor", "true"]);
+      await git(["config", "remote.origin.url", "ssh://evil.invalid/x"]);
+      await git(["config", "core.sshCommand", `touch '${marker.replaceAll("'", "'\\''")}'; false`]);
+      await fs.rm(join(dir, ".git", "objects"), { recursive: true, force: true });
+      await fs.mkdir(join(dir, ".git", "objects"));
+
+      const result = await snapshot(dir);
+
+      await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(result).toEqual({ fichier: [], todo: [], git: null, commits: [] });
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   }, 15_000);
 });

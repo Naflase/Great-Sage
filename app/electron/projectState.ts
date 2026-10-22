@@ -19,7 +19,7 @@ export const GIT_TIMEOUT_MS = 1_500;
 const TASK_FILE_MAX_BYTES = 65_536;
 const COMMITS_MAX = 50;
 const MAX_BUFFER = 1_048_576;
-const HARDEN = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+const HARDEN = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "--no-lazy-fetch"];
 type ProjectFs = Pick<typeof nativeFs, "readFile" | "realpath" | "stat">;
 
 const run: ExecFn = (file, args, opts) => new Promise((resolve, reject) => {
