@@ -1,4 +1,5 @@
 import { BRANCH, DEP_NAME, EDITOR, FUTURE_MS, LANGUAGE_ID, MAX_BATCH, RESERVED_EDITORS, RETENTION_DAYS, orderPath, safeProject, safeRelPath, secretPath } from "./beatRules.js";
+import { cleanAppName } from "./untrusted.js";
 import { looksSecret } from "./learning.js";
 
 /** One heartbeat: where someone works, never what they type. `acteur` is present only for an AI agent; absent means the human. */
@@ -9,6 +10,8 @@ export const BEAT_KEYS = ["time", "project", "file", "language", "branch", "isWr
 
 export const OPTIONAL_BEAT_KEYS = ["acteur"] as const;
 export const actorOf = (b: Pick<Beat, "acteur">): Actor => (b.acteur === "agent" ? "agent" : "humain");
+
+export interface OpenProject { project: string | null; editor: string }
 
 export interface Dependencies { project: string; actif: boolean; noms: string[] }
 
@@ -69,4 +72,15 @@ export function validateDependencies(raw: unknown): Dependencies | null {
     if (DEP_NAME.test(name) && !name.includes("..") && !looksSecret(name)) kept.add(name);
   }
   return { project, actif, noms: [...kept].sort() };
+}
+
+/** The body of POST /projet: only the open folder and a cleaned editor name. */
+export function validateOpenProject(raw: unknown): OpenProject | null {
+  if (!exactly(raw, ["project", "editor"])) return null;
+  const { project } = raw;
+  if (project !== null && (typeof project !== "string" || !project.startsWith("/") || project.length > 1024 ||
+    /[\p{Cc}\p{Cf}\u2028\u2029\u034f]/u.test(project) || project.split(/[\\/]/).includes(".."))) return null;
+  const editor = cleanAppName(raw.editor);
+  if (!editor || editor.length > 40) return null;
+  return { project, editor };
 }

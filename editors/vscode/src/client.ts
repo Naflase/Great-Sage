@@ -1,5 +1,5 @@
 import { MAX_BATCH } from "../../../app/core/beatRules.js";
-import type { Beat } from "../../../app/core/beats.js";
+import type { Beat, OpenProject } from "../../../app/core/beats.js";
 import { TOKEN_FILE, postLocal, readTokenFile } from "../../../app/core/beatTransport.js";
 
 export { TOKEN_FILE, readTokenFile };
@@ -56,6 +56,11 @@ export class BeatClient {
 
   async sendDeps(project: string, actif: boolean, noms: string[]): Promise<boolean> {
     const status = await this.send("/dependances", JSON.stringify({ project, actif, noms }));
+    return status !== null && status >= 200 && status < 300;
+  }
+
+  async sendProject(p: OpenProject): Promise<boolean> {
+    const status = await this.send("/projet", JSON.stringify({ project: p.project, editor: p.editor }));
     return status !== null && status >= 200 && status < 300;
   }
 

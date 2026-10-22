@@ -307,3 +307,33 @@ describe("connections", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });
+
+
+describe("POST /projet", () => {
+  const project = { project: "/projets/été calme", editor: "Visual Studio Code" };
+  it("accepts the project and isolates a failing sink", async () => {
+    const onProject = vi.fn();
+    const { server, good } = await start({ onProject });
+    expect((await raw(server.port, "POST", "/projet", good, JSON.stringify(project))).status).toBe(200);
+    expect(onProject).toHaveBeenCalledWith(project);
+    onProject.mockImplementation(() => { throw new Error("sink failed"); });
+    expect((await raw(server.port, "POST", "/projet", good, JSON.stringify(project))).status).toBe(200);
+  });
+  it("requires the token and validates the body", async () => {
+    const onProject = vi.fn();
+    const { server, good } = await start({ onProject });
+    expect((await raw(server.port, "POST", "/projet", { "Content-Type": "application/json" }, JSON.stringify(project))).status).toBe(401);
+    expect((await raw(server.port, "POST", "/projet", good, JSON.stringify({ ...project, project: "src" }))).status).toBe(400);
+    expect(onProject).not.toHaveBeenCalled();
+  });
+  it("shares the Host, Origin, body size and rate gates", async () => {
+    const { server, good } = await start({ maxPerMinute: 1 });
+    const body = JSON.stringify(project);
+    for (const headers of [{ ...good, Host: "evil.test" }, { ...good, Origin: "http://evil.test" }, { ...good, "Sec-Fetch-Site": "same-site" }]) {
+      expect((await raw(server.port, "POST", "/projet", headers, body)).status).toBe(403);
+    }
+    expect((await raw(server.port, "POST", "/projet", good, "x".repeat(2049))).status).toBe(413);
+    expect((await raw(server.port, "POST", "/projet", good, body)).status).toBe(200);
+    expect((await raw(server.port, "POST", "/dependances", good, JSON.stringify(deps))).status).toBe(429);
+  });
+});

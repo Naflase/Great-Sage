@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSensitivePath, safeProject, safeRelPath } from "../beatRules.js";
-import { actorOf, validateBeat, validateBeats, validateDependencies, type Beat } from "../beats.js";
+import { actorOf, validateOpenProject, validateBeat, validateBeats, validateDependencies, type Beat } from "../beats.js";
 
 const now = Date.parse("2026-09-29T10:00:00Z");
 const ok: Beat = { time: now - 60_000, project: "/Users/u/proj", file: "src/app.ts", language: "typescript", branch: "main", isWrite: false, editor: "vscode" };
@@ -224,5 +224,25 @@ describe("acteur", () => {
   it("accepts a batch mixing old and new beats", () => {
     const codex = { ...ok, time: ok.time + 1, editor: "codex", acteur: "agent" as const };
     expect(validateBeats({ battements: [ok, codex] }, now)).toEqual({ beats: [ok, codex], refused: 0 });
+  });
+});
+
+
+describe("validateOpenProject", () => {
+  it("relative, control-character or oversized paths are refused", () => {
+    for (const project of ["src", "/a/\u0007b", "/" + "a".repeat(2000), "/a/../b", "/a/\u202eb"]) {
+      expect(validateOpenProject({ project, editor: "Visual Studio Code" }), project).toBeNull();
+    }
+  });
+  it("accepts an empty window, spaces, Unicode and paths up to 1024 characters", () => {
+    for (const project of [null, "/projets/été calme", "/" + "a".repeat(1023)]) {
+      expect(validateOpenProject({ project, editor: "Visual Studio Code" })).toEqual({ project, editor: "Visual Studio Code" });
+    }
+    expect(validateOpenProject({ project: "/" + "a".repeat(1024), editor: "Code" })).toBeNull();
+  });
+  it("cleans the editor, bounds it to 40 and refuses extra or missing fields", () => {
+    expect(validateOpenProject({ project: null, editor: "  Visual\u0007 Studio Code  " })).toEqual({ project: null, editor: "Visual Studio Code" });
+    for (const editor of ["a".repeat(41), "", null, "../Code"]) expect(validateOpenProject({ project: null, editor })).toBeNull();
+    for (const raw of [null, [], {}, { project: null }, { project: null, editor: "Code", content: "secret" }]) expect(validateOpenProject(raw)).toBeNull();
   });
 });
