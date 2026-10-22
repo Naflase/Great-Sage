@@ -98,3 +98,55 @@ it("rejects sensitive and unsafe paths", () => {
   for (const path of [".env", "config/.env.local", "keys/id_rsa", "../x.ts", "/x.ts", "a\\b.ts"]) expect(canExplain(path)).toBe(false);
   expect(canExplain("src/server.ts")).toBe(true);
 });
+
+describe("fix round 1", () => {
+  it("I1 masks common code secrets, PEM blocks included", () => {
+    const secrets = ["DB_PASSWORD=s3cr3tValue", "GITHUB_TOKEN=abc123def456", 'const SECRET_KEY = "x9y8z7w6"', 'const dbPassword = "Passw0rd!"', 'const pwd = "hunter22"',
+      'stripe = "sk_live_51HabcdefGHIJ"', "Authorization: Bearer 3f9a1c2b7d8e4f60a1b2c3d4", 'headers.Authorization = "Bearer abcDEFghiJKLmnoPQRstu12"', 'password: "correcthorsebattery"'];
+    expect(boundLines(secrets)).toEqual(Array(secrets.length).fill(MASKED_LINE));
+    expect(boundLines(["a", "-----BEGIN RSA PRIVATE KEY-----", "MIIEpAIBAAKCAQEA7dCz", "abc", "-----END RSA PRIVATE KEY-----", "b"])).toEqual(["a", MASKED_LINE, MASKED_LINE, MASKED_LINE, MASKED_LINE, "b"]);
+  });
+  it("I1 keeps harmless code and stays fast", () => {
+    const fine = ["const tokenCount = 3", "passwordField.focus()", "const token = getToken()"];
+    expect(boundLines(fine)).toEqual(fine);
+    const t = performance.now();
+    boundLines(["password".repeat(6000), "bearer" + " ".repeat(50000), "token" + " ".repeat(50000) + "x"]);
+    expect(performance.now() - t).toBeLessThan(300);
+  });
+  it("I2 strips invisible format characters", () => {
+    expect(boundLines(["s\u{E0073}k-abcdefghijklmnop"])).toEqual([MASKED_LINE]);
+    expect(boundLines(["a\u{E0069}b\uFE0F\u{E0100}\u180E\u2061\u034Fc"])).toEqual(["abc"]);
+  });
+  it("I3 bounds blockAround for a long indented function", () => {
+    const lines = ["function f() {", ...Array.from({ length: 300 }, (_, i) => "  x" + i), "}"];
+    const span = blockAround(lines, 150);
+    expect(span.end - span.start + 1).toBeLessThanOrEqual(25);
+    expect(span.start).toBeLessThanOrEqual(150);
+    expect(span.end).toBeGreaterThanOrEqual(150);
+  });
+  it("I4 fingerprint is linear on trailing spaces", () => {
+    const t = performance.now();
+    fingerprint(" ".repeat(200000) + "x");
+    expect(performance.now() - t).toBeLessThan(100);
+    expect(fingerprint("a \t\r\nb  \rc ")).toBe(fingerprint("a\nb\nc"));
+  });
+  it("M4 header line lengths count as longest line", () => {
+    expect(looksGenerated("src/a.ts", [...Array(49).fill("x"), "y".repeat(5000)], 10)).toBe(true);
+  });
+  it("M5 sourceCandidate is case-insensitive", () => {
+    expect(sourceCandidate("DIST/app.js")).toBe("src/app.js");
+  });
+  it("M1 never leaves a lone surrogate", () => {
+    const out = boundLines(["x".repeat(199) + "\u{1F600}"])[0];
+    expect(out).toBe("x".repeat(199));
+  });
+  it("M2 windowAround survives non-integer inputs", () => {
+    for (const r of [windowAround(10, { start: NaN, end: 5 }, null), windowAround(100, { start: 10, end: 60 }, 2.5), windowAround(100, { start: 0.5, end: Infinity }, NaN), windowAround(NaN, { start: 0, end: 1 }, null)]) {
+      expect(Number.isInteger(r.span.start) && Number.isInteger(r.span.end)).toBe(true);
+      expect(Number.isInteger(r.avant) && Number.isInteger(r.apres)).toBe(true);
+    }
+  });
+  it("M7 rejects more sensitive paths", () => {
+    for (const path of [".ENV", "home/.ssh/config", "credentials.json"]) expect(canExplain(path)).toBe(false);
+  });
+});
