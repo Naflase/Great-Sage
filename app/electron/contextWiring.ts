@@ -136,3 +136,21 @@ export function makeRulesSource(stamp: () => number | null, load: () => ContextR
 export function readContextRules(path?: string): ContextRules {
   return mergeRules(loadAppSettings(path, { strict: true }).contexte);
 }
+
+/**
+ * The overlay page's load, registered right after loadFile(): a did-finish-load fired during the start-up awaits is not
+ * missed. `whenLoaded` runs now when the page has loaded, otherwise at the event; each callback runs exactly once.
+ */
+export function loadLatch(contents: { once(event: "did-finish-load", cb: () => void): unknown }): { readonly loaded: boolean; whenLoaded(run: () => void): void } {
+  let loaded = false;
+  const waiting: Array<() => void> = [];
+  contents.once("did-finish-load", () => {
+    if (loaded) return;
+    loaded = true;
+    for (const run of waiting.splice(0)) run();
+  });
+  return {
+    get loaded() { return loaded; },
+    whenLoaded(run) { if (loaded) run(); else waiting.push(run); },
+  };
+}

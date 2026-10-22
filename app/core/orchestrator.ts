@@ -758,6 +758,12 @@ export class Orchestrator {
   /** Plays queued announcements (skills, evolution, warnings) one by one, only while the Sage is at rest. */
   flushAnnouncements(): void {
     if (this.state.phase !== "veille" || !this.screenReady) return; // main.ts calls it again once the page has loaded
+    this.flushOnce();
+    // whatever path the flush took, a ritual held (screen not ready, a task, a video) may start if the Sage is still at rest
+    if (this.state.phase === "veille" && this.screenReady) safely(() => this.rituals?.resume());
+  }
+
+  private flushOnce(): void {
     if (this.silent) { // a video in front: announcements wait, the user's own queued requests do not
       const waiting = this.pendingRuns.shift();
       if (waiting) this.dispatch({ type: "run", ...waiting });
@@ -804,7 +810,6 @@ export class Orchestrator {
         }
       }
       this.lastWasRemark = false;
-      safely(() => this.rituals?.resume()); // nothing else to tell: a ritual held (screen not ready, a task, a video) may start
       return;
     }
     this.lastWasRemark = next.remark === true;

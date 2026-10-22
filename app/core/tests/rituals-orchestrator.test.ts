@@ -97,6 +97,26 @@ describe("rituals in the orchestrator", () => {
     expect(t.orch.phase).toBe("veille");
   });
 
+  it("a greeting held for the screen is not lost when the first flush offers the evolution", async () => {
+    const clock = { now: at(22, 8) };
+    const r = rituals({}, { asked: ["meteo", "actus", "soir"] });
+    const growth = growthPort({ points: 100_000 });
+    const t = setup({ growth, now: () => clock.now, rituals: r.ports, stepScale: 0 });
+    let ready = false;
+    t.ui.ready = () => ready;
+    t.orch.moment(opening(clock.now));
+    await settle();
+    ready = true;
+    t.orch.flushAnnouncements(); // the evolution is offered first
+    await settle();
+    expect(t.views.at(-1)!.confirm).toMatchObject({ id: "evolution" });
+    t.orch.dispatch({ type: "click", id: "evolution", ok: false });
+    await settle();
+    await endSpeech(t);
+    await settle();
+    expect(t.spoken.filter((s) => LOCAL_GREETINGS.includes(s))).toHaveLength(1);
+  });
+
   it("Aurore greets with the morning search only when asked", async () => {
     const clock = { now: at(22, 8) };
     const r = rituals({}, { prefs: { meteo: true, actus: null, ville: "Lyon", soir: null } });

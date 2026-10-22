@@ -62,7 +62,7 @@ import { MomentGate, type MomentKind } from "../core/moments.js";
 import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode } from "../core/outputMode.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
-import { fakeFrontEntry, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
+import { fakeFrontEntry, loadLatch, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.SAGE_FAKE === "1";
@@ -461,6 +461,7 @@ async function main(): Promise<void> {
   let onboardingActive = shouldOpenOnboarding(onboarding);
   overlayHeld = onboardingActive;
   const win = createOverlay();
+  const page = loadLatch(win.webContents); // at once: the page may finish loading during the awaits below
   if (FAKE && process.env.SAGE_VOICELOG === "1") openVoiceLog(); // end-to-end test of Debug ▸ Log voix
 
   const service = FAKE ? null : startVoiceService({
@@ -473,10 +474,9 @@ async function main(): Promise<void> {
 
   let confirmationPending = false;
   let typingOpen = false;
-  let pageLoaded = false; // a phrase sent before the page listens is lost: its announcement would never end
   const ui: UiPort = {
     canConfirm: true,
-    ready: () => pageLoaded,
+    ready: () => page.loaded, // a phrase sent before the page listens is lost: its announcement would never end
     render: (view) => {
       confirmationPending = view.confirm !== null;
       if (confirmationPending) typingOpen = false;
@@ -907,8 +907,7 @@ async function main(): Promise<void> {
   tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED),
     { now: () => ({ muet: muetNow.get(), aide: aideNow.get() }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }); // the tray shows the mode in use
 
-  win.webContents.once("did-finish-load", () => {
-    pageLoaded = true;
+  page.whenLoaded(() => { // now if the page loaded during the start-up awaits, otherwise at its load; once either way
     orch.refresh();
     orch.flushAnnouncements();
     const demo = process.env.SAGE_DEMO;
