@@ -79,4 +79,5 @@ export const en_learn: Record<keyof typeof fr_learn, string> = {
   "brain.learn.steps": "Write the text of each step (140 characters at most), then \"remember\", \"the idea\" and \"on your code\" (400 characters at most). Explain, ask the learner no question and write no complete code.",
   "brain.learn.verify": "Read the excerpt in read-only mode and say whether the described step is done. Answer with a boolean and a short reason. Run nothing.",
   "brain.learn.showCode": "Show, in 25 lines at most, a code example that illustrates the notion, without rewriting the learner's code.",
+  "brain.learn.doubt": "If a point depends on code missing from the excerpt, do not make it up: write \"{doubt}\" instead. Values are plausible examples, never a real execution, and the solution is never written.",
 };

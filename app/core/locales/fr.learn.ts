@@ -78,4 +78,5 @@ export const fr_learn = {
   "brain.learn.steps": "Écris le texte de chaque étape (140 caractères au plus), puis « à retenir », « l'idée » et « sur ton code » (400 caractères au plus). Explique, ne pose aucune question à l'élève et n'écris aucun code complet.",
   "brain.learn.verify": "Lis l'extrait en lecture seule et dis si l'étape décrite est réalisée. Réponds avec un booléen et une raison courte. N'exécute rien.",
   "brain.learn.showCode": "Montre en 25 lignes au plus un exemple de code qui illustre la notion, sans réécrire le code de l'élève.",
+  "brain.learn.doubt": "Si un point dépend de code absent de l'extrait, ne l'invente pas : écris plutôt « {doubt} ». Les valeurs sont des exemples plausibles, jamais une exécution réelle, et la solution n'est jamais écrite.",
 };
