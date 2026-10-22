@@ -5,7 +5,7 @@
 // grapheme joiner character; app names carry no path separator; rule keys and notions are
 // checked on their final (lowercased) form against a closed alphabet and never name an
 // Object.prototype member. An input over its budget is rejected whole, never judged on a
-// prefix; only titles are cut, and a title is never validated. No function throws.
+// prefix; titles and task text are cut, never validated. No function throws.
 // Results are only ever compared, never interpreted.
 
 export interface CleanFront { name: string; title: string | null; steamGame: boolean }
@@ -19,6 +19,7 @@ const NOTION = /^\p{L}[\p{L}\p{M}' -]{1,31}$/u;
 const SILENT_MARK = /[\u034F\u180B-\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
 const NAME_MAX = 80;
 const TITLE_MAX = 300;
+export const TASK_TEXT_MAX = 120;
 const RULE_KEY_MAX = 60;
 const NOTION_MAX = 32;
 const NOTIONS_MAX = 3;
@@ -48,6 +49,13 @@ export function cleanTitle(raw: unknown): string | null {
   if (s === "") return null;
   const points = Array.from(s);
   return points.length > TITLE_MAX ? points.slice(0, TITLE_MAX).join("") : s;
+}
+
+/** Task text stays data: strip invisible characters, then cut without splitting a code point. */
+export function cleanTaskText(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = Array.from(tidy(v)).slice(0, TASK_TEXT_MAX).join("").trim();
+  return s === "" ? null : s;
 }
 
 export function cleanRuleKey(raw: unknown): string | null {

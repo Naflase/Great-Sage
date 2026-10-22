@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTitle } from "../untrusted.js";
+import { cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX } from "../untrusted.js";
 
 // Claim under test: every non-null result is NFC, bounded in length and free of control,
 // bidi, zero-width and line-separator characters; app names carry no path separator; rule
@@ -9,6 +9,16 @@ import { cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTitle } fro
 const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029\u034F]/u;
 
 describe("untrusted", () => {
+  it("task text is stripped, trimmed and cut to 120 characters", () => {
+    expect(TASK_TEXT_MAX).toBe(120);
+    expect(cleanTaskText("  Écrire\u0000 le tri\u202E\u2069  ")).toBe("Écrire le tri");
+    expect(cleanTaskText("x".repeat(10_000))).toBe("x".repeat(120));
+    expect(cleanTaskText("Re\u0301cursion")).toBe("Récursion");
+    expect(cleanTaskText("a\uD800b")).toBe("ab");
+    expect(cleanTaskText("x".repeat(119) + "😀😀")).toBe("x".repeat(119) + "😀");
+    for (const bad of [null, undefined, 12, {}, "", " \u0000\u202E "]) expect(cleanTaskText(bad)).toBeNull();
+  });
+
   it("app names: trimmed, controls stripped, length and separators bounded", () => {
     expect(cleanAppName("  Safari\u200E ")).toBe("Safari");
     expect(cleanAppName("Google Chrome")).toBe("Google Chrome");
