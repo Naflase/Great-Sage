@@ -81,6 +81,13 @@ const safe = <T>(fn: () => T | null): T | null => { try { return fn(); } catch {
 const oneOf = <T extends string | number>(list: readonly T[]) => (v: unknown): v is T => list.includes(v as T);
 const int = (v: unknown, low: number, high: number): v is number => Number.isSafeInteger(v) && (v as number) >= low && (v as number) <= high;
 /** Same rule as `canExplain` in learnExtract.ts (a test compares both on a set of paths). */
+const PLAINTEXT = "plaintext";
+/** The editor's language id, lowercased; anything else becomes plain text rather than refusing the extract. */
+const languageOf = (v: string): string => {
+  const id = v.length <= 64 ? v.toLowerCase() : "";
+  return LANGUAGE_ID.test(id) ? id : PLAINTEXT;
+};
+
 export const explainable = (rel: unknown): rel is string => typeof rel === "string" && safeRelPath(rel) && !isSensitivePath(rel);
 const project = (v: unknown): v is string => typeof v === "string" && safeProject(v);
 const window_ = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v);
@@ -110,8 +117,13 @@ function check(v: unknown, shape: Shape, optional: Shape = {}): Rec | null {
   return r;
 }
 
-/** Format characters (bidi, zero-width, tags...), silent marks, variation selectors, separators. */
-const INVISIBLE_MARKS = /[\p{Cf}\u034F\u180B-\u180F\uFE00-\uFE0F\u2028\u2029\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+/**
+ * Format characters (bidi, zero-width, tags...) and every default-ignorable code point (silent marks,
+ * variation selectors, Hangul fillers...), plus line / paragraph separators. Known cost: composed emoji
+ * lose their joiners (family emoji split) and Persian ZWNJ disappears from code lines; acceptable,
+ * since the text is only shown and explained, never run.
+ */
+const INVISIBLE_MARKS = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 const INVISIBLE_IN_CODE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 /** A code line keeps its tabs; invisible characters are stripped and secret-looking lines masked again. */
@@ -133,7 +145,7 @@ function codeLines(v: unknown, max: number): string[] | null {
 
 function validateExtract(v: unknown): Extract | null {
   const r = check(v, {
-    projet: project, fichier: explainable, langage: (x) => typeof x === "string" && LANGUAGE_ID.test(x),
+    projet: project, fichier: explainable, langage: (x) => typeof x === "string",
     cle: symbolKey, empreinte: (x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x),
     symbole: (x) => x === "" || name(x), debut: (x) => int(x, 1, LINE_NUMBER_MAX),
     numeros: () => true, lignes: () => true,
@@ -146,12 +158,13 @@ function validateExtract(v: unknown): Extract | null {
   for (let i = 0; i < numeros.length; i++) {
     if (!int(numeros[i], 1, LINE_NUMBER_MAX) || (i > 0 && (numeros[i] as number) <= (numeros[i - 1] as number))) return null;
   }
+  // Editors name calls freely (`Foo::bar`, `get value`, `<anonymous>`): non-identifiers are dropped.
   const appels = items(r.appels, TRAJET_MAX + 1);
-  if (!appels || appels.length > TRAJET_MAX || !appels.every(identifier)) return null;
+  if (!appels || appels.length > TRAJET_MAX || !appels.every(x => typeof x === "string")) return null;
   return {
-    projet: r.projet as string, fichier: r.fichier as string, langage: r.langage as string, cle: r.cle as string,
+    projet: r.projet as string, fichier: r.fichier as string, langage: languageOf(r.langage as string), cle: r.cle as string,
     empreinte: r.empreinte as string, symbole: r.symbole as string, debut: r.debut as number, numeros: numeros as number[], lignes,
-    replieesAvant: r.replieesAvant as number, replieesApres: r.replieesApres as number, appels: appels as string[],
+    replieesAvant: r.replieesAvant as number, replieesApres: r.replieesApres as number, appels: (appels as string[]).filter(identifier),
   };
 }
 
@@ -185,6 +198,10 @@ function segmentMatches(text: string, pat: string): boolean {
 }
 
 /**
+ * Design note for the extension: whoever reads a `feuille` order MUST filter candidate files with
+ * `matchesPattern`, never hand the pattern to `workspace.findFiles(glob)` (whose glob syntax and
+ * dot-file rules differ and would bypass these checks).
+ *
  * Simple patterns: literal segments and `*` within one segment (at most STARS_MAX). The candidate
  * must be explainable (never sensitive, never `..`, never absolute) and `*` never matches a hidden name.
  */
@@ -460,13 +477,17 @@ export function cleanRoadmap(raw: unknown, min = ROADMAP_MIN): Roadmap | null {
 
 /**
  * Code and files sent to Claude sit between data fences. Format characters, silent marks, variation
- * selectors and tag characters are removed first, and fullwidth / small `<` `>` folded to ASCII, so
- * nothing invisible can split a marker; then a tag-like `<name` / `</name`, or a run of
+ * selectors, tag characters and other default-ignorables are removed first; fullwidth, small and
+ * mathematical `<` `>` `/` look-alikes are folded to ASCII and combining marks after `<`, `/`, a backtick
+ * or a tilde dropped, so nothing can split or disguise a marker; then a tag-like `<name` / `</name`, or a run of
  * three backticks or tildes, is replaced with a look-alike that closes nothing. Comparisons such as
  * `a < b` are left as they are.
  */
 export function neutraliseFence(line: string): string {
-  return String(line).replace(LONE_SURROGATE, "").replace(INVISIBLE_MARKS, "").replace(/[\uFF1C\uFE64]/g, "<").replace(/[\uFF1E\uFE65]/g, ">")
+  return String(line).replace(LONE_SURROGATE, "").replace(INVISIBLE_MARKS, "")
+    .replace(/[\uFF1C\uFE64\u3008\u27E8]/g, "<").replace(/[\uFF1E\uFE65\u3009\u27E9]/g, ">").replace(/[\uFF0F\u2215\u2044\u29F8]/g, "/")
+    // NFD splits `≮` into `<` + mark; marks right after a marker character are dropped, the rest recomposed.
+    .normalize("NFD").replace(/([<\/`~])\p{M}+/gu, "$1").normalize("NFC")
     .replace(/<(?=[\p{L}_!?])|<(\s*\/\s*)(?=[\p{L}_])/gu, (_m, close: string | undefined) => `\u2039${close ?? ""}`)
     .replace(/`{3,}/g, (m) => "\u02CB".repeat(m.length))
     .replace(/~{3,}/g, (m) => "\u02DC".repeat(m.length));

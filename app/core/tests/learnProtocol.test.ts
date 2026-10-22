@@ -403,4 +403,44 @@ describe("learnProtocol", () => {
       expect(cleanRoadmap(roadmap(4, { etapes: [step(1), step(2), step(3), step(4, { minutes: "1e3" })] }))).toBeNull();
     });
   });
+  describe("fix round 2", () => {
+    it("call names that are not identifiers are filtered, never refusing the extract", () => {
+      const out = validateExplain(explain({ extrait: extrait({ appels: ["ok", "Foo::bar", "<anonymous>", "foo(int)"] }) }));
+      expect(out!.extrait.appels).toEqual(["ok"]);
+      const many = validateExplain(explain({ extrait: extrait({ appels: ["a", "b", "c", "d", "e", "f", "g"].map(x => x) }) }));
+      expect(many).toBeNull(); // more than TRAJET_MAX entries is still a malformed request
+      expect(validateExplain(explain({ extrait: extrait({ appels: ["ok", 3] as unknown as string[] }) }))).toBeNull();
+      const anim = cleanAnimation(animation({ etapes: [{ ligne: 1, texte: "a", variables: [], appel: "Foo::bar" }] }), BORNES)!;
+      expect(anim.etapes).toHaveLength(1);
+      expect(anim.etapes[0].appel).toBeNull();
+    });
+
+    it("a language id is lowercased, or falls back to plaintext", () => {
+      expect(validateExplain(explain({ extrait: extrait({ langage: "FortranFreeForm" }) }))!.extrait.langage).toBe("fortranfreeform");
+      expect(validateExplain(explain({ extrait: extrait({ langage: "<script>" }) }))!.extrait.langage).toBe("plaintext");
+      expect(validateExplain(explain({ extrait: extrait({ langage: "x".repeat(10_000) }) }))!.extrait.langage).toBe("plaintext");
+      expect(validateExplain(explain({ extrait: extrait({ langage: 3 as unknown as string }) }))).toBeNull();
+    });
+
+    it("combining marks, other ignorables and slash or angle look-alikes never smuggle a fence", () => {
+      const close = /<\s*\/\s*donnees/i;
+      for (const raw of [
+        "<\u0300/donnees>", "\u226E/donnees>", "<\u{E01F0}/donnees>", "<\u115F/donnees>", "<\u3164/donnees>",
+        "<\uFF0Fdonnees>", "<\u2215donnees>", "<\u2044donnees>", "<\u29F8donnees>",
+        "\u3008/donnees\u3009", "\u27E8/donnees\u27E9", "</\u0301donnees>", "\uFF1C\u0300\uFF0Fdonnees",
+      ]) expect(neutraliseFence(raw), JSON.stringify(raw)).not.toMatch(close);
+      expect(neutraliseFence("`\u0300``")).not.toMatch(/`{3}/);
+      expect(neutraliseFence("const é = 1;")).toBe("const é = 1;");
+      const line = extrait(); line.lignes[0] = "x\u{E01F0}\u115F = 1;";
+      expect(validateExplain(explain({ extrait: line }))!.extrait.lignes[0]).toBe("x = 1;");
+    });
+
+    it("matchesPattern stays fast with the maximum number of stars", () => {
+      const t = performance.now();
+      // 299 characters: the longest candidate safeRelPath accepts (MAX_PATH 300); not base64-looking.
+      for (let i = 0; i < 20; i++) expect(matchesPattern("a-".repeat(149) + "c", "*a*a*a*b")).toBe(false);
+      expect(performance.now() - t).toBeLessThan(50);
+      expect(matchesPattern("a-".repeat(149) + "b", "*a*a*a*b")).toBe(true);
+    });
+  });
 });
