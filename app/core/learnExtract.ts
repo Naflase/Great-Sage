@@ -51,12 +51,15 @@ export function blockAround(lines: readonly string[], cursor: number): Span {
 }
 
 // Motifs orientés code, en plus de looksSecret (réglé pour la prose). Tous linéaires.
-const KEYWORD = "(?:password|passwd|pwd|secret|token|api[_-]?key|credential)s?(?:[_-]?(?:key|id|value))?";
+const KEYWORD = "(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|credential|(?<![A-Za-z])pass(?![A-Za-z]))s?(?!type|count|name|field|length|label|kind|size|expir)[A-Za-z0-9_-]*";
 const CODE_SECRETS: readonly RegExp[] = [
   new RegExp(`${KEYWORD}["'\`]?\\s*[:=]\\s*["'\`][^"'\`]{4,}`, "i"),
   new RegExp(`${KEYWORD}["'\`]?\\s*[:=]\\s*[A-Za-z0-9_/+.=@-]{8,}\\s*[;,]?\\s*$`, "i"),
-  /sk_(?:live|test)_/i,
+  /\b[A-Z0-9_]{0,60}_KEY["']?\s*[:=]\s*["']?[^\s"']{6,}/,
+  /(?:sk|rk|pk)_(?:live|test)_/i,
   /bearer\s+\S{16,}/i,
+  /authorization["']?\s*[:=]\s*["']?basic\s+\S{8,}/i,
+  /\w+:\/\/[^\s/:@]+:[^\s/@]+@/,
 ];
 const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY/;
 const PEM_END = /-----END [A-Z ]*-----/;
@@ -74,11 +77,11 @@ export function boundLines(lines: readonly string[]): string[] {
   const masked: boolean[] = [];
   const cleaned = lines.map((line, i) => {
     const clean = line.replace(INVISIBLE, "");
-    const probe = line.length > SCAN_MAX_CHARS ? line : line;
     let hide = false;
     if (inPem) { hide = true; if (PEM_END.test(clean.slice(0, SCAN_MAX_CHARS))) inPem = false; }
     else if (PEM_BEGIN.test(clean.slice(0, SCAN_MAX_CHARS))) { hide = true; inPem = !PEM_END.test(clean.slice(0, SCAN_MAX_CHARS)); }
-    masked[i] = hide || secretLine(line) || secretLine(clean);
+    // Seules les lignes qui sortent (25 premières) sont analysées ; au-delà, seul l'état PEM compte.
+    masked[i] = hide || (i < EXTRACT_MAX_LINES && (secretLine(line) || secretLine(clean)));
     return clean;
   });
   return cleaned.slice(0, EXTRACT_MAX_LINES).map((clean, i) => {

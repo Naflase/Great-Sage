@@ -150,3 +150,22 @@ describe("fix round 1", () => {
     for (const path of [".ENV", "home/.ssh/config", "credentials.json"]) expect(canExplain(path)).toBe(false);
   });
 });
+
+describe("fix round 2", () => {
+  it("masks secret names with free suffixes, comments and URL credentials", () => {
+    const secrets = ["AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG", "STRIPE_KEY=rk_live_abc123def456", "// STRIPE_KEY=rk_live_abc123def456", "# AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG",
+      '"private_key_id": "a1b2c3d4"', "db_pass: abc123xyz", 'pass: "hunter22"', "postgres://admin:S3cretPass@host/db", "https://user:pass@host", "DATABASE_URL=postgres://u:p4ss@h/db",
+      "Authorization: Basic dXNlcjpwYXNzd29yZDEyMw=="];
+    expect(boundLines(secrets)).toEqual(Array(secrets.length).fill(MASKED_LINE));
+  });
+  it("keeps harmless look-alikes", () => {
+    const fine = ['passenger = "abcdefgh1"', "const compass = 'northeast'", 'tokenType = "Bearer"', 'label: "Password"', "https://example.com/a:b", "const tokenCount = 3", "const token = getToken()", "passwordField.focus()"];
+    expect(boundLines(fine)).toEqual(fine);
+  });
+  it("processes thousands of long lines quickly", () => {
+    const line = "Ab1".repeat(700);
+    const t = performance.now();
+    boundLines(Array(2000).fill(line));
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+});
