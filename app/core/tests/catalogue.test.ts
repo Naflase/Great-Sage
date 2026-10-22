@@ -148,3 +148,10 @@ it("keeps plural labels at ten", () => {
   expect(obtentionText({ type: "evolution", de: "analyste", mesure: "ameliorations", seuil: 10 }))
     .toBe("Analyste + 10 améliorations de son code acceptées");
 });
+
+it("archivist and king of archives are titles", () => {
+  for (const id of ["archiviste", "roi-archives"]) {
+    expect(get(id).effet).toEqual({ type: "titre", texte: "" });
+    expect(effectToCome(get(id).effet)).toBe(false);
+  }
+});

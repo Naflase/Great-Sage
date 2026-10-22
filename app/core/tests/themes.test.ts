@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../catalogue.js";
 import { menuKey } from "../menu.js";
-import { THEME_PALETTES, contrast, nextTheme, themeFor } from "../themes.js";
+import { THEME_PALETTES, abilities, contrast, nextTheme, themeFor } from "../themes.js";
 
 const has = (...themes: string[]) => new Set(CATALOGUE.filter((s) => s.effet.theme && themes.includes(s.effet.theme)).map((s) => s.id));
 const at = (h: number, m = 0) => new Date(2026, 9, 11, h, m);
@@ -111,3 +111,10 @@ describe("a failure stays red under every skin", () => {
   }
 });
 
+
+it("each ritual skill switches its ability on", () => {
+  for (const [id, ability] of [["aurore", "bonjour-matin"], ["maitre-nuit", "pause-nuit"], ["aube-crepuscule", "matin-soir"], ["lignes-force", "reprise-projet"]] as const) {
+    expect(abilities(new Set([id])), id).toEqual(new Set([ability]));
+  }
+  expect(abilities(new Set())).toEqual(new Set());
+});

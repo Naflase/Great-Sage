@@ -177,3 +177,20 @@ describe("Intl formatting", () => {
     expect(formatDate(d, opts)).toBe("October 11, 2026");
   });
 });
+
+it("keeps ritual subtitles in locales and Japanese speech in line builders", () => {
+  for (const dict of [fr, en]) {
+    const messages: Record<string, string> = dict;
+    for (const [kind, count] of [["bonjour", 4], ["rebonjour", 3], ["nuit", 3]] as const) {
+      for (let i = 1; i <= count; i++) expect(messages[`ritual.${kind}.${i}`]).toBeTruthy();
+    }
+    expect(Object.keys(dict).filter((key) => key.startsWith("ritual.") && key.endsWith(".jp"))).toEqual([]);
+    for (const key of ["brain.ritual.role", "brain.ritual.data", "brain.ritual.fence", "brain.ritual.search",
+      ...["bonjour", "aurore", "aube", "rebonjour", "soir", "reprise"].map((kind) => `brain.ritual.kind.${kind}`),
+      "menu.projets.title", "menu.projets.empty", "ritual.pref.what.meteo", "ritual.pref.what.actus", "ritual.pref.what.soir"]) {
+      expect(messages[key], key).toBeTruthy();
+    }
+    expect(messages["skill.archiviste.effet"]).toBeUndefined();
+    expect(messages["skill.roiArchives.effet"]).toBeUndefined();
+  }
+});
