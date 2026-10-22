@@ -4,7 +4,7 @@ import { withTimeout } from "./timeout.js";
 import { getLanguage, translate, type MessageKey } from "../core/i18n.js";
 import { isSensitivePath, safeRelPath } from "../core/beatRules.js";
 import { looksSecret } from "../core/learning.js";
-import { cleanAnimation, cleanRoadmap, neutraliseFence, PROTOCOL_MASKED_LINE } from "../core/learnProtocol.js";
+import { cleanAnimation, cleanRoadmap, PROTOCOL_MASKED_LINE } from "../core/learnProtocol.js";
 import {
   ANIM_STEPS_MAX, EXPLAIN_MAX, EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, GOAL_MAX, LEARN_MAX_TURNS, LINE_MAX_CHARS,
   NOTIONS_PER_ANIM, PLAN_TIMEOUT_MS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILES_MAX, ROADMAP_MAX, ROADMAP_MIN, SHOW_CODE_MAX_LINES,
@@ -16,8 +16,9 @@ import { cleanShort } from "../core/untrusted.js";
 // Isolated Claude calls of the learn mode (plan 18, D10): no tool at all (every tool request is denied too),
 // no setting file, no web, two turns, a JSON answer with a closed schema. What leaves is the project name
 // (last path segment only) and the bounded extract, or the listed roadmap files: never a path, a task or memory.
-// Every piece of code sits after the data warning, between <data> fences, as JSON with < and > escaped and each
-// line passed through neutraliseFence. Every answer is re-cleaned (cleanAnimation, cleanRoadmap); any failure,
+// Every piece of code sits after the data warning, between <data> fences, as one JSON object with < and >
+// escaped (so no line can close the fence, and `Array<string>` stays readable), every format and control
+// character stripped (tag characters U+E0000..E007F included: no hidden ASCII reaches Claude). Every answer is re-cleaned (cleanAnimation, cleanRoadmap); any failure,
 // error result or timeout gives null, never a throw.
 
 export interface LearnCall { run?: QueryFn; model?: string; timeoutMs?: number }
@@ -30,7 +31,11 @@ const READ_MAX = 32;
 /** cleanAnimation needs a text per step; the trajectory plan has none, so a marker stands in and is dropped. */
 const NO_TEXT = "-";
 
-const INVISIBLE_IN_CODE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/g;
+// Same classes as tidy() in core/untrusted.ts (format, control, separators, silent marks), the tab kept for
+// code, plus the whole tag block U+E0000..E007F (some of it unassigned, so outside \p{Cf}).
+const INVISIBLE_IN_CODE = /(?!\t)[\p{Cc}\p{Cf}\u2028\u2029\u034F\u180B-\u180F\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+/** A look-alike bracket from an older escaping step: given back as the real character in code from Claude. */
+const LOOK_ALIKE_LT = /\u2039/g;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 const denyAll: CanUseTool = async () => ({ behavior: "deny", message: "no tool in learn mode" });
@@ -55,16 +60,20 @@ const TRAJET_SCHEMA = {
   required: ["etapes", "notions"],
   additionalProperties: false,
 };
-const STEPS_SCHEMA = {
+/** One text per planned step, each tied to its step by `n` (1-based rank in the plan sent). */
+const stepsSchema = (count: number) => ({
   type: "object",
   properties: {
     titre: str,
-    etapes: { type: "array", maxItems: ANIM_STEPS_MAX, items: { type: "object", properties: { texte: str }, required: ["texte"], additionalProperties: false } },
+    etapes: {
+      type: "array", minItems: count, maxItems: count,
+      items: { type: "object", properties: { n: { type: "integer", minimum: 1, maximum: count }, texte: str }, required: ["n", "texte"], additionalProperties: false },
+    },
     recap: str, idee: str, surTonCode: str,
   },
   required: ["titre", "etapes", "recap", "idee", "surTonCode"],
   additionalProperties: false,
-};
+});
 const ROADMAP_SCHEMA = {
   type: "object",
   properties: {
@@ -134,7 +143,7 @@ function extractData(e: Extract): { lignes: number; data: Record<string, unknown
       projet: projectName(e.projet),
       langage: cleanShort(e.langage, LANG_MAX),
       symbole: cleanShort(e.symbole, NAME_MAX),
-      lignes: lines.map((code, i) => ({ n: i + 1, code: neutraliseFence(code) })),
+      lignes: lines.map((code, i) => ({ n: i + 1, code })),
       replieesAvant: count(e.replieesAvant),
       replieesApres: count(e.replieesApres),
       appels: list(e.appels, TRAJET_MAX).map((a) => cleanShort(a, NAME_MAX)).filter((a): a is string => a !== null),
@@ -181,9 +190,10 @@ export async function planRoadmap(i: { projet: string; objectif: string | null; 
     if (fichiers.length >= ROADMAP_FILES_MAX) break;
     const chemin = field(f, "chemin"), texte = field(f, "texte");
     if (typeof chemin !== "string" || typeof texte !== "string" || !safeRelPath(chemin) || isSensitivePath(chemin)) continue;
-    const lignes = boundedCode(texte.slice(0, ROADMAP_FILE_MAX_BYTES).split("\n"), ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_BYTES)
-      .map(neutraliseFence);
-    fichiers.push({ chemin: neutraliseFence(chemin), lignes });
+    // ROADMAP_FILE_MAX_BYTES is applied here in UTF-16 characters (an upper bound for the Sage);
+    // the extension measures the real UTF-8 bytes before sending (validateRoadmapRequest checks them again).
+    const lignes = boundedCode(texte.slice(0, ROADMAP_FILE_MAX_BYTES).split("\n"), ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_BYTES);
+    fichiers.push({ chemin, lignes });
   }
   if (objectif === null && fichiers.length === 0) return null;
   const lang = i.langue;
@@ -219,7 +229,7 @@ export async function planTrajet(e: Extract, niveau: Niveau, c: LearnCall = {}):
 export async function writeSteps(e: Extract, plan: TrajetPlan, niveau: Niveau, langue: Language, c: LearnCall = {}): Promise<Animation | null> {
   if (plan?.cle !== e.cle || plan?.empreinte !== e.empreinte) return null;
   const x = extractData(e);
-  const steps = list(plan.etapes);
+  const steps = list(plan.etapes, ANIM_STEPS_MAX);
   if (!x || !steps.length) return null;
   const etapes = steps.map((s, n) => ({
     n: n + 1, ligne: field(s, "ligne"),
@@ -228,8 +238,16 @@ export async function writeSteps(e: Extract, plan: TrajetPlan, niveau: Niveau, l
   }));
   const text = prompt(langue, [say(langue, "brain.learn.steps"), doubt(langue), say(langue, "brain.learn.language")],
     { ...x.data, niveau, etapes });
-  return ask(text, STEPS_SCHEMA, (v) => {
-    const texts = list(field(v, "etapes"));
+  return ask(text, stepsSchema(steps.length), (v) => {
+    // Linked by n, never by position: a skipped, extra, duplicated or out-of-range n refuses the whole answer.
+    const given = field(v, "etapes");
+    if (!Array.isArray(given) || given.length !== steps.length) return null;
+    const texts: unknown[] = new Array<unknown>(steps.length);
+    for (const item of given) {
+      const n = field(item, "n");
+      if (!Number.isSafeInteger(n) || (n as number) < 1 || (n as number) > steps.length || texts[(n as number) - 1] !== undefined) return null;
+      texts[(n as number) - 1] = item;
+    }
     const raw = {
       titre: field(v, "titre"), recap: field(v, "recap"), idee: field(v, "idee"), surTonCode: field(v, "surTonCode"),
       notions: plan.notions,
@@ -261,7 +279,8 @@ export async function showCode(e: Extract, etape: RoadmapStep | null, langue: La
   return ask(text, CODE_SCHEMA, (v) => {
     const raw = field(v, "lignes");
     if (!Array.isArray(raw)) return null;
-    const lines = boundedCode(raw.slice(0, READ_MAX).filter((l) => typeof l === "string"), SHOW_CODE_MAX_LINES, EXTRACT_MAX_CHARS);
+    const strings = raw.slice(0, READ_MAX).filter((l): l is string => typeof l === "string").map((l) => l.replace(LOOK_ALIKE_LT, "<"));
+    const lines = boundedCode(strings, SHOW_CODE_MAX_LINES, EXTRACT_MAX_CHARS);
     return lines.length ? lines : null;
   }, c, TEXT_TIMEOUT_MS);
 }
