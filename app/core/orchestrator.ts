@@ -381,6 +381,8 @@ export class Orchestrator {
   private toldPaused = false;
   private draining = false;
   private learnReviewLine: Line | null = null;
+  /** A phrase heard after « Que veux-tu construire ? », waiting for « oui » (the goal) or anything else (Claude gets it). */
+  private learnGoalAsk: { command: string; line: Line; objectif: string } | null = null;
   private habitTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly rituals: RitualRunner | null;
   /** The learn mode (plan 18); named so to keep apart from learn(summary). */
@@ -484,15 +486,29 @@ export class Orchestrator {
     };
   }
 
-  /** The phrase right after « Que veux-tu construire ? » (like the ritual's city follow-up); true when it was the goal. */
+  /**
+   * The phrase right after « Que veux-tu construire ? » (like the ritual's city follow-up): never swallowed silently,
+   * « Ton objectif : … ? » is asked; « oui » plans the roadmap, « non », Escape or no answer hand the phrase to Claude.
+   */
   private learnGoal(command: string): boolean {
     const r = this.learnRunner;
     if (!r) return false;
-    let line: Line | null = null;
-    safely(() => { line = r.takeGoal(command); });
-    if (!line) return false;
-    this.reply(line);
+    let objectif: string | null = null;
+    safely(() => { objectif = r.takeGoal(command); });
+    if (objectif === null) return false;
+    const line: Line = { jp: "問。これが目標ですか？", fr: t("learn.goal.confirm", { objectif }) };
+    this.learnGoalAsk = { command, line, objectif };
+    this.showLearnQuestion(this.state, "habit:learn-goal", line);
     return true;
+  }
+
+  /** The goal question closed without an answer (Escape, timeout, another question): the phrase goes to Claude. */
+  private settleLearnGoal(): void {
+    const g = this.learnGoalAsk;
+    const id = "habit:learn-goal";
+    if (!g || this.state.confirms[0]?.id === id || this.hidden?.state.confirms[0]?.id === id) return;
+    this.learnGoalAsk = null;
+    this.startRun({ command: g.command });
   }
 
   /** A phrase heard in learn context (T8: never otherwise, bare words collide with quick.ts); true when it was one. */
@@ -553,12 +569,16 @@ export class Orchestrator {
   /** Relays the cached offer through the habit yes/no channel, including written notes. */
   private showLearnReview(s: SageState): void {
     const line = this.learnReviewLine;
-    if (!line) return;
+    if (line) this.showLearnQuestion(s, "habit:learn-review", line);
+  }
+
+  /** A learn mode question (review, goal) on the habit yes/no channel, including written notes. */
+  private showLearnQuestion(s: SageState, confirmId: string, line: Line): void {
     const id = `s${s.speakSeq + 1}`;
     this.state = { ...s, phase: "confirmation", speakSeq: s.speakSeq + 1, askedId: id, asked: false,
-      confirms: [{ id: "habit:learn-review", kind: "habitude", detail: line.fr, reason: "" }] };
+      confirms: [{ id: confirmId, kind: "habitude", detail: line.fr, reason: "" }] };
     void this.say(id, line);
-    this.armQuestionTimer("habit:learn-review");
+    this.armQuestionTimer(confirmId);
     this.opts.onPhase?.(this.state.phase); // the shell registers Escape from the phase
     this.refresh();
   }
@@ -697,6 +717,10 @@ export class Orchestrator {
     }
     if (c.id === "habit:learn-review") {
       this.showLearnReview({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning });
+      return;
+    }
+    if (c.id === "habit:learn-goal" && this.learnGoalAsk) {
+      this.showLearnQuestion({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning }, c.id, this.learnGoalAsk.line);
       return;
     }
     const [state, effect] = ask({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning }, c);
@@ -1615,6 +1639,7 @@ export class Orchestrator {
       this.continued = false;
     }
     for (const e of effects) this.run(e);
+    this.settleLearnGoal();
     // the one place where listening starts (wake word or hotkey): the greeting by name, when allowed
     if (state.phase === "ecoute" && before !== "ecoute" && (input.type === "heard" || input.type === "hotkey")) this.greet();
     // the ring menu closes by itself after a while without an answer
@@ -1930,6 +1955,16 @@ export class Orchestrator {
         if (e.id.startsWith("habit:")) {
           clearTimeout(this.habitTimer);
           const q = e.id.slice(6);
+          if (q === "learn-goal") {
+            const g = this.learnGoalAsk;
+            this.learnGoalAsk = null;
+            if (!g) return;
+            if (e.ok) {
+              safely(() => this.learnRunner?.acceptGoal(g.objectif));
+              this.reply({ jp: "了。", fr: t("orchestrator.understood") });
+            } else this.startRun({ command: g.command }); // not a goal: the request Claude would have had
+            return;
+          }
           if (q === "learn-review") {
             this.learnRunner?.answerReview(e.ok);
             this.learnReviewLine = null;

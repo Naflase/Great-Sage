@@ -176,9 +176,9 @@ describe("learn mode in the orchestrator", () => {
     expect(l2.store.data.projets[DIR].feuille?.etapes[0].etat).toBe("faite");
   });
 
-  it("the phrase heard after « Que veux-tu construire ? » becomes the goal, not a request", async () => {
+  /** The goal is asked at the project's opening; the question has been heard. */
+  async function asked(goals: unknown[]) {
     const l = learnPorts({ ...EMPTY_LEARN, projets: { [DIR]: project() } });
-    const goals: unknown[] = [];
     l.ports.brain.planRoadmap = async (i) => { goals.push(i.objectif); return roadmap(false); };
     const t = sage(l, { now: at(22, 9) });
     open(t);
@@ -186,14 +186,52 @@ describe("learn mode in the orchestrator", () => {
     expect(said(t).some((fr) => fr.endsWith(tr("learn.goal.ask")))).toBe(true);
     t.orch.speechDone(t.plays.at(-1)!.id);
     await tick();
+    return { l, t };
+  }
+  const confirmShown = (t: T) => t.views.at(-1)?.confirm?.id === "habit:learn-goal";
+
+  it("a phrase heard after « Que veux-tu construire ? » is confirmed first; « oui » plans the roadmap once", async () => {
+    const goals: unknown[] = [];
+    const { t } = await asked(goals);
     await say(t, "un jeu de serpent");
+    expect(confirmShown(t)).toBe(true);
+    expect(said(t).some((fr) => fr.endsWith(tr("learn.goal.confirm", { objectif: "un jeu de serpent" })))).toBe(true);
+    expect(goals).toEqual([]);
+    t.orch.dispatch({ type: "click", id: "habit:learn-goal", ok: true });
     await tick();
-    expect(t.task.runs).toBe(0);
     expect(goals).toEqual(["un jeu de serpent"]);
-    t.orch.speechDone(t.plays.at(-1)!.id);
+    expect(t.task.runs).toBe(0);
+  });
+
+  it("« non » hands the phrase to Claude unchanged", async () => {
+    const goals: unknown[] = [];
+    const { t } = await asked(goals);
+    await say(t, "corrige le bug de login");
+    t.orch.dispatch({ type: "click", id: "habit:learn-goal", ok: false });
     await tick();
-    await say(t, "résume le fichier ouvert");
-    expect(t.task.runs).toBe(1); // only the next phrase
+    expect(goals).toEqual([]);
+    expect(t.task.runs).toBe(1);
+    expect(t.task.command).toBe("corrige le bug de login");
+  });
+
+  it("Escape on the confirmation hands the phrase to Claude too", async () => {
+    const goals: unknown[] = [];
+    const { t } = await asked(goals);
+    await say(t, "corrige le bug de login");
+    t.orch.dispatch({ type: "escape" });
+    await tick();
+    expect(goals).toEqual([]);
+    expect(t.task.command).toBe("corrige le bug de login");
+  });
+
+  it("after « plus tard » a request goes straight to Claude", async () => {
+    const goals: unknown[] = [];
+    const { t } = await asked(goals);
+    t.orch.learnServer()!.event({ type: "choixProjet", projet: DIR, choix: "plusTard" });
+    await say(t, "corrige le bug de login");
+    expect(confirmShown(t)).toBe(false);
+    expect(t.task.runs).toBe(1);
+    expect(t.task.command).toBe("corrige le bug de login");
   });
 
   it("forgetting everything erases the learn files and names a locked one", () => {

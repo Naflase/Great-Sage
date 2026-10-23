@@ -11,6 +11,7 @@ export const en_learn: Record<keyof typeof fr_learn, string> = {
   "learn.announce.later": "Later",
   "learn.announce.offerOff": "You've said \"later\" a few times. Should I stop offering learn mode for this project?",
   "learn.goal.ask": "What do you want to build?",
+  "learn.goal.confirm": "Your goal: \"{objectif}\"?",
   "learn.roadmap.title": "Roadmap · {objectif}",
   "learn.roadmap.step": "{n}. {titre} · {minutes} min · {fichiers}",
   "learn.roadmap.edit": "Edit",

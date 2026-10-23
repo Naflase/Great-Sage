@@ -597,15 +597,52 @@ describe("learn runner: fix round 1", () => {
     expect(h.store.data.projets[DIR].objectifDemande).toBeNull();
   });
 
-  it("the next spoken phrase after the question becomes the goal", async () => {
+  it("the next spoken phrase after the question is a goal candidate, planned only once confirmed", async () => {
     const h = harness({ data: withProject({ mode: "apprendre" }) });
     h.open();
     await h.orders();
     expect(h.runner.takeGoal("lance")).toBeNull(); // a learn command is no goal
-    expect(h.runner.takeGoal("  Un jeu de serpent  ")).not.toBeNull();
+    expect(h.runner.takeGoal("  Un jeu de serpent  ")).toBe("Un jeu de serpent");
+    expect(h.runner.takeGoal("encore")).toBeNull(); // once
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.calls.planRoadmap).toEqual([]); // nothing before « oui »
+    h.runner.acceptGoal("Un jeu de serpent");
     await vi.waitFor(() => expect(h.calls.planRoadmap).toHaveLength(1));
     expect(h.calls.planRoadmap[0]).toMatchObject({ objectif: "Un jeu de serpent", fichiers: [] });
-    expect(h.runner.takeGoal("encore")).toBeNull(); // once
+  });
+
+  it("a choice or « plus tard » closes the goal window", () => {
+    for (const choix of ["plusTard", "direct", "non"] as const) {
+      const h = harness({ data: withProject({ mode: "apprendre" }) });
+      h.open();
+      h.runner.event({ type: "choixProjet", projet: DIR, choix });
+      expect(h.runner.takeGoal("corrige le bug de login")).toBeNull();
+    }
+    const h = harness({ data: withProject({ mode: "apprendre", feuille: null }) });
+    h.open();
+    h.runner.event({ type: "proposition", projet: DIR, etape: "etape-1", choix: "plusTard" });
+    expect(h.runner.takeGoal("corrige le bug de login")).toBeNull();
+  });
+
+  it("mode direct is never captured, and another project closes the window", () => {
+    const h = harness({ data: withProject({ mode: "apprendre" }) });
+    h.open();
+    h.runner.modeWord("direct");
+    expect(h.runner.takeGoal("corrige le bug de login")).toBeNull();
+    const o = harness({ data: withProject({ mode: "apprendre" }) });
+    o.open();
+    o.open("/Users/alice/dev/other");
+    o.open();
+    expect(o.runner.takeGoal("corrige le bug de login")).toBeNull();
+  });
+
+  it("no roadmap is planned for a project not in learn mode", async () => {
+    const h = harness({ data: withProject({ mode: "direct" }) });
+    h.open();
+    h.runner.event({ type: "objectif", projet: DIR, texte: "Un jeu" });
+    h.runner.acceptGoal("Un jeu");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.calls.planRoadmap).toEqual([]);
   });
 
   it("the goal window closes after a while", () => {

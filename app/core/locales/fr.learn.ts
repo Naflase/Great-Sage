@@ -10,6 +10,7 @@ export const fr_learn = {
   "learn.announce.later": "Plus tard",
   "learn.announce.offerOff": "Tu as dit « plus tard » plusieurs fois. Je ne propose plus le mode apprentissage pour ce projet ?",
   "learn.goal.ask": "Que veux-tu construire ?",
+  "learn.goal.confirm": "Ton objectif : « {objectif} » ?",
   "learn.roadmap.title": "Feuille de route · {objectif}",
   "learn.roadmap.step": "{n}. {titre} · {minutes} min · {fichiers}",
   "learn.roadmap.edit": "Modifier",

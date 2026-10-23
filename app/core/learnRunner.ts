@@ -57,7 +57,6 @@ const SEEN_MAX = 20;
 const DEFAULT_SETTINGS = { auto: true, niveau: "debutant" as Niveau, testsAuto: [] as string[], fichiersFeuille: [] as string[] };
 const EMPTY_PROJECT: LearnProject = { mode: null, annonce: null, plusTard: 0, dernierPlusTard: null, objectifDemande: null, niveau: null,
   feuille: null, notions: {}, rayures: [], refusees: [] };
-const ACK: Line = { jp: "了。", get fr() { return t("orchestrator.understood"); } };
 
 interface Seen { projet: string; extrait: Extract | null; animation: Animation; lignes: number; revue: boolean }
 interface Queued { order: Order; until: number }
@@ -294,7 +293,8 @@ export class LearnRunner {
   }
 
   private async plan(dir: string, objectif: string | null, fichiers: { chemin: string; texte: string }[]): Promise<Roadmap | null> {
-    if (this.host.output() === "silence") return null;
+    // only for a project in learn mode (a goal typed in the panel sets it, see the objectif event)
+    if (this.host.output() === "silence" || this.project(dir)?.mode !== "apprendre") return null;
     const gen = this.generation;
     let feuille: Roadmap | null = null;
     try {
@@ -384,6 +384,10 @@ export class LearnRunner {
       }
       case "objectif": {
         if (this.goalWait?.projet === e.projet) this.goalWait = null;
+        const mode = this.project(e.projet)?.mode ?? null;
+        if (mode === "direct" || mode === "non") return;
+        // a goal typed in the panel is an explicit yes to the learn mode
+        if (mode === null) this.change(e.projet, (p) => ({ ...resetPlusTard(p), mode: "apprendre", annonce: p.annonce ?? iso(now) }));
         if (this.host.output() === "silence") this.pendingGoal = { projet: e.projet, texte: e.texte };
         else void this.plan(e.projet, e.texte, []);
         return;
@@ -423,6 +427,7 @@ export class LearnRunner {
 
   /** The editor's /projet: announce once (D13), ask the goal once, or propose the current step. */
   projectOpened(o: OpenProject): void {
+    if (this.goalWait && this.goalWait.projet !== o.project) this.goalWait = null; // another project: the question is over
     this.current = o.project;
     const dir = o.project;
     if (dir === null) return;
@@ -496,11 +501,15 @@ export class LearnRunner {
     this.goalWait = { projet: dir, until: now + GOAL_WINDOW_MS };
   }
 
-  /** The phrase heard right after « Que veux-tu construire ? »: the goal, unless it is a learn command. */
-  takeGoal(command: string): Line | null {
+  /**
+   * The phrase heard right after « Que veux-tu construire ? » (learn mode, same project, within GOAL_WINDOW_MS): a goal
+   * candidate, cleaned, and the window closes. Nothing is planned until the user confirms it (acceptGoal); the orchestrator
+   * asks « Ton objectif : … ? » and hands the phrase to Claude on « non ».
+   */
+  takeGoal(command: string): string | null {
     const w = this.goalWait;
     if (!w) return null;
-    if (this.host.now() > w.until || w.projet !== this.current) {
+    if (this.host.now() > w.until || w.projet !== this.current || this.project(w.projet)?.mode !== "apprendre") {
       this.goalWait = null;
       return null;
     }
@@ -508,8 +517,15 @@ export class LearnRunner {
     const texte = cleanShort(command, GOAL_MAX);
     if (texte === null) return null;
     this.goalWait = null;
-    this.event({ type: "objectif", projet: w.projet, texte });
-    return ACK;
+    return texte;
+  }
+
+  /** « Oui » to the goal candidate: the roadmap of the current project is planned from it. */
+  acceptGoal(objectif: string): void {
+    const dir = this.current;
+    const texte = cleanShort(objectif, GOAL_MAX);
+    if (dir === null || texte === null || this.project(dir)?.mode !== "apprendre") return;
+    this.event({ type: "objectif", projet: dir, texte });
   }
 
   /** The roadmap is started after the user accepts: the listed files if any, else « Que veux-tu construire ? ». */
@@ -550,6 +566,7 @@ export class LearnRunner {
 
   private choose(dir: string, choix: ProjectMode | "plusTard"): void {
     if (this.announced === dir) this.announced = null;
+    if (this.goalWait?.projet === dir) this.goalWait = null; // any choice ends « Que veux-tu construire ? »
     if (choix === "plusTard") return this.later(dir);
     this.change(dir, (p) => ({ ...(choix === "apprendre" ? resetPlusTard(p) : p), mode: choix, annonce: p.annonce ?? iso(this.host.now()) }));
     if (choix === "apprendre") this.startRoadmap(dir);
@@ -562,6 +579,7 @@ export class LearnRunner {
   }
 
   private later(dir: string): void {
+    if (this.goalWait?.projet === dir) this.goalWait = null;
     let offer = false;
     this.change(dir, (p) => {
       const r = afterPlusTard(p, this.host.now());
@@ -723,6 +741,7 @@ export class LearnRunner {
       return;
     }
     this.generation++;
+    if (this.goalWait?.projet === dir) this.goalWait = null;
     this.change(dir, (p) => ({ ...p, mode: "direct" }));
     if (this.proposal?.projet === dir) this.proposal = null;
     this.push(dir, { type: "arreter" });
