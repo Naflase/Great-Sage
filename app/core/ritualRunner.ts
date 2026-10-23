@@ -97,6 +97,8 @@ export class RitualRunner {
   /** The day a greeting was told: its habit question comes once the Sage is at rest again. */
   private questionDay: string | null = null;
   private reviewDay: string | null = null;
+  /** A « oui » asked for the city or the topics: the next phrase answers, the learning review waits. */
+  private freeAnswer = false;
 
   constructor(private readonly ports: RitualPorts, private readonly host: RitualHost) {}
 
@@ -285,12 +287,12 @@ export class RitualRunner {
   dueQuestion(): HabitQuestion | null {
     const now = this.host.now();
     const day = dayKey(now);
+    const c = this.host.category();
     if (this.questionDay === null) {
-      this.offerReview(day);
+      if (c !== "video" && c !== "jeu" && !this.freeAnswer) this.offerReview(day);
       return null;
     }
     if (this.questionDay !== day) { this.questionDay = null; return null; } // the day passed: tomorrow's greeting asks
-    const c = this.host.category();
     if (c === "video" || c === "jeu") return null;
     this.questionDay = null;
     let activity: number[] = [];
@@ -300,7 +302,7 @@ export class RitualRunner {
     const useless: HabitQuestion[] = [...(morning ? [] : ["meteo", "actus"] as const), ...(this.has("matin-soir") ? [] : ["soir"] as const)];
     const q = nextQuestion([...this.data.asked, ...useless], dayHabits(activity, now), this.data.stamps, now);
     if (q) this.stamp({ question: day });
-    else this.offerReview(day);
+    else if (!this.freeAnswer) this.offerReview(day);
     return q;
   }
 
@@ -327,8 +329,10 @@ export class RitualRunner {
   /** After a « oui »: the city or the topics are asked when still missing. */
   private followUp(q: HabitQuestion): Line {
     const prefs = this.data.prefs;
+    this.freeAnswer = true;
     if (q === "meteo" && prefs.ville === null) return askLine("city");
     if (q === "actus" && !prefs.actus?.length) return askLine("topics");
+    this.freeAnswer = false;
     return preferenceLine("saved");
   }
 
@@ -337,6 +341,7 @@ export class RitualRunner {
     this.pending.clear();
     this.questionDay = null;
     this.reviewDay = null;
+    this.freeAnswer = false;
     this.choices = [];
     this.loaded = structuredClone(EMPTY_RITUALS);
     try {
@@ -447,6 +452,7 @@ export class RitualRunner {
 
   /** A ritual phrase; false: not one after all (an unknown « X est fait »), the orchestrator sends it to Claude. */
   async command(c: RitualCommand): Promise<boolean> {
+    if (c.kind === "ville" || c.kind === "actus") this.freeAnswer = false;
     switch (c.kind) {
       case "ville": {
         const ville = cleanCity(c.texte);

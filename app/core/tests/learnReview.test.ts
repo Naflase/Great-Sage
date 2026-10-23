@@ -18,8 +18,8 @@ const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };
 const active: Array<ReturnType<typeof setup>> = [];
 afterEach(() => { active.splice(0).forEach((h) => h.orch.dispose()); vi.restoreAllMocks(); });
 
-function harness(o: { cached?: boolean; habit?: boolean; mute?: boolean } = {}) {
-  const clock = { now: at(22) };
+function harness(o: { cached?: boolean; habit?: boolean; mute?: boolean; timeoutMs?: number; start?: number } = {}) {
+  const clock = { now: o.start ?? at(22) };
   let data: LearnData = { ...structuredClone(EMPTY_LEARN), projets: { [DIR]: { mode: "apprendre", annonce: "2026-10-01T08:00:00.000Z",
     plusTard: 0, dernierPlusTard: null, objectifDemande: "2026-10-01", niveau: null, feuille: null, rayures: [], refusees: [],
     notions: { "boucle-for": { etat: "a_revoir", vue: null, revoir: "2026-10-21T08:00:00.000Z" } } } } };
@@ -31,7 +31,7 @@ function harness(o: { cached?: boolean; habit?: boolean; mute?: boolean } = {}) 
       [key]: { animation, lignes: 10, code: null, vu: "2026-10-21T08:00:00.000Z" } } }, save: () => {} }, brain,
     settings: () => ({ auto: false, niveau: "debutant", testsAuto: [], fichiersFeuille: [] }), saveTestsAuto: () => {}, language: () => "fr" };
   let ritual: RitualData = { ...structuredClone(EMPTY_RITUALS), asked: o.habit ? ["actus", "soir"] : ["meteo", "actus", "soir"] };
-  const h = setup({ now: () => clock.now, learn, growth: growthPort({ competences: o.habit ? [{ id: "aurore", date: "2026-10-01" }] : [] }),
+  const h = setup({ now: () => clock.now, ...(o.timeoutMs ? { suggestTimeoutMs: o.timeoutMs } : {}), learn, growth: growthPort({ competences: o.habit ? [{ id: "aurore", date: "2026-10-01" }] : [] }),
     ...(o.mute ? { self: selfPort({ muet: () => true, setMuet: () => {} }) } : {}),
     rituals: { store: { load: () => structuredClone(ritual), save: (d) => { ritual = structuredClone(d); } },
       snapshot: async () => null, write: async () => null, search: async () => null, activity: () => [],
@@ -129,5 +129,66 @@ describe("morning learning review", () => {
     await endSpeech(h);
     expect(h.notes.flat().some((n) => n.fr === OFFER())).toBe(true);
     expect(h.spoken).toEqual([]);
+  });
+  it("registers the review question with the phase hook so Escape works, and Escape closes it", async () => {
+    const h = harness(); await h.morning(); await endSpeech(h);
+    expect(h.views.at(-1)?.confirm?.id).toBe("habit:learn-review");
+    expect(h.phases.at(-1)).toBe("confirmation");
+    h.orch.dispatch({ type: "escape" }); await settle();
+    expect(h.views.at(-1)?.confirm).toBeNull();
+    expect(h.data().revue.jour).toBe("2026-10-22");
+    expect(await h.orders()).toEqual([]);
+  });
+
+  it("an unanswered review closes as not now after the delay", async () => {
+    const h = harness({ timeoutMs: 30 }); await h.morning(); await endSpeech(h);
+    expect(h.views.at(-1)?.confirm?.id).toBe("habit:learn-review");
+    await new Promise((r) => setTimeout(r, 80)); await settle();
+    expect(h.views.at(-1)?.confirm).toBeNull();
+    h.orch.projectOpened({ project: DIR, editor: "code" });
+    expect(await h.orders()).toEqual([]);
+  });
+
+  it.each(["jeu", "video"] as const)("a %s that starts after the greeting holds the review without consuming the day", async (cat) => {
+    const h = harness({ habit: true }); await h.morning(); await endSpeech(h);
+    expect(h.views.at(-1)?.confirm?.id).toBe("habit:meteo");
+    h.orch.dispatch({ type: "click", id: "habit:meteo", ok: false }); await settle(); h.orch.setCategory(cat); await endSpeech(h); h.orch.tick(); h.orch.flushAnnouncements(); await settle();
+    expect(h.views.at(-1)?.confirm).toBeNull();
+    expect(h.data().revue.jour).toBeNull();
+    h.orch.setCategory("code"); await settle(); await endSpeech(h);
+    expect(h.views.at(-1)?.subtitle?.fr).toBe(subtitle());
+    expect(h.data().revue.jour).toBe("2026-10-22");
+  });
+
+  it("does not cut a pending free answer: the review waits for the city", async () => {
+    const h = harness({ habit: true }); await h.morning(); await endSpeech(h);
+    h.orch.dispatch({ type: "click", id: "habit:meteo", ok: true }); await settle(); await endSpeech(h);
+    h.orch.tick(); h.orch.flushAnnouncements(); await settle();
+    expect(h.views.at(-1)?.confirm?.id).not.toBe("habit:learn-review");
+    expect(h.data().revue.jour).toBeNull();
+  });
+
+  it("the day starts at 5:00: 4:59 still belongs to yesterday, 5:01 is a new day with a new review", async () => {
+    const h = harness(); await h.morning(); await endSpeech(h); await h.answer(false); await endSpeech(h);
+    expect(h.data().revue.jour).toBe("2026-10-22");
+    h.clock.now = new Date(2026, 9, 23, 4, 59).getTime(); await h.morning(); await endSpeech(h);
+    h.orch.tick(); h.orch.flushAnnouncements(); await settle();
+    expect(h.views.at(-1)?.confirm).toBeNull();
+    expect(h.data().revue.jour).toBe("2026-10-22");
+    h.clock.now = new Date(2026, 9, 23, 5, 1).getTime(); await h.morning(); await endSpeech(h);
+    expect(h.views.at(-1)?.subtitle?.fr).toBe(subtitle());
+    expect(h.data().revue.jour).toBe("2026-10-23");
+  });
+
+  it("two greetings the same day make one offer", async () => {
+    const h = harness();
+    const offer = vi.spyOn(h.orch.learnServer()!, "offerReview");
+    await h.morning(); await endSpeech(h); await h.answer(false); await endSpeech(h);
+    await h.morning(); await endSpeech(h); h.orch.tick(); h.orch.flushAnnouncements(); await settle();
+    const shown = h.views.filter((v) => v.confirm?.id === "habit:learn-review").length;
+    expect(h.views.at(-1)?.confirm).toBeNull();
+    expect(offer.mock.calls.length).toBe(1);
+    expect(shown).toBeGreaterThan(0);
+    expect(h.data().revue.jour).toBe("2026-10-22");
   });
 });

@@ -548,6 +548,7 @@ export class Orchestrator {
       confirms: [{ id: "habit:learn-review", kind: "habitude", detail: line.fr, reason: "" }] };
     void this.say(id, line);
     this.armQuestionTimer("habit:learn-review");
+    this.opts.onPhase?.(this.state.phase); // the shell registers Escape from the phase
     this.refresh();
   }
 
