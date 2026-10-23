@@ -34,9 +34,11 @@ describe("panel host", () => {
   it("opens beside the editor, scripts on, resources limited to media, nothing kept when hidden", () => {
     const p = __panels[0];
     expect(p.showOptions).toBe(vscode.ViewColumn.Beside);
-    expect(p.options.enableScripts).toBe(true);
+    expect(p.webview.options.enableScripts).toBe(true);
+    expect(p.options).not.toHaveProperty("enableScripts");
+    expect(p.webview.options).not.toHaveProperty("retainContextWhenHidden");
     expect(p.options.retainContextWhenHidden).toBeFalsy();
-    const roots = p.options.localResourceRoots as { fsPath: string }[];
+    const roots = p.webview.options.localResourceRoots as { fsPath: string }[];
     expect(roots.map((r) => r.fsPath)).toEqual(["/ext/media"]);
   });
 
@@ -79,15 +81,40 @@ describe("panel host", () => {
     expect(sent(p)[0].lang).toBe("fr");
   });
 
-  it("sends the cleaned animation: 12 hostile steps are cut to 6 and long text is bounded", () => {
+  it("refuses more than six steps rather than silently cutting them", () => {
     const p = __panels[0];
     ready(p);
-    const hostile = anim(12);
-    hostile.etapes[0].texte = "x".repeat(5_000);
-    panel.play(hostile, extrait, 3);
-    const data = sent(p).find((m) => m.kind === "play")!.data as { animation: Animation };
-    expect(data.animation.etapes).toHaveLength(6);
+    panel.play(anim(7), extrait, 3);
+    expect(sent(p)).toEqual([]);
+  });
+
+  it("drops an out of range step and still cleans the surviving text", () => {
+    const p = __panels[0]; ready(p);
+    const a = anim(); a.etapes[0].ligne = 0; a.etapes[1].texte = "x".repeat(5000);
+    panel.play(a, extrait, 3);
+    const data = sent(p)[0].data as { animation: Animation };
+    expect(data.animation.etapes).toHaveLength(2);
+    expect(data.animation.etapes[0].ligne).toBe(2);
     expect(data.animation.etapes[0].texte.length).toBeLessThanOrEqual(140);
+  });
+
+  it.each([[0, 2, 3, 4], [1, 2, 2, 4], [4, 3, 2, 1]])("refuses invalid extract numbers %j", (...numeros) => {
+    const p = __panels[0]; ready(p);
+    panel.play(anim(), { ...extrait, numeros }, 3);
+    expect(sent(p)).toEqual([]);
+  });
+
+  it("cleans message parameters before sending them", () => {
+    const p = __panels[0]; ready(p);
+    panel.showMessage("learn.step.done", { n: 2, suivante: "  A\u202eB\u0000e\u0301  " });
+    expect(sent(p)[0].data).toEqual({ key: "learn.step.done", params: { n: 2, suivante: "ABé" } });
+  });
+
+  it("sends only the last project segment with play for breadcrumbs", () => {
+    const p = __panels[0]; panel.setProject(PROJET); ready(p);
+    panel.play(anim(), extrait, 3);
+    expect(sent(p)[0].data.projet).toBe("api-todo");
+    expect(JSON.stringify(sent(p))).not.toContain("/Users/moi");
   });
 
   it("refuses an animation tied to nothing valid and a roadmap that is not one", () => {
@@ -143,6 +170,15 @@ describe("panel host", () => {
     ]);
   });
 
+  it("validates the local voice control independently of learn events", () => {
+    const p = __panels[0];
+    __receive(p, { type: "controle", action: "voice", extra: true });
+    __receive(p, { type: "controle", action: "voice", vers: "carte" });
+    __receive(p, { type: "controle", action: "voice" });
+    __receive(p, { type: "etape", cle: CLE, n: 2 });
+    expect(events).toEqual([{ type: "controle", action: "voice" }, { type: "etape", cle: CLE, n: 2 }]);
+  });
+
   it("ignores invalid webview messages silently", () => {
     const p = __panels[0];
     panel.setProject(PROJET);
@@ -188,7 +224,6 @@ describe("panel host", () => {
     const p = __panels[0];
     ready(p);
     panel.control("pause");
-    panel.zoom("remonter");
-    expect(sent(p).filter((m) => m.kind === "control").map((m) => m.data)).toEqual([{ action: "pause" }, { action: "zoom", vers: "remonter" }]);
+    expect(sent(p).filter((m) => m.kind === "control").map((m) => m.data)).toEqual([{ action: "pause" }]);
   });
 });

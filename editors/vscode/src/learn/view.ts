@@ -2,6 +2,7 @@
 // a fake DOM. Security rules: every text goes through `createTextNode` / `textContent`, never through markup; the data it
 // receives (animation, roadmap, code) is treated as untrusted text; nothing is evaluated; it never sees the project path.
 import { translate, type Language, type MessageKey, type Params } from "../../../../app/core/i18n.js";
+import { cleanShort } from "../../../../app/core/untrusted.js";
 import { NEANT_CSS_VARS } from "../../../../app/core/learnTheme.js";
 import { ANIM_STEPS_MAX, EXTRACT_MAX_LINES, LINE_MAX_CHARS, ROADMAP_MAX, SLOW_FACTOR, STEP_MINUTES_MAX, STEP_MS } from "../../../../app/core/learnTypes.js";
 
@@ -79,6 +80,7 @@ export class LearnView {
   private roadMode: "view" | "edit" | "order" = "view";
   private zoom: Zoom = "lignes";
   private crumbs: string[] = [];
+  private lineCrumbs: string[] = [];
 
   constructor(private readonly env: ViewEnv) {
     this.doc = env.doc;
@@ -111,7 +113,10 @@ export class LearnView {
   }
 
   private button(label: string, onClick: () => void, cls = "btn", title?: string): ViewEl {
-    const b = this.h("button", cls, label);
+    const b = this.h("button", cls);
+    if (cls.split(" ").includes("ctl") && title) b.appendChild(this.h("span", "ctl-icon", label));
+    else b.appendChild(this.doc.createTextNode(label));
+    if (cls.split(" ").includes("ctl") && title) b.appendChild(this.h("span", "ctl-label", title));
     b.setAttribute("type", "button");
     if (title) { b.setAttribute("title", title); b.setAttribute("aria-label", title); }
     b.addEventListener("click", onClick);
@@ -168,7 +173,9 @@ export class LearnView {
     if (isRec(raw)) {
       for (const k of Object.keys(raw).slice(0, 8)) {
         const v = raw[k];
-        if (/^\w{1,20}$/.test(k) && (typeof v === "string" || typeof v === "number")) params[k] = typeof v === "string" ? v.slice(0, TEXT_MAX) : v;
+        if (!/^\w{1,20}$/.test(k)) continue;
+        if (typeof v === "string") params[k] = cleanShort(v, TEXT_MAX) ?? "";
+        else if (typeof v === "number" && Number.isFinite(v)) params[k] = v;
       }
     }
     const text = this.t(key as MessageKey, params);
@@ -216,7 +223,7 @@ export class LearnView {
     if (!files.length) return;
     this.newScreen();
     this.zoom = "carte";
-    this.crumbs = [];
+    this.crumbs = [str(get(d, "projet"), 80)].filter(Boolean);
     this.renderHeader();
     const nodes = this.h("div", "map");
     files.forEach((f) => nodes.appendChild(this.h("span", "node", f)));
@@ -236,11 +243,11 @@ export class LearnView {
     if (!fns.length) return;
     this.newScreen();
     this.zoom = "trajet";
-    this.crumbs = [str(get(t, "action"), 120)].filter(Boolean);
+    this.crumbs = [str(get(d, "projet"), 80), str(get(t, "action"), 120)].filter(Boolean);
     this.renderHeader();
     const chain = this.h("ol", "chain");
     fns.forEach((f, i) => {
-      chain.appendChild(this.h("li", "fn", this.button(f.nom, () => this.post({ type: "descendre", appel: f.nom }), "btn link-fn"), this.h("span", "dim", f.fichier)));
+      chain.appendChild(this.h("li", "fn", this.button(f.nom, () => { this.crumbs = [str(get(d, "projet"), 80), f.fichier.split("/").pop() ?? "", f.nom].filter(Boolean); this.renderHeader(); this.post({ type: "descendre", appel: f.nom }); }, "btn link-fn"), this.h("span", "dim", f.fichier)));
       if (i < fns.length - 1) chain.appendChild(this.h("li", "arrow", "→"));
     });
     this.main.replaceChildren(chain);
@@ -340,16 +347,16 @@ export class LearnView {
     const titre = str(get(step, "titre"), 80);
     this.newScreen();
     this.header.replaceChildren();
-    const known = this.road?.etapes.findIndex((s) => s.id === id) ?? -1;
     const info = get(d, "info");
-    const n = int(get(info, "n"), 1, 99, known >= 0 ? known + 1 : 1);
-    const total = int(get(info, "total"), 1, 99, this.road?.etapes.length ?? 1);
-    const debut = typeof get(info, "debut") === "number" ? int(get(info, "debut"), 1, 1e7, 1) : "?";
-    const fin = typeof get(info, "fin") === "number" ? int(get(info, "fin"), 1, 1e7, 1) : "?";
+    const n = get(info, "n"), total = get(info, "total"), debut = get(info, "debut"), fin = get(info, "fin");
+    const positive = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v < 10_000_000;
+    const label = positive(n) && positive(total) && n <= total && positive(debut) && positive(fin) && debut <= fin
+      ? this.t("learn.propose", { n, total, titre, debut, fin, secondes: int(get(p, "secondes"), 0, 3600, 0) })
+      : this.t("learn.propose.short", { titre });
     const where = str(get(p, "symbole"), 80) || str(get(p, "fichier"), 120).split("/").pop() || "";
     const choose = (choix: string) => () => this.post({ type: "proposition", etape: id, choix });
     this.main.replaceChildren(
-      this.h("div", "hi", this.h("span", "strong", this.t("learn.propose", { n, total, titre, debut, fin, secondes: int(get(p, "secondes"), 0, 3600, 0) })), this.h("span", "dim", where)),
+      this.h("div", "hi", this.h("span", "strong", label), this.h("span", "dim", where)),
       this.h("div", "actions",
         this.button(this.t("learn.propose.run"), choose("lancer"), "btn f"), this.button(this.t("learn.propose.later"), choose("plusTard")), this.button(this.t("learn.propose.know"), choose("jeConnais"))),
     );
@@ -371,8 +378,21 @@ export class LearnView {
     pasVues.forEach((n) => add(n, "unseen", this.t("learn.memory.unseen"), "empty"));
     const projet = str(get(d, "projet"), 80);
     const children: Child[] = [this.h("h2", "cap11", this.t("learn.memory.title", { projet })), rows];
-    if (aRevoir[0] !== undefined) children.push(this.h("div", "hi offer", this.t("learn.review.offer", { notion: aRevoir[0] })));
+    if (aRevoir[0] !== undefined) children.push(this.h("div", "hi offer", this.t("learn.memory.tomorrowNote", { notion: aRevoir[0] })));
+    if (aRevoir.length) children.push(this.memoryTimeline(aRevoir));
     this.main.replaceChildren(...(children.filter((c): c is ViewEl => c !== null)));
+  }
+
+  private memoryTimeline(notions: string[]): ViewEl {
+    const marker = this.svg("circle", { cx: "12", cy: "12", r: "5", class: "memory-marker" });
+    const rail = this.svg("svg", { viewBox: "0 0 300 24", class: "memory-rail", "aria-hidden": "true" },
+      this.svg("line", { x1: "12", y1: "12", x2: "288", y2: "12", class: "memory-line" }),
+      ...[12, 150, 288].map((x) => this.svg("polygon", { points: `${x},6 ${x + 6},12 ${x},18 ${x - 6},12`, class: "memory-gem" })), marker);
+    return this.h("section", this.env.reducedMotion() ? "memory-timeline still" : "memory-timeline",
+      this.h("div", "memory-stages",
+        this.h("div", "memory-stage", this.h("h3", "cap11", this.t("learn.memory.today")), this.h("p", "", notions.join(", "))),
+        this.h("div", "memory-stage", this.h("h3", "cap11", this.t("learn.memory.night")), this.h("p", "", this.t("learn.memory.kept"))),
+        this.h("div", "memory-stage", this.h("h3", "cap11", this.t("learn.memory.tomorrow")), this.h("p", "", this.t("learn.memory.tomorrowNote", { notion: notions.join(", ") })))), rail);
   }
 
   // ---------------------------------------------------------------- animation (screens 4 to 6)
@@ -380,10 +400,17 @@ export class LearnView {
     const a = get(d, "animation");
     const ex = get(d, "extrait");
     const lignes = strs(get(ex, "lignes"), EXTRACT_MAX_LINES, LINE_MAX_CHARS);
-    const numeros = list(get(ex, "numeros"), EXTRACT_MAX_LINES).map((n) => int(n, 1, 1e7, 0));
-    if (!lignes.length || numeros.length !== lignes.length) return;
-    const etapes: Step[] = list(get(a, "etapes"), ANIM_STEPS_MAX).map((s) => ({
-      ligne: int(get(s, "ligne"), 1, lignes.length, 1), texte: str(get(s, "texte"), 140),
+    const rawNumbers = get(ex, "numeros"), rawSteps = get(a, "etapes");
+    if (!Array.isArray(rawNumbers) || rawNumbers.length !== lignes.length || !Array.isArray(rawSteps) || rawSteps.length > ANIM_STEPS_MAX) return;
+    const validNumber = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= 10_000_000;
+    if (rawNumbers.some((n, i) => !validNumber(n) || (i > 0 && n <= rawNumbers[i - 1]))) return;
+    const numeros = rawNumbers as number[];
+    if (!lignes.length) return;
+    const etapes: Step[] = rawSteps.filter((s) => {
+      const ligne = get(s, "ligne");
+      return validNumber(ligne) && ligne <= lignes.length;
+    }).map((s) => ({
+      ligne: get(s, "ligne") as number, texte: str(get(s, "texte"), 140),
       variables: list(get(s, "variables"), 4).map((v) => ({ nom: str(get(v, "nom"), 24), valeur: str(get(v, "valeur"), 40) })),
       appel: typeof get(s, "appel") === "string" && get(s, "appel") !== "" ? str(get(s, "appel"), 80) : null,
     }));
@@ -398,7 +425,8 @@ export class LearnView {
       rows: [], rowPos: [], orb: null, wrap: null, steps: [], dots: [], caption: null, watch: null, calls: null, recapBox: null, ask: null,
     };
     this.zoom = "lignes";
-    this.crumbs = [fichier, this.play.ex.symbole || this.play.titre].filter(Boolean);
+    this.lineCrumbs = [str(get(d, "projet"), 80), fichier, this.play.ex.symbole || this.play.titre].filter(Boolean);
+    this.crumbs = [...this.lineCrumbs];
     this.renderHeader();
     this.renderLevel();
   }
@@ -482,7 +510,7 @@ export class LearnView {
     const bar = this.h("div", "controls");
     const pause = this.button("⏸", () => this.togglePause(true), "btn ctl", this.t("learn.ctl.pause"));
     const slow = this.button("🐢", () => this.toggleSlow(true), "btn ctl", this.t("learn.ctl.slow"));
-    const voice = this.button("🔊", () => { p.muted = !p.muted; voice.setAttribute("aria-pressed", p.muted ? "true" : "false"); }, "btn ctl", this.t("learn.ctl.voice"));
+    const voice = this.button("🔊", () => { p.muted = !p.muted; voice.setAttribute("aria-pressed", p.muted ? "true" : "false"); this.post({ type: "controle", action: "voice" }); }, "btn ctl", this.t("learn.ctl.voice"));
     pause.setAttribute("aria-pressed", "false"); slow.setAttribute("aria-pressed", "false");
     for (const b of [
       pause,
@@ -503,11 +531,11 @@ export class LearnView {
     p.done = false; p.paused = false;
     p.recapBox?.replaceChildren();
     if (this.env.reducedMotion()) {
-      this.showStep(p.etapes.length - 1, false); // no movement: only the final state
+      this.showStep(p.etapes.length - 1); // no movement: only the final state
       this.finish();
       return;
     }
-    this.showStep(0, true);
+    this.showStep(0);
     this.schedule();
   }
 
@@ -517,11 +545,11 @@ export class LearnView {
     this.stopTimer();
     p.timer = this.env.setTimeout(() => {
       p.timer = null;
-      if (p.idx >= p.etapes.length - 1) this.finish(); else { this.showStep(p.idx + 1, true); this.schedule(); }
+      if (p.idx >= p.etapes.length - 1) this.finish(); else { this.showStep(p.idx + 1); this.schedule(); }
     }, STEP_MS * (p.slow ? SLOW_FACTOR : 1));
   }
 
-  private showStep(i: number, announce: boolean): void {
+  private showStep(i: number): void {
     const p = this.play;
     const s = p?.etapes[i];
     if (!p || !s) return;
@@ -531,9 +559,9 @@ export class LearnView {
     p.steps.forEach((el, k) => { el.className = `stp ${k < i ? "past" : k === i ? "now" : "next"}`; });
     p.dots.forEach((el, k) => { el.className = `dot ${k < i ? "past" : k === i ? "on" : "next"}`; });
     if (p.caption) p.caption.textContent = s.texte;
-    p.watch?.replaceChildren(...s.variables.map((v) => this.h("div", "watch", this.h("span", "nm", v.nom), this.h("span", "val", v.valeur), this.h("span", "tag", this.t("learn.anim.example")))));
-    p.calls?.replaceChildren(...(s.appel === null ? [] : [this.button(`🔍 ${s.appel}`, () => this.post({ type: "descendre", appel: s.appel }), "btn call")]));
-    if (announce && !p.muted) this.post({ type: "etape", cle: p.cle, n: i + 1 });
+    p.watch?.replaceChildren(...s.variables.map((v) => this.h("div", "watch", this.h("span", "nm", v.nom), " = ", this.h("span", "val", v.valeur), this.h("span", "tag", this.t("learn.anim.example")))));
+    p.calls?.replaceChildren(...(s.appel === null ? [] : [this.button(`🔍 ${s.appel}`, () => { this.crumbs = [...this.lineCrumbs, s.appel!]; this.renderHeader(); this.post({ type: "descendre", appel: s.appel }); }, "btn call")]));
+    this.post({ type: "etape", cle: p.cle, n: i + 1 });
   }
 
   private finish(): void {
@@ -573,7 +601,7 @@ export class LearnView {
     const p = this.play;
     if (!p || p.niveau !== 3) return;
     if (announce) this.post({ type: "controle", action: "passer" });
-    this.showStep(p.etapes.length - 1, false);
+    this.showStep(p.etapes.length - 1);
     this.finish();
   }
 

@@ -132,9 +132,11 @@ const panelListeners = new WeakMap<FakeWebviewPanel, { message: ((m: unknown) =>
 window.createWebviewPanel = vi.fn((viewType: string, title: string, showOptions: unknown, options: Record<string, unknown> = {}) => {
   const listeners = { message: [] as ((m: unknown) => unknown)[], dispose: [] as (() => unknown)[] };
   const panel: FakeWebviewPanel = {
-    viewType, title, showOptions, options, visible: true, disposed: false,
+    viewType, title, showOptions,
+    options: Object.fromEntries(Object.entries(options).filter(([key]) => ["retainContextWhenHidden", "enableFindWidget"].includes(key))),
+    visible: true, disposed: false,
     webview: {
-      html: "", options, cspSource: "vscode-webview-resource:",
+      html: "", options: Object.fromEntries(Object.entries(options).filter(([key]) => !["retainContextWhenHidden", "enableFindWidget"].includes(key))), cspSource: "vscode-webview-resource:",
       asWebviewUri: (uri) => ({ fsPath: uri.fsPath, toString: () => `vscode-webview-resource:${uri.fsPath}` }),
       postMessage: vi.fn(async () => true),
       onDidReceiveMessage: (fn) => {

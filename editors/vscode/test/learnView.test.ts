@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANIM_MAX_MS, ANIM_STEPS_MAX, SLOW_FACTOR, STEP_MS, type Animation, type Roadmap } from "../../../app/core/learnTypes.js";
 import { translate } from "../../../app/core/i18n.js";
@@ -37,7 +38,7 @@ const makeDoc = (): ViewDoc & { root: FakeEl } => ({
 const all = (el: FakeEl | FakeText): (FakeEl | FakeText)[] => (el instanceof FakeText ? [el] : [el, ...el.children.flatMap(all)]);
 const els = (root: FakeEl, pred: (e: FakeEl) => boolean): FakeEl[] => all(root).filter((n): n is FakeEl => n instanceof FakeEl && pred(n));
 const withClass = (root: FakeEl, cls: string) => els(root, (e) => e.className.split(" ").includes(cls));
-const byText = (root: FakeEl, text: string) => els(root, (e) => e.tag === "button" && e.textContent === text);
+const byText = (root: FakeEl, text: string) => els(root, (e) => e.tag === "button" && (e.textContent === text || withClass(e, "ctl-icon").some((icon) => icon.textContent === text)));
 const click = (e: FakeEl) => e.listeners.click?.forEach((f) => f({}));
 const visibleText = (root: FakeEl) => root.textContent;
 
@@ -96,9 +97,56 @@ describe("animation rendering", () => {
     expect(withClass(doc.root, "recap")).toHaveLength(1);
   });
 
-  it("more than 6 steps are cut to 6 even if the host forgot", () => {
+  it("more than 6 steps are refused even if the host forgot", () => {
     play(anim(Array.from({ length: 12 }, (_, i) => step(1, `s${i}`))));
-    expect(withClass(doc.root, "dot")).toHaveLength(6);
+    expect(withClass(doc.root, "dot")).toHaveLength(0);
+    expect(posted).toEqual([]);
+  });
+
+  it("voice sends a local control while progression keeps flowing", () => {
+    play();
+    click(byText(doc.root, "🔊")[0]);
+    expect(posted).toContainEqual({ type: "controle", action: "voice" });
+    tick();
+    expect(posted.at(-1)).toEqual({ type: "etape", cle: CLE, n: 2 });
+    send("control", { action: "passer" });
+    expect(posted.at(-1)).toEqual({ type: "etape", cle: CLE, n: 4 });
+  });
+
+  it("drops steps with an out of range or fractional line rather than clamping them", () => {
+    play(anim([step(0, "bad zero"), step(5, "bad high"), step(1.5, "bad fraction"), step(2, "valid")]));
+    expect(withClass(doc.root, "stp").map((s) => s.textContent)).toEqual(["1. valid"]);
+    expect(withClass(doc.root, "lit")[0].textContent).toContain("313");
+  });
+
+  it.each([[0, 2, 3, 4], [1, 2, 2, 4], [4, 3, 2, 1]])("refuses invalid extract numbers %j", (...numeros) => {
+    play(anim(), { ...extrait(), numeros });
+    expect(posted).toEqual([]);
+    expect(timers.size).toBe(0);
+  });
+
+  it("controls have short translated labels under their icons", () => {
+    play();
+    const keys = ["pause", "replay", "slow", "zoom", "question", "skip", "voice"];
+    expect(withClass(doc.root, "ctl")).toHaveLength(7);
+    withClass(doc.root, "ctl").forEach((button, i) => {
+      expect(withClass(button, "ctl-label")[0]?.textContent).toBe(t(`learn.ctl.${keys[i]}`));
+    });
+  });
+
+  it("descending twice replaces the call crumb even without a project", () => {
+    play(anim([step(1, "a", { appel: "valider" })]));
+    click(withClass(doc.root, "call")[0]);
+    click(withClass(doc.root, "call")[0]);
+    expect(withClass(doc.root, "crumb").map((e) => e.textContent)).toEqual(["app.ts", "route", "valider"]);
+  });
+
+  it("breadcrumbs include the project and the call after descending", () => {
+    send("play", { projet: "api-todo", animation: anim([step(1, "a", { appel: "valider" })]), extrait: extrait(), niveau: 3 });
+    expect(withClass(doc.root, "crumb").map((e) => e.textContent)).toEqual(["api-todo", "app.ts", "route"]);
+    click(withClass(doc.root, "call")[0]);
+    expect(withClass(doc.root, "crumb").map((e) => e.textContent)).toEqual(["api-todo", "app.ts", "route", "valider"]);
+    expect(posted.at(-1)).toEqual({ type: "descendre", appel: "valider" });
   });
 
   it("sends the step event at the start of each step", () => {
@@ -138,6 +186,7 @@ describe("animation rendering", () => {
     expect(recap).toHaveLength(1);
     expect(recap[0].textContent).toContain(t("learn.anim.recap", { texte: "le recap" }));
     expect(posted).toContainEqual({ type: "controle", action: "passer" });
+    expect(posted.at(-1)).toEqual({ type: "etape", cle: CLE, n: 4 });
   });
 
   it("pause stops the timer and resumes it", () => {
@@ -153,8 +202,13 @@ describe("animation rendering", () => {
     play();
     expect(timers.size).toBe(0);
     expect(withClass(doc.root, "recap")).toHaveLength(1);
-    expect(posted).toEqual([]);
+    expect(posted).toEqual([{ type: "etape", cle: CLE, n: 4 }]);
     expect(withClass(doc.root, "still").length).toBeGreaterThan(0);
+  });
+
+  it("variable name and value have a visible separator", () => {
+    play(anim([step(1, "a", { variables: [{ nom: "titre", valeur: "Lire" }] })]));
+    expect(withClass(doc.root, "watch")[0].textContent).toContain("titre = Lire");
   });
 
   it("values carry the example label", () => {
@@ -251,6 +305,16 @@ describe("other screens", () => {
     expect(lastFeuille().etapes[0].titre).toBe("Nouveau titre");
   });
 
+  it.each([undefined, {}, { n: 1, total: 2 }, { n: 3, total: 2, debut: 10, fin: 5 }])("proposal without complete valid info shows only its title: %j", (info) => {
+    send("proposal", { proposal: { etape: roadmap().etapes[1], fichier: "src/app.ts", symbole: "route", lignes: 14, secondes: 25 }, info });
+    expect(withClass(doc.root, "strong")[0].textContent).toBe("Deux");
+  });
+
+  it("proposal with complete info shows real ranks and lines", () => {
+    send("proposal", { proposal: { etape: roadmap().etapes[1], fichier: "src/app.ts", symbole: "route", lignes: 14, secondes: 25 }, info: { n: 2, total: 3, debut: 10, fin: 23 } });
+    expect(withClass(doc.root, "strong")[0].textContent).toBe(t("learn.propose", { n: 2, total: 3, titre: "Deux", debut: 10, fin: 23, secondes: 25 }));
+  });
+
   it("the proposal offers run, later and I know it", () => {
     send("proposal", { proposal: { etape: roadmap().etapes[1], fichier: "src/app.ts", symbole: "route", lignes: 14, secondes: 25 } });
     expect(visibleText(doc.root)).toContain("Deux");
@@ -262,14 +326,34 @@ describe("other screens", () => {
     ]);
   });
 
-  it("the memory shows the notions by state with the morning offer", () => {
+  it("the memory shows a neutral morning hint with no unanswered question", () => {
     send("memory", { projet: "api-todo", resume: { vues: ["routes"], aRevoir: ["codes-http"], pasVues: ["persistance"] } });
     const text = visibleText(doc.root);
     expect(text).toContain(t("learn.memory.title", { projet: "api-todo" }));
     expect(text).toContain("routes");
-    expect(text).toContain(t("learn.review.offer", { notion: "codes-http" }));
+    expect(text).toContain("À revoir demain matin : codes-http");
+    expect(text).not.toContain("?");
+    expect(els(doc.root, (e) => e.tag === "button")).toEqual([]);
     expect(withClass(doc.root, "notion")).toHaveLength(3);
     expect(withClass(doc.root, "review")).toHaveLength(1);
+  });
+
+  it.each([false, true])("memory timeline uses real review notions, reduced motion=%s", (reduce) => {
+    reduced = reduce;
+    send("memory", { resume: { vues: ["routes"], aRevoir: ["codes-http", "json"], pasVues: [] } });
+    const timeline = withClass(doc.root, "memory-timeline")[0];
+    expect(timeline?.textContent).toContain("Aujourd'hui");
+    expect(timeline?.textContent).toContain("La nuit");
+    expect(timeline?.textContent).toContain("Demain matin");
+    expect(timeline?.textContent).toContain("codes-http");
+    expect(timeline?.textContent).toContain("json");
+    expect(withClass(timeline, "still").length > 0).toBe(reduce);
+    expect(timers.size).toBe(0);
+  });
+
+  it("does not invent review notions for an empty memory timeline", () => {
+    send("memory", { resume: { vues: ["routes"], aRevoir: [], pasVues: [] } });
+    expect(withClass(doc.root, "memory-timeline")).toHaveLength(0);
   });
 
   it("the map and the path show breadcrumbs and go up", () => {
@@ -288,6 +372,12 @@ describe("other screens", () => {
     send("message", { key: "learn.step.done", params: { n: 3, suivante: "Stocker" } });
     expect(visibleText(doc.root)).toContain(t("learn.step.done", { n: 3, suivante: "Stocker" }));
     expect(visibleText(doc.root)).toContain("Stocker");
+  });
+
+  it("cleans message parameters received directly from the host", () => {
+    send("message", { key: "learn.step.done", params: { n: 3, suivante: "  A\u202eB\u0000e\u0301  " } });
+    expect(visibleText(doc.root)).toContain("ABé");
+    expect(visibleText(doc.root)).not.toMatch(/[\u202e\u0000]/);
   });
 
   it("texts follow the language sent with each order", () => {
@@ -319,11 +409,62 @@ describe("other screens", () => {
   });
 });
 
+// Preserve quoted strings (including URLs); remove actual line and block comments only.
+const stripComments = (source: string): string => source.replace(/("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`)|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (match, quoted: string | undefined) => quoted ?? "");
+const unsafeSinks = [ /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/, /\beval\s*\(/, /new\s+Function\b/, /document\.write/, /setAttribute\s*\(\s*["']on/i, /\.(?:src|href)\s*=/ ];
+
 describe("view source", () => {
-  it("never builds HTML from text", () => {
-    for (const file of ["../src/learn/view.ts", "../src/learn/panel.ts"]) {
-      const source = readFileSync(resolve(__dirname, file), "utf8").replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
-      for (const word of ["innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.write"]) expect(source).not.toContain(word);
+  it("comment stripping keeps URLs and forbidden code on the same line", () => {
+    const code = 'const url = "http://example.test"; node.innerHTML = text; // comment';
+    expect(stripComments(code)).toContain('"http://example.test"; node.innerHTML = text;');
+    expect(stripComments('/* block */ const url = "https://example.test"; // tail')).toBe(' const url = "https://example.test"; ');
+  });
+
+  it.each(['node.setAttribute("onclick", text)', "node.setAttribute('onload', text)", 'node.src = text', 'node.href = text'])("the sink guard detects %s after a URL", (sink) => {
+    const code = stripComments(`const url = "http://example.test"; ${sink}`);
+    expect(unsafeSinks.some((pattern) => pattern.test(code))).toBe(true);
+  });
+
+  it("all prose containers can wrap an unbroken word without a minimum width", () => {
+    const css = readFileSync(resolve(__dirname, "../media/learn.css"), "utf8");
+    for (const cls of ["cap11", "caption", "stp", "watch", "node", "crumbs"]) {
+      const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(",").some((selector) => selector.trim() === `.${cls}`)).map((m) => m[2]).join(";");
+      expect(rules).toMatch(/overflow-wrap:\s*anywhere/);
+      expect(rules).toMatch(/min-width:\s*0/);
     }
+  });
+
+  it("never builds HTML from text", () => {
+    for (const file of ["../src/learn/view.ts", "../src/learn/panel.ts", "../media/learn.js"]) {
+      const source = stripComments(readFileSync(resolve(__dirname, file), "utf8"));
+      for (const sink of unsafeSinks) expect(source, file).not.toMatch(sink);
+    }
+  });
+});
+
+// Real browser regression: wrapping must constrain the page, rather than hide overflow.
+describe("narrow panel layout", () => {
+  it.skipIf(process.env.LEARN_LAYOUT_BRAVE !== "1")("wraps unbroken words in captions, variables, nodes and breadcrumbs at 560 px", async () => {
+    const { chromium } = createRequire(resolve(__dirname, "../../../app/package.json"))("playwright");
+    const browser = await chromium.launch({ executablePath: "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser", headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 560, height: 900 } });
+      await page.setContent('<div id="root"></div>');
+      await page.addStyleTag({ content: readFileSync(resolve(__dirname, "../media/learn.css"), "utf8") });
+      await page.addScriptTag({ content: 'window.acquireVsCodeApi = () => ({ postMessage() {} });' });
+      await page.addScriptTag({ content: readFileSync(resolve(__dirname, "../media/learn.js"), "utf8") });
+      const word = "W".repeat(140);
+      await page.evaluate((data: unknown) => window.dispatchEvent(new MessageEvent("message", { data })), {
+        kind: "play", data: { animation: anim([step(1, word, { variables: [{ nom: "W".repeat(24), valeur: "W".repeat(40) }] })], { titre: "W".repeat(80) }), extrait: { ...extrait(), fichier: "W".repeat(80), symbole: "W".repeat(80) }, niveau: 3 },
+      });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(560);
+      const separation = await page.locator(".watch").evaluate((box: Element) => {
+        const name = box.querySelector(".nm")!.getBoundingClientRect(), value = box.querySelector(".val")!.getBoundingClientRect();
+        return value.left - name.right >= 4 || value.top >= name.bottom;
+      });
+      expect(separation).toBe(true);
+      await page.evaluate((data: unknown) => window.dispatchEvent(new MessageEvent("message", { data })), { kind: "carte", data: { carte: { fichiers: [word], liens: [] } } });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(560);
+    } finally { await browser.close(); }
   });
 });

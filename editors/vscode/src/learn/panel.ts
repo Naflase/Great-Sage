@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { safeProject } from "../../../../app/core/beatRules.js";
 import type { Language, MessageKey, Params } from "../../../../app/core/i18n.js";
 import { cleanAnimation, cleanRoadmap, explainable, validateEvent, validateOrder } from "../../../../app/core/learnProtocol.js";
-import { TRAJET_MAX, type Animation, type Carte, type LearnEvent, type Proposal, type Roadmap, type Trajet, type Zoom } from "../../../../app/core/learnTypes.js";
+import { ANIM_STEPS_MAX, TRAJET_MAX, type Animation, type Carte, type LearnEvent, type Proposal, type Roadmap, type Trajet, type Zoom } from "../../../../app/core/learnTypes.js";
 import { cleanShort } from "../../../../app/core/untrusted.js";
 
 /** What the panel reports to the extension: learn events, plus the panel's own interface messages (ruling C16). */
@@ -12,7 +12,7 @@ export type PanelEvent =
   | { type: "zoom"; vers: Zoom | "remonter" }
   | { type: "descendre"; appel: string }
   | { type: "controle"; action: ControlAction };
-export type ControlAction = "pause" | "rejouer" | "ralentir" | "passer";
+export type ControlAction = "pause" | "rejouer" | "ralentir" | "passer" | "voice";
 
 /** The lines the animation points into: the extract the Sage explained, as the extension sent it. */
 export interface PlayExtract {
@@ -26,7 +26,7 @@ const FROM_WEBVIEW = new Set<string>(["proposition", "etape", "fin", "niveau", "
 /** Events that name the project: the host adds it (the webview never sees the project path). */
 const NEEDS_PROJECT = new Set<string>(["proposition", "feuilleModif"]);
 const ZOOMS = ["carte", "trajet", "lignes", "remonter"];
-const ACTIONS: readonly string[] = ["pause", "rejouer", "ralentir", "passer"];
+const ACTIONS: readonly string[] = ["pause", "rejouer", "ralentir", "passer", "voice"];
 const FUNCTION_NAME = /^[\p{L}\p{N}_$.]{1,80}$/u;
 const NAME_MAX = 80;
 const FILES_MAX = 8;
@@ -159,7 +159,7 @@ export class LearnPanel implements vscode.Disposable {
   }
 
   private setScreen(kind: string, data: Rec): void {
-    this.screen = { kind, data };
+    this.screen = { kind, data: { ...data, projet: this.projet ? cleanShort(lastSegment(this.projet), NAME_MAX) ?? "" : "" } };
     this.code = null;
     this.note = null;
     this.deliver(this.screen);
@@ -168,6 +168,9 @@ export class LearnPanel implements vscode.Disposable {
   play(a: Animation, extrait: PlayExtract, niveau: 1 | 2 | 3): void {
     const cle = field(a, "cle"), empreinte = field(a, "empreinte");
     const numeros = Array.isArray(extrait?.numeros) ? extrait.numeros : [];
+    const steps = field(a, "etapes");
+    if (!Array.isArray(steps) || steps.length > ANIM_STEPS_MAX) return;
+    if (numeros.some((n, i) => !Number.isSafeInteger(n) || n < 1 || n > 10_000_000 || (i > 0 && n <= numeros[i - 1]))) return;
     if (typeof cle !== "string" || typeof empreinte !== "string" || ![1, 2, 3].includes(niveau)) return;
     // The lines go through the same cleaning as « show code » (invisible characters, secrets masked again).
     const lines = validateOrder({ type: "code", cle, lignes: Array.isArray(extrait?.lignes) ? extrait.lignes : [] });
@@ -179,7 +182,7 @@ export class LearnPanel implements vscode.Disposable {
     this.setScreen("play", {
       animation, niveau,
       extrait: {
-        numeros: numeros.map((n) => (Number.isSafeInteger(n) && n > 0 ? n : 0)), lignes: lines.lignes,
+        numeros: [...numeros], lignes: lines.lignes,
         replieesAvant: count(extrait.replieesAvant), replieesApres: count(extrait.replieesApres),
         fichier: cleanShort(lastSegment(String(extrait.fichier ?? "")), NAME_MAX) ?? "", symbole: cleanShort(extrait.symbole, NAME_MAX) ?? "",
       },
@@ -235,7 +238,11 @@ export class LearnPanel implements vscode.Disposable {
   showMessage(key: MessageKey, params?: Params): void {
     if (typeof key !== "string" || !key.startsWith("learn.")) return;
     const clean: Params = {};
-    for (const [k, v] of Object.entries(params ?? {})) if (/^\w{1,20}$/.test(k) && (typeof v === "string" || Number.isFinite(v))) clean[k] = typeof v === "string" ? v.slice(0, 600) : v;
+    for (const [k, v] of Object.entries(params ?? {})) {
+      if (!/^\w{1,20}$/.test(k)) continue;
+      if (typeof v === "string") clean[k] = cleanShort(v, 600) ?? "";
+      else if (Number.isFinite(v)) clean[k] = v;
+    }
     this.note = { kind: "message", data: { key, params: clean } };
     this.deliver(this.note);
   }
@@ -243,10 +250,6 @@ export class LearnPanel implements vscode.Disposable {
   /** A voice command relayed to the animation (pause, replay, slow, skip). */
   control(action: ControlAction): void {
     if (ACTIONS.includes(action)) this.deliver({ kind: "control", data: { action } });
-  }
-
-  zoom(vers: Zoom | "remonter"): void {
-    if (ZOOMS.includes(vers)) this.deliver({ kind: "control", data: { action: "zoom", vers } });
   }
 
   // ------------------------------------------------------------------ receiving
