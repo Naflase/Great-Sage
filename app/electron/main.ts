@@ -461,7 +461,13 @@ export function fakeLearnHooks(runner: LearnRunner) {
   };
   return {
     __sageLearn: (body: unknown) => { const e = validateEvent(body); if (e && !runner.paused()) runner.event(e); },
-    __sageLearnOrders: () => runner.wait({ fenetre: "0123456789abcdef", projet: runner.currentProject() }, AbortSignal.abort()),
+    // a live wait takes what is queued at once; aborted right after, it gives [] when nothing is (never a held slot)
+    __sageLearnOrders: () => {
+      const ac = new AbortController();
+      const orders = runner.wait({ fenetre: "0123456789abcdef", projet: runner.currentProject() }, ac.signal);
+      ac.abort();
+      return orders;
+    },
     __sageLearnCall: call,
   };
 }

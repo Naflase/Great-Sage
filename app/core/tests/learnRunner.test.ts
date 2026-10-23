@@ -740,3 +740,37 @@ describe("learn runner: fix round 1", () => {
     expect(Object.keys(h.store.data.projets)).toEqual([DIR]);
   });
 });
+
+describe("learn runner: fix round 2", () => {
+  it("an aborted wait takes nothing and leaves the queue intact", async () => {
+    const h = harness();
+    h.open();
+    const ac = new AbortController();
+    ac.abort();
+    expect(await h.runner.wait({ fenetre: "fenetre-test-3", projet: DIR }, ac.signal)).toEqual([]);
+    expect((await h.orders()).map((o) => o.type)).toEqual(["annonce"]);
+  });
+
+  it("a commit refused by « ce n'est pas fini » stays refused after a reload of the real store", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { LearnStore } = await import("../learnStore.js");
+    const { stepsFromCommits } = await import("../learnRoadmap.js");
+    const dir = mkdtempSync(join(tmpdir(), "learn-runner-"));
+    try {
+      const store = new LearnStore(join(dir, "apprentissage.json"), Buffer.alloc(32, 7));
+      const f = roadmap();
+      const feuille = { ...f, etapes: f.etapes.map((s, i) => i === 0 ? { ...s, etat: "faite" as const } : s) };
+      store.save(withProject({ mode: "apprendre", feuille, annonce: "2026-10-01T10:00:00.000Z",
+        rayures: [{ id: "etape-1", commit: "abc1234", at: "2026-10-22T08:00:00.000Z", auto: true }] }));
+      const h = harness();
+      h.ports.store = store;
+      h.open();
+      expect(h.runner.undoLastStep()).not.toBeNull();
+      const p = new LearnStore(join(dir, "apprentissage.json"), Buffer.alloc(32, 7)).load().projets[DIR];
+      expect(p.refusees).toEqual(["etape-1|abc1234"]);
+      expect(stepsFromCommits(p.feuille!, [{ hash: "abc1234", sujet: "Afficher la grille" }], new Set(p.refusees), "2026-10-22T09:00:00.000Z")).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});

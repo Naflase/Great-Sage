@@ -47,6 +47,13 @@ describe("learning stores", () => {
     d.projets.demo = v; s.save(d); const result = s.load().projets.demo;
     expect(result.feuille?.etapes).toHaveLength(1); expect(result.rayures).toHaveLength(1); expect(result.refusees).toEqual(["Step_1"]); expect(Object.keys(result.notions)).toEqual(["boucle"]);
   });
+  it("keeps a refused step's commit (id|hash) across a reload, and nothing else", () => {
+    const p = file("apprentissage.json"), s = new LearnStore(p, key), d = structuredClone(EMPTY_LEARN), v = project();
+    v.refusees = ["etape-1|abc1234", "etape-1|../x", "__proto__|abc1234", "etape-1|verif", "etape-1|ABC1234", "etape-1|abc12", `etape-1|${"a".repeat(41)}`,
+      "etape-2|0123456789abcdef0123456789abcdef01234567", "a|b|abc1234", "Step_1"];
+    d.projets.demo = v; s.save(d);
+    expect(new LearnStore(p, key).load().projets.demo.refusees).toEqual(["etape-1|abc1234", "etape-2|0123456789abcdef0123456789abcdef01234567", "Step_1"]);
+  });
   it("bounds and expires cache entries and rejects oversized entries", () => {
     let c = structuredClone(EMPTY_CACHE);
     for (let i = 0; i < 301; i++) c = cachePut(c, `p|${i}`, entry(new Date(now.getTime() + i).toISOString()), now);

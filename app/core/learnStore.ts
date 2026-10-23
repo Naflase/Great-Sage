@@ -22,6 +22,12 @@ const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 const array = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
 const safeKey = (v: string) => v.length > 0 && v.length <= 4096 && !(v in Object.prototype) && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(v);
 const stepId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(v) && !(v in Object.prototype);
+/** A refused step: its id, or `${id}|${commit hash}` (strikesFrom never strikes it again with that commit). */
+const refused = (v: unknown): v is string => {
+  if (typeof v !== "string") return false;
+  const [id, commit, ...rest] = v.split("|");
+  return rest.length === 0 && stepId(id) && (commit === undefined || /^[0-9a-f]{7,40}$/.test(commit));
+};
 const iso = (v: unknown): string | null => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(v) && Number.isFinite(Date.parse(v)) ? v : null;
 const day = (v: unknown): string | null => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v ? v : null;
 
@@ -43,7 +49,7 @@ function project(raw: Record<string, unknown>): LearnProject {
     annonce: iso(raw.annonce), plusTard: typeof raw.plusTard === "number" && Number.isSafeInteger(raw.plusTard) ? Math.max(0, Math.min(PLUS_TARD_MAX, raw.plusTard)) : 0,
     dernierPlusTard: day(raw.dernierPlusTard) ?? iso(raw.dernierPlusTard), objectifDemande: cleanShort(raw.objectifDemande, GOAL_MAX),
     niveau: raw.niveau === "debutant" || raw.niveau === "intermediaire" ? raw.niveau : null,
-    feuille: cleanRoadmap(raw.feuille, 1), notions, rayures: rayures.slice(-200), refusees: [...new Set(array(raw.refusees).filter(stepId))].slice(-200),
+    feuille: cleanRoadmap(raw.feuille, 1), notions, rayures: rayures.slice(-200), refusees: [...new Set(array(raw.refusees).filter(refused))].slice(-200),
   };
 }
 function cleanLearn(raw: unknown): LearnData | null {

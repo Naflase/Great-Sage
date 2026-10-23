@@ -95,7 +95,7 @@ describe("morning learning review", () => {
     const h = harness(); await h.morning(); await endSpeech(h); await h.answer(true);
     expect(await h.orders()).toEqual([]);
     h.orch.projectOpened({ project: DIR, editor: "code" });
-    expect(await h.orders()).toEqual([{ type: "jouer", animation, numeros: Array.from({ length: 10 }, (_, i) => i + 1), niveau: 1 }]);
+    expect(await h.orders()).toEqual([{ type: "jouer", animation, numeros: Array.from({ length: 10 }, (_, i) => i + 1), niveau: 1, reextraire: true }]);
     h.orch.learnServer()!.event({ type: "fin", cle: animation.cle, choix: "compris" });
     expect(h.data().projets[DIR].notions["boucle-for"]).toMatchObject({ etat: "vue", revoir: null });
   });

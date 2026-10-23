@@ -211,8 +211,9 @@ export class LearnRunner {
   wait(r: WaitRequest, signal: AbortSignal): Promise<Order[]> {
     const key = r.projet;
     if (key !== null) this.lastWait.set(key, this.host.now());
+    if (signal.aborted) return Promise.resolve([]); // an aborted wait only says the editor is there: the queue stays
     const ready = this.take(key);
-    if (ready.length || signal.aborted) return Promise.resolve(ready);
+    if (ready.length) return Promise.resolve(ready);
     this.waiters.get(r.fenetre)?.done([]);
     return new Promise((resolve) => {
       const entry = { projet: key, done: (o: Order[]) => { signal.removeEventListener("abort", stop); resolve(o); } };
