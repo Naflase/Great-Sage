@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadAppSettings, saveAgents, saveMuet, saveAideCode, saveTitresNavigateur } from "../appSettings.js";
+import { loadAppSettings, saveAgents, saveMuet, saveAideCode, saveTitresNavigateur, saveTestsAuto } from "../appSettings.js";
 import { classifyFront, mergeRules } from "../activity.js";
 
 function settingsPath(data?: unknown): string {
@@ -118,4 +118,47 @@ it("reads rituels.soir and excluded projects, drops relative paths", () => {
   expect(s.rituels.exclus.slice(0, 2)).toEqual(["/Users/u/a", "/Users/u/p0"]);
   expect(s.rituels.exclus).toHaveLength(30);
   expect(loadAppSettings(settingsPath({ rituels: "oui" })).rituels).toEqual({ soir: true, exclus: [] });
+});
+
+
+it("tests run automatically for no project by default; fichiersFeuille is empty by default", () => {
+  expect(loadAppSettings(settingsPath()).apprentissage).toEqual({ auto: true, niveau: "debutant", testsAuto: [], fichiersFeuille: [] });
+});
+
+it("reads apprentissage settings, drops relative test paths and unsafe patterns", () => {
+  const s = loadAppSettings(settingsPath({ apprentissage: { auto: false, niveau: "intermediaire",
+    testsAuto: ["relative", "/", "/tmp/.ssh/projet", "/tmp/site", 42],
+    fichiersFeuille: ["src/*.ts", "README.md", "../x", "/abs", ".env", "src/**/x", "src/[a].ts", "secret.txt"],
+  } }));
+  expect(s.apprentissage).toEqual({ auto: false, niveau: "intermediaire", testsAuto: ["/tmp/site"], fichiersFeuille: ["src/*.ts", "README.md", "src/**/x"] });
+});
+
+it("bounds learning lists and ignores corrupt non-array settings", () => {
+  const projects = Array.from({ length: 35 }, (_, i) => `/tmp/site${i}`);
+  const patterns = Array.from({ length: 8 }, (_, i) => `src/file${i}.ts`);
+  expect(loadAppSettings(settingsPath({ apprentissage: { testsAuto: projects, fichiersFeuille: patterns } })).apprentissage)
+    .toMatchObject({ testsAuto: projects.slice(0, 30), fichiersFeuille: patterns.slice(0, 5) });
+  for (const value of [null, 42, "bad", {}, []]) {
+    expect(loadAppSettings(settingsPath({ apprentissage: { auto: value, niveau: value, testsAuto: value, fichiersFeuille: value } })).apprentissage)
+      .toEqual({ auto: true, niveau: "debutant", testsAuto: [], fichiersFeuille: [] });
+  }
+});
+
+it("saveTestsAuto changes only the safe project's permission, without duplicates or more than 30 projects", () => {
+  const data = { other: { keep: 1 }, apprentissage: { auto: false, niveau: "intermediaire", fichiersFeuille: ["README.md"], testsAuto: "broken" } };
+  const p = settingsPath(data);
+  saveTestsAuto("/tmp/site", true, p);
+  saveTestsAuto("/tmp/site", true, p);
+  expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ ...data, apprentissage: { ...data.apprentissage, testsAuto: ["/tmp/site"] } });
+  saveTestsAuto("/tmp/site", false, p);
+  expect(loadAppSettings(p).apprentissage.testsAuto).toEqual([]);
+  const before = readFileSync(p, "utf8");
+  for (const bad of ["relative", "/tmp/.ssh/p", "/tmp/../p"]) expect(() => saveTestsAuto(bad, true, p)).toThrow(RangeError);
+  expect(readFileSync(p, "utf8")).toBe(before);
+  const full = settingsPath({ apprentissage: { testsAuto: Array.from({ length: 30 }, (_, i) => `/tmp/site${i}`) } });
+  expect(() => saveTestsAuto("/tmp/extra", true, full)).toThrow(RangeError);
+  expect(loadAppSettings(full).apprentissage.testsAuto).toHaveLength(30);
+  writeFileSync(p, "{broken");
+  expect(() => saveTestsAuto("/tmp/site", true, p)).toThrow();
+  expect(readFileSync(p, "utf8")).toBe("{broken");
 });

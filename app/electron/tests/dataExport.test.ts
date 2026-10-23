@@ -148,3 +148,23 @@ describe("dataExport", () => {
     expect(existsSync(join(root, "ailleurs"))).toBe(false);
   });
 });
+
+
+it("includes both learning files through the protected codec, never raw reads", () => {
+  const i = input();
+  const names = ["apprentissage.json", "explications.json"];
+  for (const name of names) i.sources.push({ name, path: protectedFile(name, { version: 1, marker: "private-learning" }), protected: true });
+  const rawRead = (path: any, ...args: any[]) => {
+    expect(names.some((n) => path === join(root, "data", n))).toBe(false);
+    return (readFileSync as any)(path, ...args);
+  };
+  const { payload } = buildExport(i, { fs: { readFileSync: rawRead as typeof readFileSync } });
+  for (const name of names) {
+    expect(isEncrypted(readFileSync(join(root, "data", name), "utf8"))).toBe(true);
+    expect((payload.files as Record<string, unknown>)[name]).toEqual({ version: 1, marker: "private-learning" });
+  }
+  setDataCodec(makeCodec(randomBytes(32)));
+  const locked = buildExport(i);
+  expect(locked.unreadable).toEqual(expect.arrayContaining(names));
+  expect(JSON.stringify(locked.payload)).not.toContain("private-learning");
+});
