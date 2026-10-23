@@ -58,6 +58,8 @@ import type { OpenProject } from "./beats.js";
 import { habitsView } from "./habits.js";
 import { RitualRunner, type RitualPorts } from "./ritualRunner.js";
 import type { HabitQuestion } from "./rituals.js";
+import { LearnRunner, type LearnHost, type LearnPorts } from "./learnRunner.js";
+import { matchLearnCommand } from "./learnWords.js";
 
 export interface VoicePort {
   speak(id: string, text: string, voice?: "world"): Promise<{ path: string; duration: number } | null>;
@@ -269,6 +271,8 @@ export interface OrchestratorOptions {
   onMoment?: (m: Moment) => void;
   /** Greetings, night and evening rituals, the code resume and the project tasks (plan 17); absent: none of them. */
   rituals?: RitualPorts;
+  /** The learn mode (plan 18): announce on /projet, the editor's long wait, explanations; absent: none of it. */
+  learn?: LearnPorts;
 }
 
 const HABIT_QUESTIONS: readonly string[] = ["meteo", "actus", "soir"];
@@ -378,6 +382,9 @@ export class Orchestrator {
   private draining = false;
   private habitTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly rituals: RitualRunner | null;
+  /** The learn mode (plan 18); named so to keep apart from learn(summary). */
+  private readonly learnRunner: LearnRunner | null;
+  private learnSeq = 0;
   /** Suspends the refusal delay of a question while a video is in front; never throws. */
   private readonly gate: PauseGate = {
     paused: () => this.gatePaused,
@@ -441,6 +448,61 @@ export class Orchestrator {
   /** The editor's « projet ouvert » signal: the current project of the task phrases, and the resume with Ley Lines. */
   projectOpened(p: OpenProject): void {
     safely(() => this.rituals?.projectOpened(p));
+    safely(() => this.learnRunner?.projectOpened(p));
+  }
+
+  /** The learn mode's handlers for the beatServer's /apprendre/* routes (main.ts, T16); null without the learn option. */
+  learnServer(): LearnRunner | null {
+    return this.learnRunner;
+  }
+
+  /** What the learn mode borrows: clock, output, lines, written notes and the conversation path (never a path in a line). */
+  private learnHost(): LearnHost {
+    return {
+      now: () => this.now(),
+      output: () => outputOf(this.output),
+      tell: (line) => {
+        if (this.silent || !this.screenReady || this.state.phase !== "veille") this.announcements.push({ line, celebration: null });
+        else this.reply(line);
+      },
+      note: (line) => {
+        this.notes = pushNote(this.notes, { id: `learn${++this.learnSeq}`, jp: line.jp, fr: line.fr, important: false, at: this.now() });
+        this.syncNotes();
+      },
+      speak: (text) => {
+        // the panel plays: the step text as a subtitle at rest only (the Sage's voice speaks Japanese), the microphone kept open
+        if (this.state.phase !== "veille" || !this.screenReady || this.silent) return;
+        const id = `l${++this.learnSeq}`;
+        this.subtitle = { jp: "", fr: text };
+        this.lastSayId = id;
+        this.hold = null;
+        this.refresh();
+        this.ui.play(id, null, captionMs(text, this.bonus.sousTitres));
+      },
+      ask: (question, context) => this.startRun({ command: question, prompt: `${context}\n\n${question}` }),
+    };
+  }
+
+  /** A phrase heard in learn context (T8: never otherwise, bare words collide with quick.ts); true when it was one. */
+  private learnCommand(command: string): boolean {
+    const r = this.learnRunner;
+    if (!r || !r.listening()) return false;
+    const c = matchLearnCommand(command);
+    if (!c || !r.accepts(c)) return false;
+    let line: Line | null = null;
+    safely(() => { line = r.command(c); });
+    this.reply(line ?? { jp: "了。", fr: t("orchestrator.understood") });
+    return true;
+  }
+
+  /** ISO time of the latest task strike of the current project, read from the rituals' store (null: none). */
+  private lastTaskStrike(): string | null {
+    const dir = this.learnRunner?.currentProject() ?? null;
+    if (dir === null || !this.opts.rituals) return null;
+    try {
+      const d = this.opts.rituals.store.load();
+      return Object.hasOwn(d.taches, dir) ? d.taches[dir].rayees.at(-1)?.at ?? null : null;
+    } catch { return null; }
   }
 
   /** What the rituals borrow from the orchestrator: clock, screen and what it knows of the user (never a path in a line). */
@@ -496,6 +558,7 @@ export class Orchestrator {
     }
     if (outputOf(this.output) !== before) this.refresh();
     safely(() => this.rituals?.categoryChanged(c)); // a greeting held by a video, or a resume waiting for the editor
+    safely(() => this.learnRunner?.resume()); // an announce or a proposal held by a video
   }
 
   /** Runs `run` now, or at the end of the video when one is in front (an async result is not shown over it). */
@@ -727,6 +790,7 @@ export class Orchestrator {
       if (opts.journal.warning) this.announcements.push({ line: journalCorruptLine(opts.journal.warning), celebration: null });
     }
     this.rituals = opts.rituals ? new RitualRunner(opts.rituals, this.ritualHost()) : null;
+    this.learnRunner = opts.learn ? new LearnRunner(opts.learn, this.learnHost()) : null;
     if (opts.growth && this.growthData) { // the catalogue is checked at start-up too (spec compétences §3)
       const g = opts.growth, d = this.growthData;
       safely(() => this.growth.apply(settleNow(d, g.objectif, new Date(this.now()).toISOString())));
@@ -1189,8 +1253,11 @@ export class Orchestrator {
     const progressionOk = this.saveProgression(structuredClone(EMPTY_PROGRESSION));
     let ritualsOk = true;
     safely(() => { ritualsOk = this.rituals?.forgetAll() ?? true; });
+    let learnOk = true;
+    safely(() => { learnOk = this.learnRunner?.forgetAll() ?? true; });
     const locked = [...(memoryOk ? [] : [t("orchestrator.memoryFile")]), ...(journalOk ? [] : [t("orchestrator.journalFile")]),
-      ...(progressionOk ? [] : [t("orchestrator.progressionFile")]), ...(ritualsOk ? [] : [t("orchestrator.ritualsFile")])];
+      ...(progressionOk ? [] : [t("orchestrator.progressionFile")]), ...(ritualsOk ? [] : [t("orchestrator.ritualsFile")]),
+      ...(learnOk ? [] : [t("learn.file")])];
     if (!locked.length) return null;
     const files = locked.length > 1 ? `${locked.slice(0, -1).join(", ")}${t("orchestrator.and")}${locked.at(-1)}` : locked[0];
     const warning = t("orchestrator.forgetLocked", { files, locked: plural(locked.length, { one: t("orchestrator.lockedOne"), other: t("orchestrator.lockedOther") }), name: t("app.name") });
@@ -1463,6 +1530,7 @@ export class Orchestrator {
       this.aide = aide;
       if (self?.setAideCode) save(() => self.setAideCode!(aide));
       line = { jp: "了。", fr: t(aide === "apprendre" ? "orchestrator.aide.apprendre" : "orchestrator.aide.direct") };
+      safely(() => this.learnRunner?.modeWord(mode === "learn" ? "learn" : "direct")); // D13: the current project's mode too
     }
     if (!saved) line = { jp: "告。設定を保存できませんでした。", fr: t("orchestrator.mode.saveFailed") };
     this.opts.onSettingsChanged?.();
@@ -1756,6 +1824,8 @@ export class Orchestrator {
   private run(e: Effect): void {
     switch (e.type) {
       case "startTask": {
+        // a heard phrase only, after shortcuts, routines and rituals (the reducer's order): never a suggestion or a question
+        if (this.inputType === "heard" && e.workdir === undefined && e.prompt === undefined && this.learnCommand(e.command)) return;
         const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
         const context = c && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
@@ -1869,6 +1939,12 @@ export class Orchestrator {
         return;
       }
       case "ritual": { // tasks and ritual preferences; an unknown « X est fait » becomes an ordinary request
+        if (e.command.kind === "pasFinie" && this.learnRunner) { // D15: a step struck after the latest task comes back first
+          const r = this.learnRunner;
+          let line: Line | null = null;
+          safely(() => { line = r.undoLastStep(this.lastTaskStrike()); });
+          if (line) { this.reply(line); return; }
+        }
         const command = this.state.command;
         const toClaude = () => {
           if (!this.task && this.state.phase === "reflexion" && this.state.command === command) this.run({ type: "startTask", command });
