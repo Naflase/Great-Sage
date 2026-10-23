@@ -59,9 +59,18 @@ function harness(o: { data?: LearnData; cache?: ExplainCache; output?: Output; f
     ac.abort();
     return p;
   };
-  const open = (projet: string | null = DIR) => runner.projectOpened({ project: projet, editor: "code" });
+  /** The editor's learn client is waiting (an already-aborted wait only marks it alive). */
+  const live = (projet: string = DIR) => {
+    const ac = new AbortController();
+    ac.abort();
+    void runner.wait({ fenetre: "fenetre-live-0", projet }, ac.signal);
+  };
+  const open = (projet: string | null = DIR, alive = true) => {
+    if (alive && projet !== null) live(projet);
+    runner.projectOpened({ project: projet, editor: "code" });
+  };
   const fr = (lines: Line[]) => lines.map((l) => l.fr);
-  return { runner, clock, calls, store, cache, out, said, orders, open, fr, ports };
+  return { runner, clock, calls, store, cache, out, said, orders, open, live, fr, ports };
 }
 
 const withProject = (p: Partial<LearnProject>): LearnData => ({ ...structuredClone(EMPTY_LEARN), projets: { [DIR]: project(p) } });
@@ -75,11 +84,11 @@ describe("learn runner: announce", () => {
     h.open();
     expect((await h.orders()).map((o) => o.type)).toEqual(["annonce"]);
     expect(h.fr(h.said.tell)).toEqual([t("learn.announce", { projet: "demo" })]);
-    h.open(); // second /projet: nothing again, and the unanswered announce counts as « Plus tard »
+    h.clock.now += 15_000;
+    h.open(); // a focus back 15 s later re-sends /projet: nothing again, and no « Plus tard » counted
     expect(await h.orders()).toEqual([]);
     expect(h.said.tell).toHaveLength(1);
-    expect(h.store.data.projets[DIR].plusTard).toBe(1);
-    expect(h.store.data.projets[DIR].dernierPlusTard).toBe("2026-10-22");
+    expect(h.store.data.projets[DIR].plusTard).toBe(0);
   });
 
   it("the announce names the folder, never its path", () => {
@@ -113,7 +122,7 @@ describe("learn runner: announce", () => {
     await vi.waitFor(() => expect(h.calls.planRoadmap).toHaveLength(1));
     expect(h.calls.planRoadmap[0]).toMatchObject({ projet: DIR, objectif: "Un jeu de serpent", fichiers: [] });
     await vi.waitFor(() => expect(h.store.data.projets[DIR].feuille?.objectif).toBe("Un jeu"));
-    expect((await h.orders()).map((o) => o.type)).toEqual(["montrerFeuille"]);
+    expect((await h.orders()).map((o) => o.type)).toEqual(["montrerFeuille"]); // the goal field, no longer needed, is withdrawn
   });
 
   it("accepting the announce with listed files asks the editor for them", async () => {
@@ -380,7 +389,7 @@ describe("learn runner: roadmap and voice", () => {
     const p = h.store.data.projets[DIR];
     expect(p.feuille?.etapes[0].etat).not.toBe("faite");
     expect(p.rayures).toEqual([]);
-    expect(p.refusees).toEqual(["etape-1"]);
+    expect(p.refusees).toEqual(["etape-1|verif"]);
     expect(h.runner.undoLastStep()).toBeNull();
   });
 
@@ -473,7 +482,7 @@ describe("learn runner: morning review", () => {
     expect(await h.orders()).toEqual([]);
     h.open();
     const got = await h.orders();
-    expect(got.map((o) => o.type)).toEqual(["jouer"]);
+    expect(got.map((o) => o.type)).toEqual(["jouer", "objectif"]); // no roadmap yet: the goal is asked too
     h.runner.event({ type: "fin", cle: "src/app.ts#total", choix: "compris" });
     expect(h.store.data.projets[DIR].notions["boucle-for"]).toMatchObject({ etat: "vue", revoir: null });
   });
@@ -534,5 +543,200 @@ describe("learn runner: forgetting and privacy", () => {
       expect(l.fr).not.toContain("/Users");
       expect(l.fr).not.toContain("const v");
     }
+  });
+});
+
+describe("learn runner: fix round 1", () => {
+  it("an unanswered announce is counted the next day and announced again", async () => {
+    const h = harness();
+    h.open();
+    await h.orders();
+    h.clock.now = at(23, 9);
+    h.open();
+    expect(h.store.data.projets[DIR]).toMatchObject({ plusTard: 1, dernierPlusTard: "2026-10-22" });
+    expect((await h.orders()).map((o) => o.type)).toEqual(["annonce"]);
+    expect(h.said.tell).toHaveLength(2);
+  });
+
+  it("three days without an answer offer to stop for this project, and no announce follows", async () => {
+    const h = harness();
+    for (const d of [22, 23, 24]) { h.clock.now = at(d, 9); h.open(); }
+    expect(h.fr(h.said.tell).filter((l) => l === t("learn.announce.offerOff"))).toEqual([]);
+    h.clock.now = at(25, 9);
+    h.open();
+    expect(h.store.data.projets[DIR].plusTard).toBe(3);
+    expect(h.fr(h.said.tell).at(-1)).toBe(t("learn.announce.offerOff"));
+    expect(h.fr(h.said.tell).filter((l) => l === t("learn.announce", { projet: "demo" }))).toHaveLength(3);
+  });
+
+  it("no announce while no learn client waits", async () => {
+    const h = harness();
+    h.open(DIR, false);
+    expect(h.said.tell).toEqual([]);
+    expect(h.store.data.projets[DIR]).toBeUndefined();
+    h.open();
+    expect(h.said.tell).toHaveLength(1);
+  });
+
+  it("the goal question reaches the panel with an objectif order, and is asked again another day", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre" }) });
+    h.open();
+    expect(await h.orders()).toEqual([{ type: "objectif" }]);
+    expect(h.fr(h.said.tell)).toEqual([t("learn.goal.ask")]);
+    h.clock.now = at(22, 10);
+    h.open();
+    expect(h.said.tell).toHaveLength(1);
+    h.clock.now = at(23, 9);
+    h.open();
+    expect(h.fr(h.said.tell)).toEqual([t("learn.goal.ask"), t("learn.goal.ask")]);
+  });
+
+  it("the goal is not marked asked when it could not be asked (video)", () => {
+    const h = harness({ output: "silence", data: withProject({ mode: "apprendre" }) });
+    h.open();
+    expect(h.store.data.projets[DIR].objectifDemande).toBeNull();
+  });
+
+  it("the next spoken phrase after the question becomes the goal", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre" }) });
+    h.open();
+    await h.orders();
+    expect(h.runner.takeGoal("lance")).toBeNull(); // a learn command is no goal
+    expect(h.runner.takeGoal("  Un jeu de serpent  ")).not.toBeNull();
+    await vi.waitFor(() => expect(h.calls.planRoadmap).toHaveLength(1));
+    expect(h.calls.planRoadmap[0]).toMatchObject({ objectif: "Un jeu de serpent", fichiers: [] });
+    expect(h.runner.takeGoal("encore")).toBeNull(); // once
+  });
+
+  it("the goal window closes after a while", () => {
+    const h = harness({ data: withProject({ mode: "apprendre" }) });
+    h.open();
+    h.clock.now += 3 * 60_000;
+    expect(h.runner.takeGoal("Un jeu")).toBeNull();
+  });
+
+  it("an undone step is never struck again by the same commit", async () => {
+    const { stepsFromCommits } = await import("../learnRoadmap.js");
+    const f = roadmap();
+    const feuille = { ...f, etapes: f.etapes.map((s, i) => i === 0 ? { ...s, etat: "faite" as const } : s) };
+    const h = harness({ data: withProject({ mode: "apprendre", feuille, annonce: "2026-10-01T10:00:00.000Z",
+      rayures: [{ id: "etape-1", commit: "abc1234", at: "2026-10-22T08:00:00.000Z", auto: true }] }) });
+    h.open();
+    expect(h.runner.undoLastStep()).not.toBeNull();
+    const p = h.store.data.projets[DIR];
+    expect(p.refusees).toEqual(["etape-1|abc1234"]);
+    expect(stepsFromCommits(p.feuille!, [{ hash: "abc1234", sujet: "Afficher la grille" }], new Set(p.refusees), "2026-10-22T09:00:00.000Z")).toEqual([]);
+  });
+
+  it("steps are checked even with auto off", async () => {
+    const h = harness({ auto: false, data: withProject({ mode: "apprendre", feuille: roadmap(), annonce: "2026-10-01T10:00:00.000Z" }) });
+    h.open();
+    expect((await h.runner.verify({ fenetre: "fenetre-test-1", projet: DIR, etape: "etape-1", extrait: extract() }))?.tient).toBe(true);
+  });
+
+  it("« tests auto » says so when the setting could not be saved", () => {
+    const h = harness();
+    h.open();
+    h.ports.saveTestsAuto = () => { throw new RangeError("full"); };
+    expect(h.runner.command({ kind: "testsAuto", on: true })?.fr).toBe(t("learn.testsAuto.failed"));
+  });
+
+  it("« lance » sends a lancer order and keeps the proposal for « plus tard »", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre", feuille: roadmap(), annonce: "2026-10-01T10:00:00.000Z" }) });
+    h.open();
+    await h.orders();
+    h.runner.command({ kind: "lancer" });
+    expect(await h.orders()).toEqual([{ type: "lancer", etape: "etape-1" }]);
+    expect(h.runner.accepts({ kind: "plusTard" })).toBe(true);
+    h.runner.event({ type: "proposition", projet: DIR, etape: "etape-1", choix: "lancer" });
+    expect(h.runner.accepts({ kind: "plusTard" })).toBe(false);
+  });
+
+  it("a pending proposal expires at the end of the day", () => {
+    const h = harness({ data: withProject({ mode: "apprendre", feuille: roadmap(), annonce: "2026-10-01T10:00:00.000Z" }) });
+    h.open();
+    expect(h.runner.accepts({ kind: "lancer" })).toBe(true);
+    h.clock.now = at(23, 6);
+    h.live();
+    expect(h.runner.accepts({ kind: "lancer" })).toBe(false);
+  });
+
+  it("« ce que je sais » shows the notions in the panel", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z", objectifDemande: new Date(at(22, 8)).toISOString(),
+      notions: { "boucle-for": { etat: "vue", vue: "2026-10-21T10:00:00.000Z", revoir: null } } }) });
+    h.open();
+    await h.orders();
+    expect(h.runner.accepts({ kind: "memoire" })).toBe(true);
+    h.runner.command({ kind: "memoire" });
+    expect(await h.orders()).toEqual([{ type: "montrerMemoire", resume: { vues: ["boucle-for"], aRevoir: [], pasVues: [] } }]);
+  });
+
+  it("two clicks at once on the same function cost two calls", async () => {
+    const h = harness();
+    const [a, b] = await Promise.all([h.runner.explain(ask(extract())), h.runner.explain(ask(extract()))]);
+    expect(a.animation?.cle).toBe(b.animation?.cle);
+    expect(h.calls.planTrajet + h.calls.writeSteps).toBe(2);
+  });
+
+  it("an explanation finishing after « mode direct » is dropped", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z", objectifDemande: new Date(at(22, 8)).toISOString() }) });
+    h.open();
+    await h.orders();
+    const pending = h.runner.explain(ask(extract()));
+    h.runner.modeWord("direct");
+    expect(await pending).toEqual({ animation: null, raison: "refuse" });
+    expect(h.cache.data.entrees).toEqual({});
+  });
+
+  it("a roadmap finishing after forgetAll is dropped", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z", objectifDemande: new Date(at(22, 8)).toISOString() }) });
+    h.open();
+    await h.orders();
+    h.runner.event({ type: "objectif", projet: DIR, texte: "Un jeu" });
+    h.runner.forgetAll();
+    await vi.waitFor(() => expect(h.calls.planRoadmap).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.store.data.projets).toEqual({});
+    expect(await h.orders()).toEqual([]);
+  });
+
+  it("the goal answer during a video waits for its end; written, no panel order", async () => {
+    const h = harness({ output: "silence", data: withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z" }) });
+    h.open();
+    h.runner.event({ type: "objectif", projet: DIR, texte: "Un jeu" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.calls.planRoadmap).toEqual([]);
+    h.out.output = "ecrit";
+    h.runner.resume();
+    await vi.waitFor(() => expect(h.calls.planRoadmap).toHaveLength(1));
+    await vi.waitFor(() => expect(h.store.data.projets[DIR].feuille).not.toBeNull());
+    expect((await h.orders()).map((o) => o.type)).not.toContain("montrerFeuille");
+    expect(h.said.note.length).toBeGreaterThan(0);
+  });
+
+  it("a review is played re-extracted, never during a video or a game", async () => {
+    const e = extract();
+    const key = cacheKey(DIR, e.empreinte, e.lignes, "debutant", "fr");
+    const h = harness({ output: "silence",
+      data: withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z", objectifDemande: new Date(at(22, 8)).toISOString(),
+        notions: { "boucle-for": { etat: "a_revoir", vue: null, revoir: "2026-10-21T10:00:00.000Z" } } }),
+      cache: { version: 1, entrees: { [key]: { animation: anim(e), vu: "2026-10-21T10:00:00.000Z", code: null, lignes: 12 } } } });
+    h.live();
+    h.runner.offerReview();
+    h.runner.answerReview(true);
+    expect(await h.orders()).toEqual([]);
+    h.out.output = "voix";
+    h.open();
+    const [o] = await h.orders();
+    expect(o).toMatchObject({ type: "jouer", reextraire: true });
+  });
+
+  it("a store that fails to load is never overwritten", () => {
+    const h = harness({ data: withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z" }) });
+    let first = true;
+    const load = h.ports.store.load;
+    h.ports.store.load = () => { if (first) { first = false; throw new Error("locked"); } return load(); };
+    h.open("/Users/alice/dev/other");
+    expect(Object.keys(h.store.data.projets)).toEqual([DIR]);
   });
 });

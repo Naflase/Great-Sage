@@ -210,7 +210,10 @@ describe("learnProtocol", () => {
         { type: "montrerMemoire", resume: { vues: ["codes-http"], aRevoir: [], pasVues: ["boucles"] } },
         { type: "controle", action: "pause" }, { type: "controle", action: "zoom", vers: "remonter" },
         { type: "proposer", proposition: { etape: step(1), fichier: "src/app.ts", symbole: "run", lignes: 14, secondes: 16 } },
+        { type: "objectif" }, { type: "lancer", etape: "etape-1" },
       ]) expect(validateOrder(json(ok))).toEqual(ok);
+      const review = validateOrder(json({ type: "jouer", animation: { ...animation(), ...ANIM_ID, exemple: true }, numeros: extrait().numeros, niveau: 1, reextraire: true }));
+      expect(review && review.type === "jouer" && review.reextraire).toBe(true);
       const feuille = validateOrder({ type: "montrerFeuille", feuille: roadmap(2) });
       expect(feuille && feuille.type === "montrerFeuille" && feuille.feuille.etapes).toHaveLength(2);
     });
@@ -226,6 +229,8 @@ describe("learnProtocol", () => {
         { type: "verifier", etape: "etape-1", fichier: "src/app.ts", symbole: null, tests: "toujours" },
         { type: "montrerMemoire", resume: { vues: ["<script>"], aRevoir: [], pasVues: [] } },
         { type: "annonce", projet: PROJET, extra: 1 }, { type: "inconnu" }, { type: "arreter", ["__proto__"]: {} },
+        { type: "objectif", texte: "x" }, { type: "lancer" }, { type: "lancer", etape: "../x" },
+        { type: "jouer", animation: { ...animation(), ...ANIM_ID, exemple: true }, numeros: extrait().numeros, niveau: 1, reextraire: false },
         JSON.parse('{"type":"arreter","__proto__":{"x":1}}'),
         { type: "jouer", animation: { ...animation(), ...ANIM_ID }, numeros: extrait().numeros, niveau: 1 },
         { type: "jouer", animation: { ...animation(), ...ANIM_ID, exemple: true, pirate: 1 }, numeros: extrait().numeros, niveau: 1 },

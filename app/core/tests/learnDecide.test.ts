@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterPlusTard, canPropose, canVerify, markObjectifDemande, mayExplain, onProjectOpen, resetPlusTard, silentAnnounce, testsPermission, type LearnCtx } from "../learnDecide.js";
+import { afterPlusTard, canPropose, canVerify, markObjectifDemande, mayExplain, onProjectOpen, resetPlusTard, silentAnnounce, testsPermission, unanswered, type LearnCtx } from "../learnDecide.js";
 import type { LearnProject } from "../learnStore.js";
 import { dayKey } from "../journal.js";
 
@@ -59,10 +59,11 @@ describe("runner helpers and deferral edge cases", () => {
     expect(onProjectOpen(project({ dernierPlusTard: iso }), ctx())).toBe("rien");
     const isoOther = new Date(2026, 9, 22, 8).toISOString();
     expect(onProjectOpen(project({ dernierPlusTard: isoOther }), ctx())).toBe("demanderObjectif");
+    // the Sage's day starts at 5:00 (rituals.dayKey): a « Plus tard » at 23:59 still holds at 4:59
     const hier2359 = new Date(2026, 9, 22, 23, 59).toISOString();
-    const minuit = new Date(2026, 9, 23, 0, 0).getTime();
-    expect(canPropose(project({ dernierPlusTard: hier2359 }), ctx({ now: minuit - 60_000 + 1 }))).toBe("non");
-    expect(canPropose(project({ dernierPlusTard: hier2359 }), ctx({ now: minuit }))).toBe("oui");
+    const cinq = new Date(2026, 9, 23, 5, 0).getTime();
+    expect(canPropose(project({ dernierPlusTard: hier2359 }), ctx({ now: cinq - 60_000 }))).toBe("non");
+    expect(canPropose(project({ dernierPlusTard: hier2359 }), ctx({ now: cinq }))).toBe("oui");
   });
 });
 
@@ -114,11 +115,34 @@ describe("permissions", () => {
     expect(canVerify(project({ mode: "direct" }), ctx())).toBe(false);
     expect(canVerify(project({ mode: "non" }), ctx())).toBe(false);
     expect(canVerify(project(), ctx({ extensionVivante: false }))).toBe(false);
-    expect(canVerify(project(), ctx({ auto: false }))).toBe(false);
+    expect(canVerify(project(), ctx({ auto: false }))).toBe(true); // auto only stops the automatic announce
   });
   it("requires exact project authorization to run tests", () => {
     expect(testsPermission("/p", [])).toBe("confirmer");
     expect(testsPermission("/p", ["/p"])).toBe("auto");
     expect(testsPermission("/p/sub", ["/p"])).toBe("confirmer");
+  });
+});
+
+describe("an announce left unanswered (fix round 1)", () => {
+  const yesterday = new Date(2026, 9, 22, 9).toISOString();
+  it("is announced again another day while the mode is unknown and fewer than three « Plus tard »", () => {
+    expect(onProjectOpen(project({ mode: null, annonce: new Date(now - 15_000).toISOString() }), ctx())).toBe("rien");
+    expect(onProjectOpen(project({ mode: null, annonce: yesterday, plusTard: 1, dernierPlusTard: "2026-10-22" }), ctx())).toBe("annoncer");
+    expect(onProjectOpen(project({ mode: null, annonce: yesterday, plusTard: 3, dernierPlusTard: "2026-10-22" }), ctx())).toBe("rien");
+    expect(onProjectOpen(project({ mode: null, annonce: yesterday, plusTard: 1, dernierPlusTard: "2026-10-22" }), ctx({ output: "ecrit" }))).toBe("note");
+  });
+  it("counts as « Plus tard » only from another day, dated on the announce's day", () => {
+    expect(unanswered(project({ mode: null, annonce: new Date(now - 15_000).toISOString() }), now)).toBe(false);
+    expect(unanswered(project({ mode: null, annonce: yesterday }), now)).toBe(true);
+    expect(unanswered(project({ mode: null, annonce: yesterday, dernierPlusTard: "2026-10-22" }), now)).toBe(false); // answered « Plus tard »
+    expect(unanswered(project({ mode: "apprendre", annonce: yesterday }), now)).toBe(false);
+    const counted = silentAnnounce(project({ mode: null, annonce: yesterday }), now);
+    expect(counted).toMatchObject({ plusTard: 1, dernierPlusTard: "2026-10-22" });
+    expect(onProjectOpen(counted, ctx())).toBe("annoncer"); // today is not deferred by yesterday's silence
+  });
+  it("asks the goal again another day, at most once a day", () => {
+    expect(onProjectOpen(project({ objectifDemande: yesterday }), ctx())).toBe("demanderObjectif");
+    expect(onProjectOpen(project({ objectifDemande: new Date(now - 60_000).toISOString() }), ctx())).toBe("rien");
   });
 });

@@ -2,19 +2,20 @@ import type { planRoadmap, planTrajet, showCode, verifyStep, writeSteps } from "
 import type { OpenProject } from "./beats.js";
 import { t } from "./i18n.js";
 import { canPropose, canVerify, markObjectifDemande, mayExplain, onProjectOpen, resetPlusTard, silentAnnounce, afterPlusTard,
-  type LearnCtx } from "./learnDecide.js";
+  unanswered, type LearnCtx } from "./learnDecide.js";
 import { markReview, markSeen, markUnderstood, notionLabel, pickReview, reviewOffered, summary } from "./learnMemory.js";
 import { cleanRoadmap, neutraliseFence } from "./learnProtocol.js";
 import { currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, undoLast } from "./learnRoadmap.js";
 import { EMPTY_CACHE, EMPTY_LEARN, cacheGet, cacheKey, cachePut, forProject, type CacheEntry, type ExplainCache, type LearnData,
   type LearnProject } from "./learnStore.js";
-import { LEARN_PAUSE_MS, ORDERS_MAX, WAIT_MS, type Animation, type ExplainRequest, type Extract, type Language, type LearnEvent,
+import { GOAL_MAX, LEARN_PAUSE_MS, ORDERS_MAX, PLUS_TARD_MAX, WAIT_MS, type Animation, type ExplainRequest, type Extract, type Language, type LearnEvent,
   type Niveau, type Order, type ProjectMode, type Roadmap, type RoadmapRequest, type RoadmapStep, type VerifyRequest, type WaitRequest } from "./learnTypes.js";
-import type { LearnCommand } from "./learnWords.js";
+import { matchLearnCommand, type LearnCommand } from "./learnWords.js";
 import type { Line } from "./lines.js";
 import type { Output } from "./outputMode.js";
 import { dayKey } from "./rituals.js";
 import { taskLine } from "./ritualLines.js";
+import { cleanShort } from "./untrusted.js";
 import { projectName } from "./ritualRunner.js";
 
 /** What the learn mode needs from outside the core (main.ts wires them, T16; tests pass fakes). */
@@ -49,6 +50,8 @@ export interface LearnHost {
 export const ORDER_TTL_MS = 10 * 60_000;
 /** An animation counts as playing (voice controls apply to it) this long after it was served. */
 export const PLAYING_MS = 5 * 60_000;
+/** After « Que veux-tu construire ? », the next spoken phrase that is no command is the goal, within this delay. */
+export const GOAL_WINDOW_MS = 2 * 60_000;
 /** Extracts and animations kept in memory for the panel's events (etape, question, montreCode). */
 const SEEN_MAX = 20;
 const DEFAULT_SETTINGS = { auto: true, niveau: "debutant" as Niveau, testsAuto: [] as string[], fichiersFeuille: [] as string[] };
@@ -62,6 +65,8 @@ type Explained = { animation: Animation | null; raison: "cache" | "nouveau" | "h
 
 const iso = (now: number): string => new Date(now).toISOString();
 const name = (dir: string): string => projectName(dir) ?? "";
+/** Voice output (no video in front, no mute nor game): the only output where a panel may open unasked. */
+const voiced = (o: Output): boolean => o !== "ecrit" && o !== "silence";
 const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1);
 
 /**
@@ -78,9 +83,18 @@ export class LearnRunner {
   private lastWait = new Map<string, number>();
   private seen = new Map<string, Seen>();
   private playing: { cle: string; at: number } | null = null;
-  private proposal: { projet: string; etape: string } | null = null;
-  /** An announce not answered yet: at the next /projet it counts as « Plus tard ». */
+  /** The step proposed (until the end of its day, or until the editor says « lancer »). */
+  private proposal: { projet: string; etape: string; day: string } | null = null;
+  /** The project announced this session and not answered yet (voice « plus tard »); the count itself lives in the data. */
   private announced: string | null = null;
+  private goalWait: { projet: string; until: number } | null = null;
+  /** A goal given during a video: planned at its end (nothing is called in silence). */
+  private pendingGoal: { projet: string; texte: string } | null = null;
+  /** Bumped by « mode direct », « pas pour ce projet » and forgetAll: a call finishing after it is dropped. */
+  private generation = 0;
+  private inflight = new Map<string, Promise<Animation | null>>();
+  /** The store could not be read: nothing is written over it this session. */
+  private blocked = false;
   /** A project whose announce or proposal waits for the end of a video. */
   private held: string | null = null;
   private proposedDay = new Map<string, string>();
@@ -94,13 +108,14 @@ export class LearnRunner {
 
   private get data(): LearnData {
     if (!this.loaded) {
-      try { this.loaded = this.ports.store.load(); } catch { this.loaded = structuredClone(EMPTY_LEARN); }
+      try { this.loaded = this.ports.store.load(); } catch { this.loaded = structuredClone(EMPTY_LEARN); this.blocked = true; }
     }
     return this.loaded;
   }
 
   private update(change: (d: LearnData) => LearnData): void {
     this.loaded = change(this.data);
+    if (this.blocked) return; // never an empty store written over unreadable data
     try { this.ports.store.save(this.loaded); } catch { /* kept for the session */ }
   }
 
@@ -220,13 +235,24 @@ export class LearnRunner {
     const key = cacheKey(e.projet, e.empreinte, e.lignes, niveau, langue);
     const hit = this.readCache(key);
     if (hit) return this.served(e, hit.animation, r.niveau, "cache");
-    let animation: Animation | null = null;
-    try {
-      const plan = await this.ports.brain.planTrajet(e, niveau);
-      animation = plan ? await this.ports.brain.writeSteps(e, plan, niveau, langue) : null;
-    } catch { animation = null; }
+    const gen = this.generation;
+    // two clicks at once on the same lines share one pair of calls
+    let job = this.inflight.get(key);
+    if (!job) {
+      job = (async () => {
+        try {
+          const plan = await this.ports.brain.planTrajet(e, niveau);
+          return plan ? await this.ports.brain.writeSteps(e, plan, niveau, langue) : null;
+        } catch { return null; }
+      })();
+      const mine = job;
+      this.inflight.set(key, mine);
+      void mine.then(() => { if (this.inflight.get(key) === mine) this.inflight.delete(key); });
+    }
+    const animation = await job;
+    if (gen !== this.generation || !mayExplain(this.project(e.projet), this.ctx(true), true)) return { animation: null, raison: "refuse" };
     if (animation) {
-      this.putCache(key, { animation, vu: iso(this.host.now()), code: null, lignes: e.lignes.length });
+      if (!cacheGet(this.cache, key, new Date(this.host.now()))) this.putCache(key, { animation, vu: iso(this.host.now()), code: null, lignes: e.lignes.length });
       return this.served(e, animation, r.niveau, "nouveau");
     }
     const other = this.sameLines(e);
@@ -267,17 +293,26 @@ export class LearnRunner {
   }
 
   private async plan(dir: string, objectif: string | null, fichiers: { chemin: string; texte: string }[]): Promise<Roadmap | null> {
+    if (this.host.output() === "silence") return null;
+    const gen = this.generation;
     let feuille: Roadmap | null = null;
     try {
       feuille = await this.ports.brain.planRoadmap({ projet: dir, objectif, fichiers, niveau: this.niveau(this.project(dir)), langue: this.language() });
     } catch { feuille = null; }
+    if (gen !== this.generation || this.project(dir)?.mode === "non" || this.project(dir)?.mode === "direct") return null;
     if (!feuille) {
       this.host.tell({ jp: "告。後で再試行します。", fr: t("learn.retryLater") });
       return null;
     }
     const kept = feuille;
     this.change(dir, (p) => ({ ...p, feuille: kept }));
-    this.push(dir, { type: "montrerFeuille", feuille: kept });
+    // the roadmap exists: the goal field still queued for the panel is no longer asked
+    if (this.goalWait?.projet === dir) this.goalWait = null;
+    const queued = this.queues.get(dir);
+    if (queued) this.queues.set(dir, queued.filter((q) => q.order.type !== "objectif"));
+    // no panel in a video or a game (C21): a written note says it is ready
+    if (voiced(this.host.output())) this.push(dir, { type: "montrerFeuille", feuille: kept });
+    else this.host.note({ jp: "告。ロードマップ。", fr: t("learn.roadmap.title", { objectif: kept.objectif }) });
     return kept;
   }
 
@@ -286,9 +321,10 @@ export class LearnRunner {
     const p = this.project(r.projet);
     const step = p?.feuille?.etapes.find((s) => s.id === r.etape);
     if (!p || !p.feuille || !step || step.etat === "faite" || !canVerify(p, this.ctx(true))) return null;
+    const gen = this.generation;
     let res: { tient: boolean; raison: string } | null = null;
     try { res = await this.ports.brain.verifyStep(r.extrait, step, this.language()); } catch { res = null; }
-    if (!res) return null;
+    if (!res || gen !== this.generation) return null;
     if (!res.tient) {
       this.host.tell({ jp: "告。まだです。", fr: t("learn.step.notYet", { raison: res.raison }) });
       return res;
@@ -311,8 +347,7 @@ export class LearnRunner {
       case "etape": {
         const s = this.seen.get(e.cle);
         const step = s?.animation.etapes[e.n - 1];
-        const out = this.host.output();
-        if (step && out !== "ecrit" && out !== "silence") this.host.speak(step.texte); // voice output only
+        if (step && voiced(this.host.output())) this.host.speak(step.texte); // voice output only
         return;
       }
       case "fin": {
@@ -346,7 +381,12 @@ export class LearnRunner {
         if (feuille && this.project(e.projet)) this.change(e.projet, (p) => ({ ...p, feuille }));
         return;
       }
-      case "objectif": void this.plan(e.projet, e.texte, []); return;
+      case "objectif": {
+        if (this.goalWait?.projet === e.projet) this.goalWait = null;
+        if (this.host.output() === "silence") this.pendingGoal = { projet: e.projet, texte: e.texte };
+        else void this.plan(e.projet, e.texte, []);
+        return;
+      }
       case "enregistre": return; // step checks on save: T18
     }
   }
@@ -386,14 +426,16 @@ export class LearnRunner {
     const dir = o.project;
     if (dir === null) return;
     const now = this.host.now();
-    if (this.announced !== null) { // no answer to the earlier announce: « Plus tard »
-      const before = this.announced;
-      this.announced = null;
-      this.change(before, (p) => silentAnnounce(p, now));
+    const known = this.project(dir);
+    // an announce of another day left unanswered counts as « Plus tard » (a focus back the same day counts nothing)
+    if (known && unanswered(known, now)) {
+      if (this.announced === dir) this.announced = null;
+      const counted = this.change(dir, (p) => silentAnnounce(p, now));
+      if (counted.plusTard >= PLUS_TARD_MAX) this.host.tell({ jp: "問。このプロジェクトでは学習モードをやめますか？", fr: t("learn.announce.offerOff") });
     }
     const later = this.laterReview;
     if (later && later.day !== dayKey(now)) this.laterReview = null;
-    else if (later && later.projet === dir) {
+    else if (later && later.projet === dir && voiced(this.host.output())) {
       this.laterReview = null;
       this.playReview(later);
     }
@@ -402,6 +444,11 @@ export class LearnRunner {
 
   /** The end of a video: what waited for it is announced now. */
   resume(): void {
+    const goal = this.pendingGoal;
+    if (goal && this.host.output() !== "silence") {
+      this.pendingGoal = null;
+      void this.plan(goal.projet, goal.texte, []);
+    }
     const dir = this.held;
     if (dir === null || this.host.output() === "silence") return;
     this.held = null;
@@ -409,6 +456,8 @@ export class LearnRunner {
   }
 
   private consider(dir: string): void {
+    // nobody could answer in a panel (no learn client waits): nothing is announced nor proposed yet
+    if (!this.alive(dir)) return;
     const now = this.host.now();
     const p = this.project(dir);
     const line: Line = { jp: "告。新しいプロジェクトです。", fr: t("learn.announce", { projet: name(dir) }) };
@@ -417,7 +466,7 @@ export class LearnRunner {
       case "annoncer":
       case "note": {
         const written = action === "note";
-        this.change(dir, (x) => ({ ...x, annonce: x.annonce ?? iso(now) }));
+        this.change(dir, (x) => ({ ...x, annonce: iso(now) }));
         this.announced = dir;
         if (written) this.host.note(line); // C21: mute or game, a written note only, no panel
         else {
@@ -433,11 +482,33 @@ export class LearnRunner {
     }
   }
 
+  /** Asked by voice or note, with the panel's goal field when a learn client waits; the next spoken phrase may answer. */
   private askGoal(dir: string, written: boolean): void {
-    this.change(dir, (p) => markObjectifDemande(p, new Date(this.host.now())));
+    if (this.host.output() === "silence") return;
+    const now = this.host.now();
     const line: Line = { jp: "問。何を作りたいですか？", fr: t("learn.goal.ask") };
+    if (!written && this.alive(dir)) this.push(dir, { type: "objectif" });
     if (written) this.host.note(line);
     else this.host.tell(line);
+    // marked once delivered; asked again another day without an answer (onProjectOpen)
+    this.change(dir, (p) => markObjectifDemande(p, new Date(now)));
+    this.goalWait = { projet: dir, until: now + GOAL_WINDOW_MS };
+  }
+
+  /** The phrase heard right after « Que veux-tu construire ? »: the goal, unless it is a learn command. */
+  takeGoal(command: string): Line | null {
+    const w = this.goalWait;
+    if (!w) return null;
+    if (this.host.now() > w.until || w.projet !== this.current) {
+      this.goalWait = null;
+      return null;
+    }
+    if (matchLearnCommand(command)) return null;
+    const texte = cleanShort(command, GOAL_MAX);
+    if (texte === null) return null;
+    this.goalWait = null;
+    this.event({ type: "objectif", projet: w.projet, texte });
+    return ACK;
   }
 
   /** The roadmap is started after the user accepts: the listed files if any, else « Que veux-tu construire ? ». */
@@ -446,7 +517,9 @@ export class LearnRunner {
     if (!p || p.feuille || this.host.output() === "silence") return;
     const fichiers = this.allowedFiles();
     if (fichiers.length) this.push(dir, { type: "feuille", fichiers: [...fichiers] });
-    else if (p.objectifDemande === null) this.askGoal(dir, this.host.output() === "ecrit");
+    else if (p.objectifDemande === null || dayKey(Date.parse(p.objectifDemande) || 0) !== dayKey(this.host.now())) {
+      this.askGoal(dir, this.host.output() === "ecrit");
+    }
   }
 
   /** The first step not done, past the ones answered « Je connais » this session. */
@@ -467,7 +540,7 @@ export class LearnRunner {
     if (can === "attendre") { this.held = dir; return; }
     if (can === "non") return;
     this.proposedDay.set(dir, day);
-    this.proposal = { projet: dir, etape: step.id };
+    this.proposal = { projet: dir, etape: step.id, day };
     if (can === "note") {
       const n = p.feuille.etapes.indexOf(step) + 1;
       this.host.note({ jp: "告。次のステップ。", fr: t("learn.propose.note", { n, total: p.feuille.etapes.length, titre: step.titre }) });
@@ -480,6 +553,7 @@ export class LearnRunner {
     this.change(dir, (p) => ({ ...(choix === "apprendre" ? resetPlusTard(p) : p), mode: choix, annonce: p.annonce ?? iso(this.host.now()) }));
     if (choix === "apprendre") this.startRoadmap(dir);
     else {
+      this.generation++;
       if (this.proposal?.projet === dir) this.proposal = null;
       this.push(dir, { type: "arreter" });
       if (choix === "direct") this.host.tell({ jp: "了。", fr: t("learn.direct.on") });
@@ -521,6 +595,14 @@ export class LearnRunner {
     return this.current;
   }
 
+  /** The proposal still pending for this project today. */
+  private proposed(dir: string): { projet: string; etape: string } | null {
+    const p = this.proposal;
+    if (!p || p.projet !== dir) return null;
+    if (p.day !== dayKey(this.host.now())) { this.proposal = null; return null; }
+    return p;
+  }
+
   private playingNow(): Seen | null {
     const p = this.playing;
     if (!p || this.host.now() - p.at > PLAYING_MS) return null;
@@ -536,7 +618,7 @@ export class LearnRunner {
   listening(): boolean {
     const dir = this.current;
     if (dir === null) return false;
-    return this.alive(dir) || this.proposal?.projet === dir || this.announced === dir || this.awaitingValidation(dir) || this.playingNow() !== null;
+    return this.alive(dir) || this.proposed(dir) !== null || this.announced === dir || this.awaitingValidation(dir) || this.playingNow() !== null;
   }
 
   /** Bare words (« lance », « passe », « compris », « c'est bon »…) only count in their own moment (C26). */
@@ -544,8 +626,8 @@ export class LearnRunner {
     const dir = this.current;
     if (dir === null || !this.listening()) return false;
     switch (c.kind) {
-      case "lancer": case "jeConnais": return this.proposal?.projet === dir;
-      case "plusTard": return this.proposal?.projet === dir || this.announced === dir;
+      case "lancer": case "jeConnais": return this.proposed(dir) !== null;
+      case "plusTard": return this.proposed(dir) !== null || this.announced === dir;
       case "rejoue": case "ralentis": case "passe": case "compris": case "aRevoir": case "plusDeDetails": case "montreCode": case "zoom":
         return this.playingNow() !== null;
       case "cestBon": case "ajouteEtape": return this.awaitingValidation(dir);
@@ -564,19 +646,25 @@ export class LearnRunner {
         this.pauseJusqua = this.host.now() + LEARN_PAUSE_MS;
         return { jp: "了。", fr: t("learn.paused") };
       case "pasCeProjet": this.choose(dir, "non"); return null;
-      case "plusTard":
-        if (this.proposal?.projet === dir) this.answerProposal(dir, this.proposal.etape, "plusTard");
+      case "plusTard": {
+        const p = this.proposed(dir);
+        if (p) this.answerProposal(dir, p.etape, "plusTard");
         else this.choose(dir, "plusTard");
         return null;
-      case "jeConnais":
-      case "lancer": {
-        const p = this.proposal;
-        if (!p || p.projet !== dir) return null;
-        const step = this.project(dir)?.feuille?.etapes.find((s) => s.id === p.etape);
-        this.answerProposal(dir, p.etape, c.kind);
-        if (c.kind === "lancer" && step) this.push(dir, { type: "proposer", proposition: proposalFor(step, 0) });
+      }
+      case "jeConnais": {
+        const p = this.proposed(dir);
+        if (p) this.answerProposal(dir, p.etape, "jeConnais");
         return null;
       }
+      case "lancer": { // the editor starts it; the proposal stays until it says « lancer » (« plus tard » still works)
+        const p = this.proposed(dir);
+        if (!p) return null;
+        this.change(dir, resetPlusTard);
+        this.push(dir, { type: "lancer", etape: p.etape });
+        return null;
+      }
+      case "memoire": this.showMemory(); return null;
       case "rejoue": this.push(dir, { type: "controle", action: "rejouer" }); return null;
       case "ralentis": this.push(dir, { type: "controle", action: "ralentir" }); return null;
       case "passe": this.push(dir, { type: "controle", action: "passer" }); return null;
@@ -609,7 +697,9 @@ export class LearnRunner {
         return null;
       }
       case "testsAuto":
-        try { this.ports.saveTestsAuto(dir, c.on); } catch { /* the line still answers; the setting is the user's */ }
+        try { this.ports.saveTestsAuto(dir, c.on); } catch { // unsafe project or a full list: never claim it was saved
+          return { jp: "告。設定を保存できませんでした。", fr: t("learn.testsAuto.failed") };
+        }
         return { jp: "了。", fr: t(c.on ? "learn.testsAuto.on" : "learn.testsAuto.off") };
     }
   }
@@ -631,6 +721,7 @@ export class LearnRunner {
       this.startRoadmap(dir);
       return;
     }
+    this.generation++;
     this.change(dir, (p) => ({ ...p, mode: "direct" }));
     if (this.proposal?.projet === dir) this.proposal = null;
     this.push(dir, { type: "arreter" });
@@ -648,7 +739,8 @@ export class LearnRunner {
     if (!undone || (after !== null && Date.parse(undone.annulee.at) <= Date.parse(after))) return null;
     const { feuille, annulee } = undone;
     this.change(dir, (x) => ({ ...x, feuille, rayures: x.rayures.filter((s) => s !== annulee && !(s.id === annulee.id && s.at === annulee.at)),
-      refusees: [...new Set([...x.refusees, annulee.id])] }));
+      // strikesFrom refuses `${id}|${commit}`: that very commit never strikes the step again
+      refusees: [...new Set([...x.refusees, `${annulee.id}|${annulee.commit}`])] }));
     const titre = feuille.etapes.find((s) => s.id === annulee.id)?.titre ?? "";
     return taskLine("unstruck", { task: titre });
   }
@@ -682,19 +774,26 @@ export class LearnRunner {
     const r = this.review;
     this.review = null;
     if (!r || !ok) return;
-    if (this.alive(r.projet)) this.playReview(r);
+    // no panel in a video or a game: it waits for the first /projet of the day with the voice back
+    if (this.alive(r.projet) && voiced(this.host.output())) this.playReview(r);
     else this.laterReview = { ...r, day: dayKey(this.host.now()) };
   }
 
+  /** From the cache: no line numbers, the extension re-extracts by `cle` and checks the fingerprint (reextraire). */
   private playReview(r: { projet: string; animation: Animation; lignes: number }): void {
     this.remember({ projet: r.projet, extrait: null, animation: r.animation, lignes: r.lignes, revue: true });
-    this.push(r.projet, { type: "jouer", animation: r.animation, numeros: range(r.lignes), niveau: 1 });
+    this.push(r.projet, { type: "jouer", animation: r.animation, numeros: range(r.lignes), niveau: 1, reextraire: true });
   }
 
   // ── forgetting ──────────────────────────────────────────────────────────────────────────────
 
   /** « Tout oublier »: notions, roadmaps and the cache are erased; false when a file is locked. */
   forgetAll(): boolean {
+    this.generation++;
+    this.inflight.clear();
+    this.goalWait = null;
+    this.pendingGoal = null;
+    this.blocked = false;
     this.loaded = structuredClone(EMPTY_LEARN);
     this.cacheData = structuredClone(EMPTY_CACHE);
     this.seen.clear();

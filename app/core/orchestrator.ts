@@ -484,6 +484,17 @@ export class Orchestrator {
     };
   }
 
+  /** The phrase right after « Que veux-tu construire ? » (like the ritual's city follow-up); true when it was the goal. */
+  private learnGoal(command: string): boolean {
+    const r = this.learnRunner;
+    if (!r) return false;
+    let line: Line | null = null;
+    safely(() => { line = r.takeGoal(command); });
+    if (!line) return false;
+    this.reply(line);
+    return true;
+  }
+
   /** A phrase heard in learn context (T8: never otherwise, bare words collide with quick.ts); true when it was one. */
   private learnCommand(command: string): boolean {
     const r = this.learnRunner;
@@ -1850,7 +1861,8 @@ export class Orchestrator {
     switch (e.type) {
       case "startTask": {
         // a heard phrase only, after shortcuts, routines and rituals (the reducer's order): never a suggestion or a question
-        if (this.inputType === "heard" && e.workdir === undefined && e.prompt === undefined && this.learnCommand(e.command)) return;
+        if (this.inputType === "heard" && e.workdir === undefined && e.prompt === undefined
+          && (this.learnGoal(e.command) || this.learnCommand(e.command))) return;
         const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
         const context = c && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;

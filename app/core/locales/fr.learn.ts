@@ -67,6 +67,7 @@ export const fr_learn = {
   "learn.memory.night": "La nuit",
   "learn.memory.tomorrow": "Demain matin",
   "learn.memory.kept": "Le Sage retient les notions à revoir.",
+  "learn.testsAuto.failed": "Je n'ai pas pu enregistrer ce réglage des tests.",
   "learn.memory.title": "Ce que tu sais · {projet}",
   "learn.memory.seen": "Vu",
   "learn.memory.review": "À revoir",

@@ -325,14 +325,18 @@ export function validateOrder(v: unknown): Order | null {
         const r = check(v, { type: () => true, projet: project });
         return r && { type, projet: r.projet as string };
       }
-      case "expliquerCurseur": case "arreter": return check(v, { type: () => true }) && { type };
+      case "expliquerCurseur": case "arreter": case "objectif": return check(v, { type: () => true }) && { type };
+      case "lancer": {
+        const r = check(v, { type: () => true, etape: stepId });
+        return r && { type, etape: r.etape as string };
+      }
       case "proposer": {
         const r = check(v, { type: () => true, proposition: () => true });
         const proposition = r && validateProposal(r.proposition);
         return proposition && { type, proposition };
       }
       case "jouer": {
-        const r = check(v, { type: () => true, animation: () => true, numeros: () => true, niveau: isLevel });
+        const r = check(v, { type: () => true, animation: () => true, numeros: () => true, niveau: isLevel }, { reextraire: (x) => x === true });
         const numeros = r && items(r.numeros, EXTRACT_MAX_LINES + 1);
         if (!r || !numeros || numeros.length === 0 || numeros.length > EXTRACT_MAX_LINES) return null;
         for (let i = 0; i < numeros.length; i++) {
@@ -345,7 +349,7 @@ export function validateOrder(v: unknown): Order | null {
         if (!steps || steps.length > ANIM_STEPS_MAX) return null;
         const animation = cleanAnimation(raw, { cle: raw.cle, empreinte: raw.empreinte, lignes: numeros.length });
         if (!animation || animation.etapes.length !== steps.length) return null;
-        return { type, animation, numeros: numeros as number[], niveau: r.niveau as 1 | 2 | 3 };
+        return { type, animation, numeros: numeros as number[], niveau: r.niveau as 1 | 2 | 3, ...(r.reextraire === true ? { reextraire: true as const } : {}) };
       }
       case "code": {
         const r = check(v, { type: () => true, cle: symbolKey, lignes: () => true });

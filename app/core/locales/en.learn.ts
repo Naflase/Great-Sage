@@ -68,6 +68,7 @@ export const en_learn: Record<keyof typeof fr_learn, string> = {
   "learn.memory.night": "Overnight",
   "learn.memory.tomorrow": "Tomorrow morning",
   "learn.memory.kept": "The Sage remembers the notions to review.",
+  "learn.testsAuto.failed": "I could not save this test setting.",
   "learn.memory.title": "What you know · {projet}",
   "learn.memory.seen": "Seen",
   "learn.memory.review": "To review",

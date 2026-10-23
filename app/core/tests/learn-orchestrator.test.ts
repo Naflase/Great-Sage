@@ -54,7 +54,13 @@ const orders = async (t: T): Promise<Order[]> => {
   ac.abort();
   return p;
 };
-const open = (t: T) => t.orch.projectOpened({ project: DIR, editor: "code" });
+/** The editor's /projet, its learn client waiting (an already-aborted wait only marks it alive). */
+const open = (t: T) => {
+  const ac = new AbortController();
+  ac.abort();
+  void t.orch.learnServer()?.wait({ fenetre: "fenetre-live-0", projet: DIR }, ac.signal);
+  t.orch.projectOpened({ project: DIR, editor: "code" });
+};
 const said = (t: T): string[] => t.views.map((v) => v.subtitle?.fr ?? "").filter(Boolean);
 
 afterEach(() => vi.restoreAllMocks());
@@ -168,6 +174,26 @@ describe("learn mode in the orchestrator", () => {
     await tick();
     expect(newer.store.data.taches[DIR].rayees).toEqual([]); // the ritual path took it
     expect(l2.store.data.projets[DIR].feuille?.etapes[0].etat).toBe("faite");
+  });
+
+  it("the phrase heard after « Que veux-tu construire ? » becomes the goal, not a request", async () => {
+    const l = learnPorts({ ...EMPTY_LEARN, projets: { [DIR]: project() } });
+    const goals: unknown[] = [];
+    l.ports.brain.planRoadmap = async (i) => { goals.push(i.objectif); return roadmap(false); };
+    const t = sage(l, { now: at(22, 9) });
+    open(t);
+    await tick();
+    expect(said(t).some((fr) => fr.endsWith(tr("learn.goal.ask")))).toBe(true);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    await say(t, "un jeu de serpent");
+    await tick();
+    expect(t.task.runs).toBe(0);
+    expect(goals).toEqual(["un jeu de serpent"]);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await tick();
+    await say(t, "résume le fichier ouvert");
+    expect(t.task.runs).toBe(1); // only the next phrase
   });
 
   it("forgetting everything erases the learn files and names a locked one", () => {

@@ -6,7 +6,7 @@ export type LearnCommand =
   | { kind: "lancer" } | { kind: "rejoue" } | { kind: "ralentis" } | { kind: "passe" } | { kind: "compris" } | { kind: "aRevoir" }
   | { kind: "plusDeDetails" } | { kind: "montreCode" } | { kind: "zoom"; vers: Zoom | "remonter" }
   | { kind: "niveau"; niveau: Niveau } | { kind: "feuille" } | { kind: "cestBon" } | { kind: "ajouteEtape"; titre: string }
-  | { kind: "testsAuto"; on: boolean };
+  | { kind: "testsAuto"; on: boolean } | { kind: "memoire" };
 
 const COMMANDS: [RegExp, LearnCommand][] = [
   [/^(?:explique ca|explain this)$/, { kind: "expliqueCa" }],
@@ -29,6 +29,7 @@ const COMMANDS: [RegExp, LearnCommand][] = [
   [/^(?:niveau debutant|beginner level)$/, { kind: "niveau", niveau: "debutant" }],
   [/^(?:niveau intermediaire|intermediate level)$/, { kind: "niveau", niveau: "intermediaire" }],
   [/^(?:ma feuille de route|my roadmap)$/, { kind: "feuille" }],
+  [/^(?:ce que je sais|what i know)$/, { kind: "memoire" }],
   [/^(?:c est bon|looks good)$/, { kind: "cestBon" }],
   [/^(?:lance les tests sans demander pour ce projet|run the tests without asking for this project)$/, { kind: "testsAuto", on: true }],
   [/^(?:demande avant les tests|ask before running tests)$/, { kind: "testsAuto", on: false }],

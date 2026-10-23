@@ -24,6 +24,7 @@ const PHRASES: [string, string, LearnCommand][] = [
   ["niveau débutant", "beginner level", { kind: "niveau", niveau: "debutant" }],
   ["niveau intermédiaire", "intermediate level", { kind: "niveau", niveau: "intermediaire" }],
   ["ma feuille de route", "my roadmap", { kind: "feuille" }],
+  ["ce que je sais", "what I know", { kind: "memoire" }],
   ["c'est bon", "looks good", { kind: "cestBon" }],
   ["ajoute une étape : écrire les tests", "add a step: écrire les tests", { kind: "ajouteEtape", titre: "écrire les tests" }],
   ["lance les tests sans demander pour ce projet", "run the tests without asking for this project", { kind: "testsAuto", on: true }],

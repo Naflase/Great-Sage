@@ -37,7 +37,11 @@ export type Order =
   | { type: "annonce"; projet: string }                         // affiche « Nouveau projet … » dans l'éditeur aussi
   | { type: "proposer"; proposition: Proposal }
   | { type: "expliquerCurseur" }                                 // voix « explique ça »
-  | { type: "jouer"; animation: Animation; numeros: number[]; niveau: 1 | 2 | 3 }
+  // reextraire: numeros are only 1..n placeholders (a review from the cache): the extension re-extracts by cle and plays only
+  // when the fingerprint still equals animation.empreinte
+  | { type: "jouer"; animation: Animation; numeros: number[]; niveau: 1 | 2 | 3; reextraire?: true }
+  | { type: "objectif" }                                        // the panel shows the « Que veux-tu construire ? » field
+  | { type: "lancer"; etape: string }                           // voix « lance » on a pending proposal
   | { type: "code"; cle: string; lignes: string[] }              // « Montre le code »
   | { type: "feuille"; fichiers: string[] }                      // motifs à lire (vide par défaut)
   | { type: "verifier"; etape: string; fichier: string; symbole: string | null; tests: "non" | "confirmer" | "auto" }
