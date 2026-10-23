@@ -380,6 +380,7 @@ export class Orchestrator {
   /** What the pause gate last told its listeners. */
   private toldPaused = false;
   private draining = false;
+  private learnReviewLine: Line | null = null;
   private habitTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly rituals: RitualRunner | null;
   /** The learn mode (plan 18); named so to keep apart from learn(summary). */
@@ -509,6 +510,12 @@ export class Orchestrator {
   private ritualHost(): ConstructorParameters<typeof RitualRunner>[1] {
     return {
       now: () => this.now(),
+      learnReview: () => {
+        const line = this.learnRunner?.offerReview();
+        if (!line) return;
+        this.learnReviewLine = line;
+        this.showLearnReview(this.state);
+      },
       free: () => this.screenReady && !this.silent && !this.evolving && this.state.phase === "veille" && !this.task,
       silent: () => this.silent,
       category: () => this.output.category,
@@ -530,6 +537,18 @@ export class Orchestrator {
       summaries: () => this.memoryData?.projets ?? {},
       beatDirs: () => [...(this.opts.work?.data().battements ?? [])].sort((a, b) => b.time - a.time).map((b) => b.project),
     };
+  }
+
+  /** Relays the cached offer through the habit yes/no channel, including written notes. */
+  private showLearnReview(s: SageState): void {
+    const line = this.learnReviewLine;
+    if (!line) return;
+    const id = `s${s.speakSeq + 1}`;
+    this.state = { ...s, phase: "confirmation", speakSeq: s.speakSeq + 1, askedId: id, asked: false,
+      confirms: [{ id: "habit:learn-review", kind: "habitude", detail: line.fr, reason: "" }] };
+    void this.say(id, line);
+    this.armQuestionTimer("habit:learn-review");
+    this.refresh();
   }
 
   /** The one entry of the context watcher. Leaving a video replays the held events, then the newest announcements. */
@@ -662,6 +681,10 @@ export class Orchestrator {
     const free = s.phase === "veille" && !s.confirms.length && !this.attempt && !this.task;
     if (!free || !c) {
       if (c?.id === "evolution") this.evolutionActive = false; // offered again at a later rest
+      return;
+    }
+    if (c.id === "habit:learn-review") {
+      this.showLearnReview({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning });
       return;
     }
     const [state, effect] = ask({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning }, c);
@@ -839,6 +862,7 @@ export class Orchestrator {
       if (waiting) return this.dispatch({ type: "run", ...waiting });
       let question: HabitQuestion | null = null;
       safely(() => { question = this.rituals?.dueQuestion() ?? null; });
+      if (this.state.phase !== "veille") return; // the learning review uses the same yes/no channel
       if (question) { // the habit question of the day, right after the greeting (never over a video or a game)
         this.dispatch({ type: "habit", question });
         this.armQuestionTimer(`habit:${question}`);
@@ -1893,7 +1917,11 @@ export class Orchestrator {
         if (e.id.startsWith("habit:")) {
           clearTimeout(this.habitTimer);
           const q = e.id.slice(6);
-          if (this.rituals && HABIT_QUESTIONS.includes(q)) this.rituals.answer(q as HabitQuestion, e.ok);
+          if (q === "learn-review") {
+            this.learnRunner?.answerReview(e.ok);
+            this.learnReviewLine = null;
+            this.reply({ jp: "了。", fr: t("orchestrator.understood") });
+          } else if (this.rituals && HABIT_QUESTIONS.includes(q)) this.rituals.answer(q as HabitQuestion, e.ok);
           else this.reply({ jp: "了。", fr: t("orchestrator.understood") });
           return;
         }
