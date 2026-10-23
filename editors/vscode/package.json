@@ -52,7 +52,7 @@
     }
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js && esbuild src/learn/view.ts --bundle --platform=browser --format=iife --target=es2022 --outfile=media/learn.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "package": "npm run build && vsce package --no-dependencies"

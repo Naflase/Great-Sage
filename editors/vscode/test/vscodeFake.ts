@@ -34,6 +34,7 @@ export function __reset(): void {
   workspace.fs.stat.mockReset();
   workspace.fs.readDirectory.mockReset();
   workspace.isTrusted = true;
+  __panels.length = 0;
 }
 
 export const window = {
@@ -42,6 +43,7 @@ export const window = {
   createStatusBarItem: vi.fn(() => __statusItem),
   onDidChangeActiveTextEditor: event("activeEditor"),
   createTextEditorDecorationType: vi.fn((options: unknown) => ({ key: "decoration", options, dispose: vi.fn() })),
+  createWebviewPanel: undefined as unknown as ReturnType<typeof vi.fn>,
 };
 
 export const workspace = {
@@ -108,3 +110,55 @@ export class CodeLens {
   constructor(public range: Range, public command?: { title: string; command: string; arguments?: unknown[] }) {}
 }
 export const OverviewRulerLane = { Left: 1, Center: 2, Right: 4, Full: 7 } as const;
+
+// Learn mode: webview panels (ViewColumn.Beside, Webview with CSP source, messages both ways).
+export const ViewColumn = { Active: -1, Beside: -2, One: 1, Two: 2, Three: 3 } as const;
+export interface FakeWebviewPanel {
+  viewType: string; title: string; showOptions: unknown; options: Record<string, unknown>;
+  visible: boolean; disposed: boolean;
+  webview: {
+    html: string; options: Record<string, unknown>; cspSource: string;
+    asWebviewUri: (uri: { fsPath: string }) => { fsPath: string; toString(): string };
+    postMessage: ReturnType<typeof vi.fn>;
+    onDidReceiveMessage: (fn: (m: unknown) => unknown) => { dispose(): void };
+  };
+  reveal: ReturnType<typeof vi.fn>;
+  dispose(): void;
+  onDidDispose: (fn: () => unknown) => { dispose(): void };
+}
+export const __panels: FakeWebviewPanel[] = [];
+const panelListeners = new WeakMap<FakeWebviewPanel, { message: ((m: unknown) => unknown)[]; dispose: (() => unknown)[] }>();
+
+window.createWebviewPanel = vi.fn((viewType: string, title: string, showOptions: unknown, options: Record<string, unknown> = {}) => {
+  const listeners = { message: [] as ((m: unknown) => unknown)[], dispose: [] as (() => unknown)[] };
+  const panel: FakeWebviewPanel = {
+    viewType, title, showOptions, options, visible: true, disposed: false,
+    webview: {
+      html: "", options, cspSource: "vscode-webview-resource:",
+      asWebviewUri: (uri) => ({ fsPath: uri.fsPath, toString: () => `vscode-webview-resource:${uri.fsPath}` }),
+      postMessage: vi.fn(async () => true),
+      onDidReceiveMessage: (fn) => {
+        listeners.message.push(fn);
+        return { dispose: () => { listeners.message = listeners.message.filter((l) => l !== fn); } };
+      },
+    },
+    reveal: vi.fn(),
+    dispose() {
+      if (panel.disposed) return;
+      panel.disposed = true;
+      for (const fn of [...listeners.dispose]) fn();
+    },
+    onDidDispose: (fn) => {
+      listeners.dispose.push(fn);
+      return { dispose: () => { listeners.dispose = listeners.dispose.filter((l) => l !== fn); } };
+    },
+  };
+  panelListeners.set(panel, listeners);
+  __panels.push(panel);
+  return panel;
+}) as never;
+
+/** Delivers a message from the webview to the extension host, as `webview.onDidReceiveMessage` would. */
+export function __receive(panel: FakeWebviewPanel, message: unknown): void {
+  for (const fn of [...(panelListeners.get(panel)?.message ?? [])]) fn(message);
+}
