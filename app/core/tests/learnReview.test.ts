@@ -168,6 +168,16 @@ describe("morning learning review", () => {
     expect(h.data().revue.jour).toBeNull();
   });
 
+  it("an unanswered city only holds the review for that day", async () => {
+    const h = harness({ habit: true }); await h.morning(); await endSpeech(h);
+    h.orch.dispatch({ type: "click", id: "habit:meteo", ok: true }); await settle(); await endSpeech(h);
+    h.orch.tick(); h.orch.flushAnnouncements(); await settle();
+    expect(h.data().revue.jour).toBeNull();
+    h.clock.now = at(23); await h.morning(); await endSpeech(h);
+    expect(h.views.at(-1)?.subtitle?.fr).toBe(subtitle());
+    expect(h.data().revue.jour).toBe("2026-10-23");
+  });
+
   it("the day starts at 5:00: 4:59 still belongs to yesterday, 5:01 is a new day with a new review", async () => {
     const h = harness(); await h.morning(); await endSpeech(h); await h.answer(false); await endSpeech(h);
     expect(h.data().revue.jour).toBe("2026-10-22");
