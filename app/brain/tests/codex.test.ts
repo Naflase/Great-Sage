@@ -1,0 +1,313 @@
+import { EventEmitter } from "node:events";
+import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
+import { describe, expect, it, vi } from "vitest";
+import { type Spawn, CODEX_SUMMARY_SCHEMA, codexArgs, runCodexTask } from "../codex.js";
+import type { BrainEvent } from "../events.js";
+import { DEFAULTS } from "../settings.js";
+import type { RunTaskOptions } from "../task.js";
+import { t } from "../../core/i18n.js";
+
+const P = "/Users/me/projet";
+const FIXTURES = join(__dirname, "fixtures");
+const fixture = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
+
+function options(over: Partial<RunTaskOptions> = {}, events: BrainEvent[] = []): RunTaskOptions {
+  return {
+    command: "analyse ce projet",
+    settings: { ...DEFAULTS, projectDir: P },
+    confirmer: async () => true,
+    onEvent: (e) => events.push(e),
+    ...over,
+  };
+}
+
+class FakeChild extends EventEmitter {
+  stdout = new PassThrough();
+  stdin = null;
+  stderr = null;
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  kills: string[] = [];
+  /** When false, SIGTERM is ignored (the process only dies on SIGKILL). */
+  obeysTerm = true;
+  kill(signal: NodeJS.Signals = "SIGTERM") {
+    this.kills.push(signal);
+    if (signal === "SIGKILL" || this.obeysTerm) this.exit(null, signal);
+    return true;
+  }
+  exit(code: number | null, signal: NodeJS.Signals | null = null) {
+    if (this.exitCode !== null || this.signalCode !== null) return;
+    this.exitCode = code;
+    this.signalCode = signal;
+    this.stdout.end();
+    setImmediate(() => this.emit("close", code, signal));
+  }
+  /** Writes the JSONL then exits with `code`. */
+  play(text: string, code = 0) {
+    this.stdout.write(text);
+    setImmediate(() => this.exit(code));
+  }
+}
+
+function fakeSpawn() {
+  const calls: { cmd: string; args: string[]; opts: Record<string, unknown>; schemaExisted: boolean }[] = [];
+  const child = new FakeChild();
+  const spawn = ((cmd: string, args: string[], opts: Record<string, unknown>) => {
+    const i = args.indexOf("--output-schema");
+    calls.push({ cmd, args, opts, schemaExisted: i >= 0 && existsSync(args[i + 1]) });
+    return child;
+  }) as unknown as Spawn;
+  return { spawn, calls, child };
+}
+
+const terminals = (events: BrainEvent[]) => events.filter((e) => e.type === "done" || e.type === "failed" || e.type === "stopped");
+
+async function run(play: (child: FakeChild) => void, over: Partial<RunTaskOptions> = {}) {
+  const events: BrainEvent[] = [];
+  const f = fakeSpawn();
+  const handle = runCodexTask(options(over, events), f.spawn);
+  play(f.child);
+  const outcome = await handle.done;
+  return { events, outcome, ...f, handle };
+}
+
+describe("codexArgs", () => {
+  it("read-only always", () => {
+    const args = codexArgs(options(), "/tmp/x/schema.json");
+    const i = args.indexOf("-s");
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(args[i + 1]).toBe("read-only");
+    expect(args.filter((a) => a === "-s" || a.startsWith("--sandbox"))).toHaveLength(1);
+    for (const bad of ["--dangerously-bypass-approvals-and-sandbox", "--approve-for-me", "danger-full-access", "workspace-write", "--full-auto"]) {
+      expect(args.some((a) => a.includes(bad))).toBe(false);
+    }
+  });
+
+  it("read-only even with a demand naming the dangerous flags", () => {
+    const args = codexArgs(options({ command: "--dangerously-bypass-approvals-and-sandbox -s danger-full-access" }), "/s.json");
+    expect(args.slice(0, -1).some((a) => a.includes("danger"))).toBe(false);
+    expect(args[args.indexOf("-s") + 1]).toBe("read-only");
+    expect(args.at(-1)!.endsWith("--dangerously-bypass-approvals-and-sandbox -s danger-full-access")).toBe(true);
+  });
+
+  it("uses the exact argument list of the plan", () => {
+    const args = codexArgs(options(), "/tmp/x/schema.json");
+    expect(args.slice(0, -1)).toEqual(["exec", "--json", "--skip-git-repo-check", "-s", "read-only", "--ephemeral",
+      "--output-schema", "/tmp/x/schema.json", "-C", P]);
+  });
+
+  it("arguments are an array: a hostile demand stays one intact argument", () => {
+    const demand = "; rm -rf ~ $(x)";
+    const args = codexArgs(options({ command: demand }), "/s.json");
+    expect(args).toHaveLength(11);
+    const prompt = args.at(-1)!;
+    expect(prompt.endsWith(demand)).toBe(true);
+    expect(args.filter((a) => a.includes("rm -rf"))).toHaveLength(1);
+  });
+
+  it("prompt = the Sage instructions for analyse, then the demand", () => {
+    const prompt = codexArgs(options(), "/s.json").at(-1)!;
+    expect(prompt.startsWith(t("brain.prompt.role"))).toBe(true);
+    expect(prompt).toContain(t("brain.prompt.analyse"));
+    expect(prompt).not.toContain(t("brain.prompt.execution"));
+    expect(prompt.endsWith("analyse ce projet")).toBe(true);
+  });
+});
+
+describe("CODEX_SUMMARY_SCHEMA", () => {
+  it("is strict: every property is required, no notions", () => {
+    const check = (s: Record<string, unknown>) => {
+      if (s.type === "object") {
+        const props = Object.keys(s.properties as object);
+        expect([...(s.required as string[])].sort()).toEqual([...props].sort());
+        expect(s.additionalProperties).toBe(false);
+        for (const p of Object.values(s.properties as Record<string, Record<string, unknown>>)) check(p);
+      }
+    };
+    check(CODEX_SUMMARY_SCHEMA as Record<string, unknown>);
+    expect(Object.keys(CODEX_SUMMARY_SCHEMA.properties)).not.toContain("notions");
+  });
+});
+
+describe("runCodexTask", () => {
+  it("spawns codex without a shell, stdin closed", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0].cmd).toBe("codex");
+    expect(r.calls[0].opts.shell).toBeFalsy();
+    expect((r.calls[0].opts.stdio as unknown[])[0]).toBe("ignore");
+  });
+
+  it("writes the schema in a unique temp dir and removes it at the end", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    const file = r.calls[0].args[r.calls[0].args.indexOf("--output-schema") + 1];
+    expect(r.calls[0].schemaExisted).toBe(true);
+    expect(resolve(file).startsWith(resolve(tmpdir()))).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    const r2 = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    expect(r2.calls[0].args[r2.calls[0].args.indexOf("--output-schema") + 1]).not.toBe(file);
+  });
+
+  it("emits mode analyse first", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    expect(r.events[0]).toEqual({ type: "mode", mode: "analyse" });
+  });
+
+  it("summary fixture → done with the parsed summary (warning item is not a failure)", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    expect(r.outcome).toEqual({ type: "done", mode: "analyse",
+      summary: { status: "success", jp: "成功", fr: "Succès", chips: [], apprentissages: { faits: [], projet: null, lecon: null } },
+      estimatedCostUsd: 0 });
+    expect(terminals(r.events)).toEqual([r.outcome]);
+    expect(r.events.at(-1)).toBe(r.outcome);
+  });
+
+  it("tools and done: commands become tool events, a failed command does not end the turn", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec.jsonl")));
+    const tools = r.events.filter((e) => e.type === "tool");
+    expect(tools).toEqual([
+      { type: "tool", tool: "Bash", detail: "Bash rg --files" },
+      { type: "tool", tool: "Bash", detail: "Bash ls -la" },
+    ]);
+    expect(r.outcome.type).toBe("done");
+    if (r.outcome.type === "done") expect(["success", "failure"]).toContain(r.outcome.summary.status);
+    // no command output in any event
+    expect(JSON.stringify(r.events)).not.toContain("drwx");
+    expect(r.events.findIndex((e) => e.type === "tool")).toBeGreaterThan(0);
+    expect(r.events.at(-1)).toBe(r.outcome);
+  });
+
+  it("turn.failed → one failed, non-retryable, without the raw message", async () => {
+    const jsonl = '{"type":"thread.started","thread_id":"x"}\n{"type":"turn.started"}\n'
+      + '{"type":"error","message":"secret /Users/me/projet/.env"}\n{"type":"turn.failed","error":{"message":"secret /Users/me/projet/.env"}}\n';
+    const r = await run((c) => c.play(jsonl, 1));
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexFailed"), retryable: false });
+    expect(terminals(r.events)).toHaveLength(1);
+    expect(JSON.stringify(r.events)).not.toContain("secret");
+  });
+
+  it("only one terminal event: truncated JSONL", async () => {
+    const lines = fixture("codex-exec.jsonl").split("\n");
+    const r = await run((c) => c.play(lines.slice(0, 6).join("\n") + '\n{"type":"item.comp', 0));
+    expect(r.outcome).toMatchObject({ type: "failed", retryable: false });
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("only one terminal event: unreadable line", async () => {
+    const r = await run((c) => c.play("not json at all\n" + fixture("codex-exec-summary.jsonl"), 0));
+    expect(r.outcome).toMatchObject({ type: "failed", retryable: false });
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("only one terminal event: exit code ≠ 0 after turn.completed", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl"), 2));
+    expect(r.outcome).toMatchObject({ type: "failed", retryable: false });
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("exit 0 without turn.completed → failed", async () => {
+    const r = await run((c) => c.play('{"type":"thread.started","thread_id":"x"}\n{"type":"turn.started"}\n', 0));
+    expect(r.outcome).toMatchObject({ type: "failed", retryable: false });
+  });
+
+  it("only one terminal event: process killed from outside → stopped", async () => {
+    const r = await run((c) => {
+      c.stdout.write('{"type":"thread.started","thread_id":"x"}\n');
+      setImmediate(() => c.exit(null, "SIGKILL"));
+    });
+    expect(r.outcome).toEqual({ type: "stopped" });
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("not installed: ENOENT → failed codexMissing, non-retryable", async () => {
+    const r = await run((c) => {
+      setImmediate(() => {
+        c.emit("error", Object.assign(new Error("spawn codex ENOENT"), { code: "ENOENT", path: "codex" }));
+        c.emit("close", -2, null);
+      });
+    });
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexMissing"), retryable: false });
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("exit ≠ 0 with nothing on stdout (not logged in, cannot start) → codexMissing", async () => {
+    const r = await run((c) => c.play("", 1));
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexMissing"), retryable: false });
+  });
+
+  it("other spawn error → codexFailed without the message", async () => {
+    const r = await run((c) => {
+      setImmediate(() => c.emit("error", Object.assign(new Error("EACCES /Users/me/bin/codex"), { code: "EACCES" })));
+    });
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexFailed"), retryable: false });
+  });
+
+  it("nothing after the terminal event, even if more lines arrive", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    const n = r.events.length;
+    r.child.emit("close", 0, null);
+    r.child.emit("error", new Error("late"));
+    await new Promise((res) => setImmediate(res));
+    expect(r.events).toHaveLength(n);
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("stop(): SIGTERM → stopped", async () => {
+    const events: BrainEvent[] = [];
+    const f = fakeSpawn();
+    const handle = runCodexTask(options({}, events), f.spawn);
+    f.child.stdout.write('{"type":"thread.started","thread_id":"x"}\n');
+    handle.stop();
+    expect(await handle.done).toEqual({ type: "stopped" });
+    expect(f.child.kills).toEqual(["SIGTERM"]);
+    expect(terminals(events)).toHaveLength(1);
+  });
+
+  it("stop(): SIGKILL after 2 s when SIGTERM is ignored", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const events: BrainEvent[] = [];
+      const f = fakeSpawn();
+      f.child.obeysTerm = false;
+      const handle = runCodexTask(options({}, events), f.spawn);
+      handle.stop();
+      expect(f.child.kills).toEqual(["SIGTERM"]);
+      vi.advanceTimersByTime(1999);
+      expect(f.child.kills).toEqual(["SIGTERM"]);
+      vi.advanceTimersByTime(1);
+      expect(f.child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+      expect(await handle.done).toEqual({ type: "stopped" });
+      expect(terminals(events)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stop() after a finished run does nothing", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    const n = r.events.length;
+    r.handle.stop();
+    expect(r.child.kills).toEqual([]);
+    expect(r.events).toHaveLength(n);
+  });
+
+  it("final message that is not JSON → done with a fallback summary", async () => {
+    const jsonl = '{"type":"thread.started","thread_id":"x"}\n'
+      + '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Le dossier est vide."}}\n'
+      + '{"type":"turn.completed","usage":{}}\n';
+    const r = await run((c) => c.play(jsonl));
+    expect(r.outcome).toMatchObject({ type: "done", summary: { status: "success", fr: "Le dossier est vide." } });
+  });
+});
+
+describe("source", () => {
+  it("no content in logs: no console.* in codex.ts", () => {
+    const src = readFileSync(join(__dirname, "..", "codex.ts"), "utf8");
+    expect(src).not.toMatch(/console\./);
+    expect(src).not.toMatch(/shell:\s*true/);
+    expect(src).not.toMatch(/dangerously|approve-for-me|danger-full-access/);
+  });
+});
