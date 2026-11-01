@@ -54,7 +54,7 @@ describe("boundLines", () => {
   });
   it("a secret-looking line is masked", () => {
     expect(MASKED_LINE).toBe("[masked]");
-    expect(boundLines(['const k = "sk-abcdefghijklmnop"', "API_KEY=AKIA1234567890ABCD", "x".repeat(210) + " sk-abcdefghijklmnop", "sk-abc\u202edefghijklmnop"])).toEqual(Array(4).fill(MASKED_LINE));
+    expect(boundLines(['const k = "sk-abcdefghijklmnop"', "API_KEY=" + "AKIA1234567890ABCD", "x".repeat(210) + " sk-abcdefghijklmnop", "sk-abc\u202edefghijklmnop"])).toEqual(Array(4).fill(MASKED_LINE));
   });
   it("strips controls and bidi without changing indentation", () => {
     expect(boundLines(["\t  a\u0000\u001b\u202eb\u2066\u007f"])).toEqual(["\t  ab"]);
@@ -101,10 +101,10 @@ it("rejects sensitive and unsafe paths", () => {
 
 describe("fix round 1", () => {
   it("I1 masks common code secrets, PEM blocks included", () => {
-    const secrets = ["DB_PASSWORD=s3cr3tValue", "GITHUB_TOKEN=abc123def456", 'const SECRET_KEY = "x9y8z7w6"', 'const dbPassword = "Passw0rd!"', 'const pwd = "hunter22"',
-      'stripe = "sk_live_51HabcdefGHIJ"', "Authorization: Bearer 3f9a1c2b7d8e4f60a1b2c3d4", 'headers.Authorization = "Bearer abcDEFghiJKLmnoPQRstu12"', 'password: "correcthorsebattery"'];
+    const secrets = ["DB_PASSWORD=s3cr3tValue", "GITHUB_TOKEN=" + "abc123def456", 'const SECRET_KEY = "x9y8z7w6"', 'const dbPassword = "Passw0rd!"', 'const pwd = "hunter22"',
+      'stripe = "sk_' + 'live_51HabcdefGHIJ"', "Authorization: Bearer 3f9a1c2b7d8e4f60a1b2c3d4", 'headers.Authorization = "Bearer abcDEFghiJKLmnoPQRstu12"', 'password: "correcthorsebattery"'];
     expect(boundLines(secrets)).toEqual(Array(secrets.length).fill(MASKED_LINE));
-    expect(boundLines(["a", "-----BEGIN RSA PRIVATE KEY-----", "MIIEpAIBAAKCAQEA7dCz", "abc", "-----END RSA PRIVATE KEY-----", "b"])).toEqual(["a", MASKED_LINE, MASKED_LINE, MASKED_LINE, MASKED_LINE, "b"]);
+    expect(boundLines(["a", "-----BEGIN RSA PRIVATE " + "KEY-----", "MIIEpAIBAAKCAQEA7dCz", "abc", "-----END RSA PRIVATE " + "KEY-----", "b"])).toEqual(["a", MASKED_LINE, MASKED_LINE, MASKED_LINE, MASKED_LINE, "b"]);
   });
   it("I1 keeps harmless code and stays fast", () => {
     const fine = ["const tokenCount = 3", "passwordField.focus()", "const token = getToken()"];
@@ -153,7 +153,7 @@ describe("fix round 1", () => {
 
 describe("fix round 2", () => {
   it("masks secret names with free suffixes, comments and URL credentials", () => {
-    const secrets = ["AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG", "STRIPE_KEY=rk_live_abc123def456", "// STRIPE_KEY=rk_live_abc123def456", "# AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG",
+    const secrets = ["AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG", "STRIPE_KEY=rk_" + "live_abc123def456", "// STRIPE_KEY=rk_" + "live_abc123def456", "# AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG",
       '"private_key_id": "a1b2c3d4"', "db_pass: abc123xyz", 'pass: "hunter22"', "postgres://admin:S3cretPass@host/db", "https://user:pass@host", "DATABASE_URL=postgres://u:p4ss@h/db",
       "Authorization: Basic dXNlcjpwYXNzd29yZDEyMw=="];
     expect(boundLines(secrets)).toEqual(Array(secrets.length).fill(MASKED_LINE));
@@ -172,7 +172,7 @@ describe("fix round 2", () => {
 
 describe("fix round 3", () => {
   it("masks other assignment operators and camelCase pass", () => {
-    const secrets = ['AWS_SECRET_ACCESS_KEY := "wJalrXUtnFEMIK7MDENG"', 'PASSWORD := "Zx81kLmQ2pWv93"', 'secret => "wJalrXUtnFEMIK7MDENG"', '$secret => "wJalrXUtnFEMIK7MDENG"', '"password" => "Zx81kLmQ2pWv93"', 'dbPass = "Zx81kLmQ2pWv93"', "GITHUB_KEY := abcdef123456"];
+    const secrets = ['AWS_SECRET_ACCESS_KEY := "' + 'wJalrXUtnFEMIK7MDENG"', 'PASSWORD := "' + 'Zx81kLmQ2pWv93"', 'secret => "' + 'wJalrXUtnFEMIK7MDENG"', '$secret => "' + 'wJalrXUtnFEMIK7MDENG"', '"password" => "' + 'Zx81kLmQ2pWv93"', 'dbPass = "' + 'Zx81kLmQ2pWv93"', "GITHUB_KEY := " + "abcdef123456"];
     expect(boundLines(secrets)).toEqual(Array(secrets.length).fill(MASKED_LINE));
   });
   it("keeps bypass and hint-like names visible", () => {

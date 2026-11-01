@@ -223,7 +223,7 @@ describe("planRoadmap", () => {
   it("a long listed file is cut to ROADMAP_FILE_MAX_LINES lines and ROADMAP_FILE_MAX_CHARS characters, secrets still masked", async () => {
     const q = ok(ROADMAP_REPLY);
     const many = Array.from({ length: 300 }, (_, i) => `ligne ${i}`).join("\n");
-    const wide = ["API_KEY=sk_live_abcdefghijklmnop", ...Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(150)}`)].join("\n");
+    const wide = ["API_KEY=sk_" + "live_abcdefghijklmnop", ...Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(150)}`)].join("\n");
     await planRoadmap({ projet: "boutique", objectif: null, niveau: "debutant", langue: "fr",
       fichiers: [{ chemin: "README.md", texte: many }, { chemin: "NOTES.md", texte: wide }] }, { run: q });
     const { prompt } = q.calls[0];

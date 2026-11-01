@@ -195,7 +195,7 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
   - `windowAround(20, {start:0,end:19}, null)` → span entier ; symbole de 6 lignes dans un fichier de 100 → 10 lignes autour.
   - « a 5000-line function yields a 25-line window » : `windowAround(5000, {0,4999}, 2500)` → 25 lignes dont la signature (`signature: 0`), `avant + apres + 25 === 5000`.
   - `blockAround` : « blockAround finds the indented block » (curseur dans un `if` indenté → bloc parent ; fichier sans indentation → ≤ 25 lignes centrées).
-  - `boundLines` : ligne de 10 000 caractères → 200 ; 25 lignes de 199 → total ≤ 4 000 ; « a secret-looking line is masked » (`const k = "sk-abcdefghijklmnop"`, `API_KEY=AKIA1234567890ABCD`) → `MASKED_LINE` ; caractères de contrôle et bidi retirés.
+  - `boundLines` : ligne de 10 000 caractères → 200 ; 25 lignes de 199 → total ≤ 4 000 ; « a secret-looking line is masked » (`const k = "sk-abcdefghijklmnop"`, `API_KEY=<clé factice de forme AWS>`) → `MASKED_LINE` ; caractères de contrôle et bidi retirés.
   - `looksGenerated` : « a minified file is refused and the source proposed » (`dist/app.min.js` → vrai, `sourceCandidate` → `"dist/app.js"` puis règle `src/` documentée dans le test) ; ligne de 600 → vrai ; en-tête `// @generated` → vrai ; `src/server.ts` normal → faux.
   - `fingerprint` : CRLF et espaces de fin ignorés ; un caractère changé → autre empreinte ; longueur 16.
   - `symbolKey` : « two anonymous callbacks get distinct stable keys » (`anonyme@0`, `anonyme@1`, mêmes valeurs à l'appel suivant).

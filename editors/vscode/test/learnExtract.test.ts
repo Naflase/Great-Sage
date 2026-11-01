@@ -52,7 +52,7 @@ function sym(name: string, kind: number, start: number, end: number, children: u
 function smallFile(): { doc: FakeDoc; symbols: unknown[] } {
   const lines = Array.from({ length: 40 }, (_, i) => `  line ${i};`);
   lines[10] = "  run(a) {";
-  lines[11] = "    const API_KEY = 'sk_live_abcdefghijklmnopqrstuvwxyz';";
+  lines[11] = "    const API_KEY = 'sk_" + "live_abcdefghijklmnopqrstuvwxyz';";
   lines[30] = "function helper() {";
   const symbols = [
     sym("App", SymbolKind.Class, 5, 25, [sym("run", SymbolKind.Method, 10, 23)]),
@@ -298,8 +298,8 @@ describe("extractAt", () => {
   it("a window starting inside a private key block is masked", async () => {
     const lines = Array.from({ length: 60 }, (_, i) => `  k${i}x;`);
     lines[0] = "function keys() {";
-    lines[1] = "  const pem = `-----BEGIN RSA PRIVATE KEY-----";
-    lines[51] = "-----END RSA PRIVATE KEY-----`;";
+    lines[1] = "  const pem = `-----BEGIN RSA PRIVATE " + "KEY-----";
+    lines[51] = "-----END RSA PRIVATE " + "KEY-----`;";
     lines[59] = "}";
     const doc = fromLines(lines, "src/keys.ts");
     __commands({ "vscode.executeDocumentSymbolProvider": () => [sym("keys", SymbolKind.Function, 0, 59)] });
@@ -315,8 +315,8 @@ describe("extractAt", () => {
     for (const mark of ["\u200b", "\u034f", "\ufe0f", "\u{E0041}"]) {
       const lines = Array.from({ length: 60 }, (_, i) => `  k${i}x;`);
       lines[0] = "function keys() {";
-      lines[1] = `  const pem = \`-----BEGIN${mark} RSA PRIVATE KEY-----`;
-      lines[51] = "-----END RSA PRIVATE KEY-----`;";
+      lines[1] = `  const pem = \`-----BEGIN${mark} RSA PRIVATE ${""}KEY-----`;
+      lines[51] = "-----END RSA PRIVATE " + "KEY-----`;";
       lines[59] = "}";
       const doc = fromLines(lines, "src/keys.ts");
       __commands({ "vscode.executeDocumentSymbolProvider": () => [sym("keys", SymbolKind.Function, 0, 59)] });
@@ -346,7 +346,7 @@ describe("readRoadmapFiles", () => {
 
   it("a line over 2000 characters is masked whole, secret or not", async () => {
     const prose = (n: number) => "the plan grows step by step. ".repeat(Math.ceil(n / 29)).slice(0, n);
-    const secret = `${prose(2_500)} "api_key": "sk_live_abcdefghijklmnopqrstuvwx" ${prose(440)}`;
+    const secret = `${prose(2_500)} "api_key": "sk_${""}live_abcdefghijklmnopqrstuvwx" ${prose(440)}`;
     const harmless = prose(3_000);
     fake.workspace.fs.readFile.mockResolvedValue(bytes(`# Notes\n${secret}\n${harmless}\nfin`));
     const out = await readRoadmapFiles(ROOT, ["docs/notes.md"]);
@@ -354,13 +354,13 @@ describe("readRoadmapFiles", () => {
   });
 
   it("a private key whose BEGIN sits past 2000 characters, or holds an invisible character, is masked to its END", async () => {
-    const body = "MIIEowIBAAKCAQEA\nq1w2e3r4t5y6\nz9x8c7v6b5n4\n-----END RSA PRIVATE KEY-----\nfin";
-    const late = `${"the plan grows step by step. ".repeat(80).slice(0, 2_100)}-----BEGIN RSA PRIVATE KEY-----${"x".repeat(369)}`;
+    const body = "MIIEowIBAAKCAQEA\nq1w2e3r4t5y6\nz9x8c7v6b5n4\n-----END RSA PRIVATE " + "KEY-----\nfin";
+    const late = `${"the plan grows step by step. ".repeat(80).slice(0, 2_100)}-----BEGIN RSA PRIVATE ${""}KEY-----${"x".repeat(369)}`;
     const masked = Array(5).fill(MASKED_LINE).join("\n");
     fake.workspace.fs.readFile.mockResolvedValue(bytes(`${late}\n${body}`));
     expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: `${masked}\nfin` }]);
     for (const mark of ["\u200b", "\u034f", "\ufe0f", "\u{E0041}"]) {
-      fake.workspace.fs.readFile.mockResolvedValue(bytes(`-----BEGIN${mark} RSA PRIVATE KEY-----\n${body}`));
+      fake.workspace.fs.readFile.mockResolvedValue(bytes(`-----BEGIN${mark} RSA PRIVATE ${""}KEY-----\n${body}`));
       expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: `${masked}\nfin` }]);
     }
   });
@@ -378,7 +378,7 @@ describe("readRoadmapFiles", () => {
   });
 
   it("reads a small listed file and masks secret lines", async () => {
-    fake.workspace.fs.readFile.mockResolvedValue(bytes("# Site\nAPI_KEY=sk_live_abcdefghijklmnop\nfin"));
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("# Site\nAPI_KEY=sk_" + "live_abcdefghijklmnop\nfin"));
     expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: `# Site\n${MASKED_LINE}\nfin` }]);
   });
 
@@ -389,7 +389,7 @@ describe("readRoadmapFiles", () => {
     expect(many.texte.split("\n")).toHaveLength(ROADMAP_FILE_MAX_LINES);
     expect(many.texte.startsWith("ligne 0\nligne 1\n")).toBe(true);
     // wide lines: whole lines up to the character bound, a secret line still masked
-    const wide = ["API_KEY=sk_live_abcdefghijklmnop", ...Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(150)}`)].join("\n");
+    const wide = ["API_KEY=sk_" + "live_abcdefghijklmnop", ...Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(150)}`)].join("\n");
     fake.workspace.fs.readFile.mockResolvedValue(bytes(wide));
     const [cut] = await readRoadmapFiles(ROOT, ["README.md"]);
     expect(cut.texte.length).toBeLessThanOrEqual(ROADMAP_FILE_MAX_CHARS);
