@@ -43,7 +43,7 @@ export type Order =
   | { type: "objectif" }                                        // the panel shows the « Que veux-tu construire ? » field
   | { type: "lancer"; etape: string }                           // voix « lance » on a pending proposal
   | { type: "code"; cle: string; lignes: string[] }              // « Montre le code »
-  | { type: "feuille"; fichiers: string[] }                      // motifs à lire (vide par défaut)
+  | { type: "feuille"; fichiers: string[] }                      // motifs donnés ou acceptés par l'utilisateur (aucun par défaut)
   | { type: "verifier"; etape: string; fichier: string; symbole: string | null; tests: "non" | "confirmer" | "auto" }
   | { type: "montrerFeuille"; feuille: Roadmap }
   | { type: "montrerMemoire"; resume: { vues: string[]; aRevoir: string[]; pasVues: string[] } }
@@ -96,8 +96,8 @@ export const STEP_TITLE_MAX = 80;
 export const STEP_FILES_MAX = 3;
 export const STEP_MINUTES_MAX = 120;
 export const GOAL_MAX = 200;
-// BLOQUÉ : liste à fournir par l'utilisateur (spec §9) — ne rien ajouter sans sa décision
-export const ROADMAP_FILES: readonly string[] = [];
+// No list of files decided for the user (2026-11-01): a file is read for the roadmap only when the user gives it
+// (apprentissage.fichiersFeuille) or answers « Oui » / « Oui pour tout » when the Sage asks (learnRunner.askToRead).
 export const ROADMAP_FILES_MAX = 5;
 export const ROADMAP_FILE_MAX_BYTES = 8_192;
 export const CACHE_MAX = 300;

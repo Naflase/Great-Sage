@@ -4,8 +4,8 @@ import { t } from "./i18n.js";
 import { canPropose, canVerify, markObjectifDemande, mayExplain, onProjectOpen, resetPlusTard, silentAnnounce, afterPlusTard,
   unanswered, type LearnCtx } from "./learnDecide.js";
 import { markReview, markSeen, markUnderstood, notionLabel, pickReview, reviewOffered, summary } from "./learnMemory.js";
-import { cleanRoadmap, neutraliseFence } from "./learnProtocol.js";
-import { currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, undoLast } from "./learnRoadmap.js";
+import { cleanRoadmap, matchesPattern, neutraliseFence } from "./learnProtocol.js";
+import { canAskToRead, currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, undoLast } from "./learnRoadmap.js";
 import { EMPTY_CACHE, EMPTY_LEARN, cacheGet, cacheKey, cachePut, forProject, type CacheEntry, type ExplainCache, type LearnData,
   type LearnProject } from "./learnStore.js";
 import { GOAL_MAX, LEARN_PAUSE_MS, ORDERS_MAX, PLUS_TARD_MAX, WAIT_MS, type Animation, type ExplainRequest, type Extract, type Language, type LearnEvent,
@@ -44,6 +44,8 @@ export interface LearnHost {
   speak(text: string): void;
   /** A free question on the conversation path; `context` frames the extract as data. */
   ask(question: string, context: string): void;
+  /** « Je peux lire … ? » with Oui · Oui pour tout · Non, answered through LearnRunner.answerRead; false when it cannot be shown now. */
+  askRead?(line: Line): boolean;
 }
 
 /** An order waits this long for the editor's next long wait, then it is dropped. */
@@ -100,6 +102,10 @@ export class LearnRunner {
   private skipped = new Map<string, Set<string>>();
   private review: { projet: string; animation: Animation; lignes: number } | null = null;
   private laterReview: { projet: string; animation: Animation; lignes: number; day: string } | null = null;
+  /** Roadmap reads: files allowed once (« Oui » or « Oui pour tout »), files refused this session, the question waiting. */
+  private readOnce = new Map<string, Set<string>>();
+  private readRefused = new Map<string, Set<string>>();
+  private readAsk: { projet: string; fichier: string } | null = null;
 
   constructor(private readonly ports: LearnPorts, private readonly host: LearnHost) {}
 
@@ -167,9 +173,9 @@ export class LearnRunner {
 
   // ── the editor's side (beatServer ports) ────────────────────────────────────────────────────
 
-  /** Roadmap file patterns (empty by default: nothing may be read). */
+  /** Roadmap file patterns: the ones the user gave, plus files allowed once (any project, roadmap() keeps the project's). */
   allowedFiles(): readonly string[] {
-    return roadmapFiles(this.settings().fichiersFeuille);
+    return [...new Set([...roadmapFiles(this.settings().fichiersFeuille), ...[...this.readOnce.values()].flatMap((s) => [...s])])];
   }
 
   /** The global pause only: « pause une heure » and `auto: false` leave the user's clicks working. */
@@ -289,7 +295,13 @@ export class LearnRunner {
   async roadmap(r: RoadmapRequest): Promise<{ feuille: Roadmap | null }> {
     if (this.host.output() === "silence") return { feuille: null };
     const p = this.project(r.projet);
-    return { feuille: await this.plan(r.projet, p?.feuille?.objectif ?? null, r.fichiers) };
+    // a file allowed once for another project is never read for this one; an allowed-once file is used here
+    const given = roadmapFiles(this.settings().fichiersFeuille);
+    const once = this.readOnce.get(r.projet);
+    const fichiers = r.fichiers.filter((f) => once?.has(f.chemin) || given.some((g) => matchesPattern(f.chemin, g)));
+    for (const f of fichiers) once?.delete(f.chemin);
+    if (once?.size === 0) this.readOnce.delete(r.projet);
+    return { feuille: await this.plan(r.projet, p?.feuille?.objectif ?? null, fichiers) };
   }
 
   private async plan(dir: string, objectif: string | null, fichiers: { chemin: string; texte: string }[]): Promise<Roadmap | null> {
@@ -715,6 +727,7 @@ export class LearnRunner {
         if (c.kind === "cestBon") this.propose(dir, true);
         return null;
       }
+      case "lireToutNon": return this.stopReadingAll();
       case "testsAuto":
         try { this.ports.saveTestsAuto(dir, c.on); } catch { // unsafe project or a full list: never claim it was saved
           return { jp: "告。設定を保存できませんでした。", fr: t("learn.testsAuto.failed") };
@@ -763,6 +776,56 @@ export class LearnRunner {
       refusees: [...new Set([...x.refusees, `${annulee.id}|${annulee.commit}`])] }));
     const titre = feuille.etapes.find((s) => s.id === annulee.id)?.titre ?? "";
     return taskLine("unstruck", { task: titre });
+  }
+
+  // ── asking before reading a file for the roadmap (T19) ──────────────────────────────────────
+
+  /**
+   * The Sage would like to read `fichier` of the current project: read at once after « Oui pour tout », else asked
+   * (Oui · Oui pour tout · Non). Never a sensitive or ignored file, nothing outside the learn mode, never again after « Non »
+   * this session. True when it was asked or sent to the editor.
+   */
+  askToRead(fichier: string): boolean {
+    const dir = this.current;
+    const p = this.project(dir);
+    if (dir === null || p?.mode !== "apprendre" || !canAskToRead(fichier) || this.readRefused.get(dir)?.has(fichier)) return false;
+    if (p.lireTout) return this.allowRead(dir, fichier);
+    if (!this.host.askRead || this.host.output() === "silence") return false;
+    if (!this.host.askRead({ jp: "問。このファイルを読んでもいいですか？", fr: t("learn.read.ask", { fichier }) })) return false;
+    this.readAsk = { projet: dir, fichier };
+    return true;
+  }
+
+  /** The answer to askToRead: « oui » reads once, « tout » also stops asking for this project, « non » is kept this session. */
+  answerRead(choix: "oui" | "tout" | "non"): void {
+    const a = this.readAsk;
+    this.readAsk = null;
+    if (!a) return;
+    if (choix === "non") {
+      this.readRefused.set(a.projet, (this.readRefused.get(a.projet) ?? new Set()).add(a.fichier));
+      return;
+    }
+    if (choix === "tout") this.change(a.projet, (p) => ({ ...p, lireTout: true }));
+    this.allowRead(a.projet, a.fichier);
+  }
+
+  private allowRead(dir: string, fichier: string): boolean {
+    this.readOnce.set(dir, (this.readOnce.get(dir) ?? new Set()).add(fichier));
+    this.push(dir, { type: "feuille", fichiers: [fichier] });
+    return true;
+  }
+
+  /** « Oui pour tout » holds for the current project (the menu shows it then). */
+  readsAll(): boolean {
+    return this.project(this.current)?.lireTout === true;
+  }
+
+  /** Revoked from the menu or by voice: every file is asked again. */
+  stopReadingAll(): Line | null {
+    const dir = this.current;
+    if (dir === null || !this.project(dir)) return null;
+    this.change(dir, ({ lireTout: _, ...p }) => p);
+    return { jp: "了。", fr: t("learn.read.allOff") };
   }
 
   // ── the morning review (D17; T17 wires it to the ritual) ───────────────────────────────────
@@ -822,6 +885,8 @@ export class LearnRunner {
     this.announced = null;
     this.review = null;
     this.laterReview = null;
+    this.readOnce.clear();
+    this.readAsk = null;
     let ok = true;
     for (const [port, empty] of [[this.ports.store, EMPTY_LEARN], [this.ports.cache, EMPTY_CACHE]] as const) {
       try {

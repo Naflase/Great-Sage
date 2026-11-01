@@ -383,6 +383,8 @@ export class Orchestrator {
   private learnReviewLine: Line | null = null;
   /** A phrase heard after « Que veux-tu construire ? », waiting for « oui » (the goal) or anything else (Claude gets it). */
   private learnGoalAsk: { command: string; line: Line; objectif: string } | null = null;
+  /** « Je peux lire … ? » (learn mode, T19) while it is asked. */
+  private learnReadLine: Line | null = null;
   private habitTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly rituals: RitualRunner | null;
   /** The learn mode (plan 18); named so to keep apart from learn(summary). */
@@ -483,6 +485,12 @@ export class Orchestrator {
         this.ui.play(id, null, captionMs(text, this.bonus.sousTitres));
       },
       ask: (question, context) => this.startRun({ command: question, prompt: `${context}\n\n${question}` }),
+      askRead: (line) => {
+        if (this.silent || !this.screenReady || this.state.phase !== "veille") return false; // never over a task or another question
+        this.learnReadLine = line;
+        this.showLearnQuestion(this.state, "habit:learn-read", line, true);
+        return true;
+      },
     };
   }
 
@@ -572,11 +580,11 @@ export class Orchestrator {
     if (line) this.showLearnQuestion(s, "habit:learn-review", line);
   }
 
-  /** A learn mode question (review, goal) on the habit yes/no channel, including written notes. */
-  private showLearnQuestion(s: SageState, confirmId: string, line: Line): void {
+  /** A learn mode question (review, goal, file read) on the habit channel, including written notes; `all` adds « Oui pour tout ». */
+  private showLearnQuestion(s: SageState, confirmId: string, line: Line, all = false): void {
     const id = `s${s.speakSeq + 1}`;
     this.state = { ...s, phase: "confirmation", speakSeq: s.speakSeq + 1, askedId: id, asked: false,
-      confirms: [{ id: confirmId, kind: "habitude", detail: line.fr, reason: "" }] };
+      confirms: [{ id: confirmId, kind: "habitude", detail: line.fr, reason: "", ...(all ? { auto: true } : {}) }] };
     void this.say(id, line);
     this.armQuestionTimer(confirmId);
     this.opts.onPhase?.(this.state.phase); // the shell registers Escape from the phase
@@ -717,6 +725,10 @@ export class Orchestrator {
     }
     if (c.id === "habit:learn-review") {
       this.showLearnReview({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning });
+      return;
+    }
+    if (c.id === "habit:learn-read" && this.learnReadLine) {
+      this.showLearnQuestion({ ...h.state, speakSeq: Math.max(s.speakSeq, h.state.speakSeq), warning: s.warning }, c.id, this.learnReadLine, true);
       return;
     }
     if (c.id === "habit:learn-goal" && this.learnGoalAsk) {
@@ -1554,6 +1566,7 @@ export class Orchestrator {
       { key: "export", k: "出", fr: t("menu.export") },
       { key: "muet", k: "黙", fr: t("menu.mute"), v: this.output.manual ? t("menu.on") : t("menu.off") },
       { key: "aide", k: "学", fr: t("menu.aide"), v: t(this.aide === "apprendre" ? "menu.aide.apprendre" : "menu.aide.direct") },
+      ...(this.learnRunner?.readsAll() ? [{ key: "lecture" as const, k: "読", fr: t("menu.lecture"), v: t("menu.on") }] : []),
       ...(this.opts.self?.setLanguage ? [{ key: "langue" as const, k: "言語", fr: t("menu.language"), v: languageLabel(language) }] : []),
       ...(this.opts.agents ? [{ key: "agents" as const, k: "代理", fr: t("menu.agents") }] : []),
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
@@ -1965,6 +1978,12 @@ export class Orchestrator {
             } else this.startRun({ command: g.command }); // not a goal: the request Claude would have had
             return;
           }
+          if (q === "learn-read") {
+            this.learnReadLine = null;
+            safely(() => this.learnRunner?.answerRead(e.all ? "tout" : e.ok ? "oui" : "non"));
+            this.reply({ jp: "了。", fr: t("orchestrator.understood") });
+            return;
+          }
           if (q === "learn-review") {
             this.learnRunner?.answerReview(e.ok);
             this.learnReviewLine = null;
@@ -2050,6 +2069,11 @@ export class Orchestrator {
         else if (e.action === "amelioration") this.opts.openImprovements?.();
         else if (e.action === "intro") this.opts.openOnboarding?.();
         else if (e.action === "export") this.opts.openExport?.();
+        else if (e.action === "lecture") { // revokes « Oui pour tout » for the current project
+          let line: Line | null = null;
+          safely(() => { line = this.learnRunner?.stopReadingAll() ?? null; });
+          this.reply(line ?? { jp: "了。", fr: t("orchestrator.understood") });
+        }
         else if (e.action === "majour") {
           if (this.opts.onUpdateRequested) this.opts.onUpdateRequested();
           else this.reply(RELOAD);

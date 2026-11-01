@@ -12,6 +12,8 @@ export interface LearnProject {
   mode: ProjectMode | null; annonce: string | null; plusTard: number; dernierPlusTard: string | null;
   objectifDemande: string | null; niveau: Niveau | null; feuille: Roadmap | null;
   notions: Record<string, NotionState>; rayures: Strike[]; refusees: string[];
+  /** « Oui pour tout »: the Sage reads a file it asks for in this project without asking again (revocable). */
+  lireTout?: true;
 }
 export interface LearnData { version: 1; projets: Record<string, LearnProject>; revue: { jour: string | null } }
 export interface CacheEntry { animation: Animation; vu: string; code: string[] | null; lignes: number }
@@ -50,6 +52,7 @@ function project(raw: Record<string, unknown>): LearnProject {
     dernierPlusTard: day(raw.dernierPlusTard) ?? iso(raw.dernierPlusTard), objectifDemande: cleanShort(raw.objectifDemande, GOAL_MAX),
     niveau: raw.niveau === "debutant" || raw.niveau === "intermediaire" ? raw.niveau : null,
     feuille: cleanRoadmap(raw.feuille, 1), notions, rayures: rayures.slice(-200), refusees: [...new Set(array(raw.refusees).filter(refused))].slice(-200),
+    ...(raw.lireTout === true ? { lireTout: true as const } : {}),
   };
 }
 function cleanLearn(raw: unknown): LearnData | null {

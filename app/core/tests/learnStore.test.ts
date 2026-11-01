@@ -47,6 +47,12 @@ describe("learning stores", () => {
     d.projets.demo = v; s.save(d); const result = s.load().projets.demo;
     expect(result.feuille?.etapes).toHaveLength(1); expect(result.rayures).toHaveLength(1); expect(result.refusees).toEqual(["Step_1"]); expect(Object.keys(result.notions)).toEqual(["boucle"]);
   });
+  it("keeps « Oui pour tout » per project, and only a true value", () => {
+    const p = file("apprentissage.json"), s = new LearnStore(p, key), d = structuredClone(EMPTY_LEARN);
+    d.projets.a = { ...project(), lireTout: true }; d.projets.b = { ...project(), lireTout: "yes" as never }; d.projets.c = project();
+    s.save(d); const back = new LearnStore(p, key).load().projets;
+    expect(back.a.lireTout).toBe(true); expect(back.b.lireTout).toBeUndefined(); expect(back.c.lireTout).toBeUndefined();
+  });
   it("keeps a refused step's commit (id|hash) across a reload, and nothing else", () => {
     const p = file("apprentissage.json"), s = new LearnStore(p, key), d = structuredClone(EMPTY_LEARN), v = project();
     v.refusees = ["etape-1|abc1234", "etape-1|../x", "__proto__|abc1234", "etape-1|verif", "etape-1|ABC1234", "etape-1|abc12", `etape-1|${"a".repeat(41)}`,

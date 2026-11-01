@@ -161,6 +161,7 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "amelioration":
     case "intro":
     case "export":
+    case "lecture":
     case "theme":
       return { state: rest(s), effects: [{ type: "menuAction", action: key }] };
     case "recharger":
@@ -191,7 +192,9 @@ function answer(s: SageState, ok: boolean, all = false): Result {
     const effect: Effect = current.id === "menu:recharger" ? { type: "growth", command: { kind: "recharge" } } : { type: "menuAction", action: "majour" };
     return { state: { ...rest(s), phase: "reflexion" }, effects: [effect] };
   }
-  if (current.kind === "habitude") return { state: { ...rest(s), phase: "reflexion" }, effects: [{ type: "answer", id: current.id, ok }] };
+  if (current.kind === "habitude") { // « Oui pour tout » only where it is offered (a learn file read)
+    return { state: { ...rest(s), phase: "reflexion" }, effects: [{ type: "answer", id: current.id, ok, ...(all && current.auto ? { all: true } : {}) }] };
+  }
   // « tout accepter »: the ordinary questions waiting behind it are answered too; dangerous ones are still asked
   const queued = all ? waiting.filter((c) => !c.auto) : waiting;
   const effects: Effect[] = all

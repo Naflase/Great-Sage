@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Roadmap } from "../learnTypes.js";
-import { currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, stepsFromCommits, undoLast } from "../learnRoadmap.js";
+import { canAskToRead, currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, stepsFromCommits, undoLast } from "../learnRoadmap.js";
 
 const now = "2026-10-23T10:00:00.000Z";
 const roadmap = (n = 4): Roadmap => ({ objectif: "Build tasks", validee: false, maj: now,
@@ -83,6 +83,12 @@ describe("learnRoadmap", () => {
     const multi = roadmap(); multi.etapes[0].etat = "faite"; multi.etapes[1].etat = multi.etapes[2].etat = "en_cours";
     expect(currentStep(multi)!.id).toBe("s2");
     expect(editRoadmap(multi, { type: "valider" }, now).etapes.map(s => s.etat)).toEqual(["faite", "en_cours", "a_faire", "a_faire"]);
+  });
+  it("only a single safe, explainable file may be asked for", () => {
+    expect(canAskToRead("README.md")).toBe(true);
+    expect(canAskToRead("docs/guide.md")).toBe(true);
+    for (const f of [".env", ".env.local", "secrets/a.md", "id_rsa", "src/*.ts", "../x.md", "/etc/passwd", "", 3 as never])
+      expect(canAskToRead(f)).toBe(false);
   });
   it("guards a corrupted file setting", () => {
     expect(roadmapFiles("oops" as never)).toEqual([]);
