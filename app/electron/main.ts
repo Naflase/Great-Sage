@@ -453,7 +453,8 @@ export function fakeLearnHooks(runner: LearnRunner) {
         finally { clearTimeout(timer); }
       }
       case "expliquer": { const r = validateExplain(body); return r ? runner.explain(r) : null; }
-      case "feuille": { const r = validateRoadmapRequest(body, runner.allowedFiles()); return r ? runner.roadmap(r) : null; }
+      case "feuille": { const r = validateRoadmapRequest(body, runner.allowedFiles(
+        typeof body === "object" && body !== null && typeof (body as { projet?: unknown }).projet === "string" ? (body as { projet: string }).projet : null)); return r ? runner.roadmap(r) : null; }
       case "verifier": { const r = validateVerify(body); return r ? runner.verify(r) : null; }
       case "evenement": { const e = validateEvent(body); if (!e) return null; runner.event(e); return { ok: true }; }
       default: return null;

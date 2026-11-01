@@ -88,7 +88,7 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
   it("no file is read by default", async () => {
     const h = harness({ data: learning() });
     h.open();
-    expect(h.runner.allowedFiles()).toEqual([]);
+    expect(h.runner.allowedFiles(DIR)).toEqual([]);
     expect((await h.orders()).some((o) => o.type === "feuille")).toBe(false);
   });
 
@@ -98,7 +98,7 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
     entrees(h, ["README.md"]);
     expect(h.fr(h.said.askRead)).toEqual([t("learn.read.ask", { fichier: "README.md" })]);
     expect(h.said.askRead[0].fr).not.toContain("/Users");
-    expect(h.runner.allowedFiles()).toEqual([]);
+    expect(h.runner.allowedFiles(DIR)).toEqual([]);
   });
 
   it("« Oui » reads the file once", async () => {
@@ -108,10 +108,10 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
     entrees(h, ["README.md"]);
     h.runner.answerRead("oui");
     expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["README.md"] }]);
-    expect(h.runner.allowedFiles()).toEqual(["README.md"]);
+    expect(h.runner.allowedFiles(DIR)).toEqual(["README.md"]);
     await h.runner.roadmap(req(DIR));
     expect(h.calls.planRoadmap[0]).toMatchObject({ fichiers: [{ chemin: "README.md", texte: "# Demo" }] });
-    expect(h.runner.allowedFiles()).toEqual([]); // used: a second read needs a new yes
+    expect(h.runner.allowedFiles(DIR)).toEqual([]); // used: a second read needs a new yes
     expect(h.store.data.projets[DIR].lireTout).toBeUndefined();
   });
 
@@ -136,7 +136,39 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
     entrees(h, ["README.md"]);
     h.runner.answerRead("oui");
     await h.runner.roadmap(req(OTHER));
-    expect(h.calls.planRoadmap[0]).toMatchObject({ fichiers: [] });
+    expect(h.calls.planRoadmap).toEqual([]); // nothing to go on for OTHER: no call at all
+  });
+
+  it("a file allowed in a project is never sent to another project's editor to read", async () => {
+    const h = harness({ data: { ...learning(), projets: { ...learning().projets, [OTHER]: project({ mode: "apprendre" }) } } });
+    h.open();
+    entrees(h, ["README.md"]);
+    h.runner.answerRead("oui"); // allowed once for DIR, not read yet
+    expect(h.runner.allowedFiles(DIR)).toEqual(["README.md"]);
+    expect(h.runner.allowedFiles(OTHER)).toEqual([]);
+    h.open(OTHER);
+    expect((await h.orders(OTHER)).map((o) => o.type)).toEqual(["entrees"]); // OTHER is offered its own entry files
+    h.runner.modeWord("learn"); // « apprends-moi » in OTHER
+    expect((await h.orders(OTHER)).some((o) => o.type === "feuille")).toBe(false);
+  });
+
+  it("a roadmap answer uses up the files allowed once, even when the editor sent none", async () => {
+    const h = harness({ data: learning() });
+    h.open();
+    entrees(h, ["README.md"]);
+    h.runner.answerRead("oui");
+    await h.runner.roadmap({ fenetre: "fenetre-test-1", projet: DIR, fichiers: [] });
+    expect(h.runner.allowedFiles(DIR)).toEqual([]);
+  });
+
+  it("no goal and no file to go on: the goal is asked, not « I'll retry later »", async () => {
+    const h = harness({ data: learning() });
+    h.open();
+    await h.orders();
+    await h.runner.roadmap({ fenetre: "fenetre-test-1", projet: DIR, fichiers: [] });
+    expect(h.calls.planRoadmap).toEqual([]);
+    expect(h.fr(h.said.tell)).toContain(t("learn.goal.ask"));
+    expect(h.fr(h.said.tell)).not.toContain(t("learn.retryLater"));
   });
 
   it("a sensitive file is never offered, even after « Oui pour tout »", async () => {
@@ -146,7 +178,7 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
     entrees(h, [".env", "secrets.json", "id_rsa", "*.md", "/etc/passwd"]);
     expect(h.said.askRead).toEqual([]);
     expect((await h.orders()).some((o) => o.type === "feuille")).toBe(false);
-    expect(h.runner.allowedFiles()).toEqual([]);
+    expect(h.runner.allowedFiles(DIR)).toEqual([]);
   });
 
   it("« Oui pour tout » can be revoked", async () => {
@@ -178,7 +210,7 @@ describe("learn runner: offering the usual entry files (T19)", () => {
     const h = await accepted();
     expect(await h.orders()).toEqual([{ type: "entrees" }]);
     expect(h.said.askRead).toEqual([]);
-    expect(h.runner.allowedFiles()).toEqual([]);
+    expect(h.runner.allowedFiles(DIR)).toEqual([]);
   });
 
   it("asks one candidate at a time, then reads only the accepted ones in one roadmap order", async () => {

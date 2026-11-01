@@ -79,7 +79,7 @@ describe("learn mode in the orchestrator", () => {
     const server: ServerLearnPorts = t.orch.learnServer()!;
     expect(server.paused()).toBe(false);
     expect(server.context(DIR)).toEqual({ langue: "fr", mode: null });
-    expect(server.allowedFiles()).toEqual([]);
+    expect(server.allowedFiles(DIR)).toEqual([]);
   });
 
   it("opening a new project announces once, by voice and in the editor", async () => {
@@ -213,7 +213,7 @@ describe("learn mode in the orchestrator", () => {
       b.t.orch.dispatch({ type: "click", id: "habit:learn-read", ok: false });
       await tick();
       expect(b.l.store.data.projets[DIR].lireTout).toBeUndefined();
-      expect(b.runner.allowedFiles()).toEqual([]);
+      expect(b.runner.allowedFiles(DIR)).toEqual([]);
       b.runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
       await tick();
       expect(b.t.views.at(-1)?.confirm?.id).not.toBe("habit:learn-read"); // never offered again this session
@@ -225,10 +225,10 @@ describe("learn mode in the orchestrator", () => {
       await tick();
       expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
       expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "README.md" }));
-      expect(runner.allowedFiles()).toEqual([]);
+      expect(runner.allowedFiles(DIR)).toEqual([]);
       t.orch.dispatch({ type: "click", id: "habit:learn-read", ok: true });
       await tick();
-      expect(runner.allowedFiles()).toEqual(["README.md"]);
+      expect(runner.allowedFiles(DIR)).toEqual(["README.md"]);
       expect(t.task.runs).toBe(0);
     });
 
@@ -257,7 +257,7 @@ describe("learn mode in the orchestrator", () => {
       await tick();
       t.orch.dispatch({ type: "escape" });
       await tick();
-      expect(runner.allowedFiles()).toEqual([]);
+      expect(runner.allowedFiles(DIR)).toEqual([]);
       expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
       expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "package.json" }));
 

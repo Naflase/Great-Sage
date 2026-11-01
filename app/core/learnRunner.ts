@@ -176,16 +176,17 @@ export class LearnRunner {
     return p?.niveau ?? this.settings().niveau;
   }
 
-  private ctx(alive: boolean): LearnCtx {
+  private ctx(alive: boolean, dir: string | null = null): LearnCtx {
     return { now: this.host.now(), output: this.host.output(), auto: this.settings().auto !== false, pauseJusqua: this.pauseJusqua,
-      extensionVivante: alive, fichiersFeuille: this.allowedFiles().length };
+      extensionVivante: alive, fichiersFeuille: this.allowedFiles(dir).length };
   }
 
   // ── the editor's side (beatServer ports) ────────────────────────────────────────────────────
 
-  /** Roadmap file patterns: the ones the user gave, plus files allowed once (any project, roadmap() keeps the project's). */
-  allowedFiles(): readonly string[] {
-    return [...new Set([...roadmapFiles(this.settings().fichiersFeuille), ...[...this.readOnce.values()].flatMap((s) => [...s])])];
+  /** Roadmap file patterns of `projet`: the ones the user gave, plus the files allowed once for this very project. */
+  allowedFiles(projet: string | null): readonly string[] {
+    const once = projet === null ? undefined : this.readOnce.get(projet);
+    return [...new Set([...roadmapFiles(this.settings().fichiersFeuille), ...(once ?? [])])];
   }
 
   /** The global pause only: « pause une heure » and `auto: false` leave the user's clicks working. */
@@ -309,14 +310,17 @@ export class LearnRunner {
     const given = roadmapFiles(this.settings().fichiersFeuille);
     const once = this.readOnce.get(r.projet);
     const fichiers = r.fichiers.filter((f) => once?.has(f.chemin) || given.some((g) => matchesPattern(f.chemin, g)));
-    for (const f of fichiers) once?.delete(f.chemin);
-    if (once?.size === 0) this.readOnce.delete(r.projet);
+    this.readOnce.delete(r.projet); // used up by this answer, whatever the editor could read (a new read needs a new yes)
     return { feuille: await this.plan(r.projet, p?.feuille?.objectif ?? null, fichiers) };
   }
 
   private async plan(dir: string, objectif: string | null, fichiers: { chemin: string; texte: string }[]): Promise<Roadmap | null> {
     // only for a project in learn mode (a goal typed in the panel sets it, see the objectif event)
     if (this.host.output() === "silence" || this.project(dir)?.mode !== "apprendre") return null;
+    if (objectif === null && fichiers.length === 0) { // nothing to go on: no call, the goal is asked instead
+      this.askGoalOnce(dir);
+      return null;
+    }
     const gen = this.generation;
     let feuille: Roadmap | null = null;
     try {
@@ -535,7 +539,7 @@ export class LearnRunner {
     const now = this.host.now();
     const p = this.project(dir);
     const line: Line = { jp: "告。新しいプロジェクトです。", fr: t("learn.announce", { projet: name(dir) }) };
-    const action = onProjectOpen(p, this.ctx(true));
+    const action = onProjectOpen(p, this.ctx(true, dir));
     switch (action) {
       case "annoncer":
       case "note": {
@@ -600,7 +604,7 @@ export class LearnRunner {
   private startRoadmap(dir: string): void {
     const p = this.project(dir);
     if (!p || p.feuille || this.host.output() === "silence") return;
-    const fichiers = this.allowedFiles();
+    const fichiers = this.allowedFiles(dir);
     if (fichiers.length) this.push(dir, { type: "feuille", fichiers: [...fichiers] });
     else this.offerEntries(dir);
   }

@@ -64,8 +64,8 @@ export interface LearnPorts {
   roadmap(r: RoadmapRequest): Promise<{ feuille: Roadmap | null }>;
   verify(r: VerifyRequest): Promise<{ tient: boolean; raison: string } | null>;
   event(e: LearnEvent): void;
-  /** Roadmap file patterns (empty by default: no file may be sent). */
-  allowedFiles(): readonly string[];
+  /** Roadmap file patterns of a project (empty by default: no file may be sent). */
+  allowedFiles(projet: string | null): readonly string[];
   /** Language and project mode sent with each wait answer (required: no silent default language). */
   context(projet: string | null): { langue: Language; mode: ProjectMode | null };
   /** Global pause: every learn route is refused with 503 while it holds (required: no code leaves while the Sage is paused). */
@@ -114,9 +114,11 @@ function paused(learn: LearnPorts): boolean {
   }
 }
 
-function allowed(learn: LearnPorts): readonly string[] {
+function allowed(learn: LearnPorts, body: unknown): readonly string[] {
   try {
-    const list = learn.allowedFiles();
+    const projet = typeof body === "object" && body !== null && typeof (body as { projet?: unknown }).projet === "string"
+      ? (body as { projet: string }).projet : null;
+    const list = learn.allowedFiles(projet);
     return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string") : [];
   } catch {
     return [];
@@ -326,7 +328,7 @@ export async function startBeatServer(o: BeatServerOptions): Promise<BeatServer>
         return json(res, out ? { animation: out.animation, raison: out.raison } : { animation: null, raison: "horsLigne" });
       }
       case "feuille": {
-        const r = validateRoadmapRequest(parsed, allowed(learn));
+        const r = validateRoadmapRequest(parsed, allowed(learn, parsed));
         if (!r) return refuse(res, 400);
         if (!withinRate(LEARN_ROUTES.feuille.cost)) return refuse(res, 429);
         const out = await settled(() => learn.roadmap(r));

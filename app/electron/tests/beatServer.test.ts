@@ -433,7 +433,7 @@ describe("/apprendre/*", () => {
   });
 
   it("each route hands the validated request to its port and answers JSON", async () => {
-    const learn = ports({ allowedFiles: () => ["README.md"], verify: async () => null });
+    const learn = ports({ allowedFiles: vi.fn<LearnPorts["allowedFiles"]>(() => ["README.md"]), verify: async () => null });
     const { server, good } = await start({ learn });
     const ex = await post(server.port, "expliquer", good);
     expect(JSON.parse(ex.body)).toEqual({ animation: null, raison: "horsLigne" });
@@ -441,6 +441,7 @@ describe("/apprendre/*", () => {
     const fe = await post(server.port, "feuille", good, JSON.stringify({ fenetre: FENETRE, projet: PROJET, fichiers: [{ chemin: "README.md", texte: "# Site" }] }));
     expect(fe.status).toBe(200);
     expect(JSON.parse(fe.body)).toEqual({ feuille: null });
+    expect(learn.allowedFiles).toHaveBeenCalledWith(PROJET); // the files allowed for this very project
     expect((await post(server.port, "feuille", good, JSON.stringify({ fenetre: FENETRE, projet: PROJET, fichiers: [{ chemin: ".env", texte: "x" }] }))).status).toBe(400);
     expect(JSON.parse((await post(server.port, "verifier", good)).body)).toBeNull();
     expect(JSON.parse((await post(server.port, "evenement", good)).body)).toEqual({ recus: 1, refuses: 0 });
