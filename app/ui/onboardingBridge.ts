@@ -8,7 +8,7 @@ export interface OnboardingBridge {
    * `lang`: the language shown now; `systemLang`: the system's; `askLanguage`: a first launch, the language step comes first.
    */
   state(): Promise<{ voice: { voicevox: boolean; rvc: boolean }; folder: string; reduced?: boolean;
-    lang?: Language; systemLang?: Language; askLanguage?: boolean }>;
+    lang?: Language; systemLang?: Language; askLanguage?: boolean; only?: "provider" }>;
   /** The first-launch choice ("fr" | "en", checked again in main, which saves app.language). */
   setLanguage(lang: Language): Promise<{ ok: boolean; lang: Language | null }>;
   /** Detected in main (never in the renderer); only the statuses and the recommendation come back, never an e-mail or a command output. */

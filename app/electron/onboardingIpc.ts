@@ -49,6 +49,8 @@ export interface OnboardingDeps {
     /** saveProvider on the settings file chosen in main; the value was already checked. May throw. */
     save(provider: ProviderId): void;
   };
+  /** « provider »: the one-time offer to an existing install (only that step is shown). */
+  only?: "provider";
   now?: () => Date;
 }
 
@@ -137,7 +139,7 @@ export function installOnboardingIpc(ipc: OnboardingIpcMain, win: OnboardingWind
     const rel = inside(resolve(deps.root), rvcFolder(deps.root, deps.rvcDir));
     const l = deps.language;
     const language = l ? { lang: l.current(), systemLang: l.system(), askLanguage: l.ask } : noLanguage;
-    return { voice: last, folder: rel ? rel.split(sep).join("/") : "", reduced: deps.reduced?.() === true, ...language };
+    return { voice: last, folder: rel ? rel.split(sep).join("/") : "", reduced: deps.reduced?.() === true, ...language, ...(deps.only === "provider" ? { only: "provider" as const } : {}) };
   }));
 
   // The first-launch language choice: "fr" or "en" only, on a first launch only, before the end; main saves and applies it.

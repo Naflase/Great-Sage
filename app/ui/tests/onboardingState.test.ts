@@ -168,4 +168,20 @@ describe("onboarding reducer: the provider step", () => {
     expect(e.error).toBe("provider");
     expect(run(e, { type: "providerReport", report, recommended: "claude" }).error).toBeNull();
   });
+
+  describe("provider-only mode (existing installs)", () => {
+    const only = () => initialState({ only: "provider" });
+    it("starts on the provider step", () => {
+      expect(only()).toMatchObject({ step: "provider", only: "provider" });
+    });
+    it("choosing a provider goes straight to the end, never to voice or name", () => {
+      expect(run(only(), { type: "providerChosen", provider: "codex" })).toMatchObject({ step: "fin", provider: "codex" });
+    });
+    it("skipping keeps no provider and goes to the end", () => {
+      expect(run(only(), { type: "providerSkip" })).toMatchObject({ step: "fin", provider: null });
+    });
+    it("the normal flow is unchanged", () => {
+      expect(run(initialState(), { type: "introDone" }, { type: "providerSkip" }).step).toBe("voice");
+    });
+  });
 });

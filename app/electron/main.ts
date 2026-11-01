@@ -43,7 +43,7 @@ import { loadJournal, saveJournal } from "../core/journalStore.js";
 import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
 import { loadIdentity, migrateLegacy, saveIdentity } from "../core/identityStore.js";
-import { type OnboardingData, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
+import { markProviderAsked, type OnboardingData, replayOnboarding, shouldOfferProvider, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
 import { detectProviders, realDetectDeps } from "../core/providers.js";
 import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
@@ -529,7 +529,9 @@ async function main(): Promise<void> {
   let onboarding: OnboardingData = startOnboarding(onboardingFile,
     { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", migrate: migrateLegacy(identityFile) });
   const firstLaunch = !onboarding.done; // a replay must never turn an existing user into a first launch
-  let onboardingActive = shouldOpenOnboarding(onboarding);
+  // An existing install gets the provider choice once (provider step only); never in fake mode without SAGE_ONBOARDING=1 nor in quiet e2e runs.
+  let providerOnly = shouldOfferProvider(onboarding, { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", quiet: process.env.SAGE_E2E_QUIET === "1" });
+  let onboardingActive = shouldOpenOnboarding(onboarding) || providerOnly;
   overlayHeld = onboardingActive;
   const win = createOverlay();
   const page = loadLatch(win.webContents); // at once: the page may finish loading during the awaits below
@@ -792,7 +794,10 @@ async function main(): Promise<void> {
   };
   startOnboardingWindow = () => {
     const askLanguage = firstLaunch && !onboarding.finishedAt;
-    onboarding = replayOnboarding(onboarding); // in memory only: nothing deleted, skills never granted twice
+    const only = providerOnly; // the one-time offer: the file stays done, and the flag is written now so it is never offered twice
+    providerOnly = false;
+    if (only) onboarding = markProviderAsked(onboardingFile, onboarding);
+    else onboarding = replayOnboarding(onboarding); // in memory only: nothing deleted, skills never granted twice
     if (!onboardingActive) micBeforeOnboarding = !realVoice?.status.connected || realVoice.status.listening;
     onboardingActive = true;
     const w = new BrowserWindow({
@@ -804,6 +809,7 @@ async function main(): Promise<void> {
       root: FAKE ? dirname(onboardingFile) : ROOT, rvcDir: rvcDirSetting(),
       store: { path: onboardingFile, get: () => onboarding, set: (d) => { onboarding = d; } },
       voice: onboardingVoice,
+      ...(only ? { only: "provider" as const } : {}),
       language: {
         ask: askLanguage, current: getLanguage, system: () => systemLang,
         save: (lang) => {

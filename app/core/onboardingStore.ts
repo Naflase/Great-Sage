@@ -10,6 +10,8 @@ export interface OnboardingData {
   finishedAt: string | null;
   /** When a new user's window was first opened: marks the file as « a new user's », so a save written later does not make them look existing. */
   startedAt?: string;
+  /** The provider choice was shown (full onboarding finished, or the one-time offer to an existing install). Absent = false in old files. */
+  providerAsked?: boolean;
   params: OnboardingParams | null;
   skills: string[];
 }
@@ -45,7 +47,8 @@ function coerce(raw: unknown): OnboardingData | null {
   if (!isObject(raw) || raw.version !== 1 || typeof raw.done !== "boolean") return null;
   const finishedAt = typeof raw.finishedAt === "string" && Number.isFinite(Date.parse(raw.finishedAt)) ? raw.finishedAt : null;
   const startedAt = typeof raw.startedAt === "string" && Number.isFinite(Date.parse(raw.startedAt)) ? { startedAt: raw.startedAt } : {};
-  return { version: 1, done: raw.done, finishedAt, ...startedAt, params: paramsOf(raw.params), skills: skillIds(raw.skills) };
+  const providerAsked = typeof raw.providerAsked === "boolean" ? { providerAsked: raw.providerAsked } : {};
+  return { version: 1, done: raw.done, finishedAt, ...startedAt, ...providerAsked, params: paramsOf(raw.params), skills: skillIds(raw.skills) };
 }
 
 /** Temporary file then rename, so an interruption never leaves a half-written state. */
@@ -102,10 +105,10 @@ export function loadOnboarding(path: string, now: Date = new Date(), migrate?: M
 /** Idempotent: once a finish date exists, a later call keeps its date and skills and rewrites nothing needed. */
 export function finishOnboarding(path: string, current: OnboardingData, params: unknown, skills: unknown, now: Date = new Date()): OnboardingData {
   const data: OnboardingData = current.finishedAt !== null
-    ? { ...current, done: true }
-    : { version: 1, done: true, finishedAt: now.toISOString(), ...(current.startedAt ? { startedAt: current.startedAt } : {}),
+    ? { ...current, done: true, providerAsked: true }
+    : { version: 1, done: true, finishedAt: now.toISOString(), ...(current.startedAt ? { startedAt: current.startedAt } : {}), providerAsked: true,
       params: paramsOf(params), skills: skillIds(skills) };
-  if (current.finishedAt !== null && current.done && existsSync(path)) return data;
+  if (current.finishedAt !== null && current.done && current.providerAsked === true && existsSync(path)) return data;
   write(path, data);
   return data;
 }
@@ -138,3 +141,19 @@ export function startOnboarding(path: string, env: { fake: boolean; force: boole
 }
 
 export const shouldOpenOnboarding = (data: OnboardingData): boolean => !data.done;
+
+/** The one-time provider offer to an install that already finished its intro; the file's done/finishedAt are never touched. */
+export function shouldOfferProvider(data: OnboardingData, env: { fake: boolean; force: boolean; quiet: boolean }): boolean {
+  if (env.quiet || (env.fake && !env.force)) return false;
+  return data.done && data.finishedAt !== null && data.providerAsked !== true;
+}
+
+/** Records that the choice was shown (set when the window opens, so it is never offered twice); only adds the flag. */
+export function markProviderAsked(path: string, current: OnboardingData): OnboardingData {
+  const data: OnboardingData = { ...current, providerAsked: true };
+  try {
+    write(path, data);
+  } catch { // not writable: not offered again for this session
+  }
+  return data;
+}

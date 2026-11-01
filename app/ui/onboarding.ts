@@ -91,7 +91,15 @@ function onStep(): void {
     );
   }
   if (state.step === "voice" && state.voice === null) void window.onboarding.state().then((s) => dispatch({ type: "voiceStatus", voice: s.voice }), () => {});
-  if (state.step === "fin") void startFin();
+  if (state.step === "fin") void (state.only === "provider" ? closeNow() : startFin());
+}
+
+/** Provider-only mode: no end animation, the choice is recorded and the window closes. */
+async function closeNow(): Promise<void> {
+  if (finStarted) return;
+  finStarted = true;
+  try { await window.onboarding.finish({ introSkipped: false }); } catch { /* main closes anyway */ }
+  void window.onboarding.done().catch(() => {});
 }
 
 async function startFin(): Promise<void> {
@@ -118,7 +126,7 @@ void window.onboarding.state().then(
   const lang: Language = isLanguage(s?.lang) ? s.lang : "fr";
   applyLanguage(lang);
   const selected = s?.askLanguage === true && isLanguage(s.systemLang) ? s.systemLang : lang;
-  state = initialState({ askLanguage: s?.askLanguage === true, lang: selected });
+  state = initialState({ askLanguage: s?.askLanguage === true, lang: selected, ...(s?.only === "provider" ? { only: "provider" as const } : {}) });
   render(document, state, actions, { reduced });
   onStep();
   if (s) dispatch({ type: "voiceStatus", voice: s.voice });

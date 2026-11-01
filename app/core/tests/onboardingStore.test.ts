@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadIdentity, migrateLegacy, saveIdentity } from "../identityStore.js";
-import { finishOnboarding, loadOnboarding, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../onboardingStore.js";
+import { finishOnboarding, loadOnboarding, markProviderAsked, replayOnboarding, shouldOfferProvider, shouldOpenOnboarding, startOnboarding } from "../onboardingStore.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "onboarding-"));
 const NOW = new Date("2026-10-11T10:00:00.000Z");
@@ -64,7 +64,7 @@ describe("onboarding store", () => {
     const p = join(d, "onboarding.json");
     const start = loadOnboarding(p, NOW).data;
     const a = finishOnboarding(p, start, { nameGiven: true }, ["horloge", "voix"], NOW);
-    expect(a).toEqual({ version: 1, done: true, finishedAt: NOW.toISOString(), params: { nameGiven: true }, skills: ["horloge", "voix"] });
+    expect(a).toEqual({ version: 1, done: true, providerAsked: true, finishedAt: NOW.toISOString(), params: { nameGiven: true }, skills: ["horloge", "voix"] });
     expect(existsSync(`${p}.tmp`)).toBe(false);
     expect(readdirSync(d)).toEqual(["onboarding.json"]);
     const b = finishOnboarding(p, a, { nameGiven: false }, ["autre"], LATER);
@@ -178,5 +178,64 @@ describe("onboarding store", () => {
     const r = startOnboarding(p, { fake: false, force: false }, NOW);
     expect(r.done).toBe(true);
     expect(r.startedAt).toBeUndefined();
+  });
+
+  describe("provider offer to existing installs", () => {
+    const real = { fake: false, force: false, quiet: false };
+    it("an old done file without providerAsked is offered once, and done/finishedAt are never touched", () => {
+      const d = dir();
+      const p = join(d, "onboarding.json");
+      writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: NOW.toISOString(), params: null, skills: ["a"] }));
+      const data = startOnboarding(p, { fake: false, force: false }, LATER);
+      expect(shouldOfferProvider(data, real)).toBe(true);
+      const asked = markProviderAsked(p, data);
+      expect(asked).toMatchObject({ done: true, finishedAt: NOW.toISOString(), providerAsked: true, skills: ["a"] });
+      expect(JSON.parse(readFileSync(p, "utf8"))).toMatchObject({ done: true, finishedAt: NOW.toISOString(), providerAsked: true });
+      const again = startOnboarding(p, { fake: false, force: false }, LATER);
+      expect(again.providerAsked).toBe(true);
+      expect(shouldOfferProvider(again, real)).toBe(false);
+    });
+    it("an install detected by its saves is offered too", () => {
+      const d = dir();
+      writeFileSync(join(d, "memoire.json"), "{}");
+      expect(shouldOfferProvider(startOnboarding(join(d, "onboarding.json"), { fake: false, force: false }, NOW), real)).toBe(true);
+    });
+    it("a new install gets no second provider-only window", () => {
+      const d = dir();
+      const data = startOnboarding(join(d, "onboarding.json"), { fake: false, force: false }, NOW);
+      expect(shouldOpenOnboarding(data)).toBe(true);
+      expect(shouldOfferProvider(data, real)).toBe(false);
+    });
+    it("finishing the full onboarding marks the provider as asked", () => {
+      const d = dir();
+      const p = join(d, "onboarding.json");
+      const data = finishOnboarding(p, loadOnboarding(p, NOW).data, {}, [], NOW);
+      expect(data.providerAsked).toBe(true);
+      expect(shouldOfferProvider(data, real)).toBe(false);
+    });
+    it("a corrupted file is set aside as before and shows no extra screen", () => {
+      const d = dir();
+      const p = join(d, "onboarding.json");
+      writeFileSync(p, "{ nope");
+      const data = startOnboarding(p, { fake: false, force: false }, NOW);
+      expect(readdirSync(d).some(f => f.startsWith("onboarding.json.corrompu-"))).toBe(true);
+      expect(shouldOfferProvider(data, real)).toBe(false);
+    });
+    it("a replay keeps providerAsked and finishing it writes it", () => {
+      const d = dir();
+      const p = join(d, "onboarding.json");
+      writeFileSync(p, JSON.stringify({ version: 1, done: true, finishedAt: NOW.toISOString(), params: null, skills: [] }));
+      const replayed = replayOnboarding(loadOnboarding(p, LATER).data);
+      expect(shouldOpenOnboarding(replayed)).toBe(true);
+      expect(shouldOfferProvider(replayed, real)).toBe(false);
+      const fin = finishOnboarding(p, replayed, null, null, LATER);
+      expect(fin).toMatchObject({ finishedAt: NOW.toISOString(), providerAsked: true });
+    });
+    it("is never offered in fake mode without force, nor in quiet e2e runs", () => {
+      const data = { version: 1 as const, done: true, finishedAt: NOW.toISOString(), params: null, skills: [] };
+      expect(shouldOfferProvider(data, { fake: true, force: false, quiet: false })).toBe(false);
+      expect(shouldOfferProvider(data, { fake: true, force: true, quiet: true })).toBe(false);
+      expect(shouldOfferProvider(data, { fake: true, force: true, quiet: false })).toBe(true);
+    });
   });
 });

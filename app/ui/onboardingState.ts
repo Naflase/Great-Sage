@@ -10,6 +10,8 @@ export interface VoiceStatus { voicevox: boolean; rvc: boolean }
 
 export interface OnboardingState {
   step: OnboardingStep;
+  /** « provider »: the one-time offer to an existing install; only the provider step, then the end. */
+  only?: "provider";
   voice: VoiceStatus | null;
   /** The provider picked on the provider step (null: not chosen or ignored, which keeps Claude). */
   provider: ChosenProvider | null;
@@ -53,9 +55,10 @@ export type OnboardingAction =
   | { type: "finDone" };
 
 /** `askLanguage`: a first launch (main decides); `lang`: the system language, preselected. */
-export function initialState(opts: { askLanguage?: boolean; lang?: Language } = {}): OnboardingState {
+export function initialState(opts: { askLanguage?: boolean; lang?: Language; only?: "provider" } = {}): OnboardingState {
   const lang: Language = isLanguage(opts.lang) ? opts.lang : "fr";
-  return { step: opts.askLanguage === true ? "lang" : "intro", lang, voice: null, provider: null, report: null, recommended: "claude", refreshes: 0, introSkipped: false, name: "", sayName: false, reading: "", error: null, folderOpened: false };
+  const only = opts.only === "provider";
+  return { step: only ? "provider" : opts.askLanguage === true ? "lang" : "intro", ...(only ? { only: "provider" as const } : {}), lang, voice: null, provider: null, report: null, recommended: "claude", refreshes: 0, introSkipped: false, name: "", sayName: false, reading: "", error: null, folderOpened: false };
 }
 
 export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState {
@@ -73,9 +76,9 @@ export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState
     case "providerReport":
       return s.step !== "provider" ? s : { ...s, report: a.report, recommended: a.recommended === "codex" ? "codex" : "claude", error: s.error === "provider" ? null : s.error };
     case "providerChosen": // only « claude » and « codex »: the « local » card never produces an action
-      return s.step === "provider" && (a.provider === "claude" || a.provider === "codex") ? { ...s, step: "voice", provider: a.provider, error: null } : s;
+      return s.step === "provider" && (a.provider === "claude" || a.provider === "codex") ? { ...s, step: s.only ? "fin" : "voice", provider: a.provider, error: null } : s;
     case "providerSkip":
-      return s.step === "provider" ? { ...s, step: "voice", error: null } : s;
+      return s.step === "provider" ? { ...s, step: s.only ? "fin" : "voice", error: null } : s;
     case "providerError":
       return s.step === "provider" ? { ...s, error: "provider" } : s;
     case "voiceStatus":
