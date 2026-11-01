@@ -32,7 +32,7 @@ function harness(o: { data?: LearnData; cache?: ExplainCache; output?: Output; f
   const store = { data: structuredClone(o.data ?? EMPTY_LEARN), saves: 0 };
   const cache = { data: structuredClone(o.cache ?? EMPTY_CACHE) };
   const out = { output: o.output ?? ("voix" as Output) };
-  const said = { tell: [] as Line[], note: [] as Line[], speak: [] as string[], ask: [] as Array<[string, string]> };
+  const said = { tell: [] as Line[], note: [] as Line[], speak: [] as string[], ask: [] as Array<[string, string]>, askRead: [] as Line[] };
   const ports: LearnPorts = {
     store: { load: () => structuredClone(store.data), save: (d) => { store.data = structuredClone(d); store.saves++; } },
     cache: { load: () => structuredClone(cache.data), save: (c) => { cache.data = structuredClone(c); } },
@@ -50,6 +50,7 @@ function harness(o: { data?: LearnData; cache?: ExplainCache; output?: Output; f
   const host: LearnHost = {
     now: () => clock.now, output: () => out.output,
     tell: (l) => said.tell.push(l), note: (l) => said.note.push(l), speak: (s) => said.speak.push(s), ask: (q, c) => said.ask.push([q, c]),
+    askRead: (l) => said.askRead.push(l) > 0,
   };
   const runner = new LearnRunner(ports, host);
   /** The orders waiting for the editor of DIR (an immediate wait, aborted at once when none). */
@@ -77,6 +78,113 @@ const withProject = (p: Partial<LearnProject>): LearnData => ({ ...structuredClo
 const ask = (e: Extract, niveau: 1 | 2 | 3 = 1) => ({ fenetre: "fenetre-test-1", extrait: e, niveau, zoom: "lignes" as const });
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("learn runner: asking before reading a file for the roadmap", () => {
+  const learning = () => withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z" });
+  const OTHER = "/Users/alice/dev/other";
+  const req = (projet: string, chemin = "README.md") => ({ fenetre: "fenetre-test-1", projet, fichiers: [{ chemin, texte: "# Demo" }] });
+
+  it("no file is read by default", async () => {
+    const h = harness({ data: learning() });
+    h.open();
+    expect(h.runner.allowedFiles()).toEqual([]);
+    expect((await h.orders()).some((o) => o.type === "feuille")).toBe(false);
+  });
+
+  it("the question offers Oui, Oui pour tout and Non, and names the file only", () => {
+    const h = harness({ data: learning() });
+    h.open();
+    expect(h.runner.askToRead("README.md")).toBe(true);
+    expect(h.fr(h.said.askRead)).toEqual([t("learn.read.ask", { fichier: "README.md" })]);
+    expect(h.said.askRead[0].fr).not.toContain("/Users");
+    expect(h.runner.allowedFiles()).toEqual([]); // nothing allowed before the answer
+  });
+
+  it("« Oui » reads the file once", async () => {
+    const h = harness({ data: learning() });
+    h.open();
+    await h.orders();
+    h.runner.askToRead("README.md");
+    h.runner.answerRead("oui");
+    expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["README.md"] }]);
+    expect(h.runner.allowedFiles()).toEqual(["README.md"]);
+    await h.runner.roadmap(req(DIR));
+    expect(h.calls.planRoadmap[0]).toMatchObject({ fichiers: [{ chemin: "README.md", texte: "# Demo" }] });
+    expect(h.runner.allowedFiles()).toEqual([]); // used: a second read needs a new yes
+    h.runner.askToRead("README.md");
+    expect(h.said.askRead).toHaveLength(2);
+    expect(h.store.data.projets[DIR].lireTout).toBeUndefined();
+  });
+
+  it("« Oui pour tout » reads without asking again, for this project only", async () => {
+    const h = harness({ data: { ...learning(), projets: { ...learning().projets, [OTHER]: project({ mode: "apprendre" }) } } });
+    h.open();
+    await h.orders();
+    h.runner.askToRead("README.md");
+    h.runner.answerRead("tout");
+    expect(h.store.data.projets[DIR].lireTout).toBe(true); // kept in the encrypted learn data
+    await h.orders();
+    expect(h.runner.askToRead("docs/guide.md")).toBe(true);
+    expect(h.said.askRead).toHaveLength(1); // not asked again
+    expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["docs/guide.md"] }]);
+    h.open(OTHER);
+    h.runner.askToRead("README.md");
+    expect(h.said.askRead).toHaveLength(2); // another project is asked
+    expect(h.store.data.projets[OTHER].lireTout).toBeUndefined();
+  });
+
+  it("a file allowed in a project is never read for another", async () => {
+    const h = harness({ data: { ...learning(), projets: { ...learning().projets, [OTHER]: project({ mode: "apprendre" }) } } });
+    h.open();
+    h.runner.askToRead("README.md");
+    h.runner.answerRead("oui");
+    await h.runner.roadmap(req(OTHER));
+    expect(h.calls.planRoadmap[0]).toMatchObject({ fichiers: [] });
+  });
+
+  it("« Non » reads nothing and is not asked again for that file this session", async () => {
+    const h = harness({ data: learning() });
+    h.open();
+    await h.orders();
+    h.runner.askToRead("README.md");
+    h.runner.answerRead("non");
+    expect(await h.orders()).toEqual([]);
+    expect(h.runner.allowedFiles()).toEqual([]);
+    expect(h.runner.askToRead("README.md")).toBe(false);
+    expect(h.said.askRead).toHaveLength(1);
+    expect(h.runner.askToRead("docs/guide.md")).toBe(true); // another file may still be asked
+  });
+
+  it("a sensitive or ignored file is refused, even after « Oui pour tout »", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre", lireTout: true }) });
+    h.open();
+    await h.orders();
+    for (const f of [".env", "secrets/notes.md", "id_rsa", "src/*.ts", "../x.md", "/etc/passwd"]) expect(h.runner.askToRead(f)).toBe(false);
+    expect(h.said.askRead).toEqual([]);
+    expect(await h.orders()).toEqual([]);
+    expect(h.runner.allowedFiles()).toEqual([]);
+  });
+
+  it("nothing is asked outside the learn mode", () => {
+    const h = harness({ data: withProject({ mode: "direct" }) });
+    h.open();
+    expect(h.runner.askToRead("README.md")).toBe(false);
+    expect(h.said.askRead).toEqual([]);
+  });
+
+  it("« Oui pour tout » can be revoked", async () => {
+    const h = harness({ data: withProject({ mode: "apprendre", lireTout: true }) });
+    h.open();
+    await h.orders();
+    expect(h.runner.readsAll()).toBe(true);
+    expect(h.runner.stopReadingAll()?.fr).toBe(t("learn.read.allOff"));
+    expect(h.runner.readsAll()).toBe(false);
+    expect(h.store.data.projets[DIR].lireTout).toBeUndefined();
+    h.runner.askToRead("README.md");
+    expect(h.said.askRead).toHaveLength(1); // asked again
+    expect(h.runner.command({ kind: "lireToutNon" })?.fr).toBe(t("learn.read.allOff"));
+  });
+});
 
 describe("learn runner: announce", () => {
   it("opening a new project announces once", async () => {

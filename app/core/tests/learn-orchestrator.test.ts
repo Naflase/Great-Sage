@@ -176,6 +176,60 @@ describe("learn mode in the orchestrator", () => {
     expect(l2.store.data.projets[DIR].feuille?.etapes[0].etat).toBe("faite");
   });
 
+  describe("asking before reading a file for the roadmap", () => {
+    const opened = async (over: Partial<LearnProject> = {}) => {
+      const l = learnPorts({ ...EMPTY_LEARN, projets: { [DIR]: project({ feuille: roadmap(true), ...over }) } });
+      const t = sage(l, { now: at(22, 9) });
+      open(t);
+      await tick();
+      const runner = t.orch.learnServer()!;
+      return { l, t, runner };
+    };
+
+    it("the question offers « Oui pour tout » and remembers it for the project", async () => {
+      const { l, t, runner } = await opened();
+      runner.askToRead("README.md");
+      await tick();
+      expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read", auto: true });
+      expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "README.md" }));
+      t.orch.dispatch({ type: "click", id: "habit:learn-read", ok: true, all: true });
+      await tick();
+      expect(l.store.data.projets[DIR].lireTout).toBe(true);
+      expect(t.task.runs).toBe(0);
+    });
+
+    it("« oui pour tout » said aloud counts too; « non » reads nothing", async () => {
+      const { l, t, runner } = await opened();
+      runner.askToRead("README.md");
+      await tick();
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      t.hear({ text: "oui pour tout", confirm: "all" });
+      await tick();
+      expect(l.store.data.projets[DIR].lireTout).toBe(true);
+
+      const b = await opened();
+      b.runner.askToRead("README.md");
+      await tick();
+      b.t.orch.dispatch({ type: "click", id: "habit:learn-read", ok: false });
+      await tick();
+      expect(b.l.store.data.projets[DIR].lireTout).toBeUndefined();
+      expect(b.runner.allowedFiles()).toEqual([]);
+      expect(b.runner.askToRead("README.md")).toBe(false);
+    });
+
+    it("the menu shows « Oui pour tout » while it holds and revokes it", async () => {
+      const { l, t } = await opened({ lireTout: true });
+      await say(t, "menu");
+      expect(t.views.at(-1)!.menu!.items.find((i) => i.key === "lecture")).toMatchObject({ fr: tr("menu.lecture"), v: tr("menu.on") });
+      t.orch.dispatch({ type: "menuPick", key: "lecture" });
+      await tick();
+      expect(l.store.data.projets[DIR].lireTout).toBeUndefined();
+      expect(said(t).at(-1)).toContain(tr("learn.read.allOff"));
+      await say(t, "menu");
+      expect(t.views.at(-1)!.menu!.items.some((i) => i.key === "lecture")).toBe(false);
+    });
+  });
+
   /** The goal is asked at the project's opening; the question has been heard. */
   async function asked(goals: unknown[]) {
     const l = learnPorts({ ...EMPTY_LEARN, projets: { [DIR]: project() } });

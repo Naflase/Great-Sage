@@ -29,6 +29,7 @@ const PHRASES: [string, string, LearnCommand][] = [
   ["ajoute une étape : écrire les tests", "add a step: écrire les tests", { kind: "ajouteEtape", titre: "écrire les tests" }],
   ["lance les tests sans demander pour ce projet", "run the tests without asking for this project", { kind: "testsAuto", on: true }],
   ["demande avant les tests", "ask before running tests", { kind: "testsAuto", on: false }],
+  ["demande avant de lire mes fichiers", "ask before reading my files", { kind: "lireToutNon" }],
 ];
 
 describe("learn words", () => {

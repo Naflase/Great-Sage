@@ -1,5 +1,6 @@
-import { cleanRoadmap, matchesPattern } from "./learnProtocol.js";
-import { ROADMAP_FILES, ROADMAP_FILES_MAX, ROADMAP_MAX, STEP_TITLE_MAX, type Proposal, type Roadmap, type RoadmapStep } from "./learnTypes.js";
+import { cleanRoadmap, matchesPattern, validateOrder } from "./learnProtocol.js";
+import { canExplain } from "./learnExtract.js";
+import { ROADMAP_FILES_MAX, ROADMAP_MAX, STEP_TITLE_MAX, type Proposal, type Roadmap, type RoadmapStep } from "./learnTypes.js";
 import { strikesFrom, type Strike } from "./tasks.js";
 import { cleanShort } from "./untrusted.js";
 
@@ -7,9 +8,16 @@ import { cleanShort } from "./untrusted.js";
 const PATTERN_CHARS = /^[A-Za-z0-9_.*\/ -]{1,120}$/;
 const SOURCE_MAX = 200;
 
+/** The patterns the user gave (apprentissage.fichiersFeuille); none by default. */
 export function roadmapFiles(setting: readonly string[] | undefined): readonly string[] {
-  const list = setting === undefined ? ROADMAP_FILES : Array.isArray(setting) ? setting : [];
+  const list = Array.isArray(setting) ? setting : [];
   return [...new Set(list)].filter(p => typeof p === "string" && PATTERN_CHARS.test(p) && matchesPattern(p, p)).slice(0, ROADMAP_FILES_MAX);
+}
+
+/** A file the Sage may ask to read: one plain file (no star), a safe relative path, never sensitive nor secret-looking. */
+export function canAskToRead(fichier: unknown): fichier is string {
+  return typeof fichier === "string" && !fichier.includes("*") && roadmapFiles([fichier]).length === 1 && canExplain(fichier)
+    && validateOrder({ type: "feuille", fichiers: [fichier] }) !== null;
 }
 
 function normalise(r: Roadmap): Roadmap {
