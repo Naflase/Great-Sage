@@ -7,6 +7,7 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "menu.provider": "Provider",
   "orchestrator.provider.busy": "Finish the current task first.",
   "orchestrator.provider.changed": "I’ll work with {provider}.",
+  "orchestrator.provider.already": "I’m already using {provider}.",
 
   "ui.notes.close": "Close",
   "ui.notes.yes": "Yes",

@@ -11,4 +11,9 @@ describe("provider menu words", () => {
   ])("recognizes %s", (phrase, key) => {
     expect(menuKey("main", phrase)).toBe(key);
   });
+
+  it.each(["utilise Codex pour corriger ce bug", "use Claude to explain this"])(
+    "does not treat a task request as the provider menu command: %s",
+    (phrase) => expect(menuKey("main", phrase)).toBeNull(),
+  );
 });

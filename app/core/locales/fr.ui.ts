@@ -5,6 +5,7 @@ export const fr_ui = {
   "menu.provider": "Fournisseur",
   "orchestrator.provider.busy": "Termine d'abord la tâche en cours.",
   "orchestrator.provider.changed": "Je travaillerai avec {provider}.",
+  "orchestrator.provider.already": "J'utilise déjà {provider}.",
 
   "ui.notes.close": "Fermer",
   "ui.notes.yes": "Oui",

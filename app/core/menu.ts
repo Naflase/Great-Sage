@@ -33,7 +33,7 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["croissance", /\b(?:croissance|growth|progress)\b/], ["confirmations", /\bconfirmations?\b/], ["memoire", /\b(?:memoire|memory)\b/],
     ["amelioration", /\b(?:ameliorations?|improvements?|self improve)\b/], ["intro", /\bintro\b/], ["export", /\bexport(?:er)?\b/], ["recharger", /\breload\b|\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\bupdate\b|\b(?:mettre|mets|mise) a jour\b/],
     ["theme", /\btheme\b/], ["muet", /\b(?:muet|mute)\b/], ["aide", /\b(?:aide au code|coding help|apprendre|learn)\b/],
-    ["fournisseur", /\b(?:fournisseur|utilise claude|utilise codex|use claude|use codex)\b/],
+    ["fournisseur", /^\s*(?:fournisseur|utilise (?:claude|codex)|use (?:claude|codex))\s*[.!]?\s*$/],
     ["lecture", /\b(?:lecture des fichiers|file reading)\b/],
     ["voix", /\b(?:voix|voice)\b|\breglages? de la voix\b|\b(?:vitesse|speed)\b/],
     ["langue", /\blangues?\b|\blanguages?\b/],

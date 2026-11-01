@@ -1658,6 +1658,10 @@ export class Orchestrator {
       this.reply({ jp: "告。", fr: t("brain.provider.codexMissing") });
       return;
     }
+    if (next === current) {
+      this.reply({ jp: "了。", fr: t("orchestrator.provider.already", { provider: next === "codex" ? "Codex" : "Claude" }) });
+      return;
+    }
     try { self.setProvider(next); }
     catch { this.reply({ jp: "告。", fr: t("orchestrator.mode.saveFailed") }); return; }
     this.opts.onSettingsChanged?.();
@@ -1668,6 +1672,10 @@ export class Orchestrator {
     if (input.type === "heard" && input.heard.wake && !input.heard.stop) {
       const spokenProvider = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i.exec(input.heard.command);
       if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
+    }
+    if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu" && this.state.menu?.page === "main") {
+      const spokenProvider = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i.exec(norm(input.heard.text));
+      if (spokenProvider) { this.switchProvider(spokenProvider[1] as "claude" | "codex"); this.refresh(); return; }
     }
     // a held or hidden question must find the task on screen when the video ends: no menu over it meanwhile
     if (this.hidden && ((input.type === "heard" && input.heard.wake && !input.heard.mode) || input.type === "hotkey"

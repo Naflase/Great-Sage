@@ -45,4 +45,57 @@ describe("provider menu and voice switch", () => {
     await say(t, "utilise Claude");
     expect(provider).toBe("claude");
   });
+
+  it.each(["utilise Codex pour corriger ce bug", "use Claude to explain this"])(
+    "keeps top-level task request %s as a task and leaves provider unchanged",
+    async (command) => {
+      let provider: "claude" | "codex" = "claude";
+      const t = setup({ self: selfPort({ provider: () => provider,
+        setProvider: (p: "claude" | "codex") => { provider = p; } }), codexStatus: () => "connecte" });
+      await say(t, command);
+      expect(provider).toBe("claude");
+      expect(t.task.runs).toBe(1);
+      expect(t.task.command).toBe(command);
+    },
+  );
+
+  it.each(["utilise Codex pour corriger ce bug", "use Claude to explain this"])(
+    "does not toggle from the main menu for task request %s",
+    async (command) => {
+      const saved: string[] = [];
+      let provider: "claude" | "codex" = "claude";
+      const t = setup({ self: selfPort({ provider: () => provider, setProvider: (p: "claude" | "codex") => {
+        provider = p; saved.push(p);
+      } }), codexStatus: () => "connecte" });
+      t.hear({ wake: true, command: "menu" });
+      await tick();
+      t.hear({ text: command });
+      await tick();
+      expect(saved).toEqual([]);
+      expect(provider).toBe("claude");
+    },
+  );
+
+  it("maps a saved local provider to Claude in the menu and only writes supported providers", async () => {
+    const saved: string[] = [];
+    let provider: "local" | "claude" | "codex" = "local";
+    const t = setup({ self: selfPort({ provider: () => provider,
+      setProvider: (p: "claude" | "codex") => { provider = p; saved.push(p); } }), codexStatus: () => "connecte" });
+    await say(t, "menu");
+    expect(t.views.at(-1)?.menu?.items.find((item) => item.key === "fournisseur")).toMatchObject({ v: "Claude" });
+    t.hear({ text: "fournisseur" });
+    expect(provider).toBe("codex");
+    expect(saved).toEqual(["codex"]);
+    expect(saved.every((value) => value === "claude" || value === "codex")).toBe(true);
+  });
+
+  it("sets a named provider and acknowledges when it is already selected", async () => {
+    const saved: string[] = [];
+    let provider: "claude" | "codex" = "codex";
+    const t = setup({ self: selfPort({ provider: () => provider,
+      setProvider: (p: "claude" | "codex") => { provider = p; saved.push(p); } }), codexStatus: () => "connecte" });
+    await say(t, "use Codex");
+    expect(saved).toEqual([]);
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Codex");
+  });
 });
