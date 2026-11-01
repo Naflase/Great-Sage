@@ -58,8 +58,8 @@
     "package": "npm run build && vsce package --no-dependencies"
   },
   "devDependencies": {
-    "@types/vscode": "^1.90.0",
-    "@types/node": "^26.6.3",
+    "@types/vscode": "^1.140.0",
+    "@types/node": "^26.6.5",
     "typescript": "^7.0.2",
     "esbuild": "^0.28.2",
     "vitest": "^4.1.11",
