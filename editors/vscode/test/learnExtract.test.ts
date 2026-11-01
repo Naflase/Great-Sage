@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import { __commands, __reset, FileType, Range, SymbolKind } from "./vscodeFake.js";
-import { extractAt, readRoadmapFiles } from "../src/learn/extract.js";
+import { ENTRY_FILES, entryFiles, extractAt, readRoadmapFiles } from "../src/learn/extract.js";
 import { outgoing, symbolAt, symbolNamed } from "../src/learn/symbols.js";
 import { fingerprint, MASKED_LINE } from "../../../app/core/learnExtract.js";
 import { validateExplain } from "../../../app/core/learnProtocol.js";
@@ -411,5 +411,24 @@ describe("readRoadmapFiles", () => {
     const out = await readRoadmapFiles(ROOT, ["docs/*.md"]);
     expect(out.map((f) => f.chemin)).toEqual(["docs/n0.md", "docs/n1.md", "docs/n2.md", "docs/n3.md", "docs/n4.md"]);
     expect(fake.workspace.fs.readFile).not.toHaveBeenCalledWith(expect.objectContaining({ fsPath: expect.stringContaining("link.md") }));
+  });
+});
+
+describe("entryFiles (T19)", () => {
+  it("names at most ROADMAP_FILES_MAX usual entry files at the root, in the list's order, without reading any", async () => {
+    fake.workspace.fs.readDirectory.mockResolvedValue([...ENTRY_FILES].reverse().map((n) => [n, FileType.File]));
+    const out = await entryFiles(ROOT);
+    expect(out).toEqual(ENTRY_FILES.slice(0, 5));
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+    expect(fake.workspace.fs.stat).not.toHaveBeenCalled();
+  });
+
+  it("nothing outside the list, no folder, no link, nothing outside a file project", async () => {
+    fake.workspace.fs.readDirectory.mockResolvedValue([["notes.md", FileType.File], ["README.md", FileType.Directory],
+      ["package.json", FileType.File | FileType.SymbolicLink], [".env", FileType.File], ["id_rsa", FileType.File]]);
+    expect(await entryFiles(ROOT)).toEqual([]);
+    expect(await entryFiles({ scheme: "vscode-remote", fsPath: ROOT_PATH } as unknown as vscode.Uri)).toEqual([]);
+    fake.workspace.fs.readDirectory.mockRejectedValue(new Error("gone"));
+    expect(await entryFiles(ROOT)).toEqual([]);
   });
 });

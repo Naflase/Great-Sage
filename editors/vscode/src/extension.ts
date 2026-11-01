@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { setLanguage, t } from "../../../app/core/i18n.js";
 import type { Animation, Extract as CodeExtract, LearnEvent, Order, Roadmap } from "../../../app/core/learnTypes.js";
 import { LearnClient } from "./learn/client.js";
-import { readRoadmapFiles, type ExtractResult } from "./learn/extract.js";
+import { entryFiles, readRoadmapFiles, type ExtractResult } from "./learn/extract.js";
 import { ExplainLens, explainAt } from "./learn/lens.js";
 import { LearnPanel } from "./learn/panel.js";
 import { relativeTo, symbolNamed } from "./learn/symbols.js";
@@ -374,6 +374,12 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
       case "jouer": {
         const e = extracts.get(o.animation.cle);
         if (e && e.empreinte === o.animation.empreinte) play(o.animation, e, o.niveau);
+        return;
+      }
+      case "entrees": { // T19: names only; the Sage asks before any of them is read
+        const base = root();
+        const fichiers = base ? await entryFiles(base) : [];
+        if (base && projet() === dir) send({ type: "entrees", projet: dir, fichiers });
         return;
       }
       case "feuille": {

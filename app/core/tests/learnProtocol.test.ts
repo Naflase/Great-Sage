@@ -162,6 +162,26 @@ describe("learnProtocol", () => {
   });
 
   describe("validateEvent", () => {
+    it("entrees: bounded, unique, file names at the project root only (never a path, a star or a sensitive file, never content)", () => {
+      const names = ["README.md", "package.json", "Cargo.toml"];
+      expect(validateEvent({ type: "entrees", projet: PROJET, fichiers: names })).toEqual({ type: "entrees", projet: PROJET, fichiers: names });
+      expect(validateEvent({ type: "entrees", projet: PROJET, fichiers: [] })).toEqual({ type: "entrees", projet: PROJET, fichiers: [] });
+      for (const bad of [
+        { type: "entrees", projet: PROJET, fichiers: ["a.md", "b.md", "c.md", "d.md", "e.md", "f.md"] },
+        { type: "entrees", projet: PROJET, fichiers: ["README.md", "README.md"] },
+        { type: "entrees", projet: PROJET, fichiers: ["/etc/passwd"] },
+        { type: "entrees", projet: PROJET, fichiers: ["src/app.ts"] },
+        { type: "entrees", projet: PROJET, fichiers: ["../README.md"] },
+        { type: "entrees", projet: PROJET, fichiers: ["*.md"] },
+        { type: "entrees", projet: PROJET, fichiers: [".env"] },
+        { type: "entrees", projet: PROJET, fichiers: [{ chemin: "README.md", texte: "# x" }] },
+        { type: "entrees", projet: PROJET, fichiers: ["README.md"], texte: "# x" },
+        { type: "entrees", projet: "relatif", fichiers: ["README.md"] },
+        { type: "entrees", projet: PROJET, fichiers: "README.md" },
+      ]) expect(validateEvent(bad)).toBeNull();
+      // the Sage's question to the editor carries nothing
+      expect(validateOrder({ type: "entrees" })).toEqual({ type: "entrees" });
+    });
     it("cuts a question to 300 and a goal to GOAL_MAX", () => {
       const q = validateEvent({ type: "question", cle: "src/app.ts#run", texte: "q".repeat(5000) });
       expect(q).toEqual({ type: "question", cle: "src/app.ts#run", texte: "q".repeat(300) });
@@ -230,6 +250,7 @@ describe("learnProtocol", () => {
         { type: "montrerMemoire", resume: { vues: ["<script>"], aRevoir: [], pasVues: [] } },
         { type: "annonce", projet: PROJET, extra: 1 }, { type: "inconnu" }, { type: "arreter", ["__proto__"]: {} },
         { type: "objectif", texte: "x" }, { type: "lancer" }, { type: "lancer", etape: "../x" },
+        { type: "entrees", fichiers: ["README.md"] },
         { type: "jouer", animation: { ...animation(), ...ANIM_ID, exemple: true }, numeros: extrait().numeros, niveau: 1, reextraire: false },
         JSON.parse('{"type":"arreter","__proto__":{"x":1}}'),
         { type: "jouer", animation: { ...animation(), ...ANIM_ID }, numeros: extrait().numeros, niveau: 1 },

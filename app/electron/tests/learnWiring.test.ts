@@ -136,7 +136,8 @@ describe("learning wiring in main", () => {
     expect(runner.context(PROJECT).mode).toBe("apprendre");
     const roadmap = await hooks.__sageLearnCall("feuille", { fenetre: WINDOW, projet: PROJECT, fichiers: [] }) as { feuille: import("../../core/learnTypes.js").Roadmap };
     expect(roadmap.feuille.etapes).toHaveLength(5);
-    expect(await hooks.__sageLearnOrders()).toEqual([{ type: "montrerFeuille", feuille: roadmap.feuille }]);
+    // the editor was asked for its usual entry files (names only) when the learn mode was chosen
+    expect(await hooks.__sageLearnOrders()).toEqual([{ type: "entrees" }, { type: "montrerFeuille", feuille: roadmap.feuille }]);
     writeFileSync(settingsFile, JSON.stringify({ apprentissage: { auto: true } })); // the runner checks steps only with auto on
     await hooks.__sageLearnCall("evenement", { type: "feuilleModif", projet: PROJECT, feuille: { ...roadmap.feuille, validee: true } });
     expect(await hooks.__sageLearnCall("verifier", { fenetre: WINDOW, projet: PROJECT, etape: "step-1", extrait }))

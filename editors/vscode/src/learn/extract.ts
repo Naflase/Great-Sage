@@ -4,7 +4,7 @@ import { safeProject } from "../../../../app/core/beatRules.js";
 import {
   blockAround, boundLines, canExplain, fingerprint, looksGenerated, MASKED_LINE, sourceCandidate, symbolKey, windowAround, type Span,
 } from "../../../../app/core/learnExtract.js";
-import { matchesPattern } from "../../../../app/core/learnProtocol.js";
+import { matchesPattern, validateOrder } from "../../../../app/core/learnProtocol.js";
 import {
   EXTRACT_MAX_LINES, GENERATED_LINE_CHARS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILES_MAX, TRAJET_MAX, type Extract,
 } from "../../../../app/core/learnTypes.js";
@@ -205,6 +205,31 @@ async function expand(root: vscode.Uri, pattern: string): Promise<string[]> {
 }
 
 const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+
+/** T19: the usual entry files a roadmap may start from, by priority (looked up at the project root only). */
+export const ENTRY_FILES: readonly string[] = [
+  "README.md", "README", "README.rst", "README.txt", "package.json", "pyproject.toml", "Cargo.toml", "go.mod", "pom.xml",
+  "build.gradle", "build.gradle.kts", "composer.json", "Gemfile", "requirements.txt", "setup.py", "deno.json", "pubspec.yaml",
+  "mix.exs", "CMakeLists.txt", "Makefile",
+];
+
+/**
+ * T19: the names of the usual entry files present at the project root (one folder listing, case-insensitive, real files
+ * only, never a link), at most ROADMAP_FILES_MAX. Nothing is read: a file is read only after the user says yes to it.
+ */
+export async function entryFiles(root: vscode.Uri): Promise<string[]> {
+  if (root.scheme !== "file" || !safeProject(root.fsPath)) return [];
+  let entries: unknown;
+  try { entries = await vscode.workspace.fs.readDirectory(root); } catch { return []; }
+  if (!Array.isArray(entries)) return [];
+  const byName = new Map<string, string>();
+  for (const e of entries.slice(0, DIR_ENTRIES_MAX)) {
+    if (Array.isArray(e) && typeof e[0] === "string" && isFile(e[1]) && !isLink(e[1])) byName.set(e[0].toLowerCase(), e[0]);
+  }
+  return ENTRY_FILES.map((c) => byName.get(c.toLowerCase()))
+    .filter((n): n is string => n !== undefined && canExplain(n) && validateOrder({ type: "feuille", fichiers: [n] }) !== null)
+    .slice(0, ROADMAP_FILES_MAX);
+}
 
 /**
  * The roadmap files (D7): only the patterns received, at most ROADMAP_FILES_MAX files of at most

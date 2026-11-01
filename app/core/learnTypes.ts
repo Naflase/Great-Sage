@@ -44,6 +44,7 @@ export type Order =
   | { type: "lancer"; etape: string }                           // voix « lance » on a pending proposal
   | { type: "code"; cle: string; lignes: string[] }              // « Montre le code »
   | { type: "feuille"; fichiers: string[] }                      // motifs donnés ou acceptés par l'utilisateur (aucun par défaut)
+  | { type: "entrees" }                                         // T19: which usual entry files exist at the root (names only)?
   | { type: "verifier"; etape: string; fichier: string; symbole: string | null; tests: "non" | "confirmer" | "auto" }
   | { type: "montrerFeuille"; feuille: Roadmap }
   | { type: "montrerMemoire"; resume: { vues: string[]; aRevoir: string[]; pasVues: string[] } }
@@ -64,7 +65,9 @@ export type LearnEvent =
   | { type: "tests"; projet: string; etape: string; resultat: "ok" | "echec" | "refuse" | "absent" | "delai" }
   | { type: "feuilleModif"; projet: string; feuille: Roadmap }
   | { type: "objectif"; projet: string; texte: string }
-  | { type: "enregistre"; projet: string; fichier: string };
+  | { type: "enregistre"; projet: string; fichier: string }
+  // T19: the names (never the content) of the usual entry files found at the root, at most ROADMAP_FILES_MAX
+  | { type: "entrees"; projet: string; fichiers: string[] };
 export interface WaitRequest { fenetre: string; projet: string | null }
 export interface ExplainRequest { fenetre: string; extrait: Extract; niveau: 1 | 2 | 3; zoom: Zoom }
 export interface RoadmapRequest { fenetre: string; projet: string; fichiers: { chemin: string; texte: string }[] }

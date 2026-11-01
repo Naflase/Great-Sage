@@ -260,7 +260,19 @@ const EVENTS: Record<LearnEvent["type"], Shape> = {
   feuilleModif: { projet: project, feuille: () => true },
   objectif: { projet: project, texte: (x) => typeof x === "string" },
   enregistre: { projet: project, fichier: explainable },
+  entrees: { projet: project, fichiers: (x) => entryNames(x) !== null },
 };
+
+/** T19: a usual entry file's name at the project root, one that could be offered to read (no path, no star, never sensitive). */
+const entryName = (x: unknown): x is string => typeof x === "string" && x.length <= NAME_MAX && !x.includes("/") && !x.includes("*")
+  && explainable(x) && pattern(x);
+
+/** The names of the entry files found (never their content): at most ROADMAP_FILES_MAX, each once. */
+function entryNames(v: unknown): string[] | null {
+  const list = items(v, ROADMAP_FILES_MAX + 1);
+  if (!list || list.length > ROADMAP_FILES_MAX || !list.every(entryName) || new Set(list).size !== list.length) return null;
+  return list as string[];
+}
 
 function typed(v: unknown): string | null {
   if (typeof v !== "object" || v === null) return null;
@@ -279,6 +291,7 @@ export function validateEvent(v: unknown): LearnEvent | null {
       if (texte === null) return null;
       r.texte = texte;
     }
+    if (type === "entrees") r.fichiers = entryNames(r.fichiers);
     if (type === "feuilleModif") {
       const feuille = cleanRoadmap(r.feuille, 1);
       if (!feuille) return null;
@@ -325,7 +338,7 @@ export function validateOrder(v: unknown): Order | null {
         const r = check(v, { type: () => true, projet: project });
         return r && { type, projet: r.projet as string };
       }
-      case "expliquerCurseur": case "arreter": case "objectif": return check(v, { type: () => true }) && { type };
+      case "expliquerCurseur": case "arreter": case "objectif": case "entrees": return check(v, { type: () => true }) && { type };
       case "lancer": {
         const r = check(v, { type: () => true, etape: stepId });
         return r && { type, etape: r.etape as string };

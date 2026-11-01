@@ -217,6 +217,19 @@ describe("learn mode in the orchestrator", () => {
       expect(b.runner.askToRead("README.md")).toBe(false);
     });
 
+    it("an entry file found by the editor is offered by the read question, and read only after « Oui »", async () => {
+      const { t, runner } = await opened({ feuille: null });
+      runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
+      await tick();
+      expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
+      expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "README.md" }));
+      expect(runner.allowedFiles()).toEqual([]);
+      t.orch.dispatch({ type: "click", id: "habit:learn-read", ok: true });
+      await tick();
+      expect(runner.allowedFiles()).toEqual(["README.md"]);
+      expect(t.task.runs).toBe(0);
+    });
+
     it("the menu shows « Oui pour tout » while it holds and revokes it", async () => {
       const { l, t } = await opened({ lireTout: true });
       await say(t, "menu");
@@ -236,6 +249,8 @@ describe("learn mode in the orchestrator", () => {
     l.ports.brain.planRoadmap = async (i) => { goals.push(i.objectif); return roadmap(false); };
     const t = sage(l, { now: at(22, 9) });
     open(t);
+    await tick();
+    t.orch.learnServer()!.event({ type: "entrees", projet: DIR, fichiers: [] }); // the editor found no usual entry file
     await tick();
     expect(said(t).some((fr) => fr.endsWith(tr("learn.goal.ask")))).toBe(true);
     t.orch.speechDone(t.plays.at(-1)!.id);

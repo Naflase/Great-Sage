@@ -8,7 +8,7 @@ import { cleanRoadmap, matchesPattern, neutraliseFence } from "./learnProtocol.j
 import { canAskToRead, currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, stepsFromCommits, undoLast } from "./learnRoadmap.js";
 import { EMPTY_CACHE, EMPTY_LEARN, cacheGet, cacheKey, cachePut, forProject, type CacheEntry, type ExplainCache, type LearnData,
   type LearnProject } from "./learnStore.js";
-import { GOAL_MAX, LEARN_PAUSE_MS, ORDERS_MAX, PLUS_TARD_MAX, VERIFY_MIN_MS, WAIT_MS, type Animation, type ExplainRequest, type Extract, type Language, type LearnEvent,
+import { GOAL_MAX, LEARN_PAUSE_MS, ORDERS_MAX, PLUS_TARD_MAX, ROADMAP_FILES_MAX, VERIFY_MIN_MS, WAIT_MS, type Animation, type ExplainRequest, type Extract, type Language, type LearnEvent,
   type Niveau, type Order, type ProjectMode, type Roadmap, type RoadmapRequest, type RoadmapStep, type VerifyRequest, type WaitRequest } from "./learnTypes.js";
 import { matchLearnCommand, type LearnCommand } from "./learnWords.js";
 import type { Line } from "./lines.js";
@@ -111,7 +111,11 @@ export class LearnRunner {
   /** Roadmap reads: files allowed once (« Oui » or « Oui pour tout »), files refused this session, the question waiting. */
   private readOnce = new Map<string, Set<string>>();
   private readRefused = new Map<string, Set<string>>();
-  private readAsk: { projet: string; fichier: string } | null = null;
+  private readAsk: { projet: string; fichier: string; entree?: true } | null = null;
+  /** T19: projects whose editor was asked for its entry files this session; files offered (whatever the answer); the offer under way. */
+  private entriesAsked = new Set<string>();
+  private offered = new Map<string, Set<string>>();
+  private entries: { projet: string; rest: string[]; allowed: string[] } | null = null;
 
   constructor(private readonly ports: LearnPorts, private readonly host: LearnHost) {}
 
@@ -454,6 +458,7 @@ export class LearnRunner {
         return;
       }
       case "enregistre": return this.saved(e.projet, e.fichier);
+      case "entrees": return this.entriesFound(e.projet, e.fichiers);
     }
   }
 
@@ -507,6 +512,7 @@ export class LearnRunner {
       this.playReview(later);
     }
     this.consider(dir);
+    this.nextEntry();
   }
 
   /** The end of a video: what waited for it is announced now. */
@@ -516,6 +522,7 @@ export class LearnRunner {
       this.pendingGoal = null;
       void this.plan(goal.projet, goal.texte, []);
     }
+    this.nextEntry();
     const dir = this.held;
     if (dir === null || this.host.output() === "silence") return;
     this.held = null;
@@ -542,7 +549,7 @@ export class LearnRunner {
         }
         return;
       }
-      case "demanderObjectif": return this.askGoal(dir, false);
+      case "demanderObjectif": return this.offerEntries(dir);
       case "demanderObjectifNote": return this.askGoal(dir, true);
       case "attendre": this.held = dir; return;
       case "rien": return this.propose(dir);
@@ -595,7 +602,24 @@ export class LearnRunner {
     if (!p || p.feuille || this.host.output() === "silence") return;
     const fichiers = this.allowedFiles();
     if (fichiers.length) this.push(dir, { type: "feuille", fichiers: [...fichiers] });
-    else if (p.objectifDemande === null || dayKey(Date.parse(p.objectifDemande) || 0) !== dayKey(this.host.now())) {
+    else this.offerEntries(dir);
+  }
+
+  /** T19: once a session, the editor is asked which usual entry files exist (names only); otherwise the goal is asked. */
+  private offerEntries(dir: string): void {
+    if (this.host.output() !== "ecrit" && this.alive(dir) && !this.entriesAsked.has(dir)) {
+      this.entriesAsked.add(dir);
+      this.push(dir, { type: "entrees" });
+      return;
+    }
+    this.askGoalOnce(dir);
+  }
+
+  /** « Que veux-tu construire ? », at most once a day while no roadmap exists. */
+  private askGoalOnce(dir: string): void {
+    const p = this.project(dir);
+    if (!p || p.feuille || this.host.output() === "silence") return;
+    if (p.objectifDemande === null || dayKey(Date.parse(p.objectifDemande) || 0) !== dayKey(this.host.now())) {
       this.askGoal(dir, this.host.output() === "ecrit");
     }
   }
@@ -634,6 +658,7 @@ export class LearnRunner {
     else {
       this.generation++;
       if (this.proposal?.projet === dir) this.proposal = null;
+      if (this.entries?.projet === dir) this.entries = null;
       this.push(dir, { type: "arreter" });
       if (choix === "direct") this.host.tell({ jp: "了。", fr: t("learn.direct.on") });
     }
@@ -806,6 +831,7 @@ export class LearnRunner {
     if (this.goalWait?.projet === dir) this.goalWait = null;
     this.change(dir, (p) => ({ ...p, mode: "direct" }));
     if (this.proposal?.projet === dir) this.proposal = null;
+    if (this.entries?.projet === dir) this.entries = null;
     this.push(dir, { type: "arreter" });
   }
 
@@ -839,23 +865,76 @@ export class LearnRunner {
     const p = this.project(dir);
     if (dir === null || p?.mode !== "apprendre" || !canAskToRead(fichier) || this.readRefused.get(dir)?.has(fichier)) return false;
     if (p.lireTout) return this.allowRead(dir, fichier);
-    if (!this.host.askRead || this.host.output() === "silence") return false;
-    if (!this.host.askRead({ jp: "問。このファイルを読んでもいいですか？", fr: t("learn.read.ask", { fichier }) })) return false;
+    if (!this.showReadQuestion(fichier)) return false;
     this.readAsk = { projet: dir, fichier };
     return true;
+  }
+
+  /** « Je peux lire … ? »: false when it cannot be shown now (a video, a task, another question). */
+  private showReadQuestion(fichier: string): boolean {
+    if (!this.host.askRead || this.host.output() === "silence") return false;
+    try { return this.host.askRead({ jp: "問。このファイルを読んでもいいですか？", fr: t("learn.read.ask", { fichier }) }); } catch { return false; }
+  }
+
+  /** The learn pause (« pause une heure ») or the Sage's global pause: nothing is offered. */
+  private resting(): boolean {
+    return this.paused() || (this.pauseJusqua !== null && this.host.now() < this.pauseJusqua);
+  }
+
+  /**
+   * T19: the editor's answer to `entrees`, names only. The ones never offered this session (at most ROADMAP_FILES_MAX, never a
+   * sensitive file) are asked one at a time; nothing in mode direct, during a pause, for another project or once a roadmap exists.
+   */
+  private entriesFound(dir: string, fichiers: string[]): void {
+    const p = this.project(dir);
+    if (dir !== this.current || p?.mode !== "apprendre" || p.feuille || this.resting() || this.entries?.projet === dir) return;
+    const offered = this.offered.get(dir), refused = this.readRefused.get(dir);
+    const rest = [...new Set(fichiers)]
+      .filter((f) => !f.includes("/") && canAskToRead(f) && !offered?.has(f) && !refused?.has(f))
+      .slice(0, ROADMAP_FILES_MAX);
+    this.entries = { projet: dir, rest, allowed: [] };
+    this.nextEntry();
+  }
+
+  /** The next entry file is asked (or read at once after « Oui pour tout »); at the end, the accepted ones are read, else the goal is asked. */
+  private nextEntry(): void {
+    const e = this.entries;
+    if (!e || this.readAsk) return;
+    const p = this.project(e.projet);
+    if (e.projet !== this.current || p?.mode !== "apprendre" || p.feuille) {
+      this.entries = null;
+      if (e.rest.length) this.entriesAsked.delete(e.projet); // the rest is offered at the project's next opening
+      return;
+    }
+    if (this.resting()) return;
+    const offered = this.offered.get(e.projet) ?? new Set<string>();
+    this.offered.set(e.projet, offered);
+    while (e.rest.length) {
+      const fichier = e.rest[0];
+      if (!p.lireTout && !this.showReadQuestion(fichier)) return; // asked again at the end of the video or the next opening
+      e.rest.shift();
+      offered.add(fichier);
+      if (!p.lireTout) { this.readAsk = { projet: e.projet, fichier, entree: true }; return; }
+      e.allowed.push(fichier);
+    }
+    this.entries = null;
+    if (!e.allowed.length) return this.askGoalOnce(e.projet);
+    this.readOnce.set(e.projet, new Set([...(this.readOnce.get(e.projet) ?? []), ...e.allowed]));
+    this.push(e.projet, { type: "feuille", fichiers: e.allowed });
   }
 
   /** The answer to askToRead: « oui » reads once, « tout » also stops asking for this project, « non » is kept this session. */
   answerRead(choix: "oui" | "tout" | "non"): void {
     const a = this.readAsk;
     this.readAsk = null;
-    if (!a) return;
-    if (choix === "non") {
-      this.readRefused.set(a.projet, (this.readRefused.get(a.projet) ?? new Set()).add(a.fichier));
-      return;
+    if (!a || this.project(a.projet)?.mode !== "apprendre") return; // « mode direct » meanwhile: nothing is read
+    if (choix === "non") this.readRefused.set(a.projet, (this.readRefused.get(a.projet) ?? new Set()).add(a.fichier));
+    else {
+      if (choix === "tout") this.change(a.projet, (p) => ({ ...p, lireTout: true }));
+      if (a.entree && this.entries?.projet === a.projet) this.entries.allowed.push(a.fichier);
+      else this.allowRead(a.projet, a.fichier);
     }
-    if (choix === "tout") this.change(a.projet, (p) => ({ ...p, lireTout: true }));
-    this.allowRead(a.projet, a.fichier);
+    if (a.entree) this.nextEntry();
   }
 
   private allowRead(dir: string, fichier: string): boolean {
@@ -936,6 +1015,7 @@ export class LearnRunner {
     this.laterReview = null;
     this.readOnce.clear();
     this.readAsk = null;
+    this.entries = null;
     let ok = true;
     for (const [port, empty] of [[this.ports.store, EMPTY_LEARN], [this.ports.cache, EMPTY_CACHE]] as const) {
       try {

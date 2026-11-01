@@ -447,6 +447,18 @@ describe("/apprendre/*", () => {
     expect(learn.event).toHaveBeenCalledWith({ type: "enregistre", projet: PROJET, fichier: "src/app.ts" });
   });
 
+  it("the entry files reach the runner as names only; a path, a sensitive name or content is refused", async () => {
+    const learn = ports();
+    const { server, good } = await start({ learn });
+    const send = (fichiers: unknown) => post(server.port, "evenement", good, JSON.stringify({ type: "entrees", projet: PROJET, fichiers }));
+    expect((await send(["README.md", "package.json"])).status).toBe(200);
+    expect(learn.event).toHaveBeenCalledWith({ type: "entrees", projet: PROJET, fichiers: ["README.md", "package.json"] });
+    for (const bad of [["/etc/passwd"], ["src/app.ts"], [".env"], [{ chemin: "README.md", texte: "# x" }], ["a", "b", "c", "d", "e", "f"]]) {
+      expect((await send(bad)).status).toBe(400);
+    }
+    expect(learn.event).toHaveBeenCalledTimes(1);
+  });
+
   it("a failing port never breaks the door", async () => {
     const boom = async () => { throw new Error("runner down"); };
     const learn = ports({ explain: boom, roadmap: boom, verify: boom, wait: boom, event: () => { throw new Error("x"); }, allowedFiles: () => { throw new Error("x"); } });

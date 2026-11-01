@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
-import { __fire, __reset, __run, __statusItem } from "./vscodeFake.js";
+import { __fire, __reset, __run, __statusItem, FileType } from "./vscodeFake.js";
 import { start, type StartDeps } from "../src/extension.js";
 import { BeatClient } from "../src/client.js";
 import type { Memento } from "../src/consent.js";
@@ -12,7 +12,7 @@ const fake = vscode as unknown as {
   workspace: {
     isTrusted: boolean;
     getWorkspaceFolder: ReturnType<typeof vi.fn>;
-    fs: { readFile: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn> };
+    fs: { readFile: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn>; readDirectory: ReturnType<typeof vi.fn> };
   };
 };
 
@@ -473,6 +473,19 @@ describe("learn mode in the editor", () => {
     await __run("grandSage.togglePause");
     expect(f.loops).toHaveLength(2);
     expect(f.loops[1].signal.aborted).toBe(false);
+  });
+
+  it("asked by the Sage, the usual entry files at the root are named (never read, never a link or a sensitive file)", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    fake.workspace.fs.readDirectory.mockResolvedValue([["readme.md", FileType.File], ["package.json", FileType.File], [".env", FileType.File],
+      ["src", FileType.Directory], ["Cargo.toml", FileType.File | FileType.SymbolicLink], ["notes.md", FileType.File], ["go.mod", FileType.Directory]]);
+    f.loops[0].onOrder({ type: "entrees" });
+    await vi.waitFor(() => expect(f.client.event).toHaveBeenCalled());
+    expect(f.client.event.mock.calls).toEqual([[{ type: "entrees", projet: "/p", fichiers: ["readme.md", "package.json"] }]]);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
   });
 
   it("deactivate cancels the wait", async () => {

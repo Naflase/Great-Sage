@@ -4,7 +4,7 @@ import { EMPTY_CACHE, EMPTY_LEARN, cacheKey, type ExplainCache, type LearnData, 
 import type { Animation, Extract, Order, Roadmap, TrajetPlan } from "../learnTypes.js";
 import type { Line } from "../lines.js";
 import type { Output } from "../outputMode.js";
-import { t } from "../i18n.js";
+import { setLanguage, t, translate } from "../i18n.js";
 
 const DIR = "/Users/alice/dev/demo";
 const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m).getTime();
@@ -186,6 +186,125 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
   });
 });
 
+describe("learn runner: offering the usual entry files (T19)", () => {
+  const entrees = (h: ReturnType<typeof harness>, fichiers: string[]) => h.runner.event({ type: "entrees", projet: DIR, fichiers });
+  /** Announce accepted in the panel: the editor is asked which entry files exist. */
+  const accepted = async (o: Parameters<typeof harness>[0] = {}) => {
+    const h = harness(o);
+    h.open();
+    await h.orders();
+    h.runner.event({ type: "choixProjet", projet: DIR, choix: "apprendre" });
+    return h;
+  };
+
+  it("accepting the learn mode asks the editor for the entry file names, and reads nothing", async () => {
+    const h = await accepted();
+    expect(await h.orders()).toEqual([{ type: "entrees" }]);
+    expect(h.said.askRead).toEqual([]);
+    expect(h.runner.allowedFiles()).toEqual([]);
+  });
+
+  it("asks one candidate at a time, then reads only the accepted ones in one roadmap order", async () => {
+    const h = await accepted();
+    await h.orders();
+    entrees(h, ["README.md", "package.json", "Cargo.toml"]);
+    expect(h.fr(h.said.askRead)).toEqual([t("learn.read.ask", { fichier: "README.md" })]);
+    expect(await h.orders()).toEqual([]); // nothing read before the answer
+    h.runner.answerRead("oui");
+    expect(h.said.askRead).toHaveLength(2);
+    h.runner.answerRead("non");
+    h.runner.answerRead("oui");
+    expect(h.fr(h.said.askRead)).toEqual(["README.md", "package.json", "Cargo.toml"].map((fichier) => t("learn.read.ask", { fichier })));
+    expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["README.md", "Cargo.toml"] }]);
+    expect(h.said.tell.map((l) => l.fr)).not.toContain(t("learn.goal.ask"));
+  });
+
+  it("the candidates are bounded and only names: a sensitive, nested, absolute or star name is dropped", async () => {
+    const h = await accepted();
+    await h.orders();
+    entrees(h, [".env", "secrets.json", "src/app.ts", "/etc/passwd", "*.md", "README.md", "a.md", "b.md", "c.md", "d.md", "e.md", "f.md"]);
+    for (let i = 0; i < 10; i++) h.runner.answerRead("non");
+    const asked = h.said.askRead.map((l) => l.fr);
+    expect(asked).toEqual(["README.md", "a.md", "b.md", "c.md", "d.md"].map((fichier) => t("learn.read.ask", { fichier })));
+  });
+
+  it("a candidate already refused or allowed is never offered again this session", async () => {
+    const h = await accepted();
+    await h.orders();
+    entrees(h, ["README.md", "package.json"]);
+    h.runner.answerRead("oui");
+    h.runner.answerRead("non");
+    expect(h.said.askRead).toHaveLength(2);
+    entrees(h, ["README.md", "package.json"]);
+    expect(h.said.askRead).toHaveLength(2);
+    expect(h.runner.askToRead("package.json")).toBe(false); // refused
+  });
+
+  it("no candidate allowed: the goal is asked instead", async () => {
+    const h = await accepted();
+    await h.orders();
+    entrees(h, ["README.md"]);
+    h.runner.answerRead("non");
+    expect(await h.orders()).toEqual([{ type: "objectif" }]);
+    expect(h.fr(h.said.tell)).toContain(t("learn.goal.ask"));
+    const k = await accepted();
+    await k.orders();
+    entrees(k, []);
+    expect(await k.orders()).toEqual([{ type: "objectif" }]);
+  });
+
+  it("« Oui pour tout » reads the rest without asking", async () => {
+    const h = await accepted();
+    await h.orders();
+    entrees(h, ["README.md", "package.json"]);
+    h.runner.answerRead("tout");
+    expect(h.said.askRead).toHaveLength(1);
+    expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["README.md", "package.json"] }]);
+  });
+
+  it("nothing is offered in mode direct, during a pause, or for another project", async () => {
+    const direct = harness({ data: withProject({ mode: "direct" }) });
+    direct.open();
+    entrees(direct, ["README.md"]);
+    expect(direct.said.askRead).toEqual([]);
+    const paused = await accepted();
+    paused.runner.command({ kind: "pauseHeure" });
+    entrees(paused, ["README.md"]);
+    expect(paused.said.askRead).toEqual([]);
+    const global = await accepted();
+    global.ports.paused = () => true;
+    entrees(global, ["README.md"]);
+    expect(global.said.askRead).toEqual([]);
+    const other = await accepted();
+    other.runner.event({ type: "entrees", projet: "/Users/alice/dev/other", fichiers: ["README.md"] });
+    expect(other.said.askRead).toEqual([]);
+  });
+
+  it("a question that cannot be shown now (a task, a video) waits, and is asked at the end of the video", async () => {
+    const h = await accepted();
+    await h.orders();
+    let free = false;
+    const shown: Line[] = [];
+    (h.runner as unknown as { host: LearnHost }).host.askRead = (l) => free && shown.push(l) > 0;
+    entrees(h, ["README.md"]);
+    expect(shown).toEqual([]);
+    free = true;
+    h.runner.resume();
+    expect(shown.map((l) => l.fr)).toEqual([t("learn.read.ask", { fichier: "README.md" })]);
+  });
+
+  it("asks in English when the Sage speaks English", async () => {
+    setLanguage("en");
+    try {
+      const h = await accepted();
+      await h.orders();
+      entrees(h, ["README.md"]);
+      expect(h.said.askRead[0].fr).toBe(translate("en", "learn.read.ask", { fichier: "README.md" }));
+      expect(h.said.askRead[0].fr).toMatch(/^Can I read README\.md/);
+    } finally { setLanguage("fr"); }
+  });
+});
+
 describe("learn runner: announce", () => {
   it("opening a new project announces once", async () => {
     const h = harness();
@@ -223,6 +342,8 @@ describe("learn runner: announce", () => {
   it("an empty file list asks what to build, once", async () => {
     const h = harness({ data: withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z" }), fichiers: [] });
     h.open();
+    expect(await h.orders()).toEqual([{ type: "entrees" }]);
+    h.runner.event({ type: "entrees", projet: DIR, fichiers: [] }); // the editor found no usual entry file
     h.open();
     expect(h.fr(h.said.tell)).toEqual([t("learn.goal.ask")]);
     expect(h.store.data.projets[DIR].objectifDemande).not.toBeNull();
@@ -590,7 +711,7 @@ describe("learn runner: morning review", () => {
     expect(await h.orders()).toEqual([]);
     h.open();
     const got = await h.orders();
-    expect(got.map((o) => o.type)).toEqual(["jouer", "objectif"]); // no roadmap yet: the goal is asked too
+    expect(got.map((o) => o.type)).toEqual(["jouer", "entrees"]); // no roadmap yet: the entry files are offered (then the goal)
     h.runner.event({ type: "fin", cle: "src/app.ts#total", choix: "compris" });
     expect(h.store.data.projets[DIR].notions["boucle-for"]).toMatchObject({ etat: "vue", revoir: null });
   });
@@ -689,6 +810,8 @@ describe("learn runner: fix round 1", () => {
   it("the goal question reaches the panel with an objectif order, and is asked again another day", async () => {
     const h = harness({ data: withProject({ mode: "apprendre" }) });
     h.open();
+    expect(await h.orders()).toEqual([{ type: "entrees" }]);
+    h.runner.event({ type: "entrees", projet: DIR, fichiers: [] });
     expect(await h.orders()).toEqual([{ type: "objectif" }]);
     expect(h.fr(h.said.tell)).toEqual([t("learn.goal.ask")]);
     h.clock.now = at(22, 10);
@@ -708,6 +831,8 @@ describe("learn runner: fix round 1", () => {
   it("the next spoken phrase after the question is a goal candidate, planned only once confirmed", async () => {
     const h = harness({ data: withProject({ mode: "apprendre" }) });
     h.open();
+    await h.orders();
+    h.runner.event({ type: "entrees", projet: DIR, fichiers: [] });
     await h.orders();
     expect(h.runner.takeGoal("lance")).toBeNull(); // a learn command is no goal
     expect(h.runner.takeGoal("  Un jeu de serpent  ")).toBe("Un jeu de serpent");
@@ -739,6 +864,7 @@ describe("learn runner: fix round 1", () => {
     expect(h.runner.takeGoal("corrige le bug de login")).toBeNull();
     const o = harness({ data: withProject({ mode: "apprendre" }) });
     o.open();
+    o.runner.event({ type: "entrees", projet: DIR, fichiers: [] });
     o.open("/Users/alice/dev/other");
     o.open();
     expect(o.runner.takeGoal("corrige le bug de login")).toBeNull();
