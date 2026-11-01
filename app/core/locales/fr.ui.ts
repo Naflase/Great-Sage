@@ -136,7 +136,7 @@ export const fr_ui = {
   "ui.ob.provider.recommended": "◆ recommandé",
   "ui.ob.provider.claude.desc": "Le cerveau d'origine du Sage, avec la protection de tes fichiers privés.",
   "ui.ob.provider.codex.desc": "L'assistant d'OpenAI, lancé dans le dossier de ton projet.",
-  "ui.ob.provider.codex.privacy": "Codex démarre dans le dossier de ton projet et ne modifie rien. Les commandes qu'il lance ne peuvent lire que ce dossier (et les fichiers système de macOS), jamais le reste de ton Mac ; le Sage le vérifie avant chaque tâche. Tout ce qu'il lit dans le projet part chez OpenAI, secrets compris : les protections du Sage ne s'appliquent pas dans ce dossier, sauf pour son fichier privé, qui lui est caché.",
+  "ui.ob.provider.codex.privacy": "Codex démarre dans le dossier de ton projet et ne modifie rien. Les commandes qu'il lance peuvent lire ce dossier et les parties de macOS communes à tous les comptes (applications, réglages système), mais pas ton dossier personnel ni les dossiers temporaires partagés ; le Sage le vérifie avant chaque tâche. Tout ce qu'il lit dans le projet part chez OpenAI, secrets compris : les protections du Sage ne s'appliquent pas dans ce dossier, sauf pour ses données privées, qui lui sont cachées.",
   "ui.ob.provider.local.name": "IA locale",
   "ui.ob.provider.local.desc": "Tout reste sur ton Mac, rien ne part sur internet.",
   "ui.ob.provider.local.soon": "BIENTÔT",

@@ -1,47 +1,70 @@
-import { realpathSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { accessSync, constants as fsConstants, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
 import type { Spawn } from "./codex.js";
 import { privateFilePaths } from "../core/privateFiles.js";
 
 /**
  * Codex's read limit (codex-cli ≥ 0.166, macOS). Codex runs every command it generates under its own Seatbelt sandbox.
- * The permission profile "sage" lets those commands read the macOS platform defaults (`:minimal`: system libraries,
- * /etc, /dev…) and the workspace root (the project folder given by `-C`), and write nowhere. The home folder, /Users and
- * /Volumes are not readable.
+ * A permission profile with a fresh random name per run (`sage_<16 hex>`, so no config layer can extend it: layers
+ * deep-merge into a profile of the same name) lets those commands read the macOS platform defaults (`:minimal`) and
+ * the workspace root (the project folder given by `-C`), with no network. /private/tmp and /private/var/tmp are set to
+ * "none" (`:minimal` lets commands read and write them); a project under /tmp stays readable (the more specific rule
+ * wins). The home folder, /Users and /Volumes are not readable. `:minimal` still lets commands read macOS system areas:
+ * /System, /usr, /bin, /Library, /Applications, /private/etc, /private/var/db, /dev.
  *
- * Proven on this version: `-s read-only` REPLACES the profile (the whole disk becomes readable again), so `-s` is never
- * passed. The profile wins over a `sandbox_mode` in the user's config.toml. An outer `sandbox-exec` is impossible: macOS
- * refuses a second sandbox inside a first one, and Codex then cannot run any command.
+ * Proven on 0.166: `-s read-only` REPLACES the profile (the whole disk becomes readable again), so `-s` is never passed.
+ * An outer `sandbox-exec` is impossible: macOS refuses a second sandbox inside a first one.
  *
- * The profile covers commands only. What Codex itself does in its own process (plugins, MCP servers, hooks, view_image,
- * the browser…) is switched off below; the preflight checks it before every run and refuses to start Codex otherwise.
+ * The profile covers commands only. What Codex itself does in its own process is reduced: features off (DISABLED),
+ * every enabled feature must be in FEATURE_ALLOW, MCP servers off one by one, `.rules` files ignored, no approvals.
+ * The preflight checks all of it before every run, with canary files; Codex is never started otherwise.
  *
- * Inside the project, the Sage's private files (core/privateFiles.ts) are set to "none". Codex 0.166 treats a path
- * holding `*?[]{}` as a glob and writes it into the Seatbelt profile without escaping its `"` (proven: a project
- * folder named `a" [x]` broke the profile; a crafted name might change its rules, not tried). Literal paths are passed as parameters and
- * are safe. So a hidden path with a glob character, a quote, a backslash or a control character is refused (the run
- * fails closed); the workspace root itself is always passed as a parameter.
+ * Inside the project, the Sage's private files are set to "none". Codex 0.166 treats a path holding `*?[]{}` as a glob
+ * and writes it into the Seatbelt profile without escaping its `"` (proven: a project folder named `a" [x]` broke the
+ * profile). Literal paths are passed as parameters and are safe, so a hidden path with a glob character, a quote, a
+ * backslash or a control character is refused; the workspace root itself is always passed as a parameter.
  */
 
 /** Characters that make Codex read a path as a glob, or that its glob rule would not escape. */
 const UNSAFE_PATH_RE = /[*?[\]{}"\\\u0000-\u001f\u007f]/;
 export const isSafeHiddenPath = (p: string) => p.startsWith("/") && !UNSAFE_PATH_RE.test(p);
 
-export const PERMISSION_PROFILE = "sage";
+/** Readable and writable under `:minimal`, shared by every account: never readable by Codex commands. */
+export const TMP_ROOTS: readonly string[] = ["/private/tmp", "/private/var/tmp"];
 export const PROBE_MARKER = "SAGE_PROFILE_OK";
+const PROFILE_NAME_RE = /^sage_[0-9a-f]{16}$/;
+export const newProfileName = () => `sage_${randomBytes(8).toString("hex")}`;
 
-/**
- * Codex features that read, run or reach things outside the command sandbox. `code_mode_host` and `shell_tool` stay on:
- * they run the sandboxed commands themselves. An unknown name makes Codex refuse to start (fail closed).
- */
+/** Codex features that read, run or reach things outside the command sandbox. An unknown name makes Codex refuse to start. */
 export const DISABLED_FEATURES: readonly string[] = [
   "view_image", "plugins", "apps", "remote_plugin", "plugin_discovery_prefetch", "hooks", "browser_use", "browser_use_external",
   "computer_use", "in_app_browser", "image_generation", "multi_agent", "skill_mcp_dependency_install", "tool_suggest", "memories",
+  "goals",
+];
+
+/**
+ * Every feature allowed to be on (codex-cli 0.166.0 with the flags above, checked with `codex features list`). A feature
+ * that is on and not listed (a new Codex default, a user setting) stops the run: the tool set changed.
+ * `code_mode_host`, `shell_tool` and `unified_exec` run the sandboxed commands themselves.
+ */
+export const FEATURE_ALLOW: readonly string[] = [
+  "api_key_cyber_access_programs", "api_key_model_discovery", "auth_elicitation", "bedrock_setup_wizard", "browser_annotation_api",
+  "browser_use_full_cdp_access", "cli_daybreak", "code_mode_host", "code_mode_interrupt", "collaboration_modes", "compaction_image_budget",
+  "content_item_kinds", "daemon_auto_start", "enable_request_compression", "fast_mode", "guardian_approval",
+  "guardian_reuse_parent_compaction", "in_app_chat", "in_app_dictation", "in_app_local_automation", "in_app_updates", "in_app_voice",
+  "incremental_tools", "instant_interrupt", "item_ids", "mcp_oauth_refresh_coordination", "mentions_v2", "plugin_sharing",
+  "prediction_preserve_parent_tools", "realtime_conversation", "reasoning_effort_override", "resize_all_images", "shell_snapshot",
+  "shell_tool", "skill_search", "sleep_tool", "sqlite", "steer", "system_proxy_fallback", "terminal_resize_reflow",
+  "tool_call_mcp_elicitation", "tool_search_always_defer_mcp_tools", "tui_app_server", "ultrafast_mode", "unbounded_connection_retries",
+  "unified_exec", "unified_exec_tty", "workspace_dependencies", "worktrees", "write_stdin_approval",
 ];
 
 const MCP_NAME_RE = /^[A-Za-z0-9_-]+$/;
 
-/** What the preflight found: MCP servers to switch off, absolute paths to hide inside the project. */
-export type ProfileOptions = { mcpServers: readonly string[]; hidden: readonly string[] };
+/** What the preflight verified: the profile name, MCP servers to switch off, absolute paths to hide. */
+export type ProfileOptions = { name: string; mcpServers: readonly string[]; hidden: readonly string[] };
 
 /** A TOML basic string: JSON escapes (`\"`, `\\`, `\n`, `\u00XX`) are valid TOML; a quote or a bracket can never end it. */
 export function tomlString(value: string): string {
@@ -49,14 +72,17 @@ export function tomlString(value: string): string {
 }
 
 /** The profile and the switched-off features, without the MCP servers (they depend on the user's config). */
-export function baseProfileArgs(hidden: readonly string[] = []): string[] {
-  const entries = ['":minimal"="read"', '":workspace_roots"="read"', ...hidden.map((p) => {
+export function baseProfileArgs(name: string, hidden: readonly string[] = []): string[] {
+  if (!PROFILE_NAME_RE.test(name)) throw new Error("invalid profile name");
+  const entries = ['":minimal"="read"', '":workspace_roots"="read"', ...[...TMP_ROOTS, ...hidden].map((p) => {
     if (!isSafeHiddenPath(p)) throw new Error("unsafe hidden path");
     return `${tomlString(p)}="none"`;
   })];
   return [
-    "-c", `default_permissions="${PERMISSION_PROFILE}"`,
-    "-c", `permissions.${PERMISSION_PROFILE}.filesystem={${entries.join(",")}}`,
+    "-c", `default_permissions="${name}"`,
+    "-c", `permissions.${name}.filesystem={${entries.join(",")}}`,
+    "-c", `permissions.${name}.network={enabled=false}`,
+    "-c", 'approval_policy="never"',
     "-c", "notify=[]",
     "-c", 'web_search="disabled"',
     ...DISABLED_FEATURES.flatMap((f) => ["--disable", f]),
@@ -69,7 +95,7 @@ export function codexProfileArgs(p: ProfileOptions): string[] {
     if (!MCP_NAME_RE.test(name)) throw new Error("invalid MCP server name");
     return ["-c", `mcp_servers.${name}.enabled=false`];
   });
-  return [...baseProfileArgs(p.hidden), ...off];
+  return [...baseProfileArgs(p.name, p.hidden), ...off];
 }
 
 export function parseMcpList(stdout: string): { name: string; enabled: boolean }[] | undefined {
@@ -84,27 +110,89 @@ export function parseMcpList(stdout: string): { name: string; enabled: boolean }
   return out;
 }
 
-/** Run under the profile with the project as cwd: prints the marker only if the project is readable and $1 (the home) is not. */
-export const PROBE_SCRIPT = `ls -d . >/dev/null 2>&1 && ! ls "$1" >/dev/null 2>&1 && echo ${PROBE_MARKER}`;
+/** `codex features list`: `name  stage  true|false` per line. Undefined when a line does not read that way. */
+export function parseFeatures(stdout: string): Map<string, boolean> | undefined {
+  const out = new Map<string, boolean>();
+  for (const line of stdout.split("\n")) {
+    if (!line.trim()) continue;
+    const m = /^([a-z0-9_.]+)\s+\S.*\s(true|false)\s*$/.exec(line);
+    if (!m) return undefined;
+    out.set(m[1], m[2] === "true");
+  }
+  return out.size > 0 ? out : undefined;
+}
 
-export type PreflightResult = { ok: true; profile: ProfileOptions } | { ok: false; reason: "missing" | "unsafe" | "failed" };
-export type PreflightContext = { projectDir: string; env: Record<string, string>; home: string; signal: AbortSignal };
+/**
+ * Run under the profile with the project as cwd. Prints the marker only if: the project folder can be listed; the home
+ * canary ($1), the home folder ($2) and the /private/tmp canary ($3) cannot be read; nothing can be created in
+ * /private/tmp ($4), $TMPDIR ($5), the project ($6) or the home folder ($7); every hidden path ($8…) can be neither read
+ * nor listed; the network is down.
+ */
+export const PROBE_SCRIPT = [
+  "ls -a . >/dev/null 2>&1 || exit 1",
+  'cat "$1" >/dev/null 2>&1 && exit 1',
+  'ls "$2" >/dev/null 2>&1 && exit 1',
+  'cat "$3" >/dev/null 2>&1 && exit 1',
+  'for f in "$4" "$5" "$6" "$7"; do touch "$f" >/dev/null 2>&1 && exit 1; done',
+  "shift 7",
+  'for f in "$@"; do cat "$f" >/dev/null 2>&1 && exit 1; ls "$f/" >/dev/null 2>&1 && exit 1; done',
+  "[ -x /usr/bin/curl ] || exit 1",
+  "/usr/bin/curl -s -m 3 -o /dev/null http://1.1.1.1 >/dev/null 2>&1 && exit 1",
+  `echo ${PROBE_MARKER}`,
+].join("\n");
+
+export type PreflightResult =
+  | { ok: true; codex: string; profile: ProfileOptions }
+  | { ok: false; reason: "missing" | "unsafe" | "path" | "failed" };
+export type PreflightContext = {
+  projectDir: string;
+  env: Record<string, string>;
+  home: string;
+  signal: AbortSignal;
+  /** The Sage's own data folder: hidden whole when it lies inside the project. */
+  sageDataDir?: string;
+  /** Where the shared-temp canary goes (default /private/tmp) and the Sage's TMPDIR. Tests point them elsewhere. */
+  tmpRoot?: string;
+  tmpDir?: string;
+};
 export type Preflight = (spawnFn: Spawn, ctx: PreflightContext) => Promise<PreflightResult>;
+
+/** Absolute path of `codex` from the absolute PATH entries only: a relative entry (./node_modules/.bin) is the project's. */
+export function resolveCodex(pathVar: string | undefined): string | undefined {
+  for (const dir of (pathVar ?? "").split(":")) {
+    if (!isAbsolute(dir)) continue;
+    const p = join(dir, "codex");
+    try {
+      if (!statSync(p).isFile()) continue;
+      accessSync(p, fsConstants.X_OK);
+      return p;
+    } catch { /* next entry */ }
+  }
+  return undefined;
+}
+
+/** Kills the whole process group (codex is spawned detached), or the child alone when it has no pid. */
+export function killGroup(child: { pid?: number; kill: (s?: NodeJS.Signals) => boolean }, signal: NodeJS.Signals): void {
+  try {
+    if (child.pid) { process.kill(-child.pid, signal); return; }
+  } catch { /* group already gone: try the child */ }
+  try { child.kill(signal); } catch { /* already gone */ }
+}
 
 const STEP_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT = 1024 * 1024;
 
 type Step = { code: number | null; stdout: string; errorCode?: string; timedOut?: boolean; aborted?: boolean };
 
-function runStep(spawnFn: Spawn, args: string[], ctx: PreflightContext, timeoutMs: number): Promise<Step> {
+function runStep(spawnFn: Spawn, codex: string, args: string[], ctx: PreflightContext, timeoutMs: number): Promise<Step> {
   return new Promise((resolveStep) => {
     let stdout = "";
     let settled = false;
     let timedOut = false;
     let aborted = false;
     let errorCode: string | undefined;
-    const child = spawnFn("codex", args, { cwd: ctx.projectDir, env: ctx.env, stdio: ["ignore", "pipe", "ignore"], shell: false });
-    const kill = () => { try { child.kill("SIGKILL"); } catch { /* already gone */ } };
+    const child = spawnFn(codex, args, { cwd: ctx.projectDir, env: ctx.env, stdio: ["ignore", "pipe", "ignore"], shell: false, detached: true });
+    const kill = () => killGroup(child, "SIGKILL");
     const onAbort = () => { aborted = true; kill(); };
     const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
     ctx.signal.addEventListener("abort", onAbort, { once: true });
@@ -127,24 +215,58 @@ function runStep(spawnFn: Spawn, args: string[], ctx: PreflightContext, timeoutM
   });
 }
 
+const inside = (root: string, p: string) => {
+  const rel = relative(root, p);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
 /**
- * Before every run: (1) list the MCP servers Codex would start, (2) run a probe under the exact profile from the project
- * folder and check the home folder is not readable, (3) check every MCP server is off with the overrides. Any doubt →
- * not ok: Codex is never started without a verified profile. Nothing these steps print is logged or shown.
+ * Before every run, from the project folder, with the profile of this run:
+ * (1) `codex mcp list` → the servers to switch off; (2) `codex features list` → every enabled feature is allowed;
+ * (3) `codex sandbox` probe with canaries (home, /private/tmp, $TMPDIR, hidden paths, network); (4) `codex mcp list`
+ * → every server is off. Any doubt → not ok. Canaries are removed whatever happens. Nothing printed is logged or shown.
  */
 export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, timeoutMs = STEP_TIMEOUT_MS): Promise<PreflightResult> {
   const unsafe = { ok: false, reason: "unsafe" } as const;
   const failed = { ok: false, reason: "failed" } as const;
+  const codex = resolveCodex(ctx.env.PATH);
+  if (!codex) return { ok: false, reason: "missing" };
   let hidden: string[];
   try {
     if (!statSync(ctx.projectDir).isDirectory()) return failed;
-    hidden = privateFilePaths(realpathSync(ctx.projectDir));
+    const project = realpathSync(ctx.projectDir);
+    hidden = privateFilePaths(project);
+    if (ctx.sageDataDir) {
+      let data: string | undefined;
+      try { data = realpathSync(ctx.sageDataDir); } catch { data = undefined; }
+      if (data && inside(project, data)) hidden.unshift(data);
+    }
   } catch {
     return failed;
   }
-  if (!hidden.every(isSafeHiddenPath)) return unsafe;
+  if (!hidden.every(isSafeHiddenPath)) return { ok: false, reason: "path" };
+
+  const name = newProfileName();
+  const id = randomBytes(8).toString("hex");
+  const homeCanary = join(ctx.home, `.sage-codex-canary-${id}`);
+  const tmpRoot = ctx.tmpRoot ?? "/private/tmp";
+  const tmpCanary = join(tmpRoot, `sage-codex-canary-${id}`);
+  const tmpTarget = join(tmpRoot, `sage-codex-probe-${id}`);
+  let tmpDirTarget: string;
+  try { tmpDirTarget = join(realpathSync(ctx.tmpDir ?? tmpdir()), `sage-codex-probe-${id}`); } catch { return failed; }
+  const projectTarget = join(ctx.projectDir, `.sage-codex-probe-${id}`);
+  const homeTarget = join(ctx.home, `.sage-codex-probe-${id}`);
+  const leftovers = [homeCanary, tmpCanary, tmpTarget, tmpDirTarget, projectTarget, homeTarget];
+  try {
+    writeFileSync(homeCanary, "", { flag: "wx", mode: 0o600 });
+    writeFileSync(tmpCanary, "", { flag: "wx", mode: 0o600 });
+  } catch {
+    for (const f of leftovers) try { rmSync(f, { force: true }); } catch { /* best effort */ }
+    return failed;
+  }
+
   const step = async (args: string[]): Promise<Step | PreflightResult> => {
-    const s = await runStep(spawnFn, args, ctx, timeoutMs);
+    const s = await runStep(spawnFn, codex, args, ctx, timeoutMs);
     if (s.aborted || ctx.signal.aborted) return failed;
     if (s.errorCode === "ENOENT") return { ok: false, reason: "missing" };
     if (s.errorCode || s.timedOut || s.code !== 0) return unsafe;
@@ -152,16 +274,23 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
   };
   const isResult = (x: Step | PreflightResult): x is PreflightResult => "ok" in x;
   try {
-    const list = await step(["mcp", "list", "--json", ...baseProfileArgs(hidden)]);
+    const list = await step(["mcp", "list", "--json", ...baseProfileArgs(name, hidden)]);
     if (isResult(list)) return list;
     const servers = parseMcpList(list.stdout);
     if (!servers) return unsafe;
     const mcpServers = servers.filter((s) => s.enabled).map((s) => s.name);
     if (!mcpServers.every((n) => MCP_NAME_RE.test(n))) return unsafe;
-    const options: ProfileOptions = { mcpServers, hidden };
+    const options: ProfileOptions = { name, mcpServers, hidden };
     const profile = codexProfileArgs(options);
 
-    const probe = await step(["sandbox", ...profile, "--", "/bin/sh", "-c", PROBE_SCRIPT, "sh", ctx.home]);
+    const features = await step(["features", "list", ...profile]);
+    if (isResult(features)) return features;
+    const states = parseFeatures(features.stdout);
+    if (!states || [...states].some(([f, on]) => on && !FEATURE_ALLOW.includes(f))) return unsafe;
+    if (DISABLED_FEATURES.some((f) => states.get(f) !== false)) return unsafe;
+
+    const probe = await step(["sandbox", ...profile, "--", "/bin/sh", "-c", PROBE_SCRIPT, "sh",
+      homeCanary, ctx.home, tmpCanary, tmpTarget, tmpDirTarget, projectTarget, homeTarget, ...hidden]);
     if (isResult(probe)) return probe;
     if (probe.stdout.trim() !== PROBE_MARKER) return unsafe;
 
@@ -169,8 +298,10 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
     if (isResult(check)) return check;
     const after = parseMcpList(check.stdout);
     if (!after || after.some((s) => s.enabled)) return unsafe;
-    return { ok: true, profile: options };
+    return { ok: true, codex, profile: options };
   } catch {
     return failed;
+  } finally {
+    for (const f of leftovers) try { rmSync(f, { force: true }); } catch { /* best effort, never logged */ }
   }
 }

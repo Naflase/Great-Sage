@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type Spawn, CODEX_ENV_ALLOW, CODEX_SUMMARY_SCHEMA, MAX_LINE_BYTES, codexArgs, codexEnv, runCodexTask, scrubPaths } from "../codex.js";
 import type { BrainEvent } from "../events.js";
 import { type Preflight, codexProfileArgs } from "../codexProfile.js";
-import { DEFAULTS } from "../settings.js";
+import { DEFAULTS, ROOT } from "../settings.js";
 import type { RunTaskOptions } from "../task.js";
 import { t } from "../../core/i18n.js";
 
@@ -64,8 +64,9 @@ function fakeSpawn() {
   return { spawn, calls, child };
 }
 
-const PROFILE = { mcpServers: ["node_repl"], hidden: [`${P}/data/onboarding.json`] };
-const okPreflight: Preflight = async () => ({ ok: true, profile: PROFILE });
+const PROFILE = { name: "sage_00112233445566ff", mcpServers: ["node_repl"], hidden: [`${P}/data`] };
+const CODEX_BIN = "/opt/homebrew/bin/codex";
+const okPreflight: Preflight = async () => ({ ok: true, codex: CODEX_BIN, profile: PROFILE });
 const tick = () => new Promise((r) => setImmediate(r));
 
 const terminals = (events: BrainEvent[]) => events.filter((e) => e.type === "done" || e.type === "failed" || e.type === "stopped");
@@ -83,9 +84,12 @@ describe("codexArgs", () => {
   it("always the sage permission profile, never -s (it would replace the profile)", () => {
     const args = codexArgs(options(), "/tmp/x/schema.json", PROFILE);
     const profile = codexProfileArgs(PROFILE);
-    expect(args.slice(3, 3 + profile.length)).toEqual(profile);
-    expect(args).toContain('default_permissions="sage"');
-    expect(args).toContain(`permissions.sage.filesystem={":minimal"="read",":workspace_roots"="read","${P}/data/onboarding.json"="none"}`);
+    expect(args[3]).toBe("--ignore-rules"); // no `.rules` file may approve a command
+    expect(args.slice(4, 4 + profile.length)).toEqual(profile);
+    expect(args).toContain(`default_permissions="${PROFILE.name}"`);
+    expect(args).toContain(`permissions.${PROFILE.name}.filesystem={":minimal"="read",":workspace_roots"="read","/private/tmp"="none","/private/var/tmp"="none","${P}/data"="none"}`);
+    expect(args).toContain(`permissions.${PROFILE.name}.network={enabled=false}`);
+    expect(args).toContain('approval_policy="never"');
     expect(args).toContain("mcp_servers.node_repl.enabled=false");
     expect(args.some((a) => a === "-s" || a.startsWith("--sandbox") || a.includes("sandbox_mode"))).toBe(false);
     for (const bad of ["--dangerously-bypass-approvals-and-sandbox", "--approve-for-me", "danger-full-access", "workspace-write", "--full-auto", "read-only"]) {
@@ -94,29 +98,29 @@ describe("codexArgs", () => {
   });
 
   it("the profile even with a demand naming the dangerous flags", () => {
-    const args = codexArgs(options({ command: "--dangerously-bypass-approvals-and-sandbox -s danger-full-access" }), "/s.json", { mcpServers: [], hidden: [] });
+    const args = codexArgs(options({ command: "--dangerously-bypass-approvals-and-sandbox -s danger-full-access" }), "/s.json", { name: PROFILE.name, mcpServers: [], hidden: [] });
     expect(args.slice(0, -1).some((a) => a.includes("danger") || a === "-s")).toBe(false);
-    expect(args).toContain('default_permissions="sage"');
+    expect(args).toContain(`default_permissions="${PROFILE.name}"`);
     expect(args.at(-1)!.endsWith("--dangerously-bypass-approvals-and-sandbox -s danger-full-access")).toBe(true);
   });
 
   it("uses the exact argument list of the plan", () => {
     const args = codexArgs(options(), "/tmp/x/schema.json", PROFILE);
-    expect(args.slice(0, -1)).toEqual(["exec", "--json", "--skip-git-repo-check", ...codexProfileArgs(PROFILE), "--ephemeral",
+    expect(args.slice(0, -1)).toEqual(["exec", "--json", "--skip-git-repo-check", "--ignore-rules", ...codexProfileArgs(PROFILE), "--ephemeral",
       "--output-schema", "/tmp/x/schema.json", "-C", P]);
   });
 
   it("arguments are an array: a hostile demand stays one intact argument", () => {
     const demand = "; rm -rf ~ $(x)";
-    const args = codexArgs(options({ command: demand }), "/s.json", { mcpServers: [], hidden: [] });
-    expect(args).toHaveLength(9 + codexProfileArgs({ mcpServers: [], hidden: [] }).length);
+    const args = codexArgs(options({ command: demand }), "/s.json", { name: PROFILE.name, mcpServers: [], hidden: [] });
+    expect(args).toHaveLength(10 + codexProfileArgs({ name: PROFILE.name, mcpServers: [], hidden: [] }).length);
     const prompt = args.at(-1)!;
     expect(prompt.endsWith(demand)).toBe(true);
     expect(args.filter((a) => a.includes("rm -rf"))).toHaveLength(1);
   });
 
   it("prompt = the Sage instructions for analyse, then the demand", () => {
-    const prompt = codexArgs(options(), "/s.json", { mcpServers: [], hidden: [] }).at(-1)!;
+    const prompt = codexArgs(options(), "/s.json", { name: PROFILE.name, mcpServers: [], hidden: [] }).at(-1)!;
     expect(prompt.startsWith(t("brain.prompt.role"))).toBe(true);
     expect(prompt).toContain(t("brain.prompt.analyse"));
     expect(prompt).not.toContain(t("brain.prompt.execution"));
@@ -143,7 +147,8 @@ describe("runCodexTask", () => {
   it("spawns codex without a shell, stdin closed", async () => {
     const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
     expect(r.calls).toHaveLength(1);
-    expect(r.calls[0].cmd).toBe("codex");
+    expect(r.calls[0].cmd).toBe(CODEX_BIN); // the absolute path the preflight resolved
+    expect(r.calls[0].opts.detached).toBe(true);
     expect(r.calls[0].opts.shell).toBeFalsy();
     expect((r.calls[0].opts.stdio as unknown[])[0]).toBe("ignore");
   });
@@ -416,7 +421,7 @@ describe("runCodexTask preflight (fail closed)", () => {
   it("stop() during the check → stopped, codex exec never started", async () => {
     let release!: () => void;
     const r = await withPreflight((_s, ctx) => new Promise((res) => {
-      release = () => res({ ok: true, profile: PROFILE });
+      release = () => res({ ok: true, codex: CODEX_BIN, profile: PROFILE });
       ctx.signal.addEventListener("abort", () => res({ ok: false, reason: "failed" }));
     }), true);
     release?.();
@@ -431,12 +436,21 @@ describe("runCodexTask preflight (fail closed)", () => {
     expect(r.seen[0].projectDir).toBe(P);
     expect(r.seen[0].env).toEqual(codexEnv(process.env));
     expect(r.seen[0].home).toBe(homedir());
+    expect(r.seen[0].sageDataDir).toBe(join(ROOT, "data"));
+  });
+
+  it("a project path Codex cannot isolate → its own message, never started", async () => {
+    const r = await withPreflight(async () => ({ ok: false, reason: "path" }));
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexProjectPath"), retryable: false });
+    expect(t("brain.provider.codexProjectPath")).not.toBe(t("brain.provider.codexUnsafe"));
+    expect(r.calls).toHaveLength(0);
   });
 
   it("the profile verified by the check is the one of codex exec, which starts in the project folder", async () => {
     const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
     expect(r.calls[0].args).toContain("mcp_servers.node_repl.enabled=false");
-    expect(r.calls[0].args.join(" ")).toContain(`"${P}/data/onboarding.json"="none"`);
+    expect(r.calls[0].args.join(" ")).toContain(`"${P}/data"="none"`);
+    expect(r.calls[0].args).toContain(`default_permissions="${PROFILE.name}"`);
     expect(r.calls[0].opts.cwd).toBe(P);
   });
 });
@@ -480,6 +494,12 @@ describe("codexEnv", () => {
     const env = codexEnv({ HOME: "/Users/me" });
     expect(Object.keys(env).sort()).toEqual(["HOME", "PATH"]);
     expect(env.PATH).toContain("/opt/homebrew/bin");
+  });
+
+  it("drops relative PATH entries: the project must not choose codex or node", () => {
+    const env = codexEnv({ HOME: "/Users/me", PATH: "node_modules/.bin:./bin:/usr/bin::.:/bin" });
+    expect(env.PATH!.split(":").every((d) => d.startsWith("/"))).toBe(true);
+    expect(env.PATH!.split(":").slice(0, 2)).toEqual(["/usr/bin", "/bin"]);
   });
 });
 

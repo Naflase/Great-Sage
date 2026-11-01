@@ -8,10 +8,11 @@ import { sageInstructions } from "./prompt.js";
 import { type RunTaskOptions, SUMMARY_SCHEMA, type TaskHandle, parseSummary } from "./task.js";
 import { t } from "../core/i18n.js";
 import { searchPath } from "../core/providers.js";
-import { type Preflight, type ProfileOptions, codexPreflight, codexProfileArgs } from "./codexProfile.js";
+import { type Preflight, type ProfileOptions, codexPreflight, codexProfileArgs, killGroup } from "./codexProfile.js";
+import { ROOT } from "./settings.js";
 
 /**
- * Codex provider: `codex exec --json` under the "sage" permission profile (codexProfile.ts; format:
+ * Codex provider: `codex exec --json` under a per-task permission profile (codexProfile.ts; format:
  * brain/tests/fixtures/codex-exec-schema.md). The commands Codex runs can read the project folder and the macOS system
  * files only, and write nowhere; a preflight verifies the profile before every run, and Codex is never started without
  * it. Codex does not go through canUseTool: inside the project, only the Sage's private files are hidden (by the profile).
@@ -35,7 +36,8 @@ export function codexArgs(o: RunTaskOptions, schemaFile: string, profile: Profil
   // The prompt is one argument and starts with the instructions: the demand can never be read as an option.
   const prompt = `${instructions}\n\n${o.command}`;
   // Never `-s`: it would replace the permission profile.
-  return ["exec", "--json", "--skip-git-repo-check", ...codexProfileArgs(profile), "--ephemeral",
+  // `--ignore-rules`: no user or project `.rules` file may approve a command.
+  return ["exec", "--json", "--skip-git-repo-check", "--ignore-rules", ...codexProfileArgs(profile), "--ephemeral",
     "--output-schema", schemaFile, "-C", o.settings.projectDir, prompt];
 }
 
@@ -108,9 +110,17 @@ export function codexEnv(env: NodeJS.ProcessEnv): Record<string, string> {
     if (typeof v !== "string" || SENSITIVE_RE.test(k)) continue;
     if (CODEX_ENV_ALLOW.includes(k) || /^LC_[A-Z]+$/.test(k)) out[k] = v;
   }
-  out.PATH = searchPath(out.PATH, out.HOME ?? homedir());
+  // Absolute entries only: a relative one (./node_modules/.bin) would let the project choose `codex` or `node`.
+  out.PATH = searchPath(out.PATH, out.HOME ?? homedir()).split(":").filter((d) => isAbsolute(d)).join(":");
   return out;
 }
+
+const REASON_KEY = {
+  missing: "brain.provider.codexMissing",
+  unsafe: "brain.provider.codexUnsafe",
+  path: "brain.provider.codexProjectPath",
+  failed: "brain.provider.codexFailed",
+} as const;
 
 type Item = { id?: unknown; type?: unknown; text?: unknown; command?: unknown };
 
@@ -136,7 +146,7 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
     }
     resolveDone(e);
   };
-  const fail = (key: "brain.provider.codexMissing" | "brain.provider.codexFailed" | "brain.provider.codexUnsafe") =>
+  const fail = (key: (typeof REASON_KEY)[keyof typeof REASON_KEY]) =>
     finish({ type: "failed", reason: t(key), retryable: false });
 
   let exited = false;
@@ -145,8 +155,8 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
   const terminate = () => {
     if (!child || exited || terminating) return;
     terminating = true;
-    child.kill("SIGTERM");
-    killTimer = setTimeout(() => { if (!exited) child?.kill("SIGKILL"); }, KILL_DELAY_MS);
+    killGroup(child, "SIGTERM");
+    killTimer = setTimeout(() => { if (!exited && child) killGroup(child, "SIGKILL"); }, KILL_DELAY_MS);
   };
 
   const checking = new AbortController();
@@ -213,13 +223,14 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
 
   const env = codexEnv(process.env);
   /** Starts `codex exec` with the profile the preflight verified. Only called after a verified profile. */
-  const launch = (profile: ProfileOptions) => {
+  const launch = (codex: string, profile: ProfileOptions) => {
     try {
       dir = mkdtempSync(join(tmpdir(), "sage-codex-"));
       const schemaFile = join(dir, "schema.json");
       writeFileSync(schemaFile, JSON.stringify(CODEX_SUMMARY_SCHEMA), { mode: 0o600 });
-      child = spawnFn("codex", codexArgs(o, schemaFile, profile),
-        { cwd: o.settings.projectDir, stdio: ["ignore", "pipe", "ignore"], shell: false, env });
+      // The absolute path the preflight resolved and checked; its own process group, killed whole.
+      child = spawnFn(codex, codexArgs(o, schemaFile, profile),
+        { cwd: o.settings.projectDir, stdio: ["ignore", "pipe", "ignore"], shell: false, env, detached: true });
     } catch {
       fail("brain.provider.codexFailed");
       return;
@@ -262,11 +273,12 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
   };
 
   // Fail closed: no verified profile, no Codex.
-  Promise.resolve().then(() => preflight(spawnFn, { projectDir: o.settings.projectDir, env, home: homedir(), signal: checking.signal })).then((r) => {
+  Promise.resolve().then(() => preflight(spawnFn,
+    { projectDir: o.settings.projectDir, env, home: homedir(), signal: checking.signal, sageDataDir: join(ROOT, "data") })).then((r) => {
     if (finished) return;
     if (stopped) return finish({ type: "stopped" });
-    if (!r.ok) return fail(r.reason === "missing" ? "brain.provider.codexMissing" : r.reason === "unsafe" ? "brain.provider.codexUnsafe" : "brain.provider.codexFailed");
-    launch(r.profile);
+    if (!r.ok) return fail(REASON_KEY[r.reason]);
+    launch(r.codex, r.profile);
   }, () => fail("brain.provider.codexFailed"));
 
   return { done, stop };
