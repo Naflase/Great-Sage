@@ -8,6 +8,7 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "orchestrator.provider.busy": "Finish the current task first.",
   "orchestrator.provider.changed": "I’ll work with {provider}.",
   "orchestrator.provider.already": "I’m already using {provider}.",
+  "orchestrator.provider.codexUnavailable": "Codex is not installed or not signed in: install it, run “codex login”, then restart me.",
 
   "ui.notes.close": "Close",
   "ui.notes.yes": "Yes",
@@ -148,7 +149,8 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.ob.provider.status.absent": "not installed",
   "ui.ob.provider.claude.connectHint": "Sign in first: run \"claude auth login\" in a terminal.",
   "ui.ob.provider.codex.connectHint": "Sign in first: run \"codex login\" in a terminal.",
-  "ui.ob.provider.foot": "You can change this choice in the settings.",
+  "ui.ob.provider.codex.installHint": "Install OpenAI's Codex CLI, then run \"codex login\" in a terminal.",
+  "ui.ob.provider.foot": "You can change this choice in the menu.",
   "ui.ob.provider.skip": "SKIP",
   "ui.ob.provider.skipLabel": "Skip this step and keep the current choice",
   "ui.ob.provider.choose": "Choose {name}",

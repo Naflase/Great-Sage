@@ -82,7 +82,7 @@ describe("onboarding view", () => {
       expect(card("codex").classList.contains("rec")).toBe(false);
       expect(card("claude").querySelector(".pst")!.textContent).toBe("trouvé et connecté");
       expect(card("codex").querySelector(".pst")!.textContent).toBe("non installé");
-      expect(document.querySelector(".pfoot")!.textContent).toBe("Tu pourras changer ce choix dans les réglages.");
+      expect(document.querySelector(".pfoot")!.textContent).toBe("Tu pourras changer ce choix dans le menu.");
       expect(buttons()).toContain("PASSER");
     });
 
@@ -93,6 +93,20 @@ describe("onboarding view", () => {
       expect(card("claude").querySelector(".pst")!.textContent).toBe("trouvé, non connecté");
       expect(card("claude").textContent).toContain("claude auth login");
       expect(card("codex").querySelector(".pst")!.textContent).toBe("trouvé et connecté");
+    });
+
+    it("Codex absent: the card says how to install it, in French and English", async () => {
+      render(document, prov(), acts());
+      expect(card("codex").querySelector(".phint")!.textContent).toBe("Installe le CLI Codex d'OpenAI, puis lance « codex login » dans un terminal.");
+      expect(card("codex").querySelector("a")).toBeNull(); // no invented link
+      const { setLanguage } = await import("../../core/i18n.js");
+      setLanguage("en");
+      try {
+        document.getElementById("ob")!.removeAttribute("data-step");
+        render(document, prov(), acts());
+        expect(card("codex").querySelector(".phint")!.textContent).toBe("Install OpenAI's Codex CLI, then run \"codex login\" in a terminal.");
+        expect(document.querySelector(".pfoot")!.textContent).toBe("You can change this choice in the menu.");
+      } finally { setLanguage("fr"); }
     });
 
     it("Codex found but not signed in says so", () => {

@@ -216,6 +216,18 @@ describe("onboarding entry: provider step", () => {
     expect(bridge.setProvider).not.toHaveBeenCalled();
   });
 
+  it("provider-only mode: Escape on the provider step saves nothing and closes the window", async () => {
+    const bridge = await boot({ language: { only: "provider" } });
+    bridge.finish.mockResolvedValue({ skills: [] });
+    bridge.done.mockResolvedValue(undefined);
+    expect(step()).toBe("provider");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(bridge.setProvider).not.toHaveBeenCalled();
+    expect(bridge.finish).toHaveBeenCalledTimes(1);
+    expect(bridge.done).toHaveBeenCalledTimes(1);
+  });
+
   it("when detection fails, Claude can still be chosen", async () => {
     const bridge = await toProvider({ providers: () => Promise.reject(new Error("x")) });
     expect(card("claude").querySelector(".pst")!.textContent).toBe("vérification…");

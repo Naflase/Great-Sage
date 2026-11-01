@@ -33,7 +33,7 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["croissance", /\b(?:croissance|growth|progress)\b/], ["confirmations", /\bconfirmations?\b/], ["memoire", /\b(?:memoire|memory)\b/],
     ["amelioration", /\b(?:ameliorations?|improvements?|self improve)\b/], ["intro", /\bintro\b/], ["export", /\bexport(?:er)?\b/], ["recharger", /\breload\b|\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\bupdate\b|\b(?:mettre|mets|mise) a jour\b/],
     ["theme", /\btheme\b/], ["muet", /\b(?:muet|mute)\b/], ["aide", /\b(?:aide au code|coding help|apprendre|learn)\b/],
-    ["fournisseur", /^\s*(?:fournisseur|utilise (?:claude|codex)|use (?:claude|codex))\s*[.!]?\s*$/],
+    ["fournisseur", /^\s*(?:fournisseur|provider)\s*[.!]?\s*$/],
     ["lecture", /\b(?:lecture des fichiers|file reading)\b/],
     ["voix", /\b(?:voix|voice)\b|\breglages? de la voix\b|\b(?:vitesse|speed)\b/],
     ["langue", /\blangues?\b|\blanguages?\b/],
@@ -56,6 +56,9 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["toujours", /\b(?:toujours|always)\b/], ["risque", /\brisquee?s?\b|\brisky\b/], ["auto", /\bauto(?:matique|matic)?\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
 };
+
+/** « utilise Claude » / « use Codex » (a normalized phrase): sets that provider; the orchestrator intercepts it everywhere. */
+export const SPOKEN_PROVIDER = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i;
 
 export const MENU_CLOSE = /^(?:stop|cancel|close|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;
 

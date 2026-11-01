@@ -37,6 +37,7 @@ export const ONBOARDING_TEXT = live({
     absent: msg("ui.ob.provider.status.absent"),
     claudeConnect: msg("ui.ob.provider.claude.connectHint"),
     codexConnect: msg("ui.ob.provider.codex.connectHint"),
+    codexInstall: msg("ui.ob.provider.codex.installHint"),
     foot: msg("ui.ob.provider.foot"),
     skip: msg("ui.ob.provider.skip"),
     skipLabel: msg("ui.ob.provider.skipLabel"),

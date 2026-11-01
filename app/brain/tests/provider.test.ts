@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type RunTask, chosenProvider, isProvider, loadBrainSettingsSafely, pickRunner } from "../provider.js";
 import { DEFAULTS, loadBrainSettings } from "../settings.js";
 import type { RunTaskOptions } from "../task.js";
-import { t } from "../../core/i18n.js";
+import { setLanguage, t } from "../../core/i18n.js";
 
 const handle = { done: Promise.resolve({ type: "stopped" as const }), stop: () => {} };
 const claude: RunTask = () => handle;
@@ -50,6 +50,18 @@ describe("pickRunner", () => {
     expect(t("brain.provider.localSoon")).toMatch(/locale/);
     expect(t("brain.provider.localSoon")).toMatch(/Claude/);
     expect(t("brain.provider.localSoon")).toMatch(/Codex/);
+  });
+
+  it("the provider phrases point to the menu, not to settings (fr and en)", () => {
+    for (const key of ["brain.provider.localSoon", "brain.provider.codexMissing"] as const) {
+      expect(t(key)).toContain("dans le menu");
+      expect(t(key)).not.toContain("réglages");
+      setLanguage("en");
+      try {
+        expect(t(key)).toContain("in the menu");
+        expect(t(key)).not.toContain("settings");
+      } finally { setLanguage("fr"); }
+    }
   });
 
   it("isProvider still recognises the three providers", () => {

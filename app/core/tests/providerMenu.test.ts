@@ -34,6 +34,30 @@ describe("provider menu and voice switch", () => {
     await tick();
     expect(saved).toEqual([]);
     expect(t.views.at(-1)?.subtitle?.fr).toContain("Codex n'est pas installé ou pas connecté");
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("codex login");
+    expect(t.views.at(-1)?.subtitle?.fr).not.toContain("utilise Claude");
+  });
+
+  it("refuses Codex from the menu with the dedicated message, in English too", async () => {
+    setLanguage("en");
+    const saved: string[] = [];
+    const t = setup({ self: selfPort({ setProvider: (p: "claude" | "codex") => saved.push(p) }), codexStatus: () => "absent" });
+    await say(t, "menu");
+    t.hear({ text: "provider" });
+    await tick();
+    expect(saved).toEqual([]);
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("codex login");
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("restart");
+  });
+
+  it("a hand-written local provider: « utilise Claude » writes claude", async () => {
+    const saved: string[] = [];
+    let provider: "local" | "claude" | "codex" = "local";
+    const t = setup({ self: selfPort({ provider: () => provider,
+      setProvider: (p: "claude" | "codex") => { provider = p; saved.push(p); } }), codexStatus: () => "connecte" });
+    await say(t, "utilise Claude");
+    expect(saved).toEqual(["claude"]);
+    expect(provider).toBe("claude");
   });
 
   it("uses spoken provider phrases in French and English", async () => {

@@ -36,7 +36,7 @@ import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
-import { CONFIRMATION_LABELS } from "./menu.js";
+import { CONFIRMATION_LABELS, SPOKEN_PROVIDER } from "./menu.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
@@ -1646,8 +1646,8 @@ export class Orchestrator {
   private switchProvider(target?: "claude" | "codex"): void {
     const self = this.opts.self;
     if (!self?.setProvider) return;
-    const current = self.provider?.() === "codex" ? "codex" : "claude";
-    const next = target ?? (current === "claude" ? "codex" : "claude");
+    const raw = self.provider?.(); // a hand-written « local » is not Claude: « utilise Claude » must still write claude
+    const next = target ?? (raw === "codex" ? "claude" : "codex");
     if (this.task) {
       const line = { jp: "告。", fr: t("orchestrator.provider.busy") };
       if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
@@ -1655,10 +1655,10 @@ export class Orchestrator {
       return;
     }
     if (next === "codex" && !["connecte", "installe"].includes(this.opts.codexStatus?.() ?? "absent")) {
-      this.reply({ jp: "告。", fr: t("brain.provider.codexMissing") });
+      this.reply({ jp: "告。", fr: t("orchestrator.provider.codexUnavailable") });
       return;
     }
-    if (next === current) {
+    if (next === raw) {
       this.reply({ jp: "了。", fr: t("orchestrator.provider.already", { provider: next === "codex" ? "Codex" : "Claude" }) });
       return;
     }
@@ -1670,12 +1670,12 @@ export class Orchestrator {
 
   dispatch(input: Input): void {
     if (input.type === "heard" && input.heard.wake && !input.heard.stop) {
-      const spokenProvider = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i.exec(input.heard.command);
+      const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.command));
       if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
     }
     if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu" && this.state.menu?.page === "main") {
-      const spokenProvider = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i.exec(norm(input.heard.text));
-      if (spokenProvider) { this.switchProvider(spokenProvider[1] as "claude" | "codex"); this.refresh(); return; }
+      const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.text));
+      if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
     }
     // a held or hidden question must find the task on screen when the video ends: no menu over it meanwhile
     if (this.hidden && ((input.type === "heard" && input.heard.wake && !input.heard.mode) || input.type === "hotkey"

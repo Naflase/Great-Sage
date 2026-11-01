@@ -6,6 +6,7 @@ export const fr_ui = {
   "orchestrator.provider.busy": "Termine d'abord la tâche en cours.",
   "orchestrator.provider.changed": "Je travaillerai avec {provider}.",
   "orchestrator.provider.already": "J'utilise déjà {provider}.",
+  "orchestrator.provider.codexUnavailable": "Codex n'est pas installé ou pas connecté : installe-le, lance « codex login », puis redémarre-moi.",
 
   "ui.notes.close": "Fermer",
   "ui.notes.yes": "Oui",
@@ -146,7 +147,8 @@ export const fr_ui = {
   "ui.ob.provider.status.absent": "non installé",
   "ui.ob.provider.claude.connectHint": "Connecte-toi d'abord : lance « claude auth login » dans un terminal.",
   "ui.ob.provider.codex.connectHint": "Connecte-toi d'abord : lance « codex login » dans un terminal.",
-  "ui.ob.provider.foot": "Tu pourras changer ce choix dans les réglages.",
+  "ui.ob.provider.codex.installHint": "Installe le CLI Codex d'OpenAI, puis lance « codex login » dans un terminal.",
+  "ui.ob.provider.foot": "Tu pourras changer ce choix dans le menu.",
   "ui.ob.provider.skip": "PASSER",
   "ui.ob.provider.skipLabel": "Passer cette étape et garder le choix actuel",
   "ui.ob.provider.choose": "Choisir {name}",

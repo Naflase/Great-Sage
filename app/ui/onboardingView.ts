@@ -196,6 +196,7 @@ function providerCard(doc: Document, id: CardId, s: OnboardingState, act: Onboar
   if (id === "codex") card.append(el(doc, "span", "ppriv", T.provider.codexPrivacy));
   if (id === "claude" && status === "installe") card.append(el(doc, "span", "phint", T.provider.claudeConnect));
   if (id === "codex" && status === "installe") card.append(el(doc, "span", "phint", T.provider.codexConnect));
+  if (id === "codex" && status === "absent") card.append(el(doc, "span", "phint", T.provider.codexInstall));
   card.addEventListener("click", (ev) => { ev.stopPropagation(); if (ready) act.providerChosen(id); });
   return card;
 }
