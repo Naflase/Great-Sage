@@ -143,8 +143,8 @@ export function startOnboarding(path: string, env: { fake: boolean; force: boole
 export const shouldOpenOnboarding = (data: OnboardingData): boolean => !data.done;
 
 /** The one-time provider offer to an install that already finished its intro; the file's done/finishedAt are never touched. */
-export function shouldOfferProvider(data: OnboardingData, env: { fake: boolean; force: boolean; quiet: boolean }): boolean {
-  if (env.quiet || (env.fake && !env.force)) return false;
+export function shouldOfferProvider(data: OnboardingData, env: { fake: boolean; force: boolean; quiet: boolean; providerOffer?: boolean }): boolean {
+  if (!env.providerOffer && (env.quiet || (env.fake && !env.force))) return false;
   return data.done && data.finishedAt !== null && data.providerAsked !== true;
 }
 

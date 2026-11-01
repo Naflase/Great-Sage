@@ -59,6 +59,8 @@ describe.skipIf(!process.env.RUN_E2E)("English version (fake mode)", () => {
     expect(text).toContain("Great Sage");
     noFrenchName(text);
     await page.keyboard.press("Escape"); // intro skipped
+    await page.waitForSelector('#ob[data-step="provider"]');
+    await page.keyboard.press("Escape"); // provider choice skipped: Claude stays
     await page.waitForSelector('#ob[data-step="voice"]');
     const voice = await bodyText(page);
     expect(voice).not.toMatch(/CONTINUER|RAFRAÎCHIR/);

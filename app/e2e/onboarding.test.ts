@@ -38,6 +38,8 @@ describe.skipIf(!process.env.RUN_E2E)("Onboarding (fake mode)", () => {
     await page.waitForSelector('#ob[data-step="intro"]');
     expect(json(join(fake, "settings.json"))).toMatchObject({ app: { language: "fr" } });
     await page.keyboard.press("Escape"); // intro skipped
+    await page.waitForSelector('#ob[data-step="provider"]');
+    await page.keyboard.press("Escape"); // provider choice skipped: Claude stays
     await page.waitForSelector('#ob[data-step="voice"]');
     await page.click('button:has-text("RAFRAÎCHIR")'); // the fake voice finds the RVC model on the first rescan
     await page.click('button.yes:has-text("CONTINUER")');

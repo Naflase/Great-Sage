@@ -236,6 +236,8 @@ describe("onboarding store", () => {
       expect(shouldOfferProvider(data, { fake: true, force: false, quiet: false })).toBe(false);
       expect(shouldOfferProvider(data, { fake: true, force: true, quiet: true })).toBe(false);
       expect(shouldOfferProvider(data, { fake: true, force: true, quiet: false })).toBe(true);
+      expect(shouldOfferProvider(data, { fake: true, force: false, quiet: true, providerOffer: true })).toBe(true);
+      expect(shouldOfferProvider({ ...data, providerAsked: true }, { fake: true, force: false, quiet: true, providerOffer: true })).toBe(false);
     });
   });
 });

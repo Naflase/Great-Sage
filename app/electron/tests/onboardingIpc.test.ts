@@ -14,6 +14,7 @@ const NAME = "Zéphyrine-Secrète";
 
 type Lang = "fr" | "en";
 function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; reduced?: boolean; identityFails?: boolean;
+  only?: "provider";
   provider?: { detect?: () => Promise<unknown>; save?: (p: string) => void } | null;
   language?: { ask?: boolean; current?: Lang; system?: Lang; save?: (lang: Lang) => boolean } | null } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-onb-")));
@@ -58,6 +59,7 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; re
     now: () => new Date(clock),
     ...(language ? { language } : {}),
     ...(providerDeps ? { provider: providerDeps as never } : {}),
+    ...(opts.only ? { only: opts.only } : {}),
   });
   const event: Event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
   const call = (name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(event, ...args));
@@ -140,6 +142,10 @@ describe("onboarding IPC: state and rescan", () => {
     const s = setup();
     expect(await s.call("onboarding:state")).toEqual({ voice: { voicevox: true, rvc: false }, folder: "voices/rvc", reduced: false,
       lang: "fr", systemLang: "en", askLanguage: true });
+  });
+
+  it("state identifies provider-only mode", async () => {
+    expect(await setup({ only: "provider" }).call("onboarding:state")).toMatchObject({ only: "provider" });
   });
 
   it("rescan returns the service status; one in flight, at least 500 ms apart", async () => {
