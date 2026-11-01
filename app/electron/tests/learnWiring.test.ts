@@ -134,10 +134,16 @@ describe("learning wiring in main", () => {
       .toEqual({ ordres: [{ type: "arreter" }], langue: "fr", mode: "direct" });
     expect(await hooks.__sageLearnCall("evenement", { type: "choixProjet", projet: PROJECT, choix: "apprendre" })).toEqual({ ok: true });
     expect(runner.context(PROJECT).mode).toBe("apprendre");
-    const roadmap = await hooks.__sageLearnCall("feuille", { fenetre: WINDOW, projet: PROJECT, fichiers: [] }) as { feuille: import("../../core/learnTypes.js").Roadmap };
+    // neither goal nor file: no call, the goal is asked instead
+    expect(await hooks.__sageLearnCall("feuille", { fenetre: WINDOW, projet: PROJECT, fichiers: [] })).toEqual({ feuille: null });
+    // the editor was asked for its usual entry files (names only) when the learn mode was chosen, then the goal
+    expect(await hooks.__sageLearnOrders()).toEqual([{ type: "entrees" }, { type: "objectif" }]);
+    await hooks.__sageLearnCall("evenement", { type: "objectif", projet: PROJECT, texte: "construire un exemple" });
+    let shown: import("../../core/learnTypes.js").Order[] = [];
+    for (let i = 0; i < 20 && !shown.length; i++) { await new Promise((r) => setTimeout(r, 5)); shown = await hooks.__sageLearnOrders(); }
+    const roadmap = shown[0] as { type: "montrerFeuille"; feuille: import("../../core/learnTypes.js").Roadmap };
+    expect(roadmap.type).toBe("montrerFeuille");
     expect(roadmap.feuille.etapes).toHaveLength(5);
-    // the editor was asked for its usual entry files (names only) when the learn mode was chosen
-    expect(await hooks.__sageLearnOrders()).toEqual([{ type: "entrees" }, { type: "montrerFeuille", feuille: roadmap.feuille }]);
     writeFileSync(settingsFile, JSON.stringify({ apprentissage: { auto: true } })); // the runner checks steps only with auto on
     await hooks.__sageLearnCall("evenement", { type: "feuilleModif", projet: PROJECT, feuille: { ...roadmap.feuille, validee: true } });
     expect(await hooks.__sageLearnCall("verifier", { fenetre: WINDOW, projet: PROJECT, etape: "step-1", extrait }))
