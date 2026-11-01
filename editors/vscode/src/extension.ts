@@ -7,12 +7,26 @@ import { DEP_FILES, mergeDeps, parseDeps } from "./deps.js";
 import { defaultExec, Git } from "./git.js";
 import { statusOf } from "./status.js";
 import { Throttle } from "./throttle.js";
+import { randomBytes } from "node:crypto";
+import { setLanguage, t } from "../../../app/core/i18n.js";
+import type { Animation, Extract as CodeExtract, LearnEvent, Order, Roadmap } from "../../../app/core/learnTypes.js";
+import { LearnClient } from "./learn/client.js";
+import { readRoadmapFiles, type ExtractResult } from "./learn/extract.js";
+import { ExplainLens, explainAt } from "./learn/lens.js";
+import { LearnPanel } from "./learn/panel.js";
+import { relativeTo, symbolNamed } from "./learn/symbols.js";
+import { checkStep, SaveWatcher, vscodeTests, type TestRunner } from "./learn/verify.js";
+
+/** What the editor's side of the learn mode uses of the learn client (tests give a fake). */
+export type LearnLink = Pick<LearnClient, "loop" | "explain" | "roadmap" | "verify" | "event" | "context">;
 
 export interface StartDeps {
   git: Pick<Git, "ignored" | "branch">;
   client: BeatClient;
   now(): number;
   appName: string;
+  /** The learn mode (plan 18): a client built with the extension's pause, and the project's test task. Absent: no learn mode. */
+  learn?: { client(paused: () => boolean): LearnLink; tests: TestRunner };
 }
 
 const FLUSH_MS = 30_000;
@@ -30,7 +44,7 @@ interface Doc { uri: vscode.Uri; languageId: string }
  * not git-ignored, not a protected file) and, only when the per-project option is on, dependency names.
  * The open workspace folder is sent independently of project consent, unless globally paused.
  */
-export function start(context: vscode.ExtensionContext, d: StartDeps): { flush(): Promise<void> } {
+export function start(context: vscode.ExtensionContext, d: StartDeps): { flush(): Promise<void>; stop(): void } {
   const consent = new Consent(context.globalState);
   const throttle = new Throttle();
   const editor = editorName(d.appName);
@@ -188,6 +202,8 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     }),
     vscode.commands.registerCommand("grandSage.togglePause", async () => {
       await consent.setPaused(!consent.paused());
+      if (consent.paused()) learn?.stop();
+      else learn?.start();
       updateStatus();
     }),
     vscode.commands.registerCommand("grandSage.consent", async () => {
@@ -227,14 +243,200 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     }),
   );
 
+  const learn = d.learn ? startLearn(context, consent, d.learn) : null;
   const timer = setInterval(() => void flushQuietly(), FLUSH_MS);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
   updateStatus();
   void sendProject();
-  return { flush };
+  if (!consent.paused()) learn?.start();
+  return { flush, stop: () => learn?.stop() };
 }
 
-let current: { flush(): Promise<void> } | undefined;
+/**
+ * The editor's side of the learn mode: the long wait for the Sage's orders, the panel, the « Explain » link, step checks.
+ * Only a consented project is ever named to the Sage; nothing runs while the extension is paused. Nothing is logged.
+ */
+function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: NonNullable<StartDeps["learn"]>): { start(): void; stop(): void } {
+  const client = deps.client(() => consent.paused());
+  let loop: AbortController | null = null;
+  let panel: LearnPanel | null = null;
+  /** Roadmap steps last shown by the Sage (their files are watched on save, their symbols explained on « lancer »). */
+  let steps: Roadmap["etapes"] = [];
+  const extracts = new Map<string, CodeExtract>();
+  let mode = client.context?.mode ?? null;
+
+  const root = (): vscode.Uri | null => {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    return folder && folder.scheme === "file" && !consent.paused() && consent.choice(folder.fsPath) === "oui" ? folder : null;
+  };
+  const projet = (): string | null => root()?.fsPath ?? null;
+  const lens = new ExplainLens(() => client.context?.mode === "apprendre" && root() !== null);
+  const send = (e: LearnEvent): void => { if (!consent.paused()) void client.event(e).catch(() => undefined); };
+
+  const showPanel = (): LearnPanel => {
+    const lang = client.context?.langue ?? "fr";
+    setLanguage(lang);
+    const shown = LearnPanel.show(context, lang);
+    if (shown !== panel) {
+      panel = shown;
+      shown.onEvent((e) => {
+        if (e.type === "zoom" || e.type === "descendre" || e.type === "controle") return; // the panel handles them itself
+        send(e);
+        if (e.type === "proposition" && e.choix === "lancer") void launch(e.etape).catch(() => undefined); // the editor starts it
+      });
+    }
+    const dir = projet();
+    if (dir) shown.setProject(dir);
+    return shown;
+  };
+
+  const play = (a: Animation, e: CodeExtract, niveau: 1 | 2 | 3): void => {
+    extracts.set(e.cle, e);
+    while (extracts.size > 20) extracts.delete(extracts.keys().next().value as string);
+    showPanel().play(a, e, niveau);
+  };
+
+  const extractIn = async (fichier: string, symbole: string | null): Promise<ExtractResult> => {
+    const base = root();
+    if (!base) return { ok: false, raison: "horsProjet" };
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(base, ...fichier.split("/")));
+    const found = symbole ? await symbolNamed(doc, symbole) : null;
+    return explainAt(doc, found?.range.start ?? 0, base);
+  };
+
+  const explain = async (r: ExtractResult): Promise<void> => {
+    if (!r.ok) {
+      if (r.raison === "genere" && r.source) void vscode.window.showInformationMessage(t("learn.generated", { source: r.source }));
+      return;
+    }
+    const res = await client.explain({ extrait: r.extrait, niveau: 1, zoom: "lignes" });
+    if (res?.animation) play(res.animation, r.extrait, 1);
+  };
+
+  const explainDoc = async (doc: vscode.TextDocument | undefined, line: number): Promise<void> => {
+    const base = root();
+    if (!doc || !base || vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath !== base.fsPath) return;
+    await explain(await explainAt(doc, line, base));
+  };
+
+  const launch = async (etape: string): Promise<void> => {
+    const step = steps.find((s) => s.id === etape);
+    if (step?.fichiers[0]) await explain(await extractIn(step.fichiers[0], step.symbole));
+  };
+
+  const saves = new SaveWatcher(() => steps.filter((s) => s.etat !== "faite").flatMap((s) => s.fichiers), (fichier) => {
+    const dir = projet();
+    if (dir) send({ type: "enregistre", projet: dir, fichier });
+  });
+
+  const onOrder = async (o: Order): Promise<void> => {
+    if (consent.paused()) return;
+    const dir = projet();
+    if (client.context?.mode !== mode) { mode = client.context?.mode ?? null; lens.refresh(); }
+    if (!dir) return;
+    switch (o.type) {
+      case "annonce": {
+        const choices = { [t("learn.announce.ok")]: "apprendre", [t("learn.announce.direct")]: "direct",
+          [t("learn.announce.notThis")]: "non", [t("learn.announce.later")]: "plusTard" } as const;
+        const answer = await vscode.window.showInformationMessage(t("learn.announce", { projet: dir.split(/[\\/]/).pop() ?? "" }), ...Object.keys(choices));
+        const choix = answer === undefined ? undefined : choices[answer];
+        if (choix) send({ type: "choixProjet", projet: dir, choix });
+        return;
+      }
+      case "objectif": {
+        const texte = (await vscode.window.showInputBox({ prompt: t("learn.goal.ask") }))?.trim();
+        if (texte) send({ type: "objectif", projet: dir, texte: texte.slice(0, 200) });
+        return;
+      }
+      case "proposer":
+        steps = [...steps.filter((s) => s.id !== o.proposition.etape.id), o.proposition.etape];
+        showPanel().showProposal(o.proposition);
+        return;
+      case "montrerFeuille":
+        steps = o.feuille.etapes;
+        showPanel().showRoadmap(o.feuille);
+        return;
+      case "montrerMemoire": showPanel().showMemory(o.resume); return;
+      case "code": panel?.showCode(o.lignes); return;
+      case "controle": if (o.action !== "zoom") panel?.control(o.action); return;
+      case "arreter":
+        saves.cancel();
+        panel?.dispose();
+        panel = null;
+        lens.refresh();
+        return;
+      case "expliquerCurseur": {
+        const ed = vscode.window.activeTextEditor;
+        await explainDoc(ed?.document, ed?.selection.active.line ?? 0);
+        return;
+      }
+      case "lancer": return launch(o.etape);
+      case "jouer": {
+        const e = extracts.get(o.animation.cle);
+        if (e && e.empreinte === o.animation.empreinte) play(o.animation, e, o.niveau);
+        return;
+      }
+      case "feuille": {
+        const base = root();
+        const feuille = base ? await client.roadmap(dir, await readRoadmapFiles(base, o.fichiers)) : null;
+        if (feuille) { steps = feuille.etapes; showPanel().showRoadmap(feuille); }
+        return;
+      }
+      case "verifier": {
+        const n = Math.max(1, steps.findIndex((s) => s.id === o.etape) + 1);
+        await checkStep(dir, o, {
+          paused: () => consent.paused() || projet() !== dir,
+          extract: async (fichier, symbole) => { const r = await extractIn(fichier, symbole); return r.ok ? r.extrait : null; },
+          verify: (etape, extrait) => client.verify({ projet: dir, etape, extrait }),
+          event: (e) => client.event(e),
+          // a modal, every time: « Lancer les tests · Pas maintenant » (closing it is a no)
+          ask: async (q) => (await vscode.window.showInformationMessage(q, { modal: true }, t("learn.tests.run"), t("learn.tests.no"))) === t("learn.tests.run"),
+          question: t("learn.tests.ask", { n }),
+          runner: deps.tests,
+          notYet: (raison) => {
+            void Promise.resolve(vscode.window.showInformationMessage(t("learn.step.notYet", { raison }), t("learn.step.explain"), t("learn.propose.later")))
+              .then(async (a) => { if (a === t("learn.step.explain")) await explain(await extractIn(o.fichier, o.symbole)); }, () => undefined);
+          },
+        });
+        return;
+      }
+    }
+  };
+
+  const stop = (): void => {
+    loop?.abort();
+    loop = null;
+    saves.cancel();
+  };
+  context.subscriptions.push(
+    lens, saves, { dispose: stop }, { dispose: () => panel?.dispose() },
+    vscode.languages.registerCodeLensProvider({ scheme: "file" }, lens),
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      const base = root();
+      const rel = base && doc.uri.scheme === "file" ? relativeTo(base.fsPath, doc.uri.fsPath) : null;
+      if (rel) saves.saved(rel);
+    }),
+    vscode.commands.registerCommand("grandSage.explain", async () => {
+      const ed = vscode.window.activeTextEditor;
+      try { await explainDoc(ed?.document, ed?.selection.active.line ?? 0); } catch { /* nothing shown */ }
+    }),
+    vscode.commands.registerCommand("grandSage.explainAt", async (uri: unknown, line: unknown) => {
+      if (!uri || typeof line !== "number" || !Number.isSafeInteger(line) || line < 0) return;
+      try { await explainDoc(await vscode.workspace.openTextDocument(uri as vscode.Uri), line); } catch { /* nothing shown */ }
+    }),
+  );
+  return {
+    start: () => {
+      if (loop || consent.paused()) return;
+      const ac = new AbortController();
+      loop = ac;
+      void client.loop(projet, (o) => { void onOrder(o).catch(() => undefined); }, ac.signal).catch(() => undefined);
+    },
+    stop,
+  };
+}
+
+let current: { flush(): Promise<void>; stop(): void } | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   current = start(context, {
@@ -242,9 +444,14 @@ export function activate(context: vscode.ExtensionContext): void {
     client: new BeatClient(defaultClientDeps),
     now: Date.now,
     appName: vscode.env.appName,
+    learn: {
+      client: (paused) => new LearnClient(defaultClientDeps, randomBytes(16).toString("hex"), { paused }),
+      tests: vscodeTests,
+    },
   });
 }
 
 export async function deactivate(): Promise<void> {
+  current?.stop();
   await current?.flush();
 }

@@ -5,6 +5,7 @@ import { start, type StartDeps } from "../src/extension.js";
 import { BeatClient } from "../src/client.js";
 import type { Memento } from "../src/consent.js";
 import { STATUS_OBSERVE, STATUS_PAUSE } from "../src/status.js";
+import { VERIFY_DEBOUNCE_MS, type Order } from "../../../app/core/learnTypes.js";
 
 const fake = vscode as unknown as {
   window: { showInformationMessage: ReturnType<typeof vi.fn>; activeTextEditor: unknown };
@@ -37,9 +38,10 @@ let gitCalls: number;
 let answerFor: (url: string) => number | Promise<number>;
 let t: number;
 let flush: () => Promise<void>;
+let stop: () => void;
 
-function boot(answer?: string, paused = false) {
-  ctx = { subscriptions: [], globalState: memory() };
+function boot(answer?: string, paused = false, learn?: StartDeps["learn"]) {
+  ctx = { subscriptions: [], globalState: memory(), extensionUri: { scheme: "file", fsPath: "/ext" } } as typeof ctx;
   posts = [];
   projects = [];
   ctx.globalState.data.set("grandSage.pause", paused);
@@ -63,8 +65,9 @@ function boot(answer?: string, paused = false) {
     client,
     now: () => t,
     appName: "Visual Studio Code",
+    learn,
   };
-  ({ flush } = start(ctx as never, deps));
+  ({ flush, stop } = start(ctx as never, deps));
   return client;
 }
 
@@ -399,4 +402,90 @@ it("sendProject sends only the two fields and reports unavailable or refused sen
   post.mockClear();
   expect(await stopped.sendProject({ project: null, editor: "Code" })).toBe(false);
   expect(post).not.toHaveBeenCalled();
+});
+
+describe("learn mode in the editor", () => {
+  function learnFake() {
+    const loops: { signal: AbortSignal; projet: () => string | null; onOrder: (o: Order) => void }[] = [];
+    const client = {
+      context: { langue: "fr" as const, mode: "apprendre" as const },
+      loop: vi.fn((projet: () => string | null, onOrder: (o: Order) => void, signal: AbortSignal) => {
+        loops.push({ signal, projet, onOrder });
+        return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      }),
+      explain: vi.fn(async () => null),
+      roadmap: vi.fn(async () => null),
+      verify: vi.fn(async () => ({ tient: true, raison: "" })),
+      event: vi.fn(async () => true),
+    };
+    const tests = { find: vi.fn(async () => null), run: vi.fn(async () => "ok" as const) };
+    const factory = vi.fn(() => client);
+    return { client, tests, loops, learn: { client: factory, tests } as unknown as StartDeps["learn"] };
+  }
+  const roadmap = { objectif: "Un jeu", validee: true, maj: "2026-10-20T10:00:00.000Z",
+    etapes: [{ id: "etape-1", titre: "Afficher la grille", minutes: 10, fichiers: ["src/app.ts"], symbole: null, etat: "en_cours" as const }] };
+  const consented = () => {
+    Object.assign(vscode.workspace, { workspaceFolders: [{ uri: { scheme: "file", fsPath: "/p" }, name: "p", index: 0 }] });
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it("the long wait runs for a consented project only", async () => {
+    consented();
+    const f = learnFake();
+    boot(undefined, false, f.learn);
+    expect(f.loops).toHaveLength(1);
+    expect(f.loops[0].projet()).toBeNull(); // no consent yet: the Sage hears of no project to teach
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    expect(f.loops[0].projet()).toBe("/p");
+  });
+
+  it("a saved step file is reported once, after the last save", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
+    for (let i = 0; i < 5; i++) { await __fire("save", doc("/p/src/app.ts")); await vi.advanceTimersByTimeAsync(2_000); }
+    await __fire("save", doc("/p/src/other.ts"));
+    await vi.advanceTimersByTimeAsync(VERIFY_DEBOUNCE_MS);
+    expect(f.client.event.mock.calls).toEqual([[{ type: "enregistre", projet: "/p", fichier: "src/app.ts" }]]);
+  });
+
+  it("pausing the extension stops the loop and every check", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
+    await __fire("save", doc("/p/src/app.ts"));
+    await __run("grandSage.togglePause");
+    expect(f.loops[0].signal.aborted).toBe(true);
+    await __fire("save", doc("/p/src/app.ts"));
+    await vi.advanceTimersByTimeAsync(VERIFY_DEBOUNCE_MS * 2);
+    f.loops[0].onOrder({ type: "verifier", etape: "etape-1", fichier: "src/app.ts", symbole: null, tests: "auto" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.client.event).not.toHaveBeenCalled();
+    expect(f.client.verify).not.toHaveBeenCalled();
+    expect(f.tests.find).not.toHaveBeenCalled();
+    await __run("grandSage.togglePause");
+    expect(f.loops).toHaveLength(2);
+    expect(f.loops[1].signal.aborted).toBe(false);
+  });
+
+  it("deactivate cancels the wait", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
+    await __fire("save", doc("/p/src/app.ts"));
+    stop();
+    expect(f.loops[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(VERIFY_DEBOUNCE_MS * 2);
+    expect(f.client.event).not.toHaveBeenCalled();
+  });
 });

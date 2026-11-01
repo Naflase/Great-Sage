@@ -5,6 +5,7 @@
  */
 export const fr_learn = {
   "learn.announce": "Nouveau projet : {projet}. J'active le mode apprentissage. Je prépare ta feuille de route.",
+  "learn.announce.ok": "D'accord",
   "learn.announce.notThis": "Pas pour ce projet",
   "learn.announce.direct": "Mode direct",
   "learn.announce.later": "Plus tard",
@@ -54,6 +55,7 @@ export const fr_learn = {
   "learn.showCode": "Montre le code",
   "learn.step.done": "✔ Étape {n} validée. Prochaine : « {suivante} ».",
   "learn.step.notYet": "Pas encore : {raison}. Veux-tu une explication ?",
+  "learn.step.explain": "Explique-moi",
   "learn.step.undo": "Ce n'est pas fini",
   "learn.tests.ask": "Lancer les tests du projet pour vérifier l'étape {n} ?",
   "learn.tests.run": "Lancer les tests",

@@ -848,7 +848,13 @@ export class Orchestrator {
       this.journalData = opts.journal.load();
       if (opts.journal.warning) this.announcements.push({ line: journalCorruptLine(opts.journal.warning), celebration: null });
     }
-    this.rituals = opts.rituals ? new RitualRunner(opts.rituals, this.ritualHost()) : null;
+    const rp = opts.rituals;
+    // D14: the ritual's git snapshot also strikes the roadmap steps its commits name (same commits, no second git read)
+    this.rituals = rp ? new RitualRunner({ ...rp, snapshot: async (dir) => {
+      const snap = await rp.snapshot(dir);
+      if (snap?.commits.length) safely(() => this.learnRunner?.commits(dir, snap.commits));
+      return snap;
+    } }, this.ritualHost()) : null;
     this.learnRunner = opts.learn ? new LearnRunner(opts.learn, this.learnHost()) : null;
     if (opts.growth && this.growthData) { // the catalogue is checked at start-up too (spec compétences §3)
       const g = opts.growth, d = this.growthData;

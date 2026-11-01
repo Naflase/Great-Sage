@@ -34,12 +34,17 @@ export function __reset(): void {
   workspace.fs.stat.mockReset();
   workspace.fs.readDirectory.mockReset();
   workspace.isTrusted = true;
+  workspace.openTextDocument.mockReset();
+  window.showInputBox.mockReset();
+  tasks.fetchTasks.mockReset();
+  tasks.executeTask.mockReset();
   __panels.length = 0;
 }
 
 export const window = {
   activeTextEditor: undefined as unknown,
   showInformationMessage: vi.fn(),
+  showInputBox: vi.fn(),
   createStatusBarItem: vi.fn(() => __statusItem),
   onDidChangeActiveTextEditor: event("activeEditor"),
   createTextEditorDecorationType: vi.fn((options: unknown) => ({ key: "decoration", options, dispose: vi.fn() })),
@@ -50,6 +55,7 @@ export const workspace = {
   workspaceFolders: undefined,
   isTrusted: true,
   getWorkspaceFolder: vi.fn(),
+  openTextDocument: vi.fn(),
   onDidOpenTextDocument: event("open"),
   onDidChangeTextDocument: event("change"),
   onDidCloseTextDocument: event("close"),
@@ -73,6 +79,11 @@ export const commands = {
   executeCommand: vi.fn(),
 };
 export const env = { appName: "Visual Studio Code" };
+export const languages = { registerCodeLensProvider: vi.fn(() => ({ dispose: () => {} })) };
+
+// Learn mode: the project's test task (D14), run through VS Code's own task system.
+export const TaskGroup = { Build: { id: "build" }, Test: { id: "test" } } as const;
+export const tasks = { fetchTasks: vi.fn(), executeTask: vi.fn(), onDidEndTaskProcess: event("taskEnd") };
 
 // Learn mode: document symbols, call hierarchy and ranges.
 export class Position {

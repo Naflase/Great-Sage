@@ -6,6 +6,7 @@ import type { fr_learn } from "./fr.learn.js";
  */
 export const en_learn: Record<keyof typeof fr_learn, string> = {
   "learn.announce": "New project: {projet}. I'm turning on learn mode. I'm preparing your roadmap.",
+  "learn.announce.ok": "OK",
   "learn.announce.notThis": "Not for this project",
   "learn.announce.direct": "Direct mode",
   "learn.announce.later": "Later",
@@ -55,6 +56,7 @@ export const en_learn: Record<keyof typeof fr_learn, string> = {
   "learn.showCode": "Show the code",
   "learn.step.done": "✔ Step {n} done. Next: \"{suivante}\".",
   "learn.step.notYet": "Not yet: {raison}. Want an explanation?",
+  "learn.step.explain": "Explain it to me",
   "learn.step.undo": "It's not done",
   "learn.tests.ask": "Run the project's tests to check step {n}?",
   "learn.tests.run": "Run the tests",

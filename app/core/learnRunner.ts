@@ -1,14 +1,14 @@
 import type { planRoadmap, planTrajet, showCode, verifyStep, writeSteps } from "../brain/learn.js";
 import type { OpenProject } from "./beats.js";
 import { t } from "./i18n.js";
-import { canPropose, canVerify, markObjectifDemande, mayExplain, onProjectOpen, resetPlusTard, silentAnnounce, afterPlusTard,
+import { canPropose, canVerify, testsPermission, markObjectifDemande, mayExplain, onProjectOpen, resetPlusTard, silentAnnounce, afterPlusTard,
   unanswered, type LearnCtx } from "./learnDecide.js";
 import { markReview, markSeen, markUnderstood, notionLabel, pickReview, reviewOffered, summary } from "./learnMemory.js";
 import { cleanRoadmap, neutraliseFence } from "./learnProtocol.js";
-import { currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, undoLast } from "./learnRoadmap.js";
+import { currentStep, editRoadmap, markDone, proposalFor, roadmapFiles, stepsFromCommits, undoLast } from "./learnRoadmap.js";
 import { EMPTY_CACHE, EMPTY_LEARN, cacheGet, cacheKey, cachePut, forProject, type CacheEntry, type ExplainCache, type LearnData,
   type LearnProject } from "./learnStore.js";
-import { GOAL_MAX, LEARN_PAUSE_MS, ORDERS_MAX, PLUS_TARD_MAX, WAIT_MS, type Animation, type ExplainRequest, type Extract, type Language, type LearnEvent,
+import { GOAL_MAX, LEARN_PAUSE_MS, ORDERS_MAX, PLUS_TARD_MAX, VERIFY_MIN_MS, WAIT_MS, type Animation, type ExplainRequest, type Extract, type Language, type LearnEvent,
   type Niveau, type Order, type ProjectMode, type Roadmap, type RoadmapRequest, type RoadmapStep, type VerifyRequest, type WaitRequest } from "./learnTypes.js";
 import { matchLearnCommand, type LearnCommand } from "./learnWords.js";
 import type { Line } from "./lines.js";
@@ -67,6 +67,9 @@ const name = (dir: string): string => projectName(dir) ?? "";
 /** Voice output (no video in front, no mute nor game): the only output where a panel may open unasked. */
 const voiced = (o: Output): boolean => o !== "ecrit" && o !== "silence";
 const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1);
+/** A step about tests (D14): only such a step may ask to run the project's tests. */
+const aboutTests = (s: RoadmapStep): boolean =>
+  /\btests?\b/i.test(s.titre) || s.fichiers.some((f) => /(^|\/)(test|tests|__tests__)\//.test(f));
 
 /**
  * The learn mode (plan 18): announce on the editor's /projet, the editor's long wait, explanations (cache first, at most two
@@ -100,6 +103,9 @@ export class LearnRunner {
   private skipped = new Map<string, Set<string>>();
   private review: { projet: string; animation: Animation; lignes: number } | null = null;
   private laterReview: { projet: string; animation: Animation; lignes: number; day: string } | null = null;
+  /** D14: when a check was last asked per `projet|etape`, and the fingerprint last checked (never the same code twice). */
+  private askedVerify = new Map<string, number>();
+  private checked = new Map<string, string>();
 
   constructor(private readonly ports: LearnPorts, private readonly host: LearnHost) {}
 
@@ -317,27 +323,70 @@ export class LearnRunner {
     return kept;
   }
 
-  /** D14: read-only check of a step; a step that holds is struck (D15) and announced. */
+  /** D14: read-only check of a step (once per fingerprint); a step that holds is struck (D15) and announced. */
   async verify(r: VerifyRequest): Promise<{ tient: boolean; raison: string } | null> {
     const p = this.project(r.projet);
     const step = p?.feuille?.etapes.find((s) => s.id === r.etape);
     if (!p || !p.feuille || !step || step.etat === "faite" || !canVerify(p, this.ctx(true))) return null;
+    const key = `${r.projet}|${step.id}`;
+    if (this.checked.get(key) === r.extrait.empreinte) return null;
+    this.checked.set(key, r.extrait.empreinte);
     const gen = this.generation;
     let res: { tient: boolean; raison: string } | null = null;
     try { res = await this.ports.brain.verifyStep(r.extrait, step, this.language()); } catch { res = null; }
-    if (!res || gen !== this.generation) return null;
+    if (!res || gen !== this.generation) {
+      if (this.checked.get(key) === r.extrait.empreinte) this.checked.delete(key); // offline: the same code may be checked later
+      return null;
+    }
     if (!res.tient) {
       this.host.tell({ jp: "告。まだです。", fr: t("learn.step.notYet", { raison: res.raison }) });
       return res;
     }
-    const now = iso(this.host.now());
-    const latest = this.project(r.projet);
-    const done = latest?.feuille ? markDone(latest.feuille, step.id, "verif", now) : null;
-    if (!done) return res;
-    this.change(r.projet, (x) => ({ ...x, feuille: done.feuille, rayures: [...x.rayures, done.rayure].slice(-200) }));
-    const n = done.feuille.etapes.findIndex((s) => s.id === step.id) + 1;
-    this.host.tell({ jp: "告。ステップ完了。", fr: t("learn.step.done", { n, suivante: currentStep(done.feuille)?.titre ?? "" }) });
+    this.validate(r.projet, [{ id: step.id, commit: "verif" }]);
     return res;
+  }
+
+  /** D14: the commits of a project (the ritual's git snapshot) strike the steps they name, like tasks. */
+  commits(projet: string, commits: { hash: string; sujet: string }[]): void {
+    const p = this.project(projet);
+    if (!p?.feuille || !commits.length || this.paused() || !canVerify(p, this.ctx(true))) return;
+    const strikes = stepsFromCommits(p.feuille, commits, new Set(p.refusees), iso(this.host.now()));
+    if (strikes.length) this.validate(projet, strikes);
+  }
+
+  /** D15: each step is done and struck (automatic, reversible), the last one announced, the next step proposed. */
+  private validate(dir: string, steps: { id: string; commit: string }[]): void {
+    const now = iso(this.host.now());
+    let last: { n: number; suivante: string } | null = null;
+    this.change(dir, (x) => {
+      let feuille = x.feuille;
+      const rayures = [...x.rayures];
+      for (const s of steps) {
+        const done = feuille ? markDone(feuille, s.id, s.commit, now) : null;
+        if (!done) continue;
+        feuille = done.feuille;
+        rayures.push(done.rayure);
+        last = { n: feuille.etapes.findIndex((e) => e.id === s.id) + 1, suivante: currentStep(feuille)?.titre ?? "" };
+      }
+      return { ...x, feuille, rayures: rayures.slice(-200) };
+    });
+    const done = last as { n: number; suivante: string } | null;
+    if (!done) return;
+    this.host.tell({ jp: "告。ステップ完了。", fr: t("learn.step.done", done) });
+    this.propose(dir, true);
+  }
+
+  /** D14: a save (debounced by the editor) of a file of a step not done asks the editor for a check, at most every VERIFY_MIN_MS. */
+  private saved(dir: string, fichier: string): void {
+    const p = this.project(dir);
+    const step = p?.feuille?.etapes.find((s) => s.etat !== "faite" && s.fichiers.includes(fichier));
+    if (!p || !step || this.paused() || !canVerify(p, this.ctx(this.alive(dir)))) return;
+    const key = `${dir}|${step.id}`, now = this.host.now();
+    const last = this.askedVerify.get(key);
+    if (last !== undefined && now - last < VERIFY_MIN_MS) return;
+    this.askedVerify.set(key, now);
+    const tests = aboutTests(step) ? testsPermission(dir, this.settings().testsAuto) : "non";
+    this.push(dir, { type: "verifier", etape: step.id, fichier, symbole: step.symbole, tests });
   }
 
   event(e: LearnEvent): void {
@@ -392,7 +441,7 @@ export class LearnRunner {
         else void this.plan(e.projet, e.texte, []);
         return;
       }
-      case "enregistre": return; // step checks on save: T18
+      case "enregistre": return this.saved(e.projet, e.fichier);
     }
   }
 
