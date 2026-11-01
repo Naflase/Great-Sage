@@ -15,6 +15,7 @@ describe("loadBrainSettings", () => {
     expect(s.confirmTimeoutMs).toBe(30_000);
     expect(s.longTaskMs).toBe(600_000);
     expect(s.model).toBeUndefined();
+    expect(s.provider).toBe("claude");
   });
 
   it("reads overrides and resolves projectDir from the repo root", () => {
@@ -26,6 +27,16 @@ describe("loadBrainSettings", () => {
     expect(s.confirmation).toBe("risque");
     expect(s.model).toBe("claude-opus-5");
     expect(s.maxTurns).toBe(12);
+  });
+
+  it("reads a valid provider and falls back to Claude for invalid values", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ brain: { provider: "codex" } }));
+    expect(loadBrainSettings(p).provider).toBe("codex");
+    for (const provider of ["gpt", 3, null]) {
+      writeFileSync(p, JSON.stringify({ brain: { provider } }));
+      expect(loadBrainSettings(p).provider).toBe("claude");
+    }
   });
 
   it("ignores invalid values instead of weakening safety", () => {

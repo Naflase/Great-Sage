@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadAppSettings, saveAgents, saveMuet, saveAideCode, saveTitresNavigateur, saveTestsAuto } from "../appSettings.js";
+import { loadAppSettings, saveAgents, saveMuet, saveAideCode, saveTitresNavigateur, saveTestsAuto, saveProvider } from "../appSettings.js";
 import { classifyFront, mergeRules } from "../activity.js";
 
 function settingsPath(data?: unknown): string {
@@ -56,6 +56,13 @@ it("saveMuet / saveAideCode / saveTitresNavigateur change only their key", () =>
   saveTitresNavigateur("non", p);
   expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ ...data, app: { ...data.app, muet: true, aideCode: "apprendre" }, contexte: { ...data.contexte, titresNavigateur: "non" } });
   expect(loadAppSettings(p).titresNavigateur).toBe("non");
+});
+
+it("saveProvider changes only brain.provider and preserves the rest of the file", () => {
+  const data = { brain: { confirmation: "risque", projectDir: "prototypes" }, app: { theme: "nuit" }, other: { keep: 1 } };
+  const p = settingsPath(data);
+  saveProvider(p, "codex");
+  expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ ...data, brain: { ...data.brain, provider: "codex" } });
 });
 
 it("saveAideCode refuses an unknown value and writes nothing", () => {

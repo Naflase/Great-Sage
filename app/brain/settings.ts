@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { resolveRoot } from "../core/sageRoot.js";
 import { fileURLToPath } from "node:url";
+import { isProvider, type ProviderId } from "./provider.js";
 
 // rootFrom and resolveRoot live in core/sageRoot.ts (no side effect at import: the agent hook command uses them too).
 export { resolveRoot, rootFrom } from "../core/sageRoot.js";
@@ -12,6 +13,7 @@ export type Confirmation = "toujours" | "risque" | "auto";
 
 export interface BrainSettings {
   projectDir: string;
+  provider: ProviderId;
   confirmation: Confirmation;
   model?: string;
   maxTurns: number;
@@ -21,6 +23,7 @@ export interface BrainSettings {
 
 export const DEFAULTS: BrainSettings = {
   projectDir: ROOT,
+  provider: "claude",
   confirmation: "toujours",
   maxTurns: 40,
   confirmTimeoutMs: 30_000,
@@ -33,6 +36,7 @@ export function loadBrainSettings(path: string = resolve(ROOT, "settings.json"))
   if (!existsSync(path)) return s;
   const section = (JSON.parse(readFileSync(path, "utf8")).brain ?? {}) as Record<string, unknown>;
   if (typeof section.projectDir === "string" && section.projectDir) s.projectDir = resolve(ROOT, section.projectDir);
+  if (isProvider(section.provider)) s.provider = section.provider;
   if (section.confirmation === "toujours" || section.confirmation === "risque" || section.confirmation === "auto") {
     s.confirmation = section.confirmation;
   }

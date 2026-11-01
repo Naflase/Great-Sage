@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Confirmation, ROOT } from "../brain/settings.js";
+import { type ProviderId } from "../brain/provider.js";
 import { safeProject } from "./beatRules.js";
 import { isLanguageSetting, type LanguageSetting } from "./i18n.js";
 import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voiceFeel.js";
@@ -157,6 +158,11 @@ export function loadAppSettings(path: string = SETTINGS, opts: { strict?: boolea
 /** Changes only brain.confirmation; throws (and writes nothing) if the file is not valid JSON. */
 export function saveConfirmation(value: Confirmation, path: string = SETTINGS): void {
   update(path, (data) => { data.brain = { ...plain(data.brain), confirmation: value }; });
+}
+
+/** Changes only brain.provider, preserving the rest of the brain section and settings file. */
+export function saveProvider(path: string, provider: ProviderId): void {
+  update(path, (data) => { data.brain = { ...plain(data.brain), provider }; });
 }
 
 /** Changes only app.theme (a theme the caller has checked with checkTheme); atomic, writes nothing on invalid JSON. */
