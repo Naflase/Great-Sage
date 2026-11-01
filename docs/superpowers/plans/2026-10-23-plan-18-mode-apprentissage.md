@@ -33,7 +33,7 @@ Statut : proposé, en attente de validation par l'utilisateur. **Une tâche est 
 - **Exécution** : vérification d'étape **en lecture seule par défaut** ; lancer les tests du projet **exige l'autorisation** : confirmation à chaque fois, ou automatique seulement si le projet figure dans `apprentissage.testsAuto` (vide par défaut). Sans autorisation, jamais d'exécution.
 - **Coût** : au plus **deux** appels Claude par animation (plan du trajet, texte), **aucun** si le cache suffit ; plan de route = appel séparé, borné ; aucun appel si la sortie est `silence` ou le mode n'est pas `apprendre`.
 - Décisions utilisateur : activation auto à l'ouverture d'un projet ; deux entrées (proposition de l'étape, lancement sur une fonction) ; animation style Sage ligne par ligne avec variables, ≤ 6 étapes, < 30 s ; zoom carte / trajet / lignes ; extrait 10–25 lignes ; explications 3 niveaux (l'idée / sur ton code / pas à pas) ; pas de quiz ; rayure du plan 17 réutilisée, annoncée, réversible ; révision proposée au rituel du matin (≤ 1 par jour, jamais un quiz) ; mode direct / pause / par projet / niveau ; vidéo, jeu, muet : règles du plan 16.
-- Valeurs (`core/learnTypes.ts`) : `EXTRACT_MIN_LINES = 10`, `EXTRACT_MAX_LINES = 25`, `EXTRACT_MAX_CHARS = 4_000`, `LINE_MAX_CHARS = 200`, `GENERATED_LINE_CHARS = 500`, `GENERATED_AVG_CHARS = 160`, `ANIM_STEPS_MAX = 6`, `STEP_MS = 4_000`, `ANIM_MAX_MS = 30_000`, `SLOW_FACTOR = 1.5`, `ANIM_TEXT_MAX = 140`, `VARS_MAX = 4`, `VAR_NAME_MAX = 24`, `VAR_VALUE_MAX = 40`, `RECAP_MAX = 160`, `EXPLAIN_MAX = 400`, `SHOW_CODE_MAX_LINES = 25`, `TRAJET_MAX = 6`, `CARTE_FILES_MAX = 8`, `ROADMAP_MIN = 4`, `ROADMAP_MAX = 8`, `STEP_TITLE_MAX = 80`, `STEP_FILES_MAX = 3`, `STEP_MINUTES_MAX = 120`, `GOAL_MAX = 200`, `ROADMAP_FILES: readonly string[] = []` (**bloqué**, T19), `ROADMAP_FILES_MAX = 5`, `ROADMAP_FILE_MAX_BYTES = 8_192`, `CACHE_MAX = 300`, `CACHE_TTL_DAYS = 60`, `CACHE_ENTRY_MAX_CHARS = 8_000`, `PROJECTS_MAX = 30`, `NOTIONS_MAX = 100`, `NOTION_ID_MAX = 40`, `NOTIONS_PER_ANIM = 3`, `PLUS_TARD_MAX = 3`, `LEARN_PAUSE_MS = 3_600_000`, `WAIT_MS = 20_000`, `ORDERS_MAX = 5`, `VERIFY_DEBOUNCE_MS = 30_000`, `VERIFY_MIN_MS = 5 * 60_000`, `TESTS_TIMEOUT_MS = 5 * 60_000`, `PLAN_TIMEOUT_MS = 25_000`, `TEXT_TIMEOUT_MS = 20_000`, `LEARN_MAX_TURNS = 2`.
+- Valeurs (`core/learnTypes.ts`) : `EXTRACT_MIN_LINES = 10`, `EXTRACT_MAX_LINES = 25`, `EXTRACT_MAX_CHARS = 4_000`, `LINE_MAX_CHARS = 200`, `GENERATED_LINE_CHARS = 500`, `GENERATED_AVG_CHARS = 160`, `ANIM_STEPS_MAX = 6`, `STEP_MS = 4_000`, `ANIM_MAX_MS = 30_000`, `SLOW_FACTOR = 1.5`, `ANIM_TEXT_MAX = 140`, `VARS_MAX = 4`, `VAR_NAME_MAX = 24`, `VAR_VALUE_MAX = 40`, `RECAP_MAX = 160`, `EXPLAIN_MAX = 400`, `SHOW_CODE_MAX_LINES = 25`, `TRAJET_MAX = 6`, `CARTE_FILES_MAX = 8`, `ROADMAP_MIN = 4`, `ROADMAP_MAX = 8`, `STEP_TITLE_MAX = 80`, `STEP_FILES_MAX = 3`, `STEP_MINUTES_MAX = 120`, `GOAL_MAX = 200`, `CACHE_MAX = 300`, `CACHE_TTL_DAYS = 60`, `CACHE_ENTRY_MAX_CHARS = 8_000`, `PROJECTS_MAX = 30`, `NOTIONS_MAX = 100`, `NOTION_ID_MAX = 40`, `NOTIONS_PER_ANIM = 3`, `PLUS_TARD_MAX = 3`, `LEARN_PAUSE_MS = 3_600_000`, `WAIT_MS = 20_000`, `ORDERS_MAX = 5`, `VERIFY_DEBOUNCE_MS = 30_000`, `VERIFY_MIN_MS = 5 * 60_000`, `TESTS_TIMEOUT_MS = 5 * 60_000`, `PLAN_TIMEOUT_MS = 25_000`, `TEXT_TIMEOUT_MS = 20_000`, `LEARN_MAX_TURNS = 2`.
 - Après fusion : `cd app && npm run package` (réinstallation), `cd editors/vscode && npm run package` (nouveau `.vsix`), puis `graphify update .`.
 
 ### Règles transverses
@@ -53,7 +53,7 @@ Statut : proposé, en attente de validation par l'utilisateur. **Une tâche est 
 - **D4 · Fichier généré / minifié / trop gros** : refusé quand le chemin contient `dist/`, `build/`, `out/`, `node_modules/`, `.min.`, `.bundle.`, `.map`, ou qu'une ligne dépasse `GENERATED_LINE_CHARS`, ou que la moyenne des 50 premières lignes dépasse `GENERATED_AVG_CHARS`, ou que les 5 premières lignes contiennent `@generated` / `do not edit` / `ne pas modifier`. Le Sage propose le source : même chemin sans `.min` / sous `src/` si l'éditeur dit qu'il existe (`workspace.fs.stat`, sans lecture). *Raison : règles simples, testables, sans lire de contenu de plus.*
 - **D5 · Rattachement et empreinte** : `cle` = `<fichier relatif>#<chemin de conteneurs>/<nom>` (fonction sans nom : `anonyme@<rang dans le conteneur>`) ; `empreinte` = 16 premiers hex de `sha256` du texte du symbole (fin de ligne `\n`, espaces de fin retirés). Une animation en cours dont l'empreinte change → éclairage arrêté, panneau « Le code a changé · Recalculer ». *Raison : survit aux lignes ajoutées au-dessus, se recalcule quand la fonction change.*
 - **D6 · Cache d'explications** : fichier chiffré `explications.json` `{ version: 1, entrees: Record<string, CacheEntry> }`, clé `<projet>|<empreinte>|<empreinte des lignes>|<niveau>|<langue>` (la seconde empreinte est calculée par le Sage : une animation n'est servie que sur les lignes exactes qui l'ont produite) ; entrée = `Animation` nettoyée + `vu` (ISO) + `code?` (« Montre le code ») ; ≤ `CACHE_ENTRY_MAX_CHARS` par entrée, `CACHE_MAX` entrées (la moins récemment vue retirée), expirées après `CACHE_TTL_DAYS`. *Raison : la même fonction inchangée ne coûte rien ; la langue et le niveau changent le texte.*
-- **D7 · Feuille de route** : `Roadmap { objectif, etapes: RoadmapStep[] (ROADMAP_MIN..ROADMAP_MAX), validee, maj }`, étape `{ id, titre, minutes, fichiers (≤ 3, relatifs sûrs), symbole (indice ou null), etat }` ; une étape « en cours » à la fois (la première non faite). Fichiers lus pour la construire : **liste injectable** `apprentissage.fichiersFeuille` (réglage) sinon `ROADMAP_FILES` — **vide par défaut**, à fournir par l'utilisateur (T19). Liste vide : rien n'est lu ; le Sage demande « Que veux-tu construire ? » une fois et construit la feuille à partir de la réponse + du nom du projet. *Raison : spec §9, ne rien deviner.*
+- **D7 · Feuille de route** : `Roadmap { objectif, etapes: RoadmapStep[] (ROADMAP_MIN..ROADMAP_MAX), validee, maj }`, étape `{ id, titre, minutes, fichiers (≤ 3, relatifs sûrs), symbole (indice ou null), etat }` ; une étape « en cours » à la fois (la première non faite). Fichiers lus pour la construire : **liste injectable** `apprentissage.fichiersFeuille` (réglage) ou après une demande du Sage et un Oui / Oui pour tout explicite ; aucun motif fixe. « Oui pour tout » est mémorisé par projet et révocable ; le Sage demande « Que veux-tu construire ? » une fois et construit la feuille à partir de la réponse + du nom du projet. *Raison : spec §9, ne rien deviner.*
 - **D8 · Moteur d'animation** : webview HTML + CSS + SVG écrits à la main (script `src/learn/view.ts` compilé en `media/learn.js`), piloté par un `Animation` JSON ; palette Sage copiée de `PALETTES.sage` (`app/ui/scene/themes.ts`) en variables CSS par une constante partagée `SAGE_CSS_VARS` ; orbes / hexagones en SVG, transitions CSS ; étape = `STEP_MS` (ralenti × `SLOW_FACTOR`) ; `prefers-reduced-motion` → pas de mouvement, seulement l'état final de chaque étape. *Raison : aucune dépendance, fluide, CSP stricte possible.*
 - **D9 · Format d'animation** (spec §8.2) : `Animation { cle, empreinte, titre, etapes ≤ 6 { ligne (1..lignes de l'extrait), texte ≤ 140, variables ≤ 4 { nom, valeur }, appel (nom cliquable ou null) }, recap ≤ 160, idee ≤ 400 (niveau 1), surTonCode ≤ 400 (niveau 2), notions ≤ 3 (identifiants), exemple: true }`. Les valeurs sont **illustratives**, marquées « exemple » à l'écran, jamais présentées comme une exécution. Durée totale = étapes × `STEP_MS` ≤ 24 s < `ANIM_MAX_MS`. *Raison : 2 appels couvrent l'animation et les niveaux 1–2.*
 - **D10 · Deux appels par animation** : (1) `planTrajet` → lignes, variables d'exemple, appels, notions (sans texte d'interface) ; (2) `writeSteps` → textes des étapes, `recap`, `idee`, `surTonCode`, dans la langue et le niveau. Niveau 3 = l'animation rejouée sur son fichier (aucun appel) ; « Montre le code » = un appel à part, **seulement sur clic**, mis en cache ; « question libre » = le chemin de conversation existant, l'extrait en données encadrées. *Raison : spec §6 (≤ 2 par animation) ; le reste n'arrive que sur demande explicite.*
@@ -97,7 +97,7 @@ Statut : proposé, en attente de validation par l'utilisateur. **Une tâche est 
 | `app/electron/main.ts`, `app/core/appSettings.ts`, `app/electron/dataExport.ts`, `app/electron/backup.ts` (modifiés) | réglages, ports, export / effacement / sauvegarde, mode factice | T16 |
 | `app/core/ritualRunner.ts` (modifié) | révision au rituel du matin | T17 |
 | `editors/vscode/src/learn/verify.ts` (nouveau), `extension.ts` (modifié) | vérification d'étape, tests autorisés | T18 |
-| `app/core/learnTypes.ts` (`ROADMAP_FILES`) | **bloquée** : liste de l'utilisateur | T19 |
+| Lecture de feuille de route | motifs fournis ou consentement demandé à l'utilisateur | T20 |
 | `docs/PRIVACY.md`, `docs/PRIVACY.fr.md`, `editors/vscode/README.md` | documentation | T20 |
 | `app/e2e/apprentissage.test.ts` (nouveau) | e2e masqués | T21 |
 
@@ -157,13 +157,12 @@ export interface WaitRequest { fenetre: string; projet: string | null }
 export interface ExplainRequest { fenetre: string; extrait: Extract; niveau: 1 | 2 | 3; zoom: Zoom }
 export interface RoadmapRequest { fenetre: string; projet: string; fichiers: { chemin: string; texte: string }[] }
 export interface VerifyRequest { fenetre: string; projet: string; etape: string; extrait: Extract }
-// + toutes les constantes de « Global Constraints » (valeurs exactes), dont ROADMAP_FILES = [] avec le commentaire
-// « BLOQUÉ : liste à fournir par l'utilisateur (spec §9) — ne rien ajouter sans sa décision ».
+// + toutes les constantes de « Global Constraints » (valeurs exactes), dont aucun motif fixe de fichier de feuille de route.
 // learnTheme.ts
 export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6ff5e8, --sage-vert #6dffa0, --sage-bleu #6aa8ff, --sage-orange #ffb45f, --sage-fond #02101a, --sage-texte #e8fffb
 ```
 
-- [ ] **Étape 1 : tests qui échouent** : « the panel palette is the Sage palette » (`SAGE_CSS_VARS` reprend `rings`, `frame`, `edit` de `PALETTES.sage`) ; « limits hold the spec values » (`EXTRACT_MIN_LINES === 10`, `EXTRACT_MAX_LINES === 25`, `ANIM_STEPS_MAX * STEP_MS < ANIM_MAX_MS`, `ROADMAP_FILES.length === 0`) ; « learnTypes imports nothing from node, electron or vscode » (lecture du source : aucune ligne `from "node:`, `"electron"`, `"vscode"`).
+- [ ] **Étape 1 : tests qui échouent** : « the panel palette is the Sage palette » (`SAGE_CSS_VARS` reprend `rings`, `frame`, `edit` de `PALETTES.sage`) ; « limits hold the spec values » (`EXTRACT_MIN_LINES === 10`, `EXTRACT_MAX_LINES === 25`, `ANIM_STEPS_MAX * STEP_MS < ANIM_MAX_MS`, aucune liste fixe de fichiers de feuille de route) ; « learnTypes imports nothing from node, electron or vscode » (lecture du source : aucune ligne `from "node:`, `"electron"`, `"vscode"`).
 - [ ] **Étape 2 :** `cd app && npx vitest run core/tests/learnTypes.test.ts core/tests/learnTheme.test.ts` → FAIL.
 - [ ] **Étape 3 :** écrire le fichier.
 - [ ] **Étape 4 :** PASS ; `npm run typecheck`.
@@ -299,7 +298,7 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
 - Consumes : T1, T3 (`cleanRoadmap`, `matchesPattern`), `Strike`, `strikesFrom` (`core/tasks.ts`).
 - Produces :
   ```ts
-  export function roadmapFiles(setting: readonly string[] | undefined): readonly string[]; // réglage sinon ROADMAP_FILES (vide)
+  export function roadmapFiles(setting: readonly string[] | undefined): readonly string[]; // réglage (vide par défaut)
   export function currentStep(r: Roadmap): RoadmapStep | null;                              // première non faite, marquée en_cours
   export type RoadmapEdit = { type: "modifier"; id: string; titre: string } | { type: "ajouter"; titre: string; apres: string | null }
     | { type: "deplacer"; id: string; vers: number } | { type: "supprimer"; id: string } | { type: "valider" };
@@ -491,7 +490,7 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
   export async function extractAt(doc: TextDocument, line: number, root: Uri): Promise<ExtractResult>;
   export async function readRoadmapFiles(root: Uri, patterns: readonly string[]): Promise<{ chemin: string; texte: string }[]>; // patterns vides → [] sans aucun accès disque
   ```
-  Lecture uniquement depuis `TextDocument` (document ouvert) ; seul `readRoadmapFiles` lit le disque, et seulement les motifs reçus (≤ `ROADMAP_FILES_MAX`, ≤ `ROADMAP_FILE_MAX_BYTES`, sans lien symbolique sortant, `canExplain` vrai). Aucun `console.*` avec chemin ou code.
+  Lecture uniquement depuis `TextDocument` (document ouvert) ; seul `readRoadmapFiles` lit le disque, et seulement les motifs reçus (≤ 5 motifs fournis par l’utilisateur, ≤ 8 192 octets, sans lien symbolique sortant, `canExplain` vrai). Aucun `console.*` avec chemin ou code.
 - [ ] **Étape 1 : tests qui échouent.**
   - fonction de 14 lignes → extrait de 14 lignes ; fonction de 6 lignes → 10 lignes (contexte proche) ; `debut` = numéro réel de la première ligne.
   - « a huge document never reads past the window » : document factice de 5 000 lignes dont `lineAt` compte ses appels → ≤ 25 + 50 (détection) lectures de lignes.
@@ -499,7 +498,7 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
   - fichier `.env.local`, `secrets/key.pem` → `{ ok: false, raison: "sensible" }` sans lire une ligne ; `dist/app.min.js` → `genere` + `source` si `stat` réussit.
   - document hors du dossier du projet (`untitled:`, autre racine) → `horsProjet`.
   - empreinte de l'extrait = `fingerprint` du texte du symbole (non de la fenêtre).
-  - `readRoadmapFiles(root, [])` → `[]` et **zéro** appel à `workspace.fs` ; `["README.md"]` + README de 20 Ko → ignoré ; lien symbolique vers `/etc/passwd` → ignoré.
+  - `readRoadmapFiles(root, [])` → `[]` et **zéro** appel à `workspace.fs` ; `["README.md"]` + README de 20 Ko → tronqué à 100 lignes / 4 000 caractères ; lien symbolique vers `/etc/passwd` → ignoré.
   - `outgoing` : 10 appels sortants → 6 ; appel vers un fichier sensible retiré.
   - « no path or code in the console » (espion sur `console.*` pendant tous les tests).
 - [ ] **Étape 2 :** `cd editors/vscode && npm test` → FAIL.
@@ -680,7 +679,7 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
 **Interfaces**
 - Consumes : T4, T10, T12, T15.
 - Produces :
-  - `settings.json` : `apprentissage: { auto?: boolean (true), niveau?: "debutant" | "intermediaire" ("debutant"), testsAuto?: string[] ([] ; chemins absolus `safeProject`, ≤ 30), fichiersFeuille?: string[] ([] ; motifs relatifs, ≤ ROADMAP_FILES_MAX) }` ; `saveTestsAuto(projet, on)`.
+  - `settings.json` : `apprentissage: { auto?: boolean (true), niveau?: "debutant" | "intermediaire" ("debutant"), testsAuto?: string[] ([] ; chemins absolus `safeProject`, ≤ 30), fichiersFeuille?: string[] ([] ; motifs relatifs, ≤ 5) }` ; `saveTestsAuto(projet, on)`.
   - `data/apprentissage.json`, `data/explications.json` chiffrés : dans l'export, la sauvegarde, effacés par « tout oublier » ; mode factice : `SAGE_LEARN_FILE`, `SAGE_EXPLAIN_FILE` dans `tmpdir()`.
   - Mode factice : cerveau factice (`planRoadmap` → feuille fixe de 5 étapes, `planTrajet` / `writeSteps` → animation fixe de 3 étapes, `verifyStep` → `{ tient: true, raison: "" }`, `showCode` → 2 lignes) ; `globalThis.__sageLearn(evt)` et `__sageLearnOrders()` pour les e2e ; aucun réseau.
 - [ ] **Étape 1 : tests qui échouent** : « reads apprentissage settings, drops relative test paths and unsafe patterns » ; « tests run automatically for no project by default » (`testsAuto: []`) ; « fichiersFeuille is empty by default » ; export « includes apprentissage.json and explications.json, never in clear » ; sauvegarde « packs both learn files » ; « tout oublier removes both learn files » ; `learnWiring.test.ts` « the beat server gets the learn handlers only when the runner exists ».
@@ -737,14 +736,11 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
 - [ ] **Étape 4 :** PASS ; `cd app && npm test && npm run typecheck` ; `cd editors/vscode && npm run typecheck && npm run build`.
 - [ ] **Étape 5 (coordinateur) :** `git commit -m "feat(extension): check a step read-only and run tests only when allowed"`
 
-### T19 : liste des fichiers lus pour la feuille de route · [Quick] · **BLOQUÉE : liste à fournir par l'utilisateur (spec §9)**
+### T19 : liste des fichiers lus pour la feuille de route · [Quick] · **remplacée par le consentement à la demande**
 
 **Exécutant :** haiku, **seulement après la réponse de l'utilisateur**. Revue : opus (confidentialité).
 
-- Ne rien deviner. Les maquettes citent « README, package.json, noms de fichiers » : **ce n'est pas une décision**, ne pas l'utiliser.
-- [ ] Quand l'utilisateur donne la liste : la recopier telle quelle dans `ROADMAP_FILES` (`app/core/learnTypes.ts`) ; mettre à jour le test « limits hold the spec values » (`ROADMAP_FILES` = la liste donnée) et ajouter « every roadmap file pattern passes canExplain » ; mettre à jour `docs/PRIVACY*.md` (liste exacte).
-- [ ] `cd app && npm test` ; commit `feat(memory): read the files the user chose to build the roadmap`.
-- Tant qu'elle est bloquée, le mode marche : feuille de route construite depuis la réponse à « Que veux-tu construire ? » et le nom du projet, sans lire aucun fichier.
+- Aucun motif fixe n'est défini. Un fichier est lu seulement depuis `apprentissage.fichiersFeuille` ou après un Oui / Oui pour tout à la demande du Sage ; le consentement est par projet, révocable, et ne permet jamais les fichiers sensibles.
 
 ### T20 : documentation · [Quick]
 
@@ -774,7 +770,7 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
 
 **Exécutant :** opus (revue de branche) + Codex (lecture seule, sécurité et confidentialité).
 
-- [ ] Vérifier contre la spec §4 (anti-objectifs) et §5.10 : aucune animation sur un fichier entier ; jamais plus de 25 lignes ni de 4 000 caractères envoyés ; aucun fichier sensible lu ; aucun chemin ni code dans un journal ; webview sans `innerHTML` et CSP stricte ; aucun test lancé sans accord ; aucune parole en `video` ; rayure toujours annoncée et réversible ; ≤ 2 appels par animation ; `ROADMAP_FILES` toujours vide si T19 n'est pas faite.
+- [ ] Vérifier contre la spec §4 (anti-objectifs) et §5.10 : aucune animation sur un fichier entier ; jamais plus de 25 lignes ni de 4 000 caractères envoyés ; aucun fichier sensible lu ; aucun chemin ni code dans un journal ; webview sans `innerHTML` et CSP stricte ; aucun test lancé sans accord ; aucune parole en `video` ; rayure toujours annoncée et réversible ; ≤ 2 appels par animation ; aucun fichier lu sans réglage explicite ou consentement demandé.
 - [ ] Les 5 points du Review Focus : chaque test nommé existe et passe.
 - [ ] Suite complète : `cd app && npm test && npm run typecheck`, `cd editors/vscode && npm test && npm run typecheck && npm run build`, `cd voice && pytest`, e2e masqués.
 - [ ] Une vague de corrections, revue ciblée, **fusion après accord de l'utilisateur**, `cd app && npm run package`, `cd editors/vscode && npm run package`, `graphify update .`.

@@ -7,6 +7,8 @@ import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voi
 import { isCategory, type ContextRules } from "./activity.js";
 import { cleanRuleKey } from "./untrusted.js";
 import { isAideCode, type AideCode } from "./outputMode.js";
+import { validateOrder } from "./learnProtocol.js";
+import { PROJECTS_MAX, ROADMAP_FILES_MAX, type Niveau } from "./learnTypes.js";
 
 export interface AppSettings {
   hotkey: string;
@@ -39,6 +41,7 @@ export interface AppSettings {
   titresNavigateur: "oui" | "non" | null;
   /** settings.json rituels: the evening review (on by default) and the projects the rituals leave alone (absolute paths, at most 30). */
   rituels: { soir: boolean; exclus: string[] };
+  apprentissage: { auto: boolean; niveau: Niveau; testsAuto: string[]; fichiersFeuille: string[] };
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -62,6 +65,7 @@ export const APP_DEFAULTS: AppSettings = {
   contexte: {},
   titresNavigateur: null,
   rituels: { soir: true, exclus: [] },
+  apprentissage: { auto: true, niveau: "debutant", testsAuto: [], fichiersFeuille: [] },
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -87,7 +91,17 @@ export function loadAppSettings(path: string = SETTINGS, opts: { strict?: boolea
   const data = readLoose(path, opts.strict === true);
   const a = data.app ?? {};
   const vs = data.voice_service ?? {};
-  const s: AppSettings = { ...APP_DEFAULTS, contexte: {}, rituels: { soir: true, exclus: [] } };
+  const s: AppSettings = { ...APP_DEFAULTS, contexte: {}, rituels: { soir: true, exclus: [] },
+    apprentissage: { auto: true, niveau: "debutant", testsAuto: [], fichiersFeuille: [] } };
+  const learning = plain(data.apprentissage);
+  if (typeof learning.auto === "boolean") s.apprentissage.auto = learning.auto;
+  if (learning.niveau === "debutant" || learning.niveau === "intermediaire") s.apprentissage.niveau = learning.niveau;
+  s.apprentissage.testsAuto = testProjects(learning.testsAuto);
+  if (Array.isArray(learning.fichiersFeuille)) {
+    // Reuse the protocol's exact pattern rule, including secret and sensitive paths.
+    s.apprentissage.fichiersFeuille = learning.fichiersFeuille.filter((p: unknown): p is string =>
+      validateOrder({ type: "feuille", fichiers: [p] }) !== null).slice(0, ROADMAP_FILES_MAX);
+  }
   const r = data.rituels;
   if (r && typeof r === "object" && !Array.isArray(r)) {
     if (typeof r.soir === "boolean") s.rituels.soir = r.soir;
@@ -197,6 +211,24 @@ export function saveMuet(on: boolean, path: string = SETTINGS): void {
 export function saveAideCode(value: AideCode, path: string = SETTINGS): void {
   if (!isAideCode(value)) throw new RangeError("aideCode: must be direct or apprendre");
   update(path, (data) => { data.app = { ...plain(data.app), aideCode: value }; });
+}
+
+function testProjects(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter((p): p is string => typeof p === "string" && safeProject(p)))].slice(0, PROJECTS_MAX) : [];
+}
+
+/** Changes only this project's test permission; invalid paths or a full list leave settings untouched. */
+export function saveTestsAuto(projet: string, on: boolean, path: string = SETTINGS): void {
+  if (typeof projet !== "string" || !safeProject(projet)) throw new RangeError("learning: unsafe project");
+  update(path, (data) => {
+    const learning = plain(data.apprentissage);
+    const list = testProjects(learning.testsAuto).filter((p) => p !== projet);
+    if (on) {
+      if (list.length >= PROJECTS_MAX) throw new RangeError("learning: too many projects");
+      list.push(projet);
+    }
+    data.apprentissage = { ...learning, testsAuto: list };
+  });
 }
 
 /** Changes only the remembered browser title permission. */

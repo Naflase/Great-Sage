@@ -7,12 +7,27 @@ import { DEP_FILES, mergeDeps, parseDeps } from "./deps.js";
 import { defaultExec, Git } from "./git.js";
 import { statusOf } from "./status.js";
 import { Throttle } from "./throttle.js";
+import { randomBytes } from "node:crypto";
+import { setLanguage, t } from "../../../app/core/i18n.js";
+import type { Animation, Extract as CodeExtract, LearnEvent, Order, Roadmap } from "../../../app/core/learnTypes.js";
+import { LearnClient } from "./learn/client.js";
+import { entryFiles, readRoadmapFiles, type ExtractResult } from "./learn/extract.js";
+import { ExplainLens, explainAt } from "./learn/lens.js";
+import { LineLight } from "./learn/highlight.js";
+import { LearnPanel } from "./learn/panel.js";
+import { outgoing, relativeTo, symbolNamed } from "./learn/symbols.js";
+import { checkStep, SaveWatcher, vscodeTests, type TestRunner } from "./learn/verify.js";
+
+/** What the editor's side of the learn mode uses of the learn client (tests give a fake). */
+export type LearnLink = Pick<LearnClient, "loop" | "explain" | "roadmap" | "verify" | "event" | "context">;
 
 export interface StartDeps {
   git: Pick<Git, "ignored" | "branch">;
   client: BeatClient;
   now(): number;
   appName: string;
+  /** The learn mode (plan 18): a client built with the extension's pause, and the project's test task. Absent: no learn mode. */
+  learn?: { client(paused: () => boolean): LearnLink; tests: TestRunner };
 }
 
 const FLUSH_MS = 30_000;
@@ -30,7 +45,7 @@ interface Doc { uri: vscode.Uri; languageId: string }
  * not git-ignored, not a protected file) and, only when the per-project option is on, dependency names.
  * The open workspace folder is sent independently of project consent, unless globally paused.
  */
-export function start(context: vscode.ExtensionContext, d: StartDeps): { flush(): Promise<void> } {
+export function start(context: vscode.ExtensionContext, d: StartDeps): { flush(): Promise<void>; stop(): void } {
   const consent = new Consent(context.globalState);
   const throttle = new Throttle();
   const editor = editorName(d.appName);
@@ -188,6 +203,8 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     }),
     vscode.commands.registerCommand("grandSage.togglePause", async () => {
       await consent.setPaused(!consent.paused());
+      if (consent.paused()) learn?.stop();
+      else learn?.start();
       updateStatus();
     }),
     vscode.commands.registerCommand("grandSage.consent", async () => {
@@ -227,14 +244,275 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     }),
   );
 
+  const learn = d.learn ? startLearn(context, consent, d.learn, d.git) : null;
   const timer = setInterval(() => void flushQuietly(), FLUSH_MS);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
   updateStatus();
   void sendProject();
-  return { flush };
+  if (!consent.paused()) learn?.start();
+  return { flush, stop: () => learn?.stop() };
 }
 
-let current: { flush(): Promise<void> } | undefined;
+/**
+ * The editor's side of the learn mode: the long wait for the Sage's orders, the panel, the « Explain » link, step checks.
+ * Only a consented project is ever named to the Sage; nothing runs while the extension is paused. Nothing is logged.
+ */
+function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: NonNullable<StartDeps["learn"]>,
+  git: StartDeps["git"]): { start(): void; stop(): void } {
+  const client = deps.client(() => consent.paused());
+  let loop: AbortController | null = null;
+  let panel: LearnPanel | null = null;
+  /** Roadmap steps last shown by the Sage (their files are watched on save, their symbols explained on « lancer »). */
+  let steps: Roadmap["etapes"] = [];
+  const extracts = new Map<string, CodeExtract>();
+  /** The animation shown, the ones left by going down into calls (« remonter »), and the editor light on its lines. */
+  let playing: { a: Animation; e: CodeExtract } | null = null;
+  const upstack: { a: Animation; e: CodeExtract }[] = [];
+  let light: LineLight | null = null;
+  const unlight = (): void => { light?.dispose(); light = null; };
+  let mode = client.context?.mode ?? null;
+
+  const root = (): vscode.Uri | null => {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    return folder && folder.scheme === "file" && !consent.paused() && consent.choice(folder.fsPath) === "oui" ? folder : null;
+  };
+  const projet = (): string | null => root()?.fsPath ?? null;
+  const lens = new ExplainLens(() => client.context?.mode === "apprendre" && root() !== null);
+  const send = (e: LearnEvent): void => { if (!consent.paused()) void client.event(e).catch(() => undefined); };
+  /** Same rule as the heartbeats: an untrusted workspace never runs git, so its files count as ignored (a failure too). */
+  const ignored = async (folder: string, rel: string): Promise<boolean> => {
+    try { return !vscode.workspace.isTrusted || await git.ignored(folder, rel); } catch { return true; }
+  };
+  /** A git-ignored file is never explained nor checked. */
+  const extractChecked = async (doc: vscode.TextDocument, line: number, base: vscode.Uri): Promise<ExtractResult> => {
+    const r = await explainAt(doc, line, base);
+    return r.ok && await ignored(base.fsPath, r.extrait.fichier) ? { ok: false, raison: "sensible" } : r;
+  };
+
+  const showPanel = (): LearnPanel => {
+    const lang = client.context?.langue ?? "fr";
+    setLanguage(lang);
+    const shown = LearnPanel.show(context, lang);
+    if (shown !== panel) {
+      panel = shown;
+      shown.onClosed(() => unlight());
+      shown.onEvent((e) => {
+        if (e.type === "descendre") { void goDown(e.appel).catch(() => undefined); return; }
+        if (e.type === "zoom") { if (e.vers === "remonter") goUp(); return; } // the map and path zooms are not built yet
+        if (e.type === "controle") return; // the panel handles them itself
+        if (e.type === "etape" && playing?.a.cle === e.cle) {
+          const s = playing.a.etapes[e.n - 1];
+          if (s) light?.step(playing.e.numeros, s.ligne);
+        }
+        if (e.type === "fin" && e.choix !== "rejouer") unlight();
+        send(e);
+        if (e.type === "proposition" && e.choix === "lancer") void launch(e.etape).catch(() => undefined); // the editor starts it
+      });
+    }
+    const dir = projet();
+    if (dir) shown.setProject(dir);
+    return shown;
+  };
+
+  /** The proposed lines lit in an editor showing the explained file (§5.4), then the current line as the animation goes. */
+  const lightUp = (e: CodeExtract): void => {
+    unlight();
+    const base = root();
+    if (!base || !e.numeros.length) return;
+    const fsPath = vscode.Uri.joinPath(base, ...e.fichier.split("/")).fsPath;
+    const editor = [vscode.window.activeTextEditor, ...(vscode.window.visibleTextEditors ?? [])].find((ed) => ed?.document.uri.fsPath === fsPath);
+    if (!editor) return;
+    light = new LineLight(editor);
+    light.follow(e.cle, e.empreinte);
+    light.range({ start: e.numeros[0] - 1, end: e.numeros[e.numeros.length - 1] - 1 });
+  };
+
+  const play = (a: Animation, e: CodeExtract, niveau: 1 | 2 | 3): void => {
+    extracts.set(e.cle, e);
+    while (extracts.size > 20) extracts.delete(extracts.keys().next().value as string);
+    playing = { a, e };
+    showPanel().play(a, e, niveau, upstack.length > 0);
+    lightUp(e);
+  };
+
+  /** « Remonter »: the animation left by going down into a call comes back (no new call to the Sage). */
+  const goUp = (): void => {
+    const prev = upstack.pop();
+    if (prev) play(prev.a, prev.e, 1);
+  };
+
+  const extractIn = async (fichier: string, symbole: string | null): Promise<ExtractResult> => {
+    const base = root();
+    if (!base) return { ok: false, raison: "horsProjet" };
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(base, ...fichier.split("/")));
+    const found = symbole ? await symbolNamed(doc, symbole) : null;
+    return extractChecked(doc, found?.range.start ?? 0, base);
+  };
+
+  const explain = async (r: ExtractResult): Promise<void> => {
+    if (!r.ok) {
+      if (r.raison === "genere" && r.source) void vscode.window.showInformationMessage(t("learn.generated", { source: r.source }));
+      return;
+    }
+    const res = await client.explain({ extrait: r.extrait, niveau: 1, zoom: "lignes" });
+    if (!res?.animation) return;
+    upstack.length = 0; // a new explanation starts a new path
+    play(res.animation, r.extrait, 1);
+  };
+
+  /** 🔍 on a call: the called function (found by the editor's call hierarchy, inside the project) is explained in turn. */
+  const goDown = async (appel: string): Promise<void> => {
+    const cur = playing, base = root();
+    if (!cur || !base || !cur.e.symbole) return;
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(base, ...cur.e.fichier.split("/")));
+    const from = await symbolNamed(doc, cur.e.symbole);
+    const target = from ? (await outgoing(doc, from)).find((c) => c.nom === appel) : undefined;
+    if (!target) return;
+    const r = await extractIn(target.fichier, target.nom);
+    if (!r.ok) return explain(r);
+    const res = await client.explain({ extrait: r.extrait, niveau: 1, zoom: "lignes" });
+    if (!res?.animation || playing !== cur) return;
+    upstack.push(cur);
+    while (upstack.length > 10) upstack.shift();
+    play(res.animation, r.extrait, 1);
+  };
+
+  const explainDoc = async (doc: vscode.TextDocument | undefined, line: number): Promise<void> => {
+    const base = root();
+    if (!doc || !base || vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath !== base.fsPath) return;
+    await explain(await extractChecked(doc, line, base));
+  };
+
+  const launch = async (etape: string): Promise<void> => {
+    const step = steps.find((s) => s.id === etape);
+    if (step?.fichiers[0]) await explain(await extractIn(step.fichiers[0], step.symbole));
+  };
+
+  const saves = new SaveWatcher(() => steps.filter((s) => s.etat !== "faite").flatMap((s) => s.fichiers), (fichier) => {
+    const dir = projet();
+    if (dir) send({ type: "enregistre", projet: dir, fichier });
+  });
+
+  const onOrder = async (o: Order): Promise<void> => {
+    if (consent.paused()) return;
+    const dir = projet();
+    if (client.context?.mode !== mode) { mode = client.context?.mode ?? null; lens.refresh(); }
+    if (!dir) return;
+    switch (o.type) {
+      case "annonce": {
+        const choices = { [t("learn.announce.ok")]: "apprendre", [t("learn.announce.direct")]: "direct",
+          [t("learn.announce.notThis")]: "non", [t("learn.announce.later")]: "plusTard" } as const;
+        const answer = await vscode.window.showInformationMessage(t("learn.announce", { projet: dir.split(/[\\/]/).pop() ?? "" }), ...Object.keys(choices));
+        const choix = answer === undefined ? undefined : choices[answer];
+        if (choix) send({ type: "choixProjet", projet: dir, choix });
+        return;
+      }
+      case "objectif": {
+        const texte = (await vscode.window.showInputBox({ prompt: t("learn.goal.ask") }))?.trim();
+        if (texte) send({ type: "objectif", projet: dir, texte: texte.slice(0, 200) });
+        return;
+      }
+      case "proposer":
+        steps = [...steps.filter((s) => s.id !== o.proposition.etape.id), o.proposition.etape];
+        showPanel().showProposal(o.proposition);
+        return;
+      case "montrerFeuille":
+        steps = o.feuille.etapes;
+        showPanel().showRoadmap(o.feuille);
+        return;
+      case "montrerMemoire": showPanel().showMemory(o.resume); return;
+      case "code": panel?.showCode(o.lignes); return;
+      case "controle": // « zoom » by voice: only « remonter » exists for now (map and path not built yet)
+        if (o.action !== "zoom") panel?.control(o.action);
+        else if (o.vers === "remonter") goUp();
+        return;
+      case "arreter":
+        saves.cancel();
+        unlight();
+        upstack.length = 0;
+        panel?.dispose();
+        panel = null;
+        lens.refresh();
+        return;
+      case "expliquerCurseur": {
+        const ed = vscode.window.activeTextEditor;
+        await explainDoc(ed?.document, ed?.selection.active.line ?? 0);
+        return;
+      }
+      case "lancer": return launch(o.etape);
+      case "jouer": {
+        const e = extracts.get(o.animation.cle);
+        if (e && e.empreinte === o.animation.empreinte) play(o.animation, e, o.niveau);
+        return;
+      }
+      case "entrees": { // T19: names only; the Sage asks before any of them is read
+        const base = root();
+        const fichiers: string[] = [];
+        for (const n of base ? await entryFiles(base) : []) if (base && !(await ignored(base.fsPath, n))) fichiers.push(n);
+        if (base && projet() === dir) send({ type: "entrees", projet: dir, fichiers });
+        return;
+      }
+      case "feuille": {
+        const base = root();
+        const feuille = base ? await client.roadmap(dir, await readRoadmapFiles(base, o.fichiers, (rel) => ignored(base.fsPath, rel))) : null;
+        if (feuille) { steps = feuille.etapes; showPanel().showRoadmap(feuille); }
+        return;
+      }
+      case "verifier": {
+        const n = Math.max(1, steps.findIndex((s) => s.id === o.etape) + 1);
+        await checkStep(dir, o, {
+          paused: () => consent.paused() || projet() !== dir,
+          extract: async (fichier, symbole) => { const r = await extractIn(fichier, symbole); return r.ok ? r.extrait : null; },
+          verify: (etape, extrait) => client.verify({ projet: dir, etape, extrait }),
+          event: (e) => client.event(e),
+          // a modal, every time: « Lancer les tests · Pas maintenant » (closing it is a no)
+          ask: async (q) => (await vscode.window.showInformationMessage(q, { modal: true }, t("learn.tests.run"), t("learn.tests.no"))) === t("learn.tests.run"),
+          question: t("learn.tests.ask", { n }),
+          runner: deps.tests,
+          notYet: (raison) => {
+            void Promise.resolve(vscode.window.showInformationMessage(t("learn.step.notYet", { raison }), t("learn.step.explain"), t("learn.propose.later")))
+              .then(async (a) => { if (a === t("learn.step.explain")) await explain(await extractIn(o.fichier, o.symbole)); }, () => undefined);
+          },
+        });
+        return;
+      }
+    }
+  };
+
+  const stop = (): void => {
+    loop?.abort();
+    loop = null;
+    saves.cancel();
+  };
+  context.subscriptions.push(
+    lens, saves, { dispose: stop }, { dispose: () => panel?.dispose() }, { dispose: unlight },
+    vscode.languages.registerCodeLensProvider({ scheme: "file" }, lens),
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      const base = root();
+      const rel = base && doc.uri.scheme === "file" ? relativeTo(base.fsPath, doc.uri.fsPath) : null;
+      if (rel) saves.saved(rel);
+    }),
+    vscode.commands.registerCommand("grandSage.explain", async () => {
+      const ed = vscode.window.activeTextEditor;
+      try { await explainDoc(ed?.document, ed?.selection.active.line ?? 0); } catch { /* nothing shown */ }
+    }),
+    vscode.commands.registerCommand("grandSage.explainAt", async (uri: unknown, line: unknown) => {
+      if (!uri || typeof line !== "number" || !Number.isSafeInteger(line) || line < 0) return;
+      try { await explainDoc(await vscode.workspace.openTextDocument(uri as vscode.Uri), line); } catch { /* nothing shown */ }
+    }),
+  );
+  return {
+    start: () => {
+      if (loop || consent.paused()) return;
+      const ac = new AbortController();
+      loop = ac;
+      void client.loop(projet, (o) => { void onOrder(o).catch(() => undefined); }, ac.signal).catch(() => undefined);
+    },
+    stop,
+  };
+}
+
+let current: { flush(): Promise<void>; stop(): void } | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   current = start(context, {
@@ -242,9 +520,14 @@ export function activate(context: vscode.ExtensionContext): void {
     client: new BeatClient(defaultClientDeps),
     now: Date.now,
     appName: vscode.env.appName,
+    learn: {
+      client: (paused) => new LearnClient(defaultClientDeps, randomBytes(16).toString("hex"), { paused }),
+      tests: vscodeTests,
+    },
   });
 }
 
 export async function deactivate(): Promise<void> {
+  current?.stop();
   await current?.flush();
 }

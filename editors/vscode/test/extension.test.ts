@@ -1,17 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
-import { __fire, __reset, __run, __statusItem } from "./vscodeFake.js";
+import { __commands, __fire, __panels, __receive, __reset, __run, __statusItem, FileType, Range, SymbolKind } from "./vscodeFake.js";
 import { start, type StartDeps } from "../src/extension.js";
 import { BeatClient } from "../src/client.js";
 import type { Memento } from "../src/consent.js";
 import { STATUS_OBSERVE, STATUS_PAUSE } from "../src/status.js";
+import { VERIFY_DEBOUNCE_MS, type Order } from "../../../app/core/learnTypes.js";
 
 const fake = vscode as unknown as {
   window: { showInformationMessage: ReturnType<typeof vi.fn>; activeTextEditor: unknown };
   workspace: {
     isTrusted: boolean;
     getWorkspaceFolder: ReturnType<typeof vi.fn>;
-    fs: { readFile: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn> };
+    openTextDocument: ReturnType<typeof vi.fn>;
+    fs: { readFile: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn>; readDirectory: ReturnType<typeof vi.fn> };
   };
 };
 
@@ -37,9 +39,10 @@ let gitCalls: number;
 let answerFor: (url: string) => number | Promise<number>;
 let t: number;
 let flush: () => Promise<void>;
+let stop: () => void;
 
-function boot(answer?: string, paused = false) {
-  ctx = { subscriptions: [], globalState: memory() };
+function boot(answer?: string, paused = false, learn?: StartDeps["learn"]) {
+  ctx = { subscriptions: [], globalState: memory(), extensionUri: { scheme: "file", fsPath: "/ext" } } as typeof ctx;
   posts = [];
   projects = [];
   ctx.globalState.data.set("grandSage.pause", paused);
@@ -63,8 +66,9 @@ function boot(answer?: string, paused = false) {
     client,
     now: () => t,
     appName: "Visual Studio Code",
+    learn,
   };
-  ({ flush } = start(ctx as never, deps));
+  ({ flush, stop } = start(ctx as never, deps));
   return client;
 }
 
@@ -399,4 +403,212 @@ it("sendProject sends only the two fields and reports unavailable or refused sen
   post.mockClear();
   expect(await stopped.sendProject({ project: null, editor: "Code" })).toBe(false);
   expect(post).not.toHaveBeenCalled();
+});
+
+describe("learn mode in the editor", () => {
+  function learnFake() {
+    const loops: { signal: AbortSignal; projet: () => string | null; onOrder: (o: Order) => void }[] = [];
+    const client = {
+      context: { langue: "fr" as const, mode: "apprendre" as const },
+      loop: vi.fn((projet: () => string | null, onOrder: (o: Order) => void, signal: AbortSignal) => {
+        loops.push({ signal, projet, onOrder });
+        return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      }),
+      explain: vi.fn(async () => null),
+      roadmap: vi.fn(async () => null),
+      verify: vi.fn(async () => ({ tient: true, raison: "" })),
+      event: vi.fn(async () => true),
+    };
+    const tests = { find: vi.fn(async () => null), run: vi.fn(async () => "ok" as const) };
+    const factory = vi.fn(() => client);
+    return { client, tests, loops, learn: { client: factory, tests } as unknown as StartDeps["learn"] };
+  }
+  const roadmap = { objectif: "Un jeu", validee: true, maj: "2026-10-20T10:00:00.000Z",
+    etapes: [{ id: "etape-1", titre: "Afficher la grille", minutes: 10, fichiers: ["src/app.ts"], symbole: null, etat: "en_cours" as const }] };
+  const consented = () => {
+    Object.assign(vscode.workspace, { workspaceFolders: [{ uri: { scheme: "file", fsPath: "/p" }, name: "p", index: 0 }] });
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it("the long wait runs for a consented project only", async () => {
+    consented();
+    const f = learnFake();
+    boot(undefined, false, f.learn);
+    expect(f.loops).toHaveLength(1);
+    expect(f.loops[0].projet()).toBeNull(); // no consent yet: the Sage hears of no project to teach
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    expect(f.loops[0].projet()).toBe("/p");
+  });
+
+  it("a saved step file is reported once, after the last save", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
+    for (let i = 0; i < 5; i++) { await __fire("save", doc("/p/src/app.ts")); await vi.advanceTimersByTimeAsync(2_000); }
+    await __fire("save", doc("/p/src/other.ts"));
+    await vi.advanceTimersByTimeAsync(VERIFY_DEBOUNCE_MS);
+    expect(f.client.event.mock.calls).toEqual([[{ type: "enregistre", projet: "/p", fichier: "src/app.ts" }]]);
+  });
+
+  it("pausing the extension stops the loop and every check", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
+    await __fire("save", doc("/p/src/app.ts"));
+    await __run("grandSage.togglePause");
+    expect(f.loops[0].signal.aborted).toBe(true);
+    await __fire("save", doc("/p/src/app.ts"));
+    await vi.advanceTimersByTimeAsync(VERIFY_DEBOUNCE_MS * 2);
+    f.loops[0].onOrder({ type: "verifier", etape: "etape-1", fichier: "src/app.ts", symbole: null, tests: "auto" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.client.event).not.toHaveBeenCalled();
+    expect(f.client.verify).not.toHaveBeenCalled();
+    expect(f.tests.find).not.toHaveBeenCalled();
+    await __run("grandSage.togglePause");
+    expect(f.loops).toHaveLength(2);
+    expect(f.loops[1].signal.aborted).toBe(false);
+  });
+
+  it("asked by the Sage, the usual entry files at the root are named (never read, never a link or a sensitive file)", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    fake.workspace.fs.readDirectory.mockResolvedValue([["readme.md", FileType.File], ["package.json", FileType.File], [".env", FileType.File],
+      ["src", FileType.Directory], ["Cargo.toml", FileType.File | FileType.SymbolicLink], ["notes.md", FileType.File], ["go.mod", FileType.Directory]]);
+    f.loops[0].onOrder({ type: "entrees" });
+    await vi.waitFor(() => expect(f.client.event).toHaveBeenCalled());
+    expect(f.client.event.mock.calls).toEqual([[{ type: "entrees", projet: "/p", fichiers: ["readme.md", "package.json"] }]]);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+  });
+
+  it("a git-ignored file, or any file of an untrusted workspace, is never read for the roadmap nor offered", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    ignored.add("README.md");
+    fake.workspace.fs.readFile.mockResolvedValue(new TextEncoder().encode("# Notes"));
+    f.loops[0].onOrder({ type: "feuille", fichiers: ["README.md", "notes.md"] });
+    await vi.waitFor(() => expect(f.client.roadmap).toHaveBeenCalled());
+    expect(f.client.roadmap).toHaveBeenCalledWith("/p", [{ chemin: "notes.md", texte: "# Notes" }]);
+    expect(fake.workspace.fs.readFile).toHaveBeenCalledTimes(1);
+    fake.workspace.fs.readDirectory.mockResolvedValue([["README.md", FileType.File], ["package.json", FileType.File]]);
+    f.loops[0].onOrder({ type: "entrees" });
+    await vi.waitFor(() => expect(f.client.event).toHaveBeenCalled());
+    expect(f.client.event.mock.calls).toEqual([[{ type: "entrees", projet: "/p", fichiers: ["package.json"] }]]);
+    fake.workspace.isTrusted = false;
+    f.client.roadmap.mockClear();
+    fake.workspace.fs.readFile.mockClear();
+    f.loops[0].onOrder({ type: "feuille", fichiers: ["notes.md"] });
+    await vi.waitFor(() => expect(f.client.roadmap).toHaveBeenCalled());
+    expect(f.client.roadmap).toHaveBeenCalledWith("/p", []);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+  });
+
+  it("a git-ignored file is never explained", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    const lines = ["function total() {", "  return 1;", "}"];
+    const d = { uri: { scheme: "file", fsPath: "/p/src/gen.ts" }, languageId: "typescript", lineCount: lines.length,
+      lineAt: (n: number) => ({ text: lines[n] }), getText: () => lines.join("\n") };
+    fake.window.activeTextEditor = { document: d, selection: { active: { line: 1 } } };
+    ignored.add("src/gen.ts");
+    await __run("grandSage.explain");
+    expect(f.client.explain).not.toHaveBeenCalled();
+    ignored.clear();
+    await __run("grandSage.explain");
+    expect(f.client.explain).toHaveBeenCalledTimes(1);
+  });
+
+  /** An editor showing /p/src/app.ts: `run` (lines 0-3) calls `helper` (lines 5-8), both found by the symbol provider. */
+  function codeEditor() {
+    const lines = ["function run() {", "  const a = 1;", "  return helper(a);", "}", "", "function helper(x) {", "  const y = x + 1;", "  return y;", "}"];
+    const d = { uri: { scheme: "file", fsPath: "/p/src/app.ts" }, languageId: "typescript", get lineCount() { return lines.length; },
+      lineAt: (n: number) => ({ text: lines[n] }),
+      getText: (r?: Range) => (r ? lines.slice(r.start.line, Math.min(r.end.line, lines.length - 1) + 1) : lines).join("\n") };
+    const sym = (name: string, start: number, end: number) => ({ name, kind: SymbolKind.Function, range: new Range(start, 0, end, 1), selectionRange: new Range(start, 9, start, 9 + name.length), children: [] });
+    const helperItem = { name: "helper", kind: SymbolKind.Function, uri: d.uri, range: new Range(5, 0, 8, 1), selectionRange: new Range(5, 9, 5, 15) };
+    __commands({
+      "vscode.executeDocumentSymbolProvider": () => [sym("run", 0, 3), sym("helper", 5, 8)],
+      "vscode.prepareCallHierarchy": (_u: unknown, pos: unknown) => ((pos as { line: number }).line < 5 ? [{ name: "run", kind: SymbolKind.Function, uri: d.uri, range: new Range(0, 0, 3, 1), selectionRange: new Range(0, 9, 0, 12) }] : [helperItem]),
+      "vscode.provideOutgoingCalls": (item: unknown) => ((item as { name: string }).name === "run" ? [{ to: helperItem, fromRanges: [] }] : []),
+    });
+    fake.workspace.openTextDocument.mockResolvedValue(d);
+    const editor = { document: d, selection: { active: { line: 1 } }, setDecorations: vi.fn() };
+    fake.window.activeTextEditor = editor;
+    return editor;
+  }
+  const animate = (f: ReturnType<typeof learnFake>) => (f.client.explain as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (r: { extrait: { cle: string; empreinte: string } }) => ({ raison: "nouveau",
+    animation: { cle: r.extrait.cle, empreinte: r.extrait.empreinte, titre: "T", recap: "", idee: "", surTonCode: "", notions: [], exemple: true,
+      etapes: [{ ligne: 1, texte: "a", variables: [], appel: null }, { ligne: 2, texte: "b", variables: [], appel: "helper" }] } }) as never);
+  /** The ranges last set on the editor by the newest light: proposed lines (first decoration) and current line (second). */
+  const lit = (editor: ReturnType<typeof codeEditor>) => {
+    const calls = editor.setDecorations.mock.calls as [unknown, Range[]][];
+    const types = [...new Set(calls.map((c) => c[0]))].slice(-2);
+    return types.map((type) => ([...calls].reverse().find((c) => c[0] === type)?.[1] ?? []).map((r) => r.start.line));
+  };
+
+  it("the line the animation is on is lit in the editor, and cleared at the end or when the panel closes", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    const editor = codeEditor();
+    animate(f);
+    await __run("grandSage.explain");
+    expect(f.client.explain).toHaveBeenCalledTimes(1);
+    const cle = (f.client.explain.mock.calls[0] as unknown as [{ extrait: { cle: string; numeros: number[] } }])[0].extrait;
+    await vi.waitFor(() => expect(lit(editor)[0]).toEqual([cle.numeros[0] - 1]));
+    __receive(__panels[0] as never, { type: "etape", cle: cle.cle, n: 2 });
+    await vi.waitFor(() => expect(lit(editor)[1]).toEqual([cle.numeros[1] - 1]));
+    __receive(__panels[0] as never, { type: "fin", cle: cle.cle, choix: "compris" });
+    expect(lit(editor)).toEqual([[], []]);
+    await __run("grandSage.explain");
+    await vi.waitFor(() => expect(lit(editor)[0]).toEqual([cle.numeros[0] - 1]));
+    __panels.at(-1)!.dispose();
+    expect(lit(editor).every((l) => l.length === 0)).toBe(true);
+  });
+
+  it("going down into a call explains the called function, and « remonter » comes back", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    codeEditor();
+    animate(f);
+    await __run("grandSage.explain");
+    __receive(__panels[0] as never, { type: "descendre", appel: "helper" });
+    await vi.waitFor(() => expect(f.client.explain).toHaveBeenCalledTimes(2));
+    expect((f.client.explain.mock.calls[1] as unknown as [{ extrait: { symbole: string } }])[0].extrait.symbole).toBe("helper");
+    const shown = () => (__panels[0].webview.postMessage.mock.calls as [{ kind: string; data: { extrait?: { symbole: string }; back?: boolean } }][]).map((c) => c[0]).filter((m) => m.kind === "play");
+    __receive(__panels[0] as never, { type: "ready" });
+    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "helper" }, back: true }));
+    __receive(__panels[0] as never, { type: "zoom", vers: "remonter" });
+    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "run" }, back: false }));
+    expect(f.client.explain).toHaveBeenCalledTimes(2); // the animation already played comes back, no new call
+  });
+
+  it("deactivate cancels the wait", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
+    await __fire("save", doc("/p/src/app.ts"));
+    stop();
+    expect(f.loops[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(VERIFY_DEBOUNCE_MS * 2);
+    expect(f.client.event).not.toHaveBeenCalled();
+  });
 });

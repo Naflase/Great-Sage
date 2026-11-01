@@ -57,9 +57,9 @@ export function render(doc: Document, v: View): void {
   }
 
   const c = v.confirm;
-  // « Tout accepter » belongs to a task's actions, not to a site, a suggestion or « continuer ? »
+  // « Tout accepter » belongs to a task's actions and to « Oui pour tout » (learn file read), not to a site, a suggestion or « continuer ? »
   const all = doc.getElementById("all");
-  if (all) all.hidden = !(c?.kind === "action" && !c.id.includes(":"));
+  if (all) all.hidden = !((c?.kind === "action" && !c.id.includes(":")) || (c?.kind === "habitude" && c.auto === true));
   setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? t("ui.render.continueTask")
     : c.kind === "suggestion" ? t("ui.render.suggestion", { detail: c.detail })
     : c.kind === "habitude" && (c.detail === "meteo" || c.detail === "actus" || c.detail === "soir") ? askLine(c.detail).fr : t("ui.render.reasonDetail", { reason: c.reason, detail: c.detail }));

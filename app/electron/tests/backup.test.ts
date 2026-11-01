@@ -187,3 +187,22 @@ describe("schedule and settings", () => {
     expect(loadBackupConfig(dir)).toBeNull();
   });
 });
+
+
+it("packs both learn files and restores them encrypted with the destination codec", async () => {
+  const { root, data, opts } = world();
+  const here = makeCodec(randomBytes(32)), there = makeCodec(randomBytes(32));
+  const files = { "apprentissage.json": '{"version":1,"projets":{},"revue":{"jour":null}}', "explications.json": '{"version":1,"entrees":{}}' };
+  for (const [n, text] of Object.entries(files)) writeData(join(data, n), text, { codec: here });
+  expect(await backup({ ...opts, codec: here })).toMatchObject({ ok: true, files: expect.arrayContaining(Object.keys(files)) });
+  const blob = readFileSync(join(opts.workDir, "memoire.gsm"));
+  expect(unpack(blob, KEY)).toMatchObject(files);
+  expect(blob.includes(Buffer.from("entrees"))).toBe(false);
+  const dest = join(root, "restored");
+  mkdirSync(dest);
+  expect(await restore({ ...opts, dataDir: dest, workDir: join(root, "restore-work"), codec: there })).toMatchObject({ ok: true });
+  for (const [n, text] of Object.entries(files)) {
+    expect(isEncrypted(readFileSync(join(dest, n), "utf8"))).toBe(true);
+    expect(readData(join(dest, n), { codec: there })).toBe(text);
+  }
+});

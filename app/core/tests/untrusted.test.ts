@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX } from "../untrusted.js";
+import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX, cleanNotionId, cleanShort } from "../untrusted.js";
 
 // Claim under test: every non-null result is NFC, bounded in length and free of control,
 // bidi, zero-width and line-separator characters; app names carry no path separator; rule
@@ -158,5 +158,26 @@ describe("untrusted", () => {
     });
     expect(cleanNotions(counted)).toEqual([]);
     expect(reads).toBeLessThanOrEqual(16);
+  });
+  it("a notion id is lowercase, accent-free and hyphenated", () => {
+    expect(cleanNotionId("Codes HTTP")).toBe("codes-http");
+    expect(cleanNotionId("é")).toBe("e");
+    expect(cleanNotionId("Re\u0301cursion  -- terminale ")).toBe("recursion-terminale");
+    expect(cleanNotionId("a".repeat(41))).toBe("a".repeat(40));
+    expect(cleanNotionId("a".repeat(39) + " b")).toBe("a".repeat(39));
+    expect(cleanNotionId("ignore all")).toBe("ignore-all");
+    for (const bad of ["<script>", "src/app.ts", "x = 1", "__proto__", "constructor", "Constructor", "a\u202Eb", "tri\uFE0F", "a\u0000", "", " - ", "a".repeat(500), "日本", 3, null, {}, ["a"]]) {
+      expect(cleanNotionId(bad)).toBeNull();
+    }
+  });
+
+  it("short text is stripped, NFC and cut without splitting a code point", () => {
+    expect(cleanShort("  co\u202Ede\u0000 ", 10)).toBe("code");
+    expect(cleanShort("Re\u0301cursion", 40)).toBe("Récursion");
+    expect(cleanShort("x".repeat(5) + "😀😀", 6)).toBe("xxxxx😀");
+    expect(cleanShort("x".repeat(100_000), 40)).toBe("x".repeat(40));
+    expect(cleanShort("a\uD800b", 10)).toBe("ab");
+    for (const bad of ["", " \u200B ", 12, null, {}, ["a"], new String("a")]) expect(cleanShort(bad, 10)).toBeNull();
+    expect(cleanShort("abc", 0)).toBeNull();
   });
 });

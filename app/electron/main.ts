@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
-import { effectiveAnimations, loadAppSettings, saveAgents, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -28,6 +28,11 @@ import { bonuses } from "../core/bonuses.js";
 import { loadMemory, saveMemory } from "../core/memoryStore.js";
 import { loadProgression, saveProgression } from "../core/progressionStore.js";
 import { RitualStore } from "../core/ritualStore.js";
+import { CacheStore, LearnStore } from "../core/learnStore.js";
+import type { LearnPorts, LearnRunner } from "../core/learnRunner.js";
+import * as learnBrain from "../brain/learn.js";
+import { validateEvent, validateExplain, validateRoadmapRequest, validateVerify, validateWait } from "../core/learnProtocol.js";
+import { WAIT_MS } from "../core/learnTypes.js";
 import { TICK_MS, type RitualPorts } from "../core/ritualRunner.js";
 import { searchMorning, writeRitual } from "../brain/ritual.js";
 import { snapshot as projectSnapshot } from "./projectState.js";
@@ -409,6 +414,65 @@ function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[], reas
   app.focus({ steal: true });
 }
 
+/** The same encrypted stores and settings in real and fake mode; only the brain changes. */
+export function createLearnPorts(o: { learnFile: string; explainFile: string; settingsFile?: string; fake: boolean; paused(): unknown }): LearnPorts {
+  const brain: LearnPorts["brain"] = o.fake ? {
+    planRoadmap: async (i) => ({ objectif: i.objectif ?? t("learn.level1"), validee: false, maj: new Date().toISOString(),
+      etapes: (["learn.level1", "learn.level2", "learn.level3", "learn.zoom.path", "learn.zoom.map"] as const).map((key, n) => ({
+        id: `step-${n + 1}`, titre: t(key), minutes: 10, fichiers: ["src/app.ts"], symbole: null, etat: n === 0 ? "en_cours" : "a_faire",
+      })) }),
+    planTrajet: async (e) => ({ cle: e.cle, empreinte: e.empreinte, notions: ["variable"],
+      etapes: Array.from({ length: 3 }, (_, n) => ({ ligne: Math.min(n + 1, e.lignes.length), variables: [{ nom: "total", valeur: String(n) }], appel: null })) }),
+    writeSteps: async (e, plan) => ({ cle: e.cle, empreinte: e.empreinte, titre: t("learn.level1"),
+      etapes: plan.etapes.map((step) => ({ ...step, texte: t("learn.level2") })),
+      recap: t("learn.level1"), idee: t("learn.level1"), surTonCode: t("learn.level2"), notions: plan.notions, exemple: true }),
+    verifyStep: async () => ({ tient: true, raison: "" }),
+    showCode: async () => ["const total = 1 + 2;", "return total;"],
+  } : learnBrain;
+  return {
+    store: new LearnStore(o.learnFile), cache: new CacheStore(o.explainFile), brain,
+    settings: () => loadAppSettings(o.settingsFile).apprentissage,
+    saveTestsAuto: (projet, on) => saveTestsAuto(projet, on, o.settingsFile),
+    language: getLanguage,
+    // A missing, asynchronous or throwing pause gate must never allow a learn request.
+    paused: () => { try { return o.paused() !== false; } catch { return true; } },
+  };
+}
+
+/** Installed only in fake mode: drive the real runner without any network or project disk read. */
+export function fakeLearnHooks(runner: LearnRunner) {
+  const call = async (route: "attente" | "expliquer" | "feuille" | "verifier" | "evenement", body: unknown): Promise<unknown> => {
+    if (runner.paused()) return null;
+    switch (route) {
+      case "attente": {
+        const r = validateWait(body);
+        if (!r) return null;
+        const stop = new AbortController();
+        const timer = setTimeout(() => stop.abort(), WAIT_MS);
+        try { return { ordres: await runner.wait(r, stop.signal), ...runner.context(r.projet) }; }
+        finally { clearTimeout(timer); }
+      }
+      case "expliquer": { const r = validateExplain(body); return r ? runner.explain(r) : null; }
+      case "feuille": { const r = validateRoadmapRequest(body, runner.allowedFiles(
+        typeof body === "object" && body !== null && typeof (body as { projet?: unknown }).projet === "string" ? (body as { projet: string }).projet : null)); return r ? runner.roadmap(r) : null; }
+      case "verifier": { const r = validateVerify(body); return r ? runner.verify(r) : null; }
+      case "evenement": { const e = validateEvent(body); if (!e) return null; runner.event(e); return { ok: true }; }
+      default: return null;
+    }
+  };
+  return {
+    __sageLearn: (body: unknown) => { const e = validateEvent(body); if (e && !runner.paused()) runner.event(e); },
+    // a live wait takes what is queued at once; aborted right after, it gives [] when nothing is (never a held slot)
+    __sageLearnOrders: () => {
+      const ac = new AbortController();
+      const orders = runner.wait({ fenetre: "0123456789abcdef", projet: runner.currentProject() }, ac.signal);
+      ac.abort();
+      return orders;
+    },
+    __sageLearnCall: call,
+  };
+}
+
 async function main(): Promise<void> {
   // A second copy would share the voice service and run every command (and every "oui") twice.
   if (!app.requestSingleInstanceLock()) {
@@ -448,8 +512,12 @@ async function main(): Promise<void> {
   // Greetings, preferences and project tasks (plan 17): encrypted, erased with the memory, never in the project tree.
   const ritualsFile = FAKE ? process.env.SAGE_RITUALS_FILE ?? join(tmpdir(), "sage-fake-rituels.json")
     : join(ROOT, "data", "rituels.json");
+  const learnFile = FAKE ? process.env.SAGE_LEARN_FILE ?? join(tmpdir(), "sage-fake-apprentissage.json")
+    : join(ROOT, "data", "apprentissage.json");
+  const explainFile = FAKE ? process.env.SAGE_EXPLAIN_FILE ?? join(tmpdir(), "sage-fake-explications.json")
+    : join(ROOT, "data", "explications.json");
   // Encryption at rest of exactly these files: key first, then the one-time migration, then the first read.
-  const protectedFiles = [memoryFile, journalFile, workFile, suggestionsFile, identityFile, progressionFile, ritualsFile];
+  const protectedFiles = [memoryFile, journalFile, workFile, suggestionsFile, identityFile, progressionFile, ritualsFile, learnFile, explainFile];
   if (!(await unlockData(protectedFiles))) return;
   const migration = encryptAtRest(protectedFiles);
   if (migration.encrypted || migration.failed || migration.left) {
@@ -553,11 +621,6 @@ async function main(): Promise<void> {
   const recency = new HookRecency();
   const watcher = new FallbackWatcher({ watch: fsWatch, now: Date.now, sink: (b) => { const kept = connectedOnly(b); if (kept.length) void work.beats(kept); }, recency,
     paused: () => agentsNow.agentsPause });
-  const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
-    ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
-      onBeats: (b) => { const kept = connectedOnly(dropPausedAgents(b, agentsNow.agentsPause)); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); },
-      onProject: (p) => orchRef?.projectOpened(p), onDependencies: (d) => work.dependencies(d), log }), log)
-    : null;
   const readIf = (p: string) => { try { return existsSync(p) ? readFileSync(p, "utf8") : null; } catch { return null; } };
   let themeNow = { theme: settings.theme, themeAuto: settings.themeAuto }; // read once; the menu keeps it current
   let feelNow = { speed: settings.speed, intonation: settings.intonation };
@@ -619,6 +682,9 @@ async function main(): Promise<void> {
   };
   const orch = new Orchestrator(voice, ui, brain, {
     agents, rituals: ritualPorts,
+    // The Sage has no global pause yet: only an orchestrator not built yet refuses (fail-closed). « pause une heure »,
+    // auto: false and a video in front are handled by the runner itself and leave the user's clicks working.
+    learn: createLearnPorts({ learnFile, explainFile, settingsFile, fake: FAKE, paused: () => orchRef === undefined }),
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
@@ -637,6 +703,13 @@ async function main(): Promise<void> {
   });
 
   orchRef = orch;
+  const learnRunner = orch.learnServer();
+  if (FAKE && learnRunner) Object.assign(globalThis, fakeLearnHooks(learnRunner));
+  const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
+    ? await startBeatsSafely(() => startBeatServer({ tokenFile: beatTokenFile, now: () => Date.now(),
+      onBeats: (b) => { const kept = connectedOnly(dropPausedAgents(b, agentsNow.agentsPause)); recency.note(kept, Date.now()); if (kept.length) void work.beats(kept); },
+      onProject: (p) => orchRef?.projectOpened(p), onDependencies: (d) => work.dependencies(d), learn: learnRunner ?? undefined, log }), log)
+    : null;
 
   // Moments of the day (D11): the opening at start (or at the end of the intro), then a return after a sleep or a lock.
   const fakeMoments: MomentKind[] = [];
@@ -759,6 +832,8 @@ async function main(): Promise<void> {
     { name: "identite.json", path: identityFile, protected: true },
     { name: "progression.json", path: progressionFile, protected: true },
     { name: "rituels.json", path: ritualsFile, protected: true },
+    { name: "apprentissage.json", path: learnFile, protected: true },
+    { name: "explications.json", path: explainFile, protected: true },
     { name: "croissance.json", path: growthFile, protected: false },
     { name: "onboarding.json", path: onboardingFile, protected: false },
   ];
@@ -865,7 +940,7 @@ async function main(): Promise<void> {
     else orch.dispatch({ type: "click", id: String(id), ok: ok === true, all: all === true });
   });
   ipcMain.on("memoire-forget", (_e, kind, id) => orch.forgetMemoryItem(String(kind) as MemoryKind, String(id)));
-  ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory()); // memory, journal entries and progression.json
+  ipcMain.on("memoire-forget-all", () => orch.forgetAllMemory()); // memory, journal, progression and both learn stores (including corrupt copies)
   ipcMain.on("note-close", noteCloseHandler(win, (id) => orch.closeNote(id))); // main window, a note id only
   ipcMain.on("suggestions-accept", (_e, id) => orch.acceptSuggestion(String(id)));
   ipcMain.on("suggestions-refuse", (_e, id) => orch.refuseSuggestion(String(id)));

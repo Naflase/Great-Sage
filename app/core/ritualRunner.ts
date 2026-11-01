@@ -34,6 +34,8 @@ export interface RitualPorts {
 /** What the orchestrator lends the rituals: its clock, its screen and what it knows of the user. */
 export interface RitualHost {
   now(): number;
+  /** Offers the morning learning review after the greeting and its habit question. */
+  learnReview?(): void;
   /** At rest and no video in front: a ritual may start (and call Claude) now. */
   free(): boolean;
   silent(): boolean;
@@ -94,6 +96,9 @@ export class RitualRunner {
   private codeSince: number | null = null;
   /** The day a greeting was told: its habit question comes once the Sage is at rest again. */
   private questionDay: string | null = null;
+  private reviewDay: string | null = null;
+  /** A « oui » asked for the city or the topics: the next phrase answers, the learning review waits. */
+  private freeAnswer: string | null = null;
 
   constructor(private readonly ports: RitualPorts, private readonly host: RitualHost) {}
 
@@ -224,7 +229,10 @@ export class RitualRunner {
       this.running.delete(p.kind);
       if (!line) return;
       this.host.tell(line);
-      if (p.kind === "bonjour") this.questionDay = p.day;
+      if (p.kind === "bonjour") {
+        this.questionDay = p.day;
+        this.reviewDay = p.day;
+      }
     });
   }
 
@@ -279,9 +287,12 @@ export class RitualRunner {
   dueQuestion(): HabitQuestion | null {
     const now = this.host.now();
     const day = dayKey(now);
-    if (this.questionDay === null) return null;
-    if (this.questionDay !== day) { this.questionDay = null; return null; } // the day passed: tomorrow's greeting asks
     const c = this.host.category();
+    if (this.questionDay === null) {
+      if (c !== "video" && c !== "jeu" && this.freeAnswer !== day) this.offerReview(day);
+      return null;
+    }
+    if (this.questionDay !== day) { this.questionDay = null; return null; } // the day passed: tomorrow's greeting asks
     if (c === "video" || c === "jeu") return null;
     this.questionDay = null;
     let activity: number[] = [];
@@ -291,7 +302,15 @@ export class RitualRunner {
     const useless: HabitQuestion[] = [...(morning ? [] : ["meteo", "actus"] as const), ...(this.has("matin-soir") ? [] : ["soir"] as const)];
     const q = nextQuestion([...this.data.asked, ...useless], dayHabits(activity, now), this.data.stamps, now);
     if (q) this.stamp({ question: day });
+    else if (this.freeAnswer !== day) this.offerReview(day);
     return q;
+  }
+
+  private offerReview(day: string): void {
+    if (this.reviewDay === null) return;
+    const due = this.reviewDay === day;
+    this.reviewDay = null;
+    if (due) this.host.learnReview?.();
   }
 
   /** « oui » / « non » to a habit question (voice or click). */
@@ -310,14 +329,19 @@ export class RitualRunner {
   /** After a « oui »: the city or the topics are asked when still missing. */
   private followUp(q: HabitQuestion): Line {
     const prefs = this.data.prefs;
+    this.freeAnswer = dayKey(this.host.now());
     if (q === "meteo" && prefs.ville === null) return askLine("city");
     if (q === "actus" && !prefs.actus?.length) return askLine("topics");
+    this.freeAnswer = null;
     return preferenceLine("saved");
   }
 
   /** « Tout oublier »: preferences, tasks and stamps are emptied (a locked file keeps its bytes, the store skips the save). */
   forgetAll(): boolean {
     this.pending.clear();
+    this.questionDay = null;
+    this.reviewDay = null;
+    this.freeAnswer = null;
     this.choices = [];
     this.loaded = structuredClone(EMPTY_RITUALS);
     try {
@@ -428,6 +452,7 @@ export class RitualRunner {
 
   /** A ritual phrase; false: not one after all (an unknown « X est fait »), the orchestrator sends it to Claude. */
   async command(c: RitualCommand): Promise<boolean> {
+    if (c.kind === "ville" || c.kind === "actus") this.freeAnswer = null;
     switch (c.kind) {
       case "ville": {
         const ville = cleanCity(c.texte);

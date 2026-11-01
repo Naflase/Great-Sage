@@ -1,0 +1,135 @@
+/* Learn panel, « Neant » theme. Colours come from the --neant-* variables set by learn.js (app/core/learnTheme.ts).
+   Motion uses transform and opacity only; prefers-reduced-motion removes it. */
+html, body { margin: 0; padding: 0; background: #060d1f; }
+body { font: 13px/1.5 -apple-system, "Segoe UI", Helvetica, sans-serif; }
+.learn {
+  --lh: 20px;
+  min-height: 100vh; box-sizing: border-box; padding: 12px 14px 24px;
+  color: var(--neant-texte); background: linear-gradient(180deg, var(--neant-fond-haut), var(--neant-fond-bas));
+}
+.learn h2, .learn h3, .learn p { margin: 6px 0; font-size: inherit; font-weight: normal; }
+.cap11 { font-size: 11px; letter-spacing: .07em; opacity: .7; text-transform: uppercase; }
+.dim, .sep { opacity: .55; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.top:empty { display: none; }
+.cap11, .caption, .stp, .watch, .node, .crumbs { overflow-wrap: anywhere; min-width: 0; }
+.crumbs { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; opacity: .85; }
+.crumb.now { color: var(--neant-turquoise); }
+.zooms, .levels, .actions, .controls { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+
+.btn {
+  font: inherit; cursor: pointer; color: var(--neant-turquoise); background: transparent;
+  border: 1px solid var(--neant-turquoise); border-radius: 12px; padding: 0 10px;
+}
+.btn:hover { background: rgba(127, 240, 228, .12); }
+.btn:focus-visible { outline: 2px solid var(--neant-violet); outline-offset: 2px; }
+.btn.f, .btn[aria-pressed="true"] { background: var(--neant-turquoise); color: #02101a; }
+.btn.small { padding: 0 6px; }
+.btn.ctl { display: flex; flex-direction: column; align-items: center; font-size: 14px; border-radius: 8px; padding: 3px 7px; }
+.ctl-label { font-size: 10px; }
+.btn.call, .btn.link-fn { border-color: var(--neant-bleu); color: var(--neant-bleu); }
+
+.hi {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 4px 0; padding: 5px 8px;
+  background: rgba(127, 240, 228, .12); border-left: 3px solid var(--neant-turquoise); border-radius: 4px;
+}
+.hi.etat-faite { border-left-color: var(--neant-violet); background: rgba(157, 140, 255, .12); }
+.hi.etat-a_faire { opacity: .85; }
+.hi.offer { border-left-color: var(--neant-ambre); background: rgba(255, 180, 95, .1); }
+.road-line, .strong { flex: 1 1 auto; }
+.field {
+  font: inherit; color: inherit; background: #0b1118; border: 1px solid rgba(127, 240, 228, .4); border-radius: 5px; padding: 2px 6px;
+  flex: 1 1 140px; min-width: 0;
+}
+.field.short { flex: 0 0 64px; }
+
+/* animation */
+.two { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.two > * { flex: 1 1 220px; min-width: 0; }
+.codewrap { position: relative; background: #0b1118; border-radius: 6px; padding: 6px 4px 6px 28px; overflow: hidden; }
+.code { margin: 0; font: 12px/var(--lh) Menlo, Consolas, monospace; white-space: pre; overflow-x: auto; }
+.code .ln, .code .fold { display: block; height: var(--lh); padding: 0 6px; border-left: 3px solid transparent; }
+.code .ln .num { display: inline-block; width: 4ch; margin-right: 1ch; text-align: right; opacity: .45; }
+.code .fold { opacity: .5; }
+.code .fold::before { content: "\25B8  "; }
+.code .ln.lit { border-left-color: var(--neant-turquoise); background: rgba(127, 240, 228, .14); }
+.anim.still .code .ln.lit { border-left-color: var(--neant-violet); background: rgba(157, 140, 255, .14); }
+.orb {
+  position: absolute; left: 4px; top: 6px; width: 20px; height: var(--lh); display: block; pointer-events: none;
+  transform: translateY(calc(var(--row, 0) * var(--lh))); transition: transform .6s ease-in-out;
+}
+.orb svg { width: 20px; height: 20px; filter: drop-shadow(0 0 6px var(--neant-turquoise)); }
+.orb circle { fill: var(--neant-turquoise); }
+.anim.still .orb { display: none; }
+.stp-list { margin: 0; padding: 0; list-style: none; }
+.stp { padding: 3px 8px; margin: 3px 0; border-left: 3px solid transparent; transition: opacity .4s; }
+.stp.next { opacity: .3; }
+.stp.now { border-color: var(--neant-turquoise); background: rgba(127, 240, 228, .1); }
+.stp.past { opacity: .8; border-color: var(--neant-violet); }
+.stp .n { font-weight: 600; }
+.caption { min-height: 1.5em; margin: 6px 0; }
+.wv { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.watch > * { min-width: 0; }
+.watch { flex: 1 1 120px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; background: #0b1118; border-radius: 5px; padding: 3px 7px; font: 11.5px Menlo, Consolas, monospace; }
+.watch .nm { opacity: .55; }
+.watch .tag { margin-left: auto; font: 10px -apple-system, sans-serif; color: var(--neant-ambre); border: 1px solid var(--neant-ambre); border-radius: 8px; padding: 0 5px; }
+.calls { margin: 4px 0; }
+.dots { display: flex; gap: 8px; margin: 6px 0; }
+.dot { width: 9px; height: 9px; transform: rotate(45deg) scale(1); background: rgba(127, 240, 228, .25); transition: transform .3s, opacity .3s; }
+.dot.on { background: var(--neant-turquoise); transform: rotate(45deg) scale(1.3); }
+.dot.past { background: var(--neant-violet); }
+.ask { display: none; gap: 6px; margin: 6px 0; }
+.ask.open { display: flex; }
+.recap { margin: 10px 0; padding: 10px 12px; border: 1px solid rgba(157, 140, 255, .5); border-radius: 10px; background: rgba(157, 140, 255, .08); }
+.explain { margin: 8px 0; }
+.explain .text { margin: 8px 0; }
+.sample { margin-top: 6px; background: #0b1118; border-radius: 6px; padding: 6px; font: 12px/1.5 Menlo, Consolas, monospace; white-space: pre; overflow-x: auto; }
+.sample .src { display: block; }
+.msg .note { margin: 10px 0 0; padding: 6px 10px; border-left: 3px solid var(--neant-ambre); background: rgba(255, 180, 95, .08); border-radius: 4px; }
+
+/* zoom screens */
+.map, .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+.node { padding: 6px 14px; border: 1px solid var(--neant-turquoise); border-radius: 4px; transform: skewX(-12deg); background: rgba(127, 240, 228, .08); }
+.links { list-style: none; padding: 0; opacity: .8; }
+.arrow { color: var(--neant-turquoise); }
+
+/* decorative orb */
+.deco { width: 72px; height: 72px; float: right; margin: 0 0 6px 12px; }
+.deco-frame { fill: rgba(127, 240, 228, .1); stroke: var(--neant-violet); stroke-width: 2; }
+.deco-orb { fill: var(--neant-turquoise); transform-origin: 40px 40px; animation: pulse 3s ease-in-out infinite; }
+
+/* memory */
+.notions { display: grid; gap: 6px; margin: 8px 0; }
+.notion { display: flex; align-items: center; gap: 8px; }
+.notion .nm { flex: 0 1 12em; }
+.gem { width: 18px; height: 18px; flex: 0 0 18px; }
+.gem polygon { fill: none; stroke: var(--neant-gris); stroke-width: 1.5; }
+.notion.seen .gem polygon { fill: var(--neant-violet); stroke: var(--neant-violet); }
+.notion.review .gem polygon { fill: var(--neant-ambre); stroke: var(--neant-ambre); transform-origin: 10px 10px; animation: pulse 2.4s ease-in-out infinite; }
+.track { flex: 0 0 98px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(127, 240, 228, .4); overflow: hidden; display: block; }
+.fill { display: block; height: 100%; transform-origin: left; }
+.fill.full { background: var(--neant-violet); }
+.fill.part { background: var(--neant-ambre); transform: scaleX(.43); }
+.fill.empty { transform: scaleX(0); }
+
+.memory-timeline { margin: 16px 0; padding: 10px; border: 1px solid var(--neant-violet); border-radius: 10px; }
+.memory-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.memory-stage { min-width: 0; overflow-wrap: anywhere; }
+.memory-rail { display: block; width: 100%; height: 36px; }
+.memory-line { stroke: var(--neant-gris); stroke-dasharray: 3 4; }
+.memory-gem { fill: var(--neant-violet); }
+.memory-marker { fill: var(--neant-turquoise); animation: memory-travel 9s ease-in-out infinite; }
+.memory-timeline.still .memory-marker { animation: none; transform: translateX(276px); }
+@keyframes memory-travel {
+  0%, 15% { transform: translateX(0); opacity: 1; }
+  40%, 55% { transform: translateX(138px); opacity: .5; }
+  80%, 100% { transform: translateX(276px); opacity: 1; }
+}
+
+@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .orb, .dot, .stp { transition: none; }
+  .deco-orb, .notion.review .gem polygon, .memory-marker { animation: none; }
+  .memory-marker { transform: translateX(276px); }
+}
