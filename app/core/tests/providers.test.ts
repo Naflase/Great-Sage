@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { detectProviders, recommend, type DetectDeps, type ProviderReport } from '../providers.js';
+import { tmpdir } from 'node:os';
+import { detectProviders, recommend, realDetectDeps, searchPath, type DetectDeps, type ProviderReport } from '../providers.js';
 
 function deps(overrides: Partial<DetectDeps> = {}): DetectDeps {
   return {
@@ -26,6 +27,29 @@ describe('detectProviders', () => {
   it('marks Codex connected when login status exits zero', async () => {
     const report = await detectProviders(deps({ run: vi.fn(async () => ({ code: 0, stdout: '' })) }));
     expect(report.codex).toBe('connecte');
+  });
+
+  it('marks Claude installed when status exits nonzero', async () => {
+    const d = deps({ run: vi.fn(async (cmd) => ({ code: cmd === 'claude' ? 1 : 0, stdout: '{"loggedIn":true}' })) });
+    expect((await detectProviders(d)).claude).toBe('installe');
+  });
+
+  it.each([{}, { loggedIn: 'true' }])('requires loggedIn to be boolean true (%o)', async (status) => {
+    const d = deps({ run: vi.fn(async (cmd) => ({ code: 0, stdout: cmd === 'claude' ? JSON.stringify(status) : '' })) });
+    expect((await detectProviders(d)).claude).toBe('installe');
+  });
+
+  it('recommends connected Codex and reports missing Claude as absent', async () => {
+    const d = deps({ which: vi.fn(async (cmd) => cmd === 'claude' ? null : '/usr/bin/codex') });
+    const report = await detectProviders(d);
+    expect(report).toEqual({ claude: 'absent', codex: 'connecte' });
+    expect(recommend(report)).toBe('codex');
+  });
+
+  it('maps a killed status child with null exit code to installed', async () => {
+    // A timed-out child has error.killed set and error.code === null; realDetectDeps maps it to code 1.
+    const d = deps({ run: vi.fn(async () => ({ code: 1, stdout: '' })) });
+    expect((await detectProviders(d)).claude).toBe('installe');
   });
 
   it('marks Claude installed when found but not logged in', async () => {
@@ -57,6 +81,28 @@ describe('detectProviders', () => {
   it('treats status command failures as installed without throwing', async () => {
     const d = deps({ run: vi.fn(async () => { throw new Error('timeout'); }) });
     await expect(detectProviders(d)).resolves.toEqual({ claude: 'installe', codex: 'installe' });
+  });
+});
+
+describe('searchPath', () => {
+  it('appends preferred locations in order and deduplicates', () => {
+    expect(searchPath('/bin:/opt/homebrew/bin:/custom', '/Users/test')).toBe(
+      '/bin:/opt/homebrew/bin:/custom:/usr/local/bin:/Users/test/.local/bin',
+    );
+  });
+
+  it.each([undefined, ''])('handles an empty inherited PATH (%s)', (inherited) => {
+    expect(searchPath(inherited, '/Users/test')).toBe(
+      '/opt/homebrew/bin:/usr/local/bin:/Users/test/.local/bin',
+    );
+  });
+});
+
+describe('realDetectDeps', () => {
+  it('checks existing and missing filesystem paths', () => {
+    const d = realDetectDeps();
+    expect(d.exists(tmpdir())).toBe(true);
+    expect(d.exists(`${tmpdir()}/sage-fournisseur-does-not-exist-${Date.now()}`)).toBe(false);
   });
 });
 

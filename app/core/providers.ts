@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,6 +14,15 @@ export interface DetectDeps {
   which(cmd: string): Promise<string | null>;
   run(cmd: string, args: string[]): Promise<{ code: number; stdout: string }>;
   exists(path: string): boolean;
+}
+
+export function searchPath(inherited: string | undefined, home: string): string {
+  return [...new Set([
+    ...(inherited ?? '').split(':').filter(Boolean),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    join(home, '.local/bin'),
+  ])].join(':');
 }
 
 function isLoggedIn(stdout: string): boolean {
@@ -45,11 +55,11 @@ export async function detectProviders(d: DetectDeps): Promise<ProviderReport> {
 
   const [claudeStatus, codexStatus] = await Promise.all([
     claudePath
-      ? safeRun(d, 'claude', ['auth', 'status']).then(({ code, stdout }) => code === 0 && isLoggedIn(stdout) ? 'connecte' : 'installe' as ProviderStatus)
-      : Promise.resolve(claudeConfigExists ? 'installe' as ProviderStatus : 'absent' as ProviderStatus),
+      ? safeRun(d, 'claude', ['auth', 'status']).then(({ code, stdout }): ProviderStatus => code === 0 && isLoggedIn(stdout) ? 'connecte' : 'installe')
+      : Promise.resolve<ProviderStatus>(claudeConfigExists ? 'installe' : 'absent'),
     codexPath
-      ? safeRun(d, 'codex', ['login', 'status']).then(({ code }) => code === 0 ? 'connecte' : 'installe' as ProviderStatus)
-      : Promise.resolve('absent' as ProviderStatus),
+      ? safeRun(d, 'codex', ['login', 'status']).then(({ code }): ProviderStatus => code === 0 ? 'connecte' : 'installe')
+      : Promise.resolve<ProviderStatus>('absent'),
   ]);
 
   return { claude: claudeStatus, codex: codexStatus };
@@ -62,24 +72,23 @@ export function recommend(report: ProviderReport): 'claude' | 'codex' {
 }
 
 export function realDetectDeps(): DetectDeps {
+  const env = { ...process.env, PATH: searchPath(process.env.PATH, homedir()) };
   return {
     which: (cmd) => new Promise((resolve) => {
-      execFile('which', [cmd], { timeout: 3000 }, (error, stdout) => {
+      execFile('which', [cmd], { timeout: 3000, env }, (error, stdout) => {
         resolve(!error && stdout.trim() ? stdout.trim() : null);
       });
     }),
     run: (cmd, args) => new Promise((resolve) => {
-      execFile(cmd, args, { timeout: 3000 }, (error, stdout) => {
+      // Resolve commands with the same PATH via which before execution so Finder-launched apps find them.
+      execFile('which', [cmd], { timeout: 3000, env }, (lookupError, lookupStdout) => {
+        const executable = !lookupError && lookupStdout.trim() ? lookupStdout.trim() : cmd;
+        execFile(executable, args, { timeout: 3000, env }, (error, stdout) => {
         const code = error && typeof error.code === 'number' ? error.code : error ? 1 : 0;
         resolve({ code, stdout: stdout ?? '' });
+        });
       });
     }),
-    exists: (path) => {
-      try {
-        return require('node:fs').existsSync(path);
-      } catch {
-        return false;
-      }
-    },
+    exists: (path) => existsSync(path),
   };
 }
