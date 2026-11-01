@@ -186,7 +186,7 @@ export class LearnPanel implements vscode.Disposable {
     const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
     this.cle = animation.cle;
     this.setScreen("play", {
-      animation, niveau, retour: retour === true,
+      animation, niveau, back: retour === true,
       extrait: {
         numeros: [...numeros], lignes: lines.lignes,
         replieesAvant: count(extrait.replieesAvant), replieesApres: count(extrait.replieesApres),

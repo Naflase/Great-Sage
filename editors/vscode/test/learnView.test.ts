@@ -368,7 +368,7 @@ describe("other screens", () => {
     play();
     for (const key of ["learn.zoom.map", "learn.zoom.path", "learn.zoom.lines", "learn.zoom.up"]) expect(byText(doc.root, t(key))).toEqual([]);
     expect(byText(doc.root, "🔍")).toEqual([]);
-    send("play", { animation: anim(), extrait: extrait(), niveau: 3, retour: true });
+    send("play", { animation: anim(), extrait: extrait(), niveau: 3, back: true });
     click(byText(doc.root, t("learn.zoom.up"))[0]);
     expect(posted).toContainEqual({ type: "zoom", vers: "remonter" });
   });

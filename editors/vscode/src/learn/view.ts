@@ -422,7 +422,7 @@ export class LearnView {
       rows: [], rowPos: [], orb: null, wrap: null, steps: [], dots: [], caption: null, watch: null, calls: null, recapBox: null, ask: null,
     };
     this.zoom = "lignes";
-    this.canGoUp = get(d, "retour") === true;
+    this.canGoUp = get(d, "back") === true;
     this.lineCrumbs = [str(get(d, "projet"), 80), fichier, this.play.ex.symbole || this.play.titre].filter(Boolean);
     this.crumbs = [...this.lineCrumbs];
     this.renderHeader();

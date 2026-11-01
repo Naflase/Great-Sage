@@ -590,11 +590,11 @@ describe("learn mode in the editor", () => {
     __receive(__panels[0] as never, { type: "descendre", appel: "helper" });
     await vi.waitFor(() => expect(f.client.explain).toHaveBeenCalledTimes(2));
     expect((f.client.explain.mock.calls[1] as unknown as [{ extrait: { symbole: string } }])[0].extrait.symbole).toBe("helper");
-    const shown = () => (__panels[0].webview.postMessage.mock.calls as [{ kind: string; data: { extrait?: { symbole: string }; retour?: boolean } }][]).map((c) => c[0]).filter((m) => m.kind === "play");
+    const shown = () => (__panels[0].webview.postMessage.mock.calls as [{ kind: string; data: { extrait?: { symbole: string }; back?: boolean } }][]).map((c) => c[0]).filter((m) => m.kind === "play");
     __receive(__panels[0] as never, { type: "ready" });
-    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "helper" }, retour: true }));
+    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "helper" }, back: true }));
     __receive(__panels[0] as never, { type: "zoom", vers: "remonter" });
-    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "run" }, retour: false }));
+    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "run" }, back: false }));
     expect(f.client.explain).toHaveBeenCalledTimes(2); // the animation already played comes back, no new call
   });
 
