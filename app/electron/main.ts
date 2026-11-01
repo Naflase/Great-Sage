@@ -44,7 +44,7 @@ import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
 import { loadIdentity, migrateLegacy, saveIdentity } from "../core/identityStore.js";
 import { markProviderAsked, type OnboardingData, replayOnboarding, shouldOfferProvider, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
-import { detectProviders, realDetectDeps } from "../core/providers.js";
+import { detectProviders, fakeProviderReport, realDetectDeps } from "../core/providers.js";
 import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
 import { writeExport } from "./dataExport.js";
@@ -527,11 +527,12 @@ async function main(): Promise<void> {
     log(`[chiffrement] ${migration.encrypted} chiffré(s), ${migration.failed} échec(s) (laissés intacts), ${migration.left} illisible(s) laissé(s) tels quels\n`);
   }
   let onboarding: OnboardingData = startOnboarding(onboardingFile,
-    { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", migrate: migrateLegacy(identityFile) });
+    { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", providerOffer: process.env.SAGE_PROVIDER_OFFER === "1", migrate: migrateLegacy(identityFile) });
   const firstLaunch = !onboarding.done; // a replay must never turn an existing user into a first launch
   // An existing install gets the provider choice once (provider step only); never in fake mode without SAGE_ONBOARDING=1 nor in quiet e2e runs.
   let providerOnly = shouldOfferProvider(onboarding, { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", quiet: process.env.SAGE_E2E_QUIET === "1", providerOffer: process.env.SAGE_PROVIDER_OFFER === "1" });
-  let onboardingActive = shouldOpenOnboarding(onboarding) || providerOnly;
+  // The provider-only offer holds nothing back: the orb, the microphone, the hotkey and voice tasks stay available behind it.
+  let onboardingActive = shouldOpenOnboarding(onboarding);
   overlayHeld = onboardingActive;
   const win = createOverlay();
   const page = loadLatch(win.webContents); // at once: the page may finish loading during the awaits below
@@ -652,7 +653,7 @@ async function main(): Promise<void> {
     // saved first (a refused value throws before anything changes), then applied live: no restart of the voice service
     setVoiceFeel: (f) => { saveVoiceFeel(f, settingsFile); feelNow = { ...feelNow, ...f }; realVoice?.setFeel(f); },
     readListen: () => readListen(settingsFile),
-    confirmation: () => loadBrainSettings(settingsFile).confirmation,
+    confirmation: () => loadBrainSettingsSafely(() => loadBrainSettings(settingsFile)).confirmation, // read at each menu render: never throws
     addWakeVariant: (v) => addWakeVariant(v, settingsFile),
     setSilenceMs: (ms) => setSilenceMs(ms, settingsFile),
     setConfirmation: (v) => saveConfirmation(v, settingsFile),
@@ -660,7 +661,7 @@ async function main(): Promise<void> {
     setMuet: muetNow.set, // a failed write throws: the orchestrator says it was not saved
     aideCode: aideNow.get,
     setAideCode: aideNow.set,
-    provider: () => loadBrainSettings(settingsFile).provider,
+    provider: () => chosenProvider(() => loadBrainSettings(settingsFile)), // a broken settings.json keeps Claude: the menu still opens
     setProvider: (provider) => saveProvider(settingsFile ?? join(ROOT, "settings.json"), provider),
     readBacklog: () => (FAKE ? null : readIf(join(ROOT, "docs", "ameliorations.md"))),
     readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
@@ -718,7 +719,9 @@ async function main(): Promise<void> {
   });
 
   orchRef = orch;
-  void detectProviders(realDetectDeps()).then((report) => { codexStatus = report.codex; orch.refresh(); });
+  // Fake mode never runs the host's claude/codex: a fixed report (SAGE_FAKE_PROVIDERS overrides it).
+  const detect = () => (FAKE ? Promise.resolve(fakeProviderReport(process.env.SAGE_FAKE_PROVIDERS)) : detectProviders(realDetectDeps()));
+  void detect().then((report) => { codexStatus = report.codex; orch.refresh(); });
   const learnRunner = orch.learnServer();
   if (FAKE && learnRunner) Object.assign(globalThis, fakeLearnHooks(learnRunner));
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"
@@ -798,49 +801,64 @@ async function main(): Promise<void> {
     providerOnly = false;
     if (only) onboarding = markProviderAsked(onboardingFile, onboarding);
     else onboarding = replayOnboarding(onboarding); // in memory only: nothing deleted, skills never granted twice
-    if (!onboardingActive) micBeforeOnboarding = !realVoice?.status.connected || realVoice.status.listening;
-    onboardingActive = true;
-    const w = new BrowserWindow({
-      width: 1100, height: 760, show: !isQuiet(), title: t("onboarding.title", { name: t("app.name") }), backgroundColor: "#000000",
-      webPreferences: { preload: join(here, "onboardingPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
-    });
-    onboardingWin = w;
-    installOnboardingIpc(ipcMain, w, {
-      root: FAKE ? dirname(onboardingFile) : ROOT, rvcDir: rvcDirSetting(),
-      store: { path: onboardingFile, get: () => onboarding, set: (d) => { onboarding = d; } },
-      voice: onboardingVoice,
-      ...(only ? { only: "provider" as const } : {}),
-      language: {
-        ask: askLanguage, current: getLanguage, system: () => systemLang,
-        save: (lang) => {
-          self.setLanguage!(lang);
-          w.setTitle(t("onboarding.title", { name: t("app.name") }));
-          orch.refresh();
-          return true;
+    if (!only) { // the provider-only offer never holds the Sage back (and never steals the focus)
+      if (!onboardingActive) micBeforeOnboarding = !realVoice?.status.connected || realVoice.status.listening;
+      onboardingActive = true;
+    }
+    let w: BrowserWindow | undefined;
+    try {
+      w = new BrowserWindow({
+        width: 1100, height: 760, show: !isQuiet() && !only, title: t("onboarding.title", { name: t("app.name") }), backgroundColor: "#000000",
+        webPreferences: { preload: join(here, "onboardingPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+      });
+      const obWin = w;
+      if (only) obWin.once("ready-to-show", () => { if (!obWin.isDestroyed()) obWin.showInactive(); });
+      onboardingWin = obWin;
+      installOnboardingIpc(ipcMain, obWin, {
+        root: FAKE ? dirname(onboardingFile) : ROOT, rvcDir: rvcDirSetting(),
+        store: { path: onboardingFile, get: () => onboarding, set: (d) => { onboarding = d; } },
+        voice: onboardingVoice,
+        ...(only ? { only: "provider" as const } : {}),
+        language: {
+          ask: askLanguage, current: getLanguage, system: () => systemLang,
+          save: (lang) => {
+            self.setLanguage!(lang);
+            obWin.setTitle(t("onboarding.title", { name: t("app.name") }));
+            orch.refresh();
+            return true;
+          },
         },
-      },
-      provider: {
-        detect: () => detectProviders(realDetectDeps()),
-        save: (p) => saveProvider(settingsFile ?? join(ROOT, "settings.json"), p),
-      },
-      saveIdentity: (identity) => saveIdentity(identityFile, identity),
-      grant: (ids, now) => orch.grantBirth(ids, now),
-      openPath: (p) => (FAKE ? Promise.resolve("") : shell.openPath(p)),
-      onDone: () => { if (!w.isDestroyed()) w.close(); },
-      reduced: () => effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion) === "reduit",
-    });
-    w.on("closed", () => {
+        provider: {
+          detect,
+          save: (p) => saveProvider(settingsFile ?? join(ROOT, "settings.json"), p),
+        },
+        saveIdentity: (identity) => saveIdentity(identityFile, identity),
+        grant: (ids, now) => orch.grantBirth(ids, now),
+        openPath: (p) => (FAKE ? Promise.resolve("") : shell.openPath(p)),
+        onDone: () => { if (!obWin.isDestroyed()) obWin.close(); },
+        reduced: () => effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion) === "reduit",
+      });
+      obWin.on("closed", () => {
+        for (const c of ONBOARDING_CHANNELS) ipcMain.removeHandler(c);
+        if (onboardingWin === obWin) onboardingWin = null;
+        release();
+      });
+      void obWin.loadFile(join(here, "../ui/onboarding.html"));
+    } catch (e) { // no window: the Sage stays usable (never blocked behind an intro that cannot show)
+      log(`[intro] window not created: ${e instanceof Error ? e.name : "error"}\n`);
       for (const c of ONBOARDING_CHANNELS) ipcMain.removeHandler(c);
+      if (w && !w.isDestroyed()) w.destroy();
       if (onboardingWin === w) onboardingWin = null;
       release();
-    });
-    void w.loadFile(join(here, "../ui/onboarding.html"));
-    app.focus({ steal: true });
+      return;
+    }
+    if (!only) app.focus({ steal: true });
   };
   if (onboardingActive) openOnboarding();
   else {
     moments.open();
     contextWatcher?.start();
+    if (providerOnly) openOnboarding(); // the one-time offer, beside a Sage that already listens
   }
   memorySource = { snapshot: () => orch.memorySnapshot() };
   suggestionsSource = { snapshot: () => orch.suggestionsSnapshot() };

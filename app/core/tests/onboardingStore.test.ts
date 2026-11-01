@@ -147,6 +147,18 @@ describe("onboarding store", () => {
     expect(shouldOpenOnboarding(startOnboarding(p, { fake: true, force: true }, NOW))).toBe(false);
   });
 
+  it("startOnboarding: a fake provider offer (SAGE_PROVIDER_OFFER) keeps the stored providerAsked, so it is offered once", () => {
+    const d = dir();
+    const p = join(d, "onboarding.json");
+    const first = startOnboarding(p, { fake: true, force: false, providerOffer: true }, NOW);
+    expect(shouldOfferProvider(first, { fake: true, force: false, quiet: true, providerOffer: true })).toBe(true);
+    markProviderAsked(p, first);
+    const again = startOnboarding(p, { fake: true, force: false, providerOffer: true }, NOW);
+    expect(shouldOpenOnboarding(again)).toBe(false);
+    expect(shouldOfferProvider(again, { fake: true, force: false, quiet: true, providerOffer: true })).toBe(false);
+    expect(startOnboarding(p, { fake: true, force: false }, NOW).providerAsked).toBeUndefined(); // without the offer: untouched fake state
+  });
+
   it("startOnboarding: real mode follows the stored decision and the existing-user rule", () => {
     const d = dir();
     const p = join(d, "onboarding.json");

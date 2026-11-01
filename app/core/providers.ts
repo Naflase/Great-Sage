@@ -71,6 +71,25 @@ export function recommend(report: ProviderReport): 'claude' | 'codex' {
   return 'claude';
 }
 
+const STATUSES: readonly ProviderStatus[] = ['connecte', 'installe', 'absent'];
+
+/**
+ * Fake mode (e2e): never the host's commands. Claude signed in, Codex found; SAGE_FAKE_PROVIDERS
+ * (`{"claude":"…","codex":"…"}`) overrides each one, and anything unknown or malformed is ignored.
+ */
+export function fakeProviderReport(raw: string | undefined): ProviderReport {
+  const report: ProviderReport = { claude: 'connecte', codex: 'installe' };
+  if (!raw) return report;
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return report; }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return report;
+  for (const id of ['claude', 'codex'] as const) {
+    const v = (value as Record<string, unknown>)[id];
+    if (STATUSES.includes(v as ProviderStatus)) report[id] = v as ProviderStatus;
+  }
+  return report;
+}
+
 export function realDetectDeps(): DetectDeps {
   const env = { ...process.env, PATH: searchPath(process.env.PATH, homedir()) };
   return {

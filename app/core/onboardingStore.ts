@@ -126,8 +126,12 @@ export function replayOnboarding(current: OnboardingData): OnboardingData {
  * tests): untouched app unless `force` (SAGE_ONBOARDING=1), and then a missing file means a new user even if
  * other fake saves exist, while a written file is respected so a second launch does not replay the intro.
  */
-export function startOnboarding(path: string, env: { fake: boolean; force: boolean; migrate?: MigrateIdentity }, now: Date = new Date()): OnboardingData {
-  if (env.fake && !env.force) return { ...fresh(), done: true, finishedAt: now.toISOString() };
+export function startOnboarding(path: string, env: { fake: boolean; force: boolean; providerOffer?: boolean; migrate?: MigrateIdentity }, now: Date = new Date()): OnboardingData {
+  if (env.fake && !env.force) {
+    const untouched: OnboardingData = { ...fresh(), done: true, finishedAt: now.toISOString() };
+    // a fake provider offer (SAGE_PROVIDER_OFFER=1) reads only the flag written by markProviderAsked: offered once, like the real app
+    return env.providerOffer && storedProviderAsked(path) ? { ...untouched, providerAsked: true } : untouched;
+  }
   const data = env.fake && !existsSync(path) ? fresh() : loadOnboarding(path, now, env.migrate).data;
   if (!data.done && !existsSync(path)) { // a new user whose window opens: remember it, so closing it early is not « an existing user »
     const started: OnboardingData = { ...data, startedAt: now.toISOString() };
@@ -138,6 +142,14 @@ export function startOnboarding(path: string, env: { fake: boolean; force: boole
     return started;
   }
   return data;
+}
+
+function storedProviderAsked(path: string): boolean {
+  try {
+    return (JSON.parse(readFileSync(path, "utf8")) as { providerAsked?: unknown } | null)?.providerAsked === true;
+  } catch {
+    return false;
+  }
 }
 
 export const shouldOpenOnboarding = (data: OnboardingData): boolean => !data.done;

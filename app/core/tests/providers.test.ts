@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { tmpdir } from 'node:os';
-import { detectProviders, recommend, realDetectDeps, searchPath, type DetectDeps, type ProviderReport } from '../providers.js';
+import { detectProviders, fakeProviderReport, recommend, realDetectDeps, searchPath, type DetectDeps, type ProviderReport } from '../providers.js';
 
 function deps(overrides: Partial<DetectDeps> = {}): DetectDeps {
   return {
@@ -113,5 +113,24 @@ describe('recommend', () => {
     [{ claude: 'absent', codex: 'absent' }, 'claude'],
   ] as [ProviderReport, 'claude' | 'codex'][])('recommends %s', (report, expected) => {
     expect(recommend(report)).toBe(expected);
+  });
+});
+
+describe('fakeProviderReport', () => {
+  it('fixed report in fake mode', () => {
+    expect(fakeProviderReport(undefined)).toEqual({ claude: 'connecte', codex: 'installe' });
+    expect(fakeProviderReport('')).toEqual({ claude: 'connecte', codex: 'installe' });
+  });
+
+  it('SAGE_FAKE_PROVIDERS overrides each provider', () => {
+    expect(fakeProviderReport('{"claude":"absent","codex":"connecte"}')).toEqual({ claude: 'absent', codex: 'connecte' });
+    expect(fakeProviderReport('{"codex":"absent"}')).toEqual({ claude: 'connecte', codex: 'absent' });
+  });
+
+  it('ignores unknown values, keys and broken JSON', () => {
+    expect(fakeProviderReport('{"claude":"pirate","codex":3,"local":"connecte"}')).toEqual({ claude: 'connecte', codex: 'installe' });
+    expect(fakeProviderReport('{nope')).toEqual({ claude: 'connecte', codex: 'installe' });
+    expect(fakeProviderReport('["absent"]')).toEqual({ claude: 'connecte', codex: 'installe' });
+    expect(fakeProviderReport('null')).toEqual({ claude: 'connecte', codex: 'installe' });
   });
 });

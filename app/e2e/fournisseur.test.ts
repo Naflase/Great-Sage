@@ -58,11 +58,12 @@ describe.skipIf(!process.env.RUN_E2E)("choix du fournisseur (fake mode, fenêtre
     await page.waitForSelector('#ob[data-step="lang"]');
     await page.click('.langs button[lang="fr"]');
     await page.waitForSelector('#ob[data-step="intro"]');
-    await page.keyboard.press("Escape");
+    await page.click(".intro-actions button.skip");
     await page.waitForSelector('#ob[data-step="provider"]');
     expect((settings(join(dir, "settings.json")).brain as { provider?: string } | undefined)?.provider).toBeUndefined();
-    await page.click(".providerwrap .bar button.skip");
-    await expect.poll(() => (settings(join(dir, "settings.json")).brain as { provider?: string } | undefined)?.provider).toBeUndefined();
+    await page.keyboard.press("Escape"); // on the provider step itself
+    await page.waitForSelector('#ob[data-step="voice"]');
+    expect((settings(join(dir, "settings.json")).brain as { provider?: string } | undefined)?.provider).toBeUndefined();
     await resources.close(app);
   }, 60_000);
 
@@ -78,11 +79,53 @@ describe.skipIf(!process.env.RUN_E2E)("choix du fournisseur (fake mode, fenêtre
     await expect.poll(() => JSON.parse(readFileSync(onboardingFile, "utf8")).providerAsked).toBe(true);
     await resources.close(app);
 
-    const again = await launch(resources, dir);
+    const again = await launch(resources, dir, { SAGE_PROVIDER_OFFER: "1" }); // the offer is asked for again: providerAsked stops it
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(onboardingPage(again)).toBeUndefined();
     expect(existsSync(onboardingFile)).toBe(true);
     await hidden(again);
     await resources.close(again);
+  }, 60_000);
+
+  it("Codex absent (SAGE_FAKE_PROVIDERS): its card is out of reach and says how to install it, whatever the host has", async ({ resources }) => {
+    const dir = resources.tempDir("sage-fournisseur-absent-");
+    const app = await launch(resources, dir, { SAGE_ONBOARDING: "1", SAGE_FAKE_PROVIDERS: JSON.stringify({ codex: "absent" }) });
+    const page = await waitOnboarding(app);
+    await page.waitForSelector('#ob[data-step="lang"]');
+    await page.click('.langs button[lang="fr"]');
+    await page.waitForSelector('#ob[data-step="intro"]');
+    await page.click(".intro-actions button.skip");
+    await page.waitForSelector('#ob[data-step="provider"]');
+    const codex = page.locator('.pcard[data-provider="codex"]');
+    await expect.poll(() => codex.locator(".pst").textContent(), { timeout: 10_000 }).toBe("non installé");
+    expect(await codex.isEnabled()).toBe(false);
+    expect(await codex.locator(".phint").textContent()).toContain("codex login");
+    expect(await page.locator('.pcard[data-provider="claude"] .pst').textContent()).toBe("trouvé et connecté");
+    await resources.close(app);
+  }, 60_000);
+
+  it("the provider-only offer holds nothing back: the Sage listens while the window is open", async ({ resources }) => {
+    const dir = resources.tempDir("sage-fournisseur-free-");
+    writeFileSync(join(dir, "onboarding.json"), JSON.stringify({ version: 1, done: true, finishedAt: "2026-10-31T12:00:00.000Z", params: null, skills: [] }));
+    const app = await launch(resources, dir, { SAGE_PROVIDER_OFFER: "1", SAGE_DEMO: "menu" });
+    const offer = await waitOnboarding(app);
+    await offer.waitForSelector('#ob[data-step="provider"]');
+    const overlay = app.windows().find((w) => !w.url().includes("onboarding.html"))!;
+    // « Grand Sage, menu » is heard and opens the ring while the offer is still on screen
+    await overlay.waitForSelector('#ring-menu[data-page="main"]', { state: "attached", timeout: 15_000 });
+    expect(onboardingPage(app)).toBeDefined();
+    const moments = () => app.evaluate(() => (globalThis as { __sageMoments?: string[] }).__sageMoments);
+    await expect.poll(moments, { timeout: 5_000 }).toEqual(["ouverture"]);
+    await hidden(app);
+    await resources.close(app);
+  }, 60_000);
+
+  it("a broken settings.json: the ring menu still opens", async ({ resources }) => {
+    const dir = resources.tempDir("sage-fournisseur-broken-");
+    writeFileSync(join(dir, "settings.json"), "{ not json");
+    const app = await launch(resources, dir, { SAGE_DEMO: "menu" });
+    const page = await app.firstWindow();
+    await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="fournisseur"]', { state: "attached", timeout: 15_000 });
+    await resources.close(app);
   }, 60_000);
 });
