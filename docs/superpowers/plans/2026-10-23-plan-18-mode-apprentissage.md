@@ -498,7 +498,7 @@ export const SAGE_CSS_VARS: Readonly<Record<string, string>>; // --sage-cyan #6f
   - fichier `.env.local`, `secrets/key.pem` → `{ ok: false, raison: "sensible" }` sans lire une ligne ; `dist/app.min.js` → `genere` + `source` si `stat` réussit.
   - document hors du dossier du projet (`untitled:`, autre racine) → `horsProjet`.
   - empreinte de l'extrait = `fingerprint` du texte du symbole (non de la fenêtre).
-  - `readRoadmapFiles(root, [])` → `[]` et **zéro** appel à `workspace.fs` ; `["README.md"]` + README de 20 Ko → ignoré ; lien symbolique vers `/etc/passwd` → ignoré.
+  - `readRoadmapFiles(root, [])` → `[]` et **zéro** appel à `workspace.fs` ; `["README.md"]` + README de 20 Ko → tronqué à 100 lignes / 4 000 caractères ; lien symbolique vers `/etc/passwd` → ignoré.
   - `outgoing` : 10 appels sortants → 6 ; appel vers un fichier sensible retiré.
   - « no path or code in the console » (espion sur `console.*` pendant tous les tests).
 - [ ] **Étape 2 :** `cd editors/vscode && npm test` → FAIL.
