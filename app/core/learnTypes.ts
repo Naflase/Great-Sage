@@ -100,7 +100,7 @@ export const STEP_FILES_MAX = 3;
 export const STEP_MINUTES_MAX = 120;
 export const GOAL_MAX = 200;
 // No list of files decided for the user (2026-11-01): a file is read for the roadmap only when the user gives it
-// (apprentissage.fichiersFeuille) or answers « Oui » / « Oui pour tout » when the Sage asks (learnRunner.askToRead).
+// (apprentissage.fichiersFeuille) or answers « Oui » / « Oui pour tout » when the Sage offers it (learnRunner, entry files).
 export const ROADMAP_FILES_MAX = 5;
 export const ROADMAP_FILE_MAX_BYTES = 8_192;
 export const CACHE_MAX = 300;

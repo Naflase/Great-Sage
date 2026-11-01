@@ -187,8 +187,8 @@ describe("learn mode in the orchestrator", () => {
     };
 
     it("the question offers « Oui pour tout » and remembers it for the project", async () => {
-      const { l, t, runner } = await opened();
-      runner.askToRead("README.md");
+      const { l, t, runner } = await opened({ feuille: null });
+      runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
       await tick();
       expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read", auto: true });
       expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "README.md" }));
@@ -199,22 +199,24 @@ describe("learn mode in the orchestrator", () => {
     });
 
     it("« oui pour tout » said aloud counts too; « non » reads nothing", async () => {
-      const { l, t, runner } = await opened();
-      runner.askToRead("README.md");
+      const { l, t, runner } = await opened({ feuille: null });
+      runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
       await tick();
       t.orch.speechDone(t.plays.at(-1)!.id);
       t.hear({ text: "oui pour tout", confirm: "all" });
       await tick();
       expect(l.store.data.projets[DIR].lireTout).toBe(true);
 
-      const b = await opened();
-      b.runner.askToRead("README.md");
+      const b = await opened({ feuille: null });
+      b.runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
       await tick();
       b.t.orch.dispatch({ type: "click", id: "habit:learn-read", ok: false });
       await tick();
       expect(b.l.store.data.projets[DIR].lireTout).toBeUndefined();
       expect(b.runner.allowedFiles()).toEqual([]);
-      expect(b.runner.askToRead("README.md")).toBe(false);
+      b.runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
+      await tick();
+      expect(b.t.views.at(-1)?.confirm?.id).not.toBe("habit:learn-read"); // never offered again this session
     });
 
     it("an entry file found by the editor is offered by the read question, and read only after « Oui »", async () => {
@@ -255,7 +257,7 @@ describe("learn mode in the orchestrator", () => {
       await tick();
       t.orch.dispatch({ type: "escape" });
       await tick();
-      expect(runner.allowedFiles(DIR)).toEqual([]);
+      expect(runner.allowedFiles()).toEqual([]);
       expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
       expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "package.json" }));
 
@@ -269,7 +271,9 @@ describe("learn mode in the orchestrator", () => {
       expect(t2.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
       await tick(20);
       expect(t2.views.at(-1)?.confirm?.id).not.toBe("habit:learn-read");
-      expect(r2.askToRead("README.md")).toBe(false); // refused this session
+      r2.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
+      await tick();
+      expect(t2.views.at(-1)?.confirm?.id).not.toBe("habit:learn-read"); // refused this session
     });
 
     it("the menu shows « Oui pour tout » while it holds and revokes it", async () => {

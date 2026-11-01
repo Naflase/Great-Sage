@@ -80,9 +80,10 @@ const ask = (e: Extract, niveau: 1 | 2 | 3 = 1) => ({ fenetre: "fenetre-test-1",
 afterEach(() => vi.restoreAllMocks());
 
 describe("learn runner: asking before reading a file for the roadmap", () => {
-  const learning = () => withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z" });
+  const learning = (over: Partial<LearnProject> = {}) => withProject({ mode: "apprendre", annonce: "2026-10-01T10:00:00.000Z", ...over });
   const OTHER = "/Users/alice/dev/other";
   const req = (projet: string, chemin = "README.md") => ({ fenetre: "fenetre-test-1", projet, fichiers: [{ chemin, texte: "# Demo" }] });
+  const entrees = (h: ReturnType<typeof harness>, fichiers: string[], projet = DIR) => h.runner.event({ type: "entrees", projet, fichiers });
 
   it("no file is read by default", async () => {
     const h = harness({ data: learning() });
@@ -91,28 +92,26 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
     expect((await h.orders()).some((o) => o.type === "feuille")).toBe(false);
   });
 
-  it("the question offers Oui, Oui pour tout and Non, and names the file only", () => {
+  it("the question names the file only, and nothing is allowed before the answer", () => {
     const h = harness({ data: learning() });
     h.open();
-    expect(h.runner.askToRead("README.md")).toBe(true);
+    entrees(h, ["README.md"]);
     expect(h.fr(h.said.askRead)).toEqual([t("learn.read.ask", { fichier: "README.md" })]);
     expect(h.said.askRead[0].fr).not.toContain("/Users");
-    expect(h.runner.allowedFiles()).toEqual([]); // nothing allowed before the answer
+    expect(h.runner.allowedFiles()).toEqual([]);
   });
 
   it("« Oui » reads the file once", async () => {
     const h = harness({ data: learning() });
     h.open();
     await h.orders();
-    h.runner.askToRead("README.md");
+    entrees(h, ["README.md"]);
     h.runner.answerRead("oui");
     expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["README.md"] }]);
     expect(h.runner.allowedFiles()).toEqual(["README.md"]);
     await h.runner.roadmap(req(DIR));
     expect(h.calls.planRoadmap[0]).toMatchObject({ fichiers: [{ chemin: "README.md", texte: "# Demo" }] });
     expect(h.runner.allowedFiles()).toEqual([]); // used: a second read needs a new yes
-    h.runner.askToRead("README.md");
-    expect(h.said.askRead).toHaveLength(2);
     expect(h.store.data.projets[DIR].lireTout).toBeUndefined();
   });
 
@@ -120,15 +119,13 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
     const h = harness({ data: { ...learning(), projets: { ...learning().projets, [OTHER]: project({ mode: "apprendre" }) } } });
     h.open();
     await h.orders();
-    h.runner.askToRead("README.md");
+    entrees(h, ["README.md", "package.json"]);
     h.runner.answerRead("tout");
     expect(h.store.data.projets[DIR].lireTout).toBe(true); // kept in the encrypted learn data
-    await h.orders();
-    expect(h.runner.askToRead("docs/guide.md")).toBe(true);
     expect(h.said.askRead).toHaveLength(1); // not asked again
-    expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["docs/guide.md"] }]);
+    expect(await h.orders()).toEqual([{ type: "feuille", fichiers: ["README.md", "package.json"] }]);
     h.open(OTHER);
-    h.runner.askToRead("README.md");
+    entrees(h, ["README.md"], OTHER);
     expect(h.said.askRead).toHaveLength(2); // another project is asked
     expect(h.store.data.projets[OTHER].lireTout).toBeUndefined();
   });
@@ -136,51 +133,31 @@ describe("learn runner: asking before reading a file for the roadmap", () => {
   it("a file allowed in a project is never read for another", async () => {
     const h = harness({ data: { ...learning(), projets: { ...learning().projets, [OTHER]: project({ mode: "apprendre" }) } } });
     h.open();
-    h.runner.askToRead("README.md");
+    entrees(h, ["README.md"]);
     h.runner.answerRead("oui");
     await h.runner.roadmap(req(OTHER));
     expect(h.calls.planRoadmap[0]).toMatchObject({ fichiers: [] });
   });
 
-  it("« Non » reads nothing and is not asked again for that file this session", async () => {
-    const h = harness({ data: learning() });
+  it("a sensitive file is never offered, even after « Oui pour tout »", async () => {
+    const h = harness({ data: learning({ lireTout: true }) });
     h.open();
     await h.orders();
-    h.runner.askToRead("README.md");
-    h.runner.answerRead("non");
-    expect(await h.orders()).toEqual([]);
-    expect(h.runner.allowedFiles()).toEqual([]);
-    expect(h.runner.askToRead("README.md")).toBe(false);
-    expect(h.said.askRead).toHaveLength(1);
-    expect(h.runner.askToRead("docs/guide.md")).toBe(true); // another file may still be asked
-  });
-
-  it("a sensitive or ignored file is refused, even after « Oui pour tout »", async () => {
-    const h = harness({ data: withProject({ mode: "apprendre", lireTout: true }) });
-    h.open();
-    await h.orders();
-    for (const f of [".env", "secrets/notes.md", "id_rsa", "src/*.ts", "../x.md", "/etc/passwd"]) expect(h.runner.askToRead(f)).toBe(false);
+    entrees(h, [".env", "secrets.json", "id_rsa", "*.md", "/etc/passwd"]);
     expect(h.said.askRead).toEqual([]);
-    expect(await h.orders()).toEqual([]);
+    expect((await h.orders()).some((o) => o.type === "feuille")).toBe(false);
     expect(h.runner.allowedFiles()).toEqual([]);
-  });
-
-  it("nothing is asked outside the learn mode", () => {
-    const h = harness({ data: withProject({ mode: "direct" }) });
-    h.open();
-    expect(h.runner.askToRead("README.md")).toBe(false);
-    expect(h.said.askRead).toEqual([]);
   });
 
   it("« Oui pour tout » can be revoked", async () => {
-    const h = harness({ data: withProject({ mode: "apprendre", lireTout: true }) });
+    const h = harness({ data: learning({ lireTout: true }) });
     h.open();
     await h.orders();
     expect(h.runner.readsAll()).toBe(true);
     expect(h.runner.stopReadingAll()?.fr).toBe(t("learn.read.allOff"));
     expect(h.runner.readsAll()).toBe(false);
     expect(h.store.data.projets[DIR].lireTout).toBeUndefined();
-    h.runner.askToRead("README.md");
+    entrees(h, ["README.md"]);
     expect(h.said.askRead).toHaveLength(1); // asked again
     expect(h.runner.command({ kind: "lireToutNon" })?.fr).toBe(t("learn.read.allOff"));
   });
@@ -237,7 +214,8 @@ describe("learn runner: offering the usual entry files (T19)", () => {
     expect(h.said.askRead).toHaveLength(2);
     entrees(h, ["README.md", "package.json"]);
     expect(h.said.askRead).toHaveLength(2);
-    expect(h.runner.askToRead("package.json")).toBe(false); // refused
+    entrees(h, ["package.json"]);
+    expect(h.said.askRead).toHaveLength(2); // refused: never offered again
   });
 
   it("no candidate allowed: the goal is asked instead", async () => {

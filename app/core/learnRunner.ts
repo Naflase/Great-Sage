@@ -111,7 +111,7 @@ export class LearnRunner {
   /** Roadmap reads: files allowed once (« Oui » or « Oui pour tout »), files refused this session, the question waiting. */
   private readOnce = new Map<string, Set<string>>();
   private readRefused = new Map<string, Set<string>>();
-  private readAsk: { projet: string; fichier: string; entree?: true } | null = null;
+  private readAsk: { projet: string; fichier: string } | null = null;
   /** T19: projects whose editor was asked for its entry files this session; files offered (whatever the answer); the offer under way. */
   private entriesAsked = new Set<string>();
   private offered = new Map<string, Set<string>>();
@@ -857,21 +857,6 @@ export class LearnRunner {
 
   // ── asking before reading a file for the roadmap (T19) ──────────────────────────────────────
 
-  /**
-   * The Sage would like to read `fichier` of the current project: read at once after « Oui pour tout », else asked
-   * (Oui · Oui pour tout · Non). Never a sensitive or ignored file, nothing outside the learn mode, never again after « Non »
-   * this session. True when it was asked or sent to the editor.
-   */
-  askToRead(fichier: string): boolean {
-    const dir = this.current;
-    const p = this.project(dir);
-    if (dir === null || p?.mode !== "apprendre" || !canAskToRead(fichier) || this.readRefused.get(dir)?.has(fichier)) return false;
-    if (p.lireTout) return this.allowRead(dir, fichier);
-    if (!this.showReadQuestion(fichier)) return false;
-    this.readAsk = { projet: dir, fichier };
-    return true;
-  }
-
   /** « Je peux lire … ? »: false when it cannot be shown now (a video, a task, another question). */
   private showReadQuestion(fichier: string): boolean {
     if (!this.host.askRead || this.host.output() === "silence") return false;
@@ -921,7 +906,7 @@ export class LearnRunner {
       if (!p.lireTout && !this.showReadQuestion(fichier)) return; // asked again at the end of the video or the next opening
       e.rest.shift();
       offered.add(fichier);
-      if (!p.lireTout) { this.readAsk = { projet: e.projet, fichier, entree: true }; return; }
+      if (!p.lireTout) { this.readAsk = { projet: e.projet, fichier }; return; }
       e.allowed.push(fichier);
     }
     this.entries = null;
@@ -930,7 +915,7 @@ export class LearnRunner {
     this.push(e.projet, { type: "feuille", fichiers: e.allowed });
   }
 
-  /** The answer to askToRead: « oui » reads once, « tout » also stops asking for this project, « non » is kept this session. */
+  /** The answer to the read question: « oui » reads once, « tout » also stops asking for this project, « non » is kept this session. */
   answerRead(choix: "oui" | "tout" | "non"): void {
     const a = this.readAsk;
     this.readAsk = null;
@@ -938,16 +923,9 @@ export class LearnRunner {
     if (choix === "non") this.readRefused.set(a.projet, (this.readRefused.get(a.projet) ?? new Set()).add(a.fichier));
     else {
       if (choix === "tout") this.change(a.projet, (p) => ({ ...p, lireTout: true }));
-      if (a.entree && this.entries?.projet === a.projet) this.entries.allowed.push(a.fichier);
-      else this.allowRead(a.projet, a.fichier);
+      if (this.entries?.projet === a.projet) this.entries.allowed.push(a.fichier);
     }
-    if (a.entree) this.nextEntry();
-  }
-
-  private allowRead(dir: string, fichier: string): boolean {
-    this.readOnce.set(dir, (this.readOnce.get(dir) ?? new Set()).add(fichier));
-    this.push(dir, { type: "feuille", fichiers: [fichier] });
-    return true;
+    this.nextEntry();
   }
 
   /** « Oui pour tout » holds for the current project (the menu shows it then). */
