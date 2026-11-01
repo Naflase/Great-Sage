@@ -1,5 +1,5 @@
 import { t } from "./i18n.js";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 /**
@@ -10,6 +10,19 @@ const PRIVATE_NAME = /^onboarding\.json(\.(tmp|corrompu-.*))?$/i;
 const TOKEN_SPLIT = /[\s"'`=;&|()<>,:]+/;
 /** Where the store lives under the project (data/, next to the other saves). */
 const PRIVATE_FILE = join("data", "onboarding.json");
+
+/**
+ * Absolute paths of the private files of a project, for a sandbox that hides them (Codex): the store and its temp file
+ * whether or not they exist, plus every existing variant (`.corrompu-…`). Literal paths only, never a glob.
+ */
+export function privateFilePaths(projectDir: string): string[] {
+  const dir = join(resolve(projectDir), "data");
+  const names = new Set(["onboarding.json", "onboarding.json.tmp"]);
+  try {
+    for (const name of readdirSync(dir)) if (PRIVATE_NAME.test(name)) names.add(name);
+  } catch { /* no data/ folder: only the fixed names */ }
+  return [...names].sort().map((n) => join(dir, n));
+}
 
 /** True when a path, a glob or a whole command names one of the private files (any folder, any quoting). */
 export function mentionsPrivateFile(text: string): boolean {

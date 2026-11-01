@@ -8,12 +8,14 @@ import { sageInstructions } from "./prompt.js";
 import { type RunTaskOptions, SUMMARY_SCHEMA, type TaskHandle, parseSummary } from "./task.js";
 import { t } from "../core/i18n.js";
 import { searchPath } from "../core/providers.js";
+import { type Preflight, type ProfileOptions, codexPreflight, codexProfileArgs } from "./codexProfile.js";
 
 /**
- * Codex provider: `codex exec --json` in a read-only sandbox (format: brain/tests/fixtures/codex-exec-schema.md).
- * Codex does not go through canUseTool, so the brain's privateFiles protection does not apply; the sandbox keeps it
- * read-only in the project folder. Nothing it prints (paths, file contents, error messages) reaches a log or an event
- * reason: only fixed i18n messages do.
+ * Codex provider: `codex exec --json` under the "sage" permission profile (codexProfile.ts; format:
+ * brain/tests/fixtures/codex-exec-schema.md). The commands Codex runs can read the project folder and the macOS system
+ * files only, and write nowhere; a preflight verifies the profile before every run, and Codex is never started without
+ * it. Codex does not go through canUseTool: inside the project, only the Sage's private files are hidden (by the profile).
+ * Nothing it prints (paths, file contents, error messages) reaches a log or an event reason: only fixed i18n messages do.
  */
 export type Spawn = typeof import("node:child_process").spawn;
 
@@ -27,11 +29,13 @@ const KILL_DELAY_MS = 2000;
 export const MAX_LINE_BYTES = 1024 * 1024;
 const FALLBACK_JP = "告。処理が完了しました。";
 
-export function codexArgs(o: RunTaskOptions, schemaFile: string): string[] {
+/** `profile`: what the preflight verified (MCP servers to switch off, private files to hide). */
+export function codexArgs(o: RunTaskOptions, schemaFile: string, profile: ProfileOptions): string[] {
   const instructions = sageInstructions("analyse", o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct");
   // The prompt is one argument and starts with the instructions: the demand can never be read as an option.
   const prompt = `${instructions}\n\n${o.command}`;
-  return ["exec", "--json", "--skip-git-repo-check", "-s", "read-only", "--ephemeral",
+  // Never `-s`: it would replace the permission profile.
+  return ["exec", "--json", "--skip-git-repo-check", ...codexProfileArgs(profile), "--ephemeral",
     "--output-schema", schemaFile, "-C", o.settings.projectDir, prompt];
 }
 
@@ -110,7 +114,7 @@ export function codexEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 
 type Item = { id?: unknown; type?: unknown; text?: unknown; command?: unknown };
 
-export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): TaskHandle {
+export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, preflight: Preflight = codexPreflight): TaskHandle {
   let finished = false;
   let stopped = false;
   let resolveDone!: (e: TaskOutcome) => void;
@@ -132,7 +136,7 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
     }
     resolveDone(e);
   };
-  const fail = (key: "brain.provider.codexMissing" | "brain.provider.codexFailed") =>
+  const fail = (key: "brain.provider.codexMissing" | "brain.provider.codexFailed" | "brain.provider.codexUnsafe") =>
     finish({ type: "failed", reason: t(key), retryable: false });
 
   let exited = false;
@@ -145,9 +149,11 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
     killTimer = setTimeout(() => { if (!exited) child?.kill("SIGKILL"); }, KILL_DELAY_MS);
   };
 
+  const checking = new AbortController();
   const stop = () => {
     if (finished || stopped) return;
     stopped = true;
+    checking.abort();
     if (!child) return finish({ type: "stopped" });
     terminate();
   };
@@ -205,50 +211,63 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
     return parseSummary(parsed) ?? { status: "success", jp: FALLBACK_JP, fr: t("brain.task.done"), chips: [] };
   };
 
-  try {
-    dir = mkdtempSync(join(tmpdir(), "sage-codex-"));
-    const schemaFile = join(dir, "schema.json");
-    writeFileSync(schemaFile, JSON.stringify(CODEX_SUMMARY_SCHEMA), { mode: 0o600 });
-    child = spawnFn("codex", codexArgs(o, schemaFile), { stdio: ["ignore", "pipe", "ignore"], shell: false, env: codexEnv(process.env) });
-  } catch {
-    fail("brain.provider.codexFailed");
-    return { done, stop };
-  }
-
-  let buffer = "";
-  child.stdout?.setEncoding("utf8");
-  child.stdout?.on("data", (chunk: string) => {
-    if (finished) return;
-    buffer += chunk;
-    let nl: number;
-    while ((nl = buffer.indexOf("\n")) >= 0) {
-      onLine(buffer.slice(0, nl));
-      buffer = buffer.slice(nl + 1);
-    }
-    if (Buffer.byteLength(buffer) > MAX_LINE_BYTES) {
-      buffer = "";
+  const env = codexEnv(process.env);
+  /** Starts `codex exec` with the profile the preflight verified. Only called after a verified profile. */
+  const launch = (profile: ProfileOptions) => {
+    try {
+      dir = mkdtempSync(join(tmpdir(), "sage-codex-"));
+      const schemaFile = join(dir, "schema.json");
+      writeFileSync(schemaFile, JSON.stringify(CODEX_SUMMARY_SCHEMA), { mode: 0o600 });
+      child = spawnFn("codex", codexArgs(o, schemaFile, profile),
+        { cwd: o.settings.projectDir, stdio: ["ignore", "pipe", "ignore"], shell: false, env });
+    } catch {
       fail("brain.provider.codexFailed");
-      terminate();
+      return;
     }
-  });
-  child.stdout?.on("error", () => { malformed = true; });
 
-  child.on("error", (err: NodeJS.ErrnoException) => {
-    if (stopped) return finish({ type: "stopped" });
-    fail(err?.code === "ENOENT" ? "brain.provider.codexMissing" : "brain.provider.codexFailed");
-  });
+    let buffer = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      if (finished) return;
+      buffer += chunk;
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        onLine(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+      }
+      if (Buffer.byteLength(buffer) > MAX_LINE_BYTES) {
+        buffer = "";
+        fail("brain.provider.codexFailed");
+        terminate();
+      }
+    });
+    child.stdout?.on("error", () => { malformed = true; });
 
-  child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
-    exited = true;
-    clearTimeout(killTimer);
+    child.on("error", (err: NodeJS.ErrnoException) => {
+      if (stopped) return finish({ type: "stopped" });
+      fail(err?.code === "ENOENT" ? "brain.provider.codexMissing" : "brain.provider.codexFailed");
+    });
+
+    child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
+      exited = true;
+      clearTimeout(killTimer);
+      if (finished) return;
+      if (buffer) { onLine(buffer); buffer = ""; } // a last line without newline (truncated output)
+      if (stopped || signal) return finish({ type: "stopped" });
+      if (turnFailed || malformed) return fail("brain.provider.codexFailed");
+      if (code !== 0) return fail(sawEvent ? "brain.provider.codexFailed" : "brain.provider.codexMissing");
+      if (!turnCompleted || finalText === undefined) return fail("brain.provider.codexFailed");
+      finish({ type: "done", mode: "analyse", summary: summaryOf(finalText), estimatedCostUsd: 0 });
+    });
+  };
+
+  // Fail closed: no verified profile, no Codex.
+  Promise.resolve().then(() => preflight(spawnFn, { projectDir: o.settings.projectDir, env, home: homedir(), signal: checking.signal })).then((r) => {
     if (finished) return;
-    if (buffer) { onLine(buffer); buffer = ""; } // a last line without newline (truncated output)
-    if (stopped || signal) return finish({ type: "stopped" });
-    if (turnFailed || malformed) return fail("brain.provider.codexFailed");
-    if (code !== 0) return fail(sawEvent ? "brain.provider.codexFailed" : "brain.provider.codexMissing");
-    if (!turnCompleted || finalText === undefined) return fail("brain.provider.codexFailed");
-    finish({ type: "done", mode: "analyse", summary: summaryOf(finalText), estimatedCostUsd: 0 });
-  });
+    if (stopped) return finish({ type: "stopped" });
+    if (!r.ok) return fail(r.reason === "missing" ? "brain.provider.codexMissing" : r.reason === "unsafe" ? "brain.provider.codexUnsafe" : "brain.provider.codexFailed");
+    launch(r.profile);
+  }, () => fail("brain.provider.codexFailed"));
 
   return { done, stop };
 }

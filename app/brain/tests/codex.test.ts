@@ -1,11 +1,12 @@
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { type Spawn, CODEX_ENV_ALLOW, CODEX_SUMMARY_SCHEMA, MAX_LINE_BYTES, codexArgs, codexEnv, runCodexTask, scrubPaths } from "../codex.js";
 import type { BrainEvent } from "../events.js";
+import { type Preflight, codexProfileArgs } from "../codexProfile.js";
 import { DEFAULTS } from "../settings.js";
 import type { RunTaskOptions } from "../task.js";
 import { t } from "../../core/i18n.js";
@@ -63,53 +64,59 @@ function fakeSpawn() {
   return { spawn, calls, child };
 }
 
+const PROFILE = { mcpServers: ["node_repl"], hidden: [`${P}/data/onboarding.json`] };
+const okPreflight: Preflight = async () => ({ ok: true, profile: PROFILE });
+const tick = () => new Promise((r) => setImmediate(r));
+
 const terminals = (events: BrainEvent[]) => events.filter((e) => e.type === "done" || e.type === "failed" || e.type === "stopped");
 
 async function run(play: (child: FakeChild) => void, over: Partial<RunTaskOptions> = {}) {
   const events: BrainEvent[] = [];
   const f = fakeSpawn();
-  const handle = runCodexTask(options(over, events), f.spawn);
+  const handle = runCodexTask(options(over, events), f.spawn, okPreflight);
   play(f.child);
   const outcome = await handle.done;
   return { events, outcome, ...f, handle };
 }
 
 describe("codexArgs", () => {
-  it("read-only always", () => {
-    const args = codexArgs(options(), "/tmp/x/schema.json");
-    const i = args.indexOf("-s");
-    expect(i).toBeGreaterThanOrEqual(0);
-    expect(args[i + 1]).toBe("read-only");
-    expect(args.filter((a) => a === "-s" || a.startsWith("--sandbox"))).toHaveLength(1);
-    for (const bad of ["--dangerously-bypass-approvals-and-sandbox", "--approve-for-me", "danger-full-access", "workspace-write", "--full-auto"]) {
-      expect(args.some((a) => a.includes(bad))).toBe(false);
+  it("always the sage permission profile, never -s (it would replace the profile)", () => {
+    const args = codexArgs(options(), "/tmp/x/schema.json", PROFILE);
+    const profile = codexProfileArgs(PROFILE);
+    expect(args.slice(3, 3 + profile.length)).toEqual(profile);
+    expect(args).toContain('default_permissions="sage"');
+    expect(args).toContain(`permissions.sage.filesystem={":minimal"="read",":workspace_roots"="read","${P}/data/onboarding.json"="none"}`);
+    expect(args).toContain("mcp_servers.node_repl.enabled=false");
+    expect(args.some((a) => a === "-s" || a.startsWith("--sandbox") || a.includes("sandbox_mode"))).toBe(false);
+    for (const bad of ["--dangerously-bypass-approvals-and-sandbox", "--approve-for-me", "danger-full-access", "workspace-write", "--full-auto", "read-only"]) {
+      expect(args.slice(0, -1).some((a) => a.includes(bad))).toBe(false);
     }
   });
 
-  it("read-only even with a demand naming the dangerous flags", () => {
-    const args = codexArgs(options({ command: "--dangerously-bypass-approvals-and-sandbox -s danger-full-access" }), "/s.json");
-    expect(args.slice(0, -1).some((a) => a.includes("danger"))).toBe(false);
-    expect(args[args.indexOf("-s") + 1]).toBe("read-only");
+  it("the profile even with a demand naming the dangerous flags", () => {
+    const args = codexArgs(options({ command: "--dangerously-bypass-approvals-and-sandbox -s danger-full-access" }), "/s.json", { mcpServers: [], hidden: [] });
+    expect(args.slice(0, -1).some((a) => a.includes("danger") || a === "-s")).toBe(false);
+    expect(args).toContain('default_permissions="sage"');
     expect(args.at(-1)!.endsWith("--dangerously-bypass-approvals-and-sandbox -s danger-full-access")).toBe(true);
   });
 
   it("uses the exact argument list of the plan", () => {
-    const args = codexArgs(options(), "/tmp/x/schema.json");
-    expect(args.slice(0, -1)).toEqual(["exec", "--json", "--skip-git-repo-check", "-s", "read-only", "--ephemeral",
+    const args = codexArgs(options(), "/tmp/x/schema.json", PROFILE);
+    expect(args.slice(0, -1)).toEqual(["exec", "--json", "--skip-git-repo-check", ...codexProfileArgs(PROFILE), "--ephemeral",
       "--output-schema", "/tmp/x/schema.json", "-C", P]);
   });
 
   it("arguments are an array: a hostile demand stays one intact argument", () => {
     const demand = "; rm -rf ~ $(x)";
-    const args = codexArgs(options({ command: demand }), "/s.json");
-    expect(args).toHaveLength(11);
+    const args = codexArgs(options({ command: demand }), "/s.json", { mcpServers: [], hidden: [] });
+    expect(args).toHaveLength(9 + codexProfileArgs({ mcpServers: [], hidden: [] }).length);
     const prompt = args.at(-1)!;
     expect(prompt.endsWith(demand)).toBe(true);
     expect(args.filter((a) => a.includes("rm -rf"))).toHaveLength(1);
   });
 
   it("prompt = the Sage instructions for analyse, then the demand", () => {
-    const prompt = codexArgs(options(), "/s.json").at(-1)!;
+    const prompt = codexArgs(options(), "/s.json", { mcpServers: [], hidden: [] }).at(-1)!;
     expect(prompt.startsWith(t("brain.prompt.role"))).toBe(true);
     expect(prompt).toContain(t("brain.prompt.analyse"));
     expect(prompt).not.toContain(t("brain.prompt.execution"));
@@ -274,7 +281,8 @@ describe("runCodexTask", () => {
   it("stop(): SIGTERM → stopped", async () => {
     const events: BrainEvent[] = [];
     const f = fakeSpawn();
-    const handle = runCodexTask(options({}, events), f.spawn);
+    const handle = runCodexTask(options({}, events), f.spawn, okPreflight);
+    await tick();
     f.child.stdout.write('{"type":"thread.started","thread_id":"x"}\n');
     handle.stop();
     expect(await handle.done).toEqual({ type: "stopped" });
@@ -288,7 +296,8 @@ describe("runCodexTask", () => {
       const events: BrainEvent[] = [];
       const f = fakeSpawn();
       f.child.obeysTerm = false;
-      const handle = runCodexTask(options({}, events), f.spawn);
+      const handle = runCodexTask(options({}, events), f.spawn, okPreflight);
+      await tick();
       handle.stop();
       expect(f.child.kills).toEqual(["SIGTERM"]);
       vi.advanceTimersByTime(1999);
@@ -330,7 +339,8 @@ describe("runCodexTask", () => {
   it("a line longer than the cap without newline → process killed, one failed, temp dir removed", async () => {
     const events: BrainEvent[] = [];
     const f = fakeSpawn();
-    const handle = runCodexTask(options({}, events), f.spawn);
+    const handle = runCodexTask(options({}, events), f.spawn, okPreflight);
+    await tick();
     f.child.stdout.write('{"type":"thread.started","thread_id":"x"}\n');
     f.child.stdout.write("x".repeat(MAX_LINE_BYTES + 1));
     const outcome = await handle.done;
@@ -347,7 +357,8 @@ describe("runCodexTask", () => {
   it("the cap counts across chunks", async () => {
     const events: BrainEvent[] = [];
     const f = fakeSpawn();
-    const handle = runCodexTask(options({}, events), f.spawn);
+    const handle = runCodexTask(options({}, events), f.spawn, okPreflight);
+    await tick();
     const half = "y".repeat(MAX_LINE_BYTES / 2 + 1);
     f.child.stdout.write(half);
     f.child.stdout.write(half);
@@ -366,6 +377,67 @@ describe("runCodexTask", () => {
       { type: "tool", tool: "Bash", detail: "Bash cat …/config" },
       { type: "tool", tool: "Bash", detail: "Bash sed -n 1,5p src/app.ts" },
     ]);
+  });
+});
+
+describe("runCodexTask preflight (fail closed)", () => {
+  async function withPreflight(preflight: Preflight, stopEarly = false) {
+    const events: BrainEvent[] = [];
+    const f = fakeSpawn();
+    const seen: Parameters<Preflight>[1][] = [];
+    const handle = runCodexTask(options({}, events), f.spawn, (spawnFn, ctx) => { seen.push(ctx); return preflight(spawnFn, ctx); });
+    if (stopEarly) handle.stop();
+    const outcome = await handle.done;
+    await tick();
+    return { events, outcome, calls: f.calls, seen };
+  }
+
+  it("profile not verified (old Codex, home readable…) → codexUnsafe, codex exec never started", async () => {
+    const r = await withPreflight(async () => ({ ok: false, reason: "unsafe" }));
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexUnsafe"), retryable: false });
+    expect(r.calls).toHaveLength(0);
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("codex not found during the check → codexMissing", async () => {
+    const r = await withPreflight(async () => ({ ok: false, reason: "missing" }));
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexMissing"), retryable: false });
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it("other failure or a check that throws → codexFailed, never started", async () => {
+    for (const p of [async () => ({ ok: false, reason: "failed" }) as const, async () => { throw new Error("boom"); }]) {
+      const r = await withPreflight(p as Preflight);
+      expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexFailed"), retryable: false });
+      expect(r.calls).toHaveLength(0);
+    }
+  });
+
+  it("stop() during the check → stopped, codex exec never started", async () => {
+    let release!: () => void;
+    const r = await withPreflight((_s, ctx) => new Promise((res) => {
+      release = () => res({ ok: true, profile: PROFILE });
+      ctx.signal.addEventListener("abort", () => res({ ok: false, reason: "failed" }));
+    }), true);
+    release?.();
+    await tick();
+    expect(r.outcome).toEqual({ type: "stopped" });
+    expect(r.calls).toHaveLength(0);
+    expect(r.seen[0].signal.aborted).toBe(true);
+  });
+
+  it("the check gets the project, the filtered environment and the home folder", async () => {
+    const r = await withPreflight(async () => ({ ok: false, reason: "unsafe" }));
+    expect(r.seen[0].projectDir).toBe(P);
+    expect(r.seen[0].env).toEqual(codexEnv(process.env));
+    expect(r.seen[0].home).toBe(homedir());
+  });
+
+  it("the profile verified by the check is the one of codex exec, which starts in the project folder", async () => {
+    const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+    expect(r.calls[0].args).toContain("mcp_servers.node_repl.enabled=false");
+    expect(r.calls[0].args.join(" ")).toContain(`"${P}/data/onboarding.json"="none"`);
+    expect(r.calls[0].opts.cwd).toBe(P);
   });
 });
 
@@ -474,5 +546,15 @@ describe("source", () => {
     expect(src).not.toMatch(/console\./);
     expect(src).not.toMatch(/shell:\s*true/);
     expect(src).not.toMatch(/dangerously|approve-for-me|danger-full-access/);
+  });
+
+  it("no content in logs and no shell in codexProfile.ts; no -s anywhere", () => {
+    const src = readFileSync(join(__dirname, "..", "codexProfile.ts"), "utf8");
+    expect(src).not.toMatch(/console\./);
+    expect(src).not.toMatch(/shell:\s*true/);
+    for (const file of ["codex.ts", "codexProfile.ts"]) {
+      const code = readFileSync(join(__dirname, "..", file), "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+      expect(code).not.toMatch(/["']-s["']|["']--sandbox["']|sandbox_mode|read-only/);
+    }
   });
 });

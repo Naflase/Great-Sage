@@ -119,8 +119,10 @@ describe("onboarding view", () => {
       const text = card("codex").querySelector(".ppriv")!.textContent!;
       expect(text).toContain("part chez OpenAI");
       expect(text).toContain("ne modifie rien");
-      expect(text).toContain("peut lire d'autres fichiers de ton Mac");
-      expect(text).toContain("protection des fichiers privés du Sage ne s'applique pas à lui");
+      expect(text).toContain("ne peuvent lire que ce dossier");
+      expect(text).toContain("jamais le reste de ton Mac");
+      expect(text).toContain("secrets compris");
+      expect(text).not.toContain("peut lire d'autres fichiers de ton Mac");
       expect(card("codex").querySelector(".pdesc")!.textContent).not.toMatch(/lecture seule dans le dossier/);
       expect(card("claude").querySelector(".ppriv")).toBeNull();
       const { setLanguage } = await import("../../core/i18n.js");
@@ -131,8 +133,10 @@ describe("onboarding view", () => {
         const en = card("codex").querySelector(".ppriv")!.textContent!;
         expect(en).toContain("sent to OpenAI");
         expect(en).toContain("does not change anything");
-        expect(en).toContain("can read other files on your Mac");
-        expect(en).toContain("private-file protection does not apply to it");
+        expect(en).toContain("can read only that folder");
+        expect(en).toContain("never the rest of your Mac");
+        expect(en).toContain("secrets included");
+        expect(en).not.toContain("can read other files on your Mac");
         expect(document.querySelector("h1")!.textContent).toBe("Who should think for you?");
       } finally { setLanguage("fr"); }
     });

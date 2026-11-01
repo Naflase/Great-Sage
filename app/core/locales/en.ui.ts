@@ -138,7 +138,7 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.ob.provider.recommended": "◆ recommended",
   "ui.ob.provider.claude.desc": "The Sage's original brain, with protection for your private files.",
   "ui.ob.provider.codex.desc": "OpenAI's assistant, started in your project folder.",
-  "ui.ob.provider.codex.privacy": "Codex starts in your project folder and does not change anything, but it can read other files on your Mac. What it reads is sent to OpenAI, and the Sage's private-file protection does not apply to it.",
+  "ui.ob.provider.codex.privacy": "Codex starts in your project folder and does not change anything. The commands it runs can read only that folder (and the macOS system files), never the rest of your Mac; the Sage checks this before every task. Everything it reads in the project is sent to OpenAI, secrets included: the Sage's protections do not apply inside that folder, except for its private file, which is hidden from Codex.",
   "ui.ob.provider.local.name": "Local AI",
   "ui.ob.provider.local.desc": "Everything stays on your Mac, nothing goes out to the internet.",
   "ui.ob.provider.local.soon": "SOON",

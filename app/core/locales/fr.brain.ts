@@ -123,9 +123,10 @@ export const fr_brain = {
   "brain.task.done": "Tâche terminée.",
   "brain.task.error": "Erreur : {message}",
 
-  // brain/codex.ts — Codex provider (read-only)
+  // brain/codex.ts — Codex provider (read-only, project folder only)
   "brain.provider.codexMissing": "Codex n'est pas installé ou pas connecté. Dis « utilise Claude » ou change le fournisseur dans le menu.",
   "brain.provider.codexFailed": "Codex n'a pas pu terminer la tâche. Réessaie, ou dis « utilise Claude » si ça se répète.",
+  "brain.provider.codexUnsafe": "Je ne lance pas Codex : je n'ai pas pu vérifier qu'il ne lira que le dossier du projet (Codex trop ancien ou modifié ?). Mets Codex à jour, ou dis « utilise Claude ».",
   "brain.provider.localSoon": "L'IA locale arrive bientôt : choisis Claude ou Codex dans le menu.",
 
   // core/retry.ts — sent in the resumed session

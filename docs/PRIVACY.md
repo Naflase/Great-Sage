@@ -6,7 +6,7 @@ This document describes what the Grand Sage keeps, where, for how long, and what
 
 The Grand Sage is a local macOS application with an optional VS Code extension. There is no project server: the author receives nothing.
 
-- The Sage's stored learning data stays on your Mac. When you choose Codex, your request, the Sage instructions that go with it (your remembered preferences, the tone, memory excerpts (current project, lessons, habits, skills, languages)) and the files it reads are sent to OpenAI; see section 3.
+- The Sage's stored learning data stays on your Mac. When you choose Codex, your request, the Sage instructions that go with it (your remembered preferences, the tone, memory excerpts (current project, lessons, habits, skills, languages)) and the files it reads in your project folder (it cannot read the rest of your disk) are sent to OpenAI; see section 3.
 - Nothing is sent to the project author.
 - There are no analytics and no telemetry.
 - The only outgoing traffic is listed in section 3.
@@ -76,7 +76,7 @@ When you ask the Sage to explain code, Claude receives only the project name and
 | Destination | What | When |
 |---|---|---|
 | Anthropic, through Claude Code | your requests and the context a task needs (memory excerpts, project names, files the task reads) | on every request; governed by your login and Anthropic's terms |
-| OpenAI, through Codex | your request; the Sage instructions added to it: your remembered preferences, the tone, memory excerpts (current project, lessons, habits, skills, languages), the date and time; and the contents of files Codex reads | on every Codex analysis request; governed by your OpenAI login and terms |
+| OpenAI, through Codex | your request; the Sage instructions added to it: your remembered preferences, the tone, memory excerpts (current project, lessons, habits, skills, languages), the date and time; the contents of the files Codex reads in the project folder; and, sent by Codex itself, your Codex instructions (`~/.codex/AGENTS.md`, a project `AGENTS.md`) | on every Codex analysis request; governed by your OpenAI login and terms |
 | Anthropic, web search tool | the city and the news topics (and the date), nothing else | once, in the morning, only after you said yes to weather or news |
 | Private GitHub repository you configure | an encrypted backup (`memoire.gsm`) | only if you enable it; at most once every 24 h |
 | Hugging Face | model downloads (Whisper, base RVC) | on first use |
@@ -88,9 +88,19 @@ What does not leave: the voice and speech recognition run locally; the voice ser
 
 You choose the provider on the first-launch screen, from the « Provider » menu item, or by voice (« use Claude » / « use Codex »). Existing installations see the screen once. Your choice is stored without encryption in `settings.json` → `brain.provider`; it is a preference, not personal data. The values are `claude` (the default) or `codex`. `local` is reserved for a future release and cannot be selected.
 
-With Codex, your request and the contents of every file it reads are sent to OpenAI, together with the Sage instructions placed before the request: your remembered preferences, the tone the Sage uses with you, memory excerpts (current project, lessons, habits, skills, languages) (the same context Claude receives), and the date and time. Codex is started with an allow-listed environment: none of the Sage's API keys, tokens or credentials are passed to it. Codex runs in read-only mode in the project folder: it cannot write or modify files. Read-only mode does not limit what it can read to that folder. Codex can read any file your user account can read, including files outside the project, and those contents are sent to OpenAI. This was verified with Codex 0.166: it could read `/etc/hosts` when started with a different current directory. The Sage's `privateFiles` and `protectedRoots` protections do not apply to Codex. This is a known security limitation.
+With Codex, your request and the contents of every file it reads are sent to OpenAI, together with the Sage instructions placed before the request: your remembered preferences, the tone the Sage uses with you, memory excerpts (current project, lessons, habits, skills, languages) (the same context Claude receives), and the date and time. Codex is started with an allow-listed environment: none of the Sage's API keys, tokens or credentials are passed to it.
 
-In this release, Codex provides read-only analysis only and does not make changes. Tasks that improve the Sage itself (the workdir) still use Claude. Learning mode does not save « notions » when Codex answers. Codex tasks have no maximum duration; only « Stop » ends one. Codex sessions cannot be resumed. If Codex is not installed or signed in when you make a request, the task fails with a message suggesting you switch back to Claude.
+Codex runs every command it generates inside its own macOS sandbox, with a permission profile set by the Sage (`codexProfile.ts`). Those commands can read the project folder and the macOS system files (system libraries, `/etc`, `/dev`), and nothing else. They cannot read your home folder, other accounts in `/Users` or `/Volumes`. They cannot write anywhere and have no network access. This was verified with Codex 0.166.0. A file in the home folder could not be read, a file in the project could, and creating a file failed. The Sage never passes Codex's own `-s read-only` option, because with Codex 0.166 it replaces this profile and makes the whole disk readable again. For Sage tasks, Codex plugins, apps, MCP servers, hooks, image viewing, the browser, computer use, web search, sub-agents and `notify` are switched off.
+
+Before every Codex task, the Sage checks locally (no network, no model) that the profile is in force and that the MCP servers are off. If the check fails, Codex is not started and the task fails with a message suggesting you update Codex or switch to Claude. This happens with a Codex version that does not know these settings, or when the project folder is your home folder. It also happens when the project folder's path contains `"`, `\`, `*`, `?`, `[`, `]`, `{` or `}`: Codex 0.166 would write such a path into its sandbox rules without escaping it.
+
+What the sandbox does not cover:
+
+- Everything inside the project folder can be read and sent to OpenAI, including secrets kept there (`.env` files, keys, tokens). Only the Sage's private file (`data/onboarding.json` and its copies) is hidden from Codex. The rest of the Sage's Claude policy (`privateFiles` checks on commands, `protectedRoots`, confirmations) does not apply to Codex.
+- Codex itself, as opposed to the commands it runs, reads its own folder `~/.codex` (or `$CODEX_HOME`): your ChatGPT session, its settings, your global instructions `~/.codex/AGENTS.md` and the skills installed there. Codex sends those instructions to OpenAI with each task, as it does an `AGENTS.md` found in the project.
+- These guarantees were verified with Codex 0.166.0. The Sage checks them again before every task. A later Codex version could still change what its profile allows in a way this check does not detect.
+
+In this release, Codex provides read-only analysis only and does not make changes. Tasks that improve the Sage itself (the workdir) still use Claude. Learning mode does not save « notions » when Codex answers. Codex tasks have no maximum duration; only « Stop » ends one. Codex sessions cannot be resumed. If Codex is not installed or signed in when you make a request, the task fails with a message suggesting you switch back to Claude. If the Sage cannot verify Codex's sandbox, Codex is not started.
 
 ## 4. Your rights (GDPR) and where to exercise them
 

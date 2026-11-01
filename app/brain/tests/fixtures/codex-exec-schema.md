@@ -2,6 +2,7 @@
 
 Fixtures: `codex-exec.jsonl` (plain run), `codex-exec-summary.jsonl` (run with `--output-schema`).
 Command: `codex exec --json --skip-git-repo-check -s read-only --ephemeral -C /tmp/work [--output-schema schema.json] "<prompt>" < /dev/null`.
+Since 2026-11-02 the Sage replaces `-s read-only` with the "sage" permission profile (`codexProfile.ts`). The JSONL events are the same (checked with codex-cli 0.166.0).
 stdout is strict JSONL (one object per line). stderr only carried `Reading additional input from stdin...` (stdin was /dev/null). Paths, user name and thread ids in the fixtures are neutralised.
 
 ## Event types seen (field `type`)
