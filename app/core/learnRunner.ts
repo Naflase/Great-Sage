@@ -607,6 +607,8 @@ export class LearnRunner {
 
   /** T19: once a session, the editor is asked which usual entry files exist (names only); otherwise the goal is asked. */
   private offerEntries(dir: string): void {
+    // an offer already under way for this project (a focus back, « apprends-moi » again): it goes on, never mixed with the goal
+    if (this.entries?.projet === dir || this.readAsk?.projet === dir) return this.nextEntry();
     if (this.host.output() !== "ecrit" && this.alive(dir) && !this.entriesAsked.has(dir)) {
       this.entriesAsked.add(dir);
       this.push(dir, { type: "entrees" });
@@ -893,6 +895,11 @@ export class LearnRunner {
       .filter((f) => !f.includes("/") && canAskToRead(f) && !offered?.has(f) && !refused?.has(f))
       .slice(0, ROADMAP_FILES_MAX);
     this.entries = { projet: dir, rest, allowed: [] };
+    this.nextEntry();
+  }
+
+  /** The orchestrator is free again (end of a phrase, a task or a question): an entry file that could not be asked is asked now. */
+  retryEntries(): void {
     this.nextEntry();
   }
 

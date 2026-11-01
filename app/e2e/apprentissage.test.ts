@@ -70,7 +70,7 @@ describe.skipIf(!process.env.RUN_E2E)("mode apprentissage (fake mode, fenêtres 
     expect(await waiting).toMatchObject({ ordres: [{ type: "annonce" }] });
     await runner.__sageLearn({ type: "choixProjet", projet: PROJECT, choix: "apprendre" });
     await runner.__sageLearnOrders(); // discard the entry-file request to exercise the editor response below
-    await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 15_000 }); // the question is only shown at rest, never over the spoken announce
+    // no wait for rest: names received while the Sage still speaks are asked once he is done, never lost
     // a sensitive name makes the whole answer invalid: the route refuses it (400) and nothing is ever offered to read
     expect(await postEvent(tokenFile, { type: "entrees", projet: PROJECT, fichiers: [".env", "id_rsa", "README.md"] })).toBe(400);
     expect(await postEvent(tokenFile, { type: "entrees", projet: PROJECT, fichiers: ["README.md"] })).toBe(200);

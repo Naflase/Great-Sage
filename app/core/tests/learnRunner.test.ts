@@ -293,6 +293,23 @@ describe("learn runner: offering the usual entry files (T19)", () => {
     expect(shown.map((l) => l.fr)).toEqual([t("learn.read.ask", { fichier: "README.md" })]);
   });
 
+  it("a focus back during the offer goes on with it and never asks the goal over it", async () => {
+    const h = await accepted();
+    await h.orders();
+    let free = false;
+    const shown: Line[] = [];
+    (h.runner as unknown as { host: LearnHost }).host.askRead = (l) => free && shown.push(l) > 0;
+    entrees(h, ["README.md"]);
+    free = true;
+    h.open();
+    expect(shown.map((l) => l.fr)).toEqual([t("learn.read.ask", { fichier: "README.md" })]);
+    expect(h.fr(h.said.tell)).not.toContain(t("learn.goal.ask"));
+    expect((await h.orders()).map((o) => o.type)).not.toContain("objectif");
+    h.runner.modeWord("learn"); // « apprends-moi » again: the same offer, no second question
+    expect(shown).toHaveLength(1);
+    expect(h.fr(h.said.tell)).not.toContain(t("learn.goal.ask"));
+  });
+
   it("asks in English when the Sage speaks English", async () => {
     setLanguage("en");
     try {

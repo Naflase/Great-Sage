@@ -519,6 +519,14 @@ export class Orchestrator {
     this.startRun({ command: g.command });
   }
 
+  /** The read question closed without an answer (Escape, « stop », timeout): counted as « non », the next file is asked. */
+  private settleLearnRead(): void {
+    const id = "habit:learn-read";
+    if (!this.learnReadLine || this.state.confirms[0]?.id === id || this.hidden?.state.confirms[0]?.id === id) return;
+    this.learnReadLine = null;
+    safely(() => this.learnRunner?.answerRead("non"));
+  }
+
   /** A phrase heard in learn context (T8: never otherwise, bare words collide with quick.ts); true when it was one. */
   private learnCommand(command: string): boolean {
     const r = this.learnRunner;
@@ -902,6 +910,8 @@ export class Orchestrator {
     this.flushOnce();
     // whatever path the flush took, a ritual held (screen not ready, a task, a video) may start if the Sage is still at rest
     if (this.state.phase === "veille" && this.screenReady) safely(() => this.rituals?.resume());
+    // an entry file the Sage could not ask while busy (spoken announce, a task, a question) is asked now
+    if (this.state.phase === "veille" && this.screenReady && !this.silent) safely(() => this.learnRunner?.retryEntries());
   }
 
   private flushOnce(): void {
@@ -1659,6 +1669,7 @@ export class Orchestrator {
     }
     for (const e of effects) this.run(e);
     this.settleLearnGoal();
+    this.settleLearnRead();
     // the one place where listening starts (wake word or hotkey): the greeting by name, when allowed
     if (state.phase === "ecoute" && before !== "ecoute" && (input.type === "heard" || input.type === "hotkey")) this.greet();
     // the ring menu closes by itself after a while without an answer

@@ -7,7 +7,7 @@ import type { Animation, Extract, Order, Roadmap } from "../learnTypes.js";
 import type { OrchestratorOptions } from "../orchestrator.js";
 import { EMPTY_RITUALS, type RitualData } from "../ritualStore.js";
 import type { HeardLogEntry } from "../voiceLog.js";
-import { emptyMemory, growthPort, say, setup, tick, type T } from "./orchestratorHarness.js";
+import { emptyMemory, endSpeech, growthPort, say, setup, tick, type T } from "./orchestratorHarness.js";
 
 const DIR = "/Users/alice/dev/demo";
 const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m).getTime();
@@ -228,6 +228,48 @@ describe("learn mode in the orchestrator", () => {
       await tick();
       expect(runner.allowedFiles()).toEqual(["README.md"]);
       expect(t.task.runs).toBe(0);
+    });
+
+    it("entry files found while the Sage speaks are offered once he is done", async () => {
+      const { t, runner } = await opened({ feuille: null });
+      t.orch.dispatch({ type: "announce", line: { jp: "告。", fr: "Une annonce." }, celebration: null });
+      await tick();
+      expect(t.views.at(-1)?.phase).toBe("annonce");
+      runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md", "package.json"] });
+      await tick();
+      expect(t.views.at(-1)?.confirm).toBeNull();
+      await endSpeech(t);
+      expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
+      expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "README.md" }));
+      // the next file is asked once the « understood » after the answer is over
+      t.orch.dispatch({ type: "click", id: "habit:learn-read", ok: true });
+      await tick();
+      await endSpeech(t);
+      expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
+      expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "package.json" }));
+    });
+
+    it("Escape or no answer on the read question counts as « non » and moves on", async () => {
+      const { t, runner } = await opened({ feuille: null });
+      runner.event({ type: "entrees", projet: DIR, fichiers: ["README.md", "package.json"] });
+      await tick();
+      t.orch.dispatch({ type: "escape" });
+      await tick();
+      expect(runner.allowedFiles(DIR)).toEqual([]);
+      expect(t.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
+      expect(said(t).at(-1)).toContain(tr("learn.read.ask", { fichier: "package.json" }));
+
+      const l = learnPorts({ ...EMPTY_LEARN, projets: { [DIR]: project() } });
+      const t2 = sage(l, { now: at(22, 9) }, { suggestTimeoutMs: 5 });
+      open(t2);
+      await tick();
+      const r2 = t2.orch.learnServer()!;
+      r2.event({ type: "entrees", projet: DIR, fichiers: ["README.md"] });
+      await tick();
+      expect(t2.views.at(-1)?.confirm).toMatchObject({ id: "habit:learn-read" });
+      await tick(20);
+      expect(t2.views.at(-1)?.confirm?.id).not.toBe("habit:learn-read");
+      expect(r2.askToRead("README.md")).toBe(false); // refused this session
     });
 
     it("the menu shows « Oui pour tout » while it holds and revokes it", async () => {
