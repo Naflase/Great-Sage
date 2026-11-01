@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { type Spawn, CODEX_SUMMARY_SCHEMA, MAX_LINE_BYTES, codexArgs, runCodexTask, scrubPaths } from "../codex.js";
+import { type Spawn, CODEX_ENV_ALLOW, CODEX_SUMMARY_SCHEMA, MAX_LINE_BYTES, codexArgs, codexEnv, runCodexTask, scrubPaths } from "../codex.js";
 import type { BrainEvent } from "../events.js";
 import { DEFAULTS } from "../settings.js";
 import type { RunTaskOptions } from "../task.js";
@@ -139,6 +139,22 @@ describe("runCodexTask", () => {
     expect(r.calls[0].cmd).toBe("codex");
     expect(r.calls[0].opts.shell).toBeFalsy();
     expect((r.calls[0].opts.stdio as unknown[])[0]).toBe("ignore");
+  });
+
+  it("spawns codex with the allow-listed environment only", async () => {
+    const saved = { ...process.env };
+    process.env.ANTHROPIC_API_KEY = "sk-ant-secret";
+    process.env.GH_TOKEN = "ghp_secret";
+    try {
+      const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
+      const env = r.calls[0].opts.env as Record<string, string>;
+      expect(env).toEqual(codexEnv(process.env));
+      expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+      expect(env.GH_TOKEN).toBeUndefined();
+      expect(env.HOME).toBe(process.env.HOME);
+    } finally {
+      process.env = saved;
+    }
   });
 
   it("writes the schema in a unique temp dir and removes it at the end", async () => {
@@ -353,6 +369,48 @@ describe("runCodexTask", () => {
   });
 });
 
+describe("codexEnv", () => {
+  const host = {
+    PATH: "/usr/bin:/bin", HOME: "/Users/me", USER: "me", LOGNAME: "me", SHELL: "/bin/zsh", LANG: "fr_FR.UTF-8",
+    LC_ALL: "fr_FR.UTF-8", LC_CTYPE: "UTF-8", TERM: "xterm", TMPDIR: "/tmp/me", CODEX_HOME: "/Users/me/.codex",
+    ANTHROPIC_API_KEY: "a", ANTHROPIC_BASE_URL: "b", OPENAI_API_KEY: "c", GH_TOKEN: "d", GITHUB_TOKEN: "e",
+    AWS_ACCESS_KEY_ID: "f", AWS_SECRET_ACCESS_KEY: "g", NPM_TOKEN: "h", DB_PASSWORD: "i", MY_SECRET: "j",
+    SOME_API_KEY: "k", LC_SECRET_TOKEN: "l", ELECTRON_RUN_AS_NODE: "1", NODE_OPTIONS: "--require x",
+  };
+
+  it("passes PATH, HOME and the locale", () => {
+    const env = codexEnv(host);
+    expect(env.PATH!.split(":").slice(0, 2)).toEqual(["/usr/bin", "/bin"]);
+    expect(env.HOME).toBe("/Users/me");
+    for (const k of ["USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR", "CODEX_HOME"]) {
+      expect(env[k]).toBe(host[k as keyof typeof host]);
+    }
+  });
+
+  it("drops every sensitive or unknown variable", () => {
+    const env = codexEnv(host);
+    for (const k of Object.keys(env)) {
+      expect(k).not.toMatch(/KEY|TOKEN|SECRET|PASSWORD|^ANTHROPIC_|^OPENAI_|^GH_|^GITHUB_|^AWS_/);
+    }
+    expect(env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+    expect(env.NODE_OPTIONS).toBeUndefined();
+  });
+
+  it("the allow-list is the only source", () => {
+    const env = codexEnv(host);
+    for (const k of Object.keys(env)) {
+      expect(CODEX_ENV_ALLOW.includes(k) || (k.startsWith("LC_") && k !== "LC_SECRET_TOKEN")).toBe(true);
+    }
+    for (const k of CODEX_ENV_ALLOW) expect(k).not.toMatch(/KEY|TOKEN|SECRET|PASSWORD/);
+  });
+
+  it("omits absent variables and keeps a PATH that finds codex", () => {
+    const env = codexEnv({ HOME: "/Users/me" });
+    expect(Object.keys(env).sort()).toEqual(["HOME", "PATH"]);
+    expect(env.PATH).toContain("/opt/homebrew/bin");
+  });
+});
+
 describe("scrubPaths", () => {
   it("makes paths inside the project relative", () => {
     expect(scrubPaths("cat /Users/me/projet/src/a.ts", P)).toBe("cat src/a.ts");
@@ -376,6 +434,37 @@ describe("scrubPaths", () => {
     expect(scrubPaths("rg --files", P)).toBe("rg --files");
     expect(scrubPaths("ls -la src", P)).toBe("ls -la src");
     expect(scrubPaths("echo a/b", P)).toBe("echo a/b");
+    expect(scrubPaths("sed -n 1,5p src/app.ts", P)).toBe("sed -n 1,5p src/app.ts");
+    expect(scrubPaths("sed 's/a/b/' x", P)).toBe("sed 's/a/b/' x");
+  });
+
+  it("hides a relative path that leaves the project", () => {
+    expect(scrubPaths("cat ../../etc/passwd", P)).toBe("cat …/passwd");
+  });
+
+  it("hides a path inside a sed expression", () => {
+    const out = scrubPaths("sed 's#/etc/passwd#x#' f", P);
+    expect(out).not.toContain("/etc");
+    expect(out).toContain("…/passwd");
+  });
+
+  it("hides a file:// URL", () => {
+    const out = scrubPaths("cat file:///etc/passwd", P);
+    expect(out).not.toContain("/etc");
+    expect(out).toContain("…/passwd");
+  });
+
+  it("hides another user's home", () => {
+    const out = scrubPaths("cat ~root/x", P);
+    expect(out).not.toContain("root");
+    expect(out).toContain("…/x");
+  });
+
+  it("hides a path made of quoted pieces", () => {
+    const out = scrubPaths('cat "/a"/b/secret', P);
+    expect(out).not.toContain('"/a"');
+    expect(out).not.toContain("/b");
+    expect(out).toContain("…/secret");
   });
 });
 

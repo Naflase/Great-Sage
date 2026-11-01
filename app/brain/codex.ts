@@ -7,6 +7,7 @@ import type { BrainEvent, Summary, TaskOutcome } from "./events.js";
 import { sageInstructions } from "./prompt.js";
 import { type RunTaskOptions, SUMMARY_SCHEMA, type TaskHandle, parseSummary } from "./task.js";
 import { t } from "../core/i18n.js";
+import { searchPath } from "../core/providers.js";
 
 /**
  * Codex provider: `codex exec --json` in a read-only sandbox (format: brain/tests/fixtures/codex-exec-schema.md).
@@ -40,23 +41,71 @@ function unwrapCommand(command: string): string {
   return m ? m[1].replace(/'\\''/g, "'") : command;
 }
 
-const PATH_RE = /(['"])((?:~\/|\/)[^'"]*)\1|(^|[\s=(])((?:~\/|\/)[^\s'"`;|&<>()]*)/g;
-
 function scrubPath(p: string, projectDir: string): string {
-  if (p === "/") return p;
-  const abs = resolve(p.startsWith("~/") ? join(homedir(), p.slice(2)) : p);
+  if (/^\/+$/.test(p)) return p;
+  if (p.startsWith("~") && !(p === "~" || p.startsWith("~/"))) {
+    // ~user/…: another account's home, never shown
+    const i = p.indexOf("/");
+    return i < 0 ? "…" : `…/${basename(p.slice(i)) || "…"}`;
+  }
+  const relativeInput = !p.startsWith("/") && !p.startsWith("~");
+  const abs = p === "~" ? homedir() : p.startsWith("~/") ? join(homedir(), p.slice(2)) : resolve(projectDir, p);
   const rel = relative(resolve(projectDir), abs);
+  const inside = rel === "" || (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel));
+  if (inside && relativeInput) return p; // a project-relative path stays as written
   if (rel === "") return ".";
-  if (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel)) return rel;
+  if (inside) return rel;
   return `…/${basename(abs)}`;
 }
 
-/** Absolute and home paths of a command: relative inside the project, `…/<basename>` outside. Never a full path. */
+const QUOTES = new Set(["'", '"', "`"]);
+/** Separators everywhere (also inside quotes: `sed 's#/etc/passwd#x#'`, `file:///etc/passwd`, `--file=/x`). */
+const ALWAYS_SEP = new Set(["=", "#", ":", ","]);
+/** Separators outside quotes only: a quoted path may hold spaces. */
+const UNQUOTED_SEP = new Set([" ", "\t", "\n", "\r", ";", "|", "&", "<", ">", "(", ")"]);
+
+/**
+ * Every token (split on spaces, quotes, `=`, `#`, `:`, `,` and shell operators) that contains `/` or starts with `~`
+ * is a path: relative inside the project, `…/<basename>` outside. Never a full path.
+ */
 export function scrubPaths(command: string, projectDir: string): string {
-  return command.replace(PATH_RE, (_m, q?: string, quoted?: string, lead?: string, bare?: string) =>
-    q !== undefined && quoted !== undefined
-      ? `${q}${scrubPath(quoted, projectDir)}${q}`
-      : `${lead ?? ""}${scrubPath(bare ?? "", projectDir)}`);
+  let out = "";
+  let token = "";
+  let quote: string | undefined;
+  const flush = () => {
+    if (token && (token.includes("/") || token.startsWith("~"))) out += scrubPath(token, projectDir);
+    else out += token;
+    token = "";
+  };
+  for (const ch of command) {
+    const isQuote = QUOTES.has(ch) && (quote === undefined || quote === ch);
+    if (isQuote || ALWAYS_SEP.has(ch) || (quote === undefined && UNQUOTED_SEP.has(ch))) {
+      flush();
+      out += ch;
+      if (isQuote) quote = quote === undefined ? ch : undefined;
+    } else {
+      token += ch;
+    }
+  }
+  flush();
+  return out;
+}
+
+/**
+ * The only variables Codex receives (plus LC_*): enough to run the CLI (`#!/usr/bin/env node`) and to find the ChatGPT
+ * session it keeps under $CODEX_HOME (default ~/.codex). No API key, token, secret or cloud credential of the Sage.
+ */
+export const CODEX_ENV_ALLOW: readonly string[] = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "CODEX_HOME"];
+const SENSITIVE_RE = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH/i;
+
+export function codexEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v !== "string" || SENSITIVE_RE.test(k)) continue;
+    if (CODEX_ENV_ALLOW.includes(k) || /^LC_[A-Z]+$/.test(k)) out[k] = v;
+  }
+  out.PATH = searchPath(out.PATH, out.HOME ?? homedir());
+  return out;
 }
 
 type Item = { id?: unknown; type?: unknown; text?: unknown; command?: unknown };
@@ -160,7 +209,7 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
     dir = mkdtempSync(join(tmpdir(), "sage-codex-"));
     const schemaFile = join(dir, "schema.json");
     writeFileSync(schemaFile, JSON.stringify(CODEX_SUMMARY_SCHEMA), { mode: 0o600 });
-    child = spawnFn("codex", codexArgs(o, schemaFile), { stdio: ["ignore", "pipe", "ignore"], shell: false });
+    child = spawnFn("codex", codexArgs(o, schemaFile), { stdio: ["ignore", "pipe", "ignore"], shell: false, env: codexEnv(process.env) });
   } catch {
     fail("brain.provider.codexFailed");
     return { done, stop };
