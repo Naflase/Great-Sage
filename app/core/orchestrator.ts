@@ -1870,6 +1870,7 @@ export class Orchestrator {
     const languages = mine && work && projet !== undefined ? languageMemory(mine, work, projet, e.command, new Date(this.now())) : [];
     const checks = mine && projet !== undefined ? [...new Set([...reminders(mine, projet), ...(work ? codeReminders(mine, work, projet, new Date(this.now())) : [])])].slice(0,3) : [];
     const skills = { ...(languages.length ? { langages: languages } : {}), ...(notes.length ? { competences: notes } : {}), ...(checks.length ? { verifications: checks } : {}) };
+    let ended = false; // this attempt already ended (finished or waiting for its retry): its handle is not kept
     const handle = (event: BrainEvent): void => {
       if (this.attempt !== a) return; // a stopped task's late events
       if (event.type === "confirm") this.confirmEvents.set(event.id, event);
@@ -1892,6 +1893,7 @@ export class Orchestrator {
         }
         if (reason !== null) this.dispatch({ type: "attemptFailed", attempt: a.n + 1, max: a.max });
         if (reason !== null && this.state.retry) { // otherwise (not accepted now) the task ends normally below
+          ended = true;
           a.reason = reason;
           this.task = null;
           for (const resolve of this.pending.values()) resolve(false);
@@ -1903,11 +1905,14 @@ export class Orchestrator {
           return;
         }
       }
-      if (event.type === "done" || event.type === "failed" || event.type === "stopped") this.finishTask(a, event);
+      if (event.type === "done" || event.type === "failed" || event.type === "stopped") {
+        ended = true;
+        this.finishTask(a, event);
+      }
       this.dispatch({ type: "brain", event });
     };
     this.handleEvent = handle;
-    this.task = this.brain.run(prompt, confirmer, (event) => {
+    const task = this.brain.run(prompt, confirmer, (event) => {
       if (this.attempt !== a) return;
       // during a video, from the first question or failure on, everything waits in order for its end
       if (this.held.length || (this.silent && (event.type === "confirm" || event.type === "failed"))) {
@@ -1921,6 +1926,7 @@ export class Orchestrator {
       ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
       : { ton: toneLine(this.stage), ...skills }, e.workdir,
     { ...extra, aide: a.aide, pause: this.gate, ...(a.provider !== undefined ? { provider: a.provider } : {}) });
+    if (!ended) this.task = task; // a runner that ended before returning (synchronous) leaves no stale task
   }
 
   private run(e: Effect): void {
@@ -1929,7 +1935,8 @@ export class Orchestrator {
         // a heard phrase only, after shortcuts, routines and rituals (the reducer's order): never a suggestion or a question
         if (this.inputType === "heard" && e.workdir === undefined && e.prompt === undefined
           && (this.learnGoal(e.command) || this.learnCommand(e.command))) return;
-        const provider = this.brain.provider?.();
+        // an improvement edits the Sage's own code: always Claude (Codex is read-only)
+        const provider = e.workdir !== undefined && this.brain.provider ? "claude" : this.brain.provider?.();
         const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
         const context = c && c.provider === provider // a session of another provider is never resumed (Claude ≠ Codex)
           && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;

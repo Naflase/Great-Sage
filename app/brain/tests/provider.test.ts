@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { BrainEvent } from "../events.js";
-import { type RunTask, isProvider, pickRunner } from "../provider.js";
-import { DEFAULTS } from "../settings.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type RunTask, chosenProvider, isProvider, loadBrainSettingsSafely, pickRunner } from "../provider.js";
+import { DEFAULTS, loadBrainSettings } from "../settings.js";
 import type { RunTaskOptions } from "../task.js";
 import { t } from "../../core/i18n.js";
 
@@ -33,6 +36,7 @@ describe("pickRunner", () => {
     expect(run).not.toBe(claude);
     expect(run).not.toBe(codex);
     const h = run(options(events));
+    expect(events).toEqual([]); // asynchronous, like a real runner: nothing before run() returns
     const outcome = await h.done;
     const failed = { type: "failed", reason: t("brain.provider.localSoon"), retryable: false };
     expect(outcome).toEqual(failed);
@@ -50,5 +54,33 @@ describe("pickRunner", () => {
 
   it("isProvider still recognises the three providers", () => {
     expect(["claude", "codex", "local"].every(isProvider)).toBe(true);
+  });
+});
+
+describe("reading the chosen provider", () => {
+  const settingsFile = (content: string | null) => {
+    const f = join(mkdtempSync(join(tmpdir(), "sage-provider-")), "settings.json");
+    if (content !== null) writeFileSync(f, content);
+    return () => loadBrainSettings(f);
+  };
+
+  it("invalid JSON falls back on Claude, and on the defaults for the whole task", () => {
+    const load = settingsFile("{ pas du json");
+    expect(chosenProvider(load)).toBe("claude");
+    expect(loadBrainSettingsSafely(load)).toEqual(DEFAULTS);
+  });
+
+  it("a missing file gives Claude", () => {
+    expect(chosenProvider(settingsFile(null))).toBe("claude");
+  });
+
+  it("brain.provider \"codex\" gives Codex", () => {
+    const load = settingsFile(JSON.stringify({ brain: { provider: "codex" } }));
+    expect(chosenProvider(load)).toBe("codex");
+    expect(loadBrainSettingsSafely(load).provider).toBe("codex");
+  });
+
+  it("an unknown provider gives Claude", () => {
+    expect(chosenProvider(settingsFile(JSON.stringify({ brain: { provider: "ollama" } })))).toBe("claude");
   });
 });
