@@ -10,5 +10,7 @@ contextBridge.exposeInMainWorld("onboarding", {
     ipcRenderer.invoke("onboarding:setName", String(name), say === true, typeof reading === "string" ? reading : undefined),
   finish: (info: { introSkipped: boolean }) => ipcRenderer.invoke("onboarding:finish", { introSkipped: info?.introSkipped === true }),
   done: () => ipcRenderer.invoke("onboarding:done"),
+  providers: () => ipcRenderer.invoke("onboarding:providers"),
+  setProvider: (provider: string) => ipcRenderer.invoke("onboarding:setProvider", String(provider)),
   setLanguage: (lang: string) => ipcRenderer.invoke("onboarding:setLanguage", String(lang)),
 });

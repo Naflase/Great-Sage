@@ -1,4 +1,5 @@
 import type { Language } from "../core/i18n.js";
+import type { ProviderReport } from "../core/providers.js";
 
 /** The only surface the onboarding renderer talks to (implemented by the main process, T7). */
 export interface OnboardingBridge {
@@ -10,6 +11,10 @@ export interface OnboardingBridge {
     lang?: Language; systemLang?: Language; askLanguage?: boolean }>;
   /** The first-launch choice ("fr" | "en", checked again in main, which saves app.language). */
   setLanguage(lang: Language): Promise<{ ok: boolean; lang: Language | null }>;
+  /** Detected in main (never in the renderer); only the statuses and the recommendation come back, never an e-mail or a command output. */
+  providers(): Promise<{ report: ProviderReport; recommended: "claude" | "codex" }>;
+  /** Saves brain.provider in main, which accepts "claude" and "codex" only; false when refused or not saved. */
+  setProvider(provider: "claude" | "codex"): Promise<boolean>;
   rescan(): Promise<{ voicevox: boolean; rvc: boolean }>;
   openFolder(): Promise<void>;
   /** `reading`: optional katakana pronunciation, validated again in main. */

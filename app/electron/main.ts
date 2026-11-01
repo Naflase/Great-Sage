@@ -6,7 +6,7 @@ import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../bra
 import { runTask } from "../brain/task.js";
 import { runCodexTask } from "../brain/codex.js";
 import { chosenProvider, loadBrainSettingsSafely, pickRunner } from "../brain/provider.js";
-import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -44,6 +44,7 @@ import { loadSuggestions, saveSuggestions } from "../core/suggestionsStore.js";
 import { makeImprover } from "./improve.js";
 import { loadIdentity, migrateLegacy, saveIdentity } from "../core/identityStore.js";
 import { type OnboardingData, replayOnboarding, shouldOpenOnboarding, startOnboarding } from "../core/onboardingStore.js";
+import { detectProviders, realDetectDeps } from "../core/providers.js";
 import { installOnboardingIpc } from "./onboardingIpc.js";
 import type { MenuKey } from "../core/menu.js";
 import { writeExport } from "./dataExport.js";
@@ -769,7 +770,7 @@ async function main(): Promise<void> {
     moments.open(); // the first end of the intro only: the gate opens once
     contextWatcher?.start();
   };
-  const ONBOARDING_CHANNELS = ["state", "setLanguage", "rescan", "openFolder", "setName", "finish", "done"].map((c) => `onboarding:${c}`);
+  const ONBOARDING_CHANNELS = ["state", "setLanguage", "providers", "setProvider", "rescan", "openFolder", "setName", "finish", "done"].map((c) => `onboarding:${c}`);
   let fakeRvc = FAKE && process.env.SAGE_FAKE_RVC === "1";
   const onboardingVoice = realVoice ?? {
     get status() { return { connected: true, voicevox: true, rvc: fakeRvc, listening: false }; },
@@ -806,6 +807,10 @@ async function main(): Promise<void> {
           orch.refresh();
           return true;
         },
+      },
+      provider: {
+        detect: () => detectProviders(realDetectDeps()),
+        save: (p) => saveProvider(settingsFile ?? join(ROOT, "settings.json"), p),
       },
       saveIdentity: (identity) => saveIdentity(identityFile, identity),
       grant: (ids, now) => orch.grantBirth(ids, now),

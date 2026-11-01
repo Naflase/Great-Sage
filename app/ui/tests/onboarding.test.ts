@@ -8,7 +8,7 @@ import { INTRO_STEPS, introButtonsMs, render, type OnboardingActions } from "../
 const HTML = readFileSync(join(import.meta.dirname, "../onboarding.html"), "utf8");
 
 function acts(): OnboardingActions & Record<string, ReturnType<typeof vi.fn>> {
-  const names = ["introDone", "introSkip", "openFolder", "refresh", "voiceContinue", "voiceSkip", "nameInput", "readingInput", "toggleSay", "nameContinue", "nameSkip", "selectLanguage", "chooseLanguage"];
+  const names = ["introDone", "introSkip", "openFolder", "refresh", "voiceContinue", "voiceSkip", "nameInput", "readingInput", "toggleSay", "nameContinue", "nameSkip", "selectLanguage", "chooseLanguage", "providerChosen", "providerSkip"];
   return Object.fromEntries(names.map((n) => [n, vi.fn()])) as never;
 }
 const st = (p: Partial<OnboardingState>): OnboardingState => ({ ...initialState(), ...p });
@@ -67,6 +67,116 @@ describe("onboarding view", () => {
     render(document, st({}), a);
     esc();
     expect(a.introSkip).toHaveBeenCalledTimes(1);
+  });
+
+  describe("provider step", () => {
+    const prov = (p: Partial<OnboardingState> = {}) => st({ step: "provider", report: { claude: "connecte", codex: "absent" }, recommended: "claude", ...p });
+    const card = (id: string) => document.querySelector<HTMLElement>(`.pcard[data-provider="${id}"]`)!;
+
+    it("shows three cards, the recommended one outlined with the mark, statuses, the footer and PASSER", () => {
+      render(document, prov(), acts());
+      expect(document.querySelector("h1")!.textContent).toBe("Qui doit réfléchir pour toi ?");
+      expect([...document.querySelectorAll(".pcard")].map((c) => c.getAttribute("data-provider"))).toEqual(["claude", "codex", "local"]);
+      expect(card("claude").classList.contains("rec")).toBe(true);
+      expect(card("claude").textContent).toContain("◆ recommandé");
+      expect(card("codex").classList.contains("rec")).toBe(false);
+      expect(card("claude").querySelector(".pst")!.textContent).toBe("trouvé et connecté");
+      expect(card("codex").querySelector(".pst")!.textContent).toBe("non installé");
+      expect(document.querySelector(".pfoot")!.textContent).toBe("Tu pourras changer ce choix dans les réglages.");
+      expect(buttons()).toContain("PASSER");
+    });
+
+    it("the recommendation follows the report (Codex connected, Claude not)", () => {
+      render(document, prov({ report: { claude: "installe", codex: "connecte" }, recommended: "codex" }), acts());
+      expect(card("codex").classList.contains("rec")).toBe(true);
+      expect(card("claude").classList.contains("rec")).toBe(false);
+      expect(card("claude").querySelector(".pst")!.textContent).toBe("trouvé, non connecté");
+      expect(card("claude").textContent).toContain("claude auth login");
+      expect(card("codex").querySelector(".pst")!.textContent).toBe("trouvé et connecté");
+    });
+
+    it("Codex found but not signed in says so", () => {
+      render(document, prov({ report: { claude: "connecte", codex: "installe" } }), acts());
+      expect(card("codex").querySelector(".pst")!.textContent).toBe("trouvé, non connecté");
+    });
+
+    it("the Codex card carries the privacy text, in French and English", async () => {
+      render(document, prov(), acts());
+      const text = card("codex").querySelector(".ppriv")!.textContent!;
+      expect(text).toContain("part chez OpenAI");
+      expect(text).toContain("lecture seule");
+      expect(text).toContain("protection des fichiers privés");
+      expect(card("claude").querySelector(".ppriv")).toBeNull();
+      const { setLanguage } = await import("../../core/i18n.js");
+      setLanguage("en");
+      try {
+        document.getElementById("ob")!.removeAttribute("data-step");
+        render(document, prov(), acts());
+        const en = card("codex").querySelector(".ppriv")!.textContent!;
+        expect(en).toContain("sent to OpenAI");
+        expect(en).toContain("read-only");
+        expect(en).toContain("private-file protection");
+        expect(document.querySelector("h1")!.textContent).toBe("Who should think for you?");
+      } finally { setLanguage("fr"); }
+    });
+
+    it("clicking a ready card chooses it; a missing provider and the local card do nothing", () => {
+      const a = acts();
+      render(document, prov(), a);
+      card("claude").click();
+      expect(a.providerChosen).toHaveBeenCalledWith("claude");
+      card("codex").click(); // not installed
+      card("local").click();
+      expect(a.providerChosen).toHaveBeenCalledTimes(1);
+      render(document, prov({ report: { claude: "connecte", codex: "installe" } }), a);
+      document.getElementById("ob")!.removeAttribute("data-step");
+      render(document, prov({ report: { claude: "connecte", codex: "installe" } }), a);
+      card("codex").click();
+      expect(a.providerChosen).toHaveBeenLastCalledWith("codex");
+    });
+
+    it("the local card is greyed, tagged « bientôt », not a button and not focusable", () => {
+      render(document, prov(), acts());
+      const local = card("local");
+      expect(local.classList.contains("soon")).toBe(true);
+      expect(local.textContent).toContain("BIENTÔT");
+      expect(local.tagName).not.toBe("BUTTON");
+      expect(local.getAttribute("aria-disabled")).toBe("true");
+      expect(local.hasAttribute("tabindex")).toBe(false);
+      const a = acts();
+      render(document, prov(), a);
+      document.getElementById("ob")!.removeAttribute("data-step");
+      render(document, prov(), a);
+      card("local").click();
+      expect(a.providerChosen).not.toHaveBeenCalled();
+      expect(a.providerSkip).not.toHaveBeenCalled();
+    });
+
+    it("Escape and PASSER ignore the choice", () => {
+      const a = acts();
+      render(document, prov(), a);
+      esc();
+      expect(a.providerSkip).toHaveBeenCalledTimes(1);
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "PASSER")!.click();
+      expect(a.providerSkip).toHaveBeenCalledTimes(2);
+      expect(a.introSkip).not.toHaveBeenCalled();
+    });
+
+    it("without a report yet, cards show « vérification… »; Claude (the default) stays choosable, Codex waits", () => {
+      const a = acts();
+      render(document, st({ step: "provider" }), a);
+      expect(card("claude").querySelector(".pst")!.textContent).toBe("vérification…");
+      card("codex").click();
+      expect(a.providerChosen).not.toHaveBeenCalled();
+      card("claude").click();
+      expect(a.providerChosen).toHaveBeenCalledWith("claude");
+    });
+
+    it("an error is announced", () => {
+      render(document, prov({ error: "provider" }), acts());
+      expect(document.querySelector(".wrap .err")!.getAttribute("role")).toBe("alert");
+      expect(document.querySelector(".wrap .err")!.textContent).toContain("n'a pas pu être enregistré");
+    });
   });
 
   it("voice, missing: two rows, hint, OUVRIR / RAFRAÎCHIR / PASSER, no CONTINUER", () => {

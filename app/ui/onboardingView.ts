@@ -11,6 +11,10 @@ export interface OnboardingActions {
   refresh(): void;
   voiceContinue(): void;
   voiceSkip(): void;
+  /** Provider step: a ready card was picked (the choice is saved by main before the step moves on). */
+  providerChosen(provider: "claude" | "codex"): void;
+  /** Provider step: ignored (PASSER, Escape); Claude stays. */
+  providerSkip(): void;
   nameInput(value: string): void;
   readingInput(value: string): void;
   toggleSay(): void;
@@ -169,6 +173,55 @@ function langStep(doc: Document, s: OnboardingState, act: OnboardingActions): El
   return [...stage(doc), wrap];
 }
 
+type CardId = "claude" | "codex";
+
+function providerCard(doc: Document, id: CardId, s: OnboardingState, act: OnboardingActions): El {
+  const status = s.report?.[id] ?? null;
+  const name = id === "claude" ? T.provider.claudeName : T.provider.codexName;
+  // Claude is the default and stays choosable; Codex needs to be found. Nothing is choosable while the detection is pending, except Claude.
+  const ready = id === "claude" ? true : status === "connecte" || status === "installe";
+  const rec = s.recommended === id;
+  const card = doc.createElement("button");
+  card.type = "button";
+  card.className = `pcard${rec ? " rec" : ""}${status === "connecte" ? " ok" : ""}${ready ? "" : " off"}`;
+  card.dataset.provider = id;
+  card.disabled = !ready;
+  card.setAttribute("aria-label", t("ui.ob.provider.choose", { name }));
+  const mark = rec ? el(doc, "span", "prec", T.provider.recommended) : el(doc, "span", "prec none");
+  if (!rec) mark.setAttribute("aria-hidden", "true");
+  const label = status === null ? T.provider.checking : status === "connecte" ? T.provider.connected
+    : status === "installe" ? (id === "claude" ? T.provider.claudeInstalled : T.provider.codexInstalled) : T.provider.absent;
+  const st = el(doc, "span", `pst ${status === "connecte" ? "st-ok" : status === null ? "st-fb" : status === "installe" ? "st-mid" : "st-no"}`, label);
+  card.append(mark, el(doc, "b", "pname", name), el(doc, "span", "pdesc", id === "claude" ? T.provider.claudeDesc : T.provider.codexDesc), st);
+  if (id === "codex") card.append(el(doc, "span", "ppriv", T.provider.codexPrivacy));
+  if (id === "claude" && status === "installe") card.append(el(doc, "span", "phint", T.provider.claudeConnect));
+  if (id === "codex" && status === "installe") card.append(el(doc, "span", "phint", T.provider.codexConnect));
+  card.addEventListener("click", (ev) => { ev.stopPropagation(); if (ready) act.providerChosen(id); });
+  return card;
+}
+
+function providerStep(doc: Document, s: OnboardingState, act: OnboardingActions): El[] {
+  const wrap = el(doc, "div", "wrap providerwrap");
+  wrap.append(...header(doc, T.provider.tag));
+  wrap.append(el(doc, "h1", "t", T.provider.title), el(doc, "p", "s", T.provider.lead));
+  const cards = el(doc, "div", "pcards");
+  cards.setAttribute("role", "group");
+  cards.setAttribute("aria-label", T.provider.groupLabel);
+  // the local AI is not available yet: a plain greyed block, neither a button nor focusable, with no action behind it
+  const local = el(doc, "div", "pcard soon");
+  local.dataset.provider = "local";
+  local.setAttribute("aria-disabled", "true");
+  local.append(el(doc, "span", "prec none"), el(doc, "b", "pname", T.provider.localName), el(doc, "span", "pdesc", T.provider.localDesc),
+    el(doc, "span", "pst st-soon", T.provider.soon));
+  cards.append(providerCard(doc, "claude", s, act), providerCard(doc, "codex", s, act), local);
+  const err = el(doc, "p", "err", s.error === "provider" ? T.provider.error : "");
+  err.setAttribute("role", "alert");
+  const bar = el(doc, "div", "bar");
+  bar.append(el(doc, "p", "pfoot", T.provider.foot), button(doc, T.provider.skip, T.provider.skipLabel, "skip", () => act.providerSkip()));
+  wrap.append(cards, err, bar);
+  return [...stage(doc), wrap];
+}
+
 function statusRow(doc: Document, label: string, found: boolean | null): El {
   const row = el(doc, "div", "row");
   row.setAttribute("role", "listitem");
@@ -322,6 +375,7 @@ function bindKeys(doc: Document): void {
     if (ev.key !== "Escape") return;
     if (state.step === "lang") act.chooseLanguage(state.lang); // keeps the preselected (system) language
     else if (state.step === "intro") act.introSkip();
+    else if (state.step === "provider") act.providerSkip();
     else if (state.step === "voice") act.voiceSkip();
     else if (state.step === "name") act.nameSkip();
   });
@@ -344,6 +398,7 @@ export function render(doc: Document, state: OnboardingState, act: OnboardingAct
   const animateIntro = !opts.reduced && !motionReduced() && typeof root.animate === "function";
   const nodes = state.step === "lang" ? langStep(doc, state, act)
     : state.step === "intro" ? intro(doc, act, animateIntro)
+    : state.step === "provider" ? providerStep(doc, state, act)
     : state.step === "voice" ? voice(doc, state, act)
     : state.step === "name" ? nameStep(doc, state, act)
     : fin(doc);
@@ -351,6 +406,8 @@ export function render(doc: Document, state: OnboardingState, act: OnboardingAct
   if (state.step === "name") {
     patchName(root, state);
     root.querySelector<HTMLInputElement>("#nom")?.focus();
+  } else if (state.step === "provider") {
+    root.querySelector<HTMLButtonElement>(".pcard.rec:not(:disabled)")?.focus();
   } else if (state.step === "voice") {
     root.querySelector<HTMLButtonElement>(".btn.yes")?.focus();
   } else if (state.step === "lang") {

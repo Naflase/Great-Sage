@@ -1,6 +1,8 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { trancheOf } from "../core/emergent.js";
+import type { ProviderId } from "../brain/provider.js";
+import { recommend, type ProviderReport, type ProviderStatus } from "../core/providers.js";
 import { isLanguage, type Language } from "../core/i18n.js";
 import { awardBirthSkills, cleanName, cleanReading, type BirthSkillId, type OnboardingParams } from "../core/onboarding.js";
 import type { Identity } from "../core/identityStore.js";
@@ -39,6 +41,13 @@ export interface OnboardingDeps {
     system(): Language;
     /** saveLanguage + apply in main; false (or a throw) when it could not be saved. */
     save(lang: Language): boolean;
+  };
+  /** Absent: the provider step shows nothing detected and nothing is saved. */
+  provider?: {
+    /** Runs in main (never in the renderer): which providers are found and signed in. */
+    detect(): Promise<ProviderReport>;
+    /** saveProvider on the settings file chosen in main; the value was already checked. May throw. */
+    save(provider: ProviderId): void;
   };
   now?: () => Date;
 }
@@ -136,6 +145,26 @@ export function installOnboardingIpc(ipc: OnboardingIpcMain, win: OnboardingWind
     const l = deps.language;
     if (!l?.ask || result || !isLanguage(lang)) return { ok: false, lang: null };
     return l.save(lang) ? { ok: true, lang } : { ok: false, lang: null };
+  }));
+
+  // First-launch provider choice. The detection runs here; the renderer only gets the statuses and the recommendation.
+  const nothingFound = () => ({ report: { claude: "absent", codex: "absent" } as ProviderReport, recommended: "claude" as "claude" | "codex" });
+  const status = (v: unknown): ProviderStatus | null => (v === "connecte" || v === "installe" || v === "absent" ? v : null);
+  ipc.handle("onboarding:providers", guard(nothingFound, async () => {
+    if (!deps.provider) return nothingFound();
+    const raw: unknown = await deps.provider.detect();
+    const claude = isObject(raw) ? status(raw.claude) : null;
+    const codex = isObject(raw) ? status(raw.codex) : null;
+    if (!claude || !codex) return nothingFound();
+    const report: ProviderReport = { claude, codex }; // rebuilt: nothing else of the detection crosses the boundary
+    return { report, recommended: recommend(report) };
+  }));
+
+  // Only "claude" and "codex": « local » is not available yet, and anything else is refused (false, never an exception).
+  ipc.handle("onboarding:setProvider", guard(() => false, (provider) => {
+    if (!deps.provider || result || (provider !== "claude" && provider !== "codex")) return false;
+    deps.provider.save(provider);
+    return true;
   }));
 
   ipc.handle("onboarding:rescan", async (event: SenderEvent) => {

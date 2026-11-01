@@ -8,14 +8,14 @@ describe("onboarding reducer", () => {
   it("starts on the intro with nothing known", () => {
     expect(initialState()).toMatchObject({ step: "intro", voice: null, refreshes: 0, introSkipped: false, name: "", sayName: false, error: null });
   });
-  it("introDone goes to voice without marking the intro skipped", () => {
+  it("introDone goes to the provider step without marking the intro skipped", () => {
     const s = run(initialState(), { type: "introDone" });
-    expect(s.step).toBe("voice");
+    expect(s.step).toBe("provider");
     expect(s.introSkipped).toBe(false);
   });
-  it("introSkip goes to voice and marks the intro skipped", () => {
+  it("introSkip goes to the provider step and marks the intro skipped", () => {
     const s = run(initialState(), { type: "introSkip" });
-    expect(s).toMatchObject({ step: "voice", introSkipped: true });
+    expect(s).toMatchObject({ step: "provider", introSkipped: true });
   });
   it("stores the voice status", () => {
     expect(run(initialState(), voice(false)).voice).toEqual({ voicevox: true, rvc: false });
@@ -25,22 +25,22 @@ describe("onboarding reducer", () => {
     expect(s.refreshes).toBe(3);
   });
   it("voiceContinue is refused while the RVC model is missing", () => {
-    const s = run(initialState(), { type: "introDone" }, voice(false), { type: "voiceContinue" });
+    const s = run(initialState(), { type: "introDone" }, { type: "providerSkip" }, voice(false), { type: "voiceContinue" });
     expect(s.step).toBe("voice");
   });
   it("voiceContinue is refused while the status is unknown", () => {
-    expect(run(initialState(), { type: "introDone" }, { type: "voiceContinue" }).step).toBe("voice");
+    expect(run(initialState(), { type: "introDone" }, { type: "providerSkip" }, { type: "voiceContinue" }).step).toBe("voice");
   });
   it("voiceContinue works once the RVC model is found", () => {
-    const s = run(initialState(), { type: "introDone" }, voice(true), { type: "voiceContinue" });
+    const s = run(initialState(), { type: "introDone" }, { type: "providerSkip" }, voice(true), { type: "voiceContinue" });
     expect(s.step).toBe("name");
   });
   it("voiceSkip is always allowed", () => {
-    const s = run(initialState(), { type: "introDone" }, { type: "voiceSkip" });
+    const s = run(initialState(), { type: "introDone" }, { type: "providerSkip" }, { type: "voiceSkip" });
     expect(s.step).toBe("name");
   });
   it("nameInput cleans the name with cleanName", () => {
-    const s = run(initialState(), { type: "introDone" }, { type: "voiceSkip" }, { type: "nameInput", value: "  Na\u0000fl‮ase  " });
+    const s = run(initialState(), { type: "introDone" }, { type: "providerSkip" }, { type: "voiceSkip" }, { type: "nameInput", value: "  Na\u0000fl‮ase  " });
     expect(s.name).toBe("Naflase");
   });
   it("nameInput caps the name at 40 characters", () => {
@@ -89,7 +89,7 @@ describe("onboarding reducer", () => {
     expect(reduce({ ...s, step: "fin" }, { type: "introSkip" }).step).toBe("fin");
   });
   it("walks the whole happy path", () => {
-    const s = run(initialState(), { type: "introDone" }, voice(false), { type: "folderOpened" }, { type: "refresh" }, voice(true),
+    const s = run(initialState(), { type: "introDone" }, { type: "providerSkip" }, voice(false), { type: "folderOpened" }, { type: "refresh" }, voice(true),
       { type: "voiceContinue" }, { type: "nameInput", value: "Naflase" }, { type: "nameContinue" }, { type: "finDone" });
     expect(s).toMatchObject({ step: "fin", name: "Naflase", refreshes: 1, folderOpened: true, introSkipped: false });
   });
@@ -131,5 +131,37 @@ describe("onboarding reducer: the language step", () => {
     expect(s).toMatchObject({ step: "lang", error: "lang" });
     expect(run(s, { type: "langSelect", lang: "en" }).error).toBeNull();
     expect(run(initialState(), { type: "langError" }).error).toBeNull();
+  });
+});
+
+describe("onboarding reducer: the provider step", () => {
+  const report = { claude: "connecte", codex: "absent" } as const;
+  const onProvider = () => run(initialState(), { type: "introDone" });
+  it("starts with no provider and no report", () => {
+    expect(initialState()).toMatchObject({ provider: null, report: null });
+  });
+  it("intro -> provider -> voice, with a choice or without", () => {
+    expect(onProvider().step).toBe("provider");
+    expect(run(initialState(), { type: "introSkip" }).step).toBe("provider");
+    expect(run(onProvider(), { type: "providerChosen", provider: "codex" })).toMatchObject({ step: "voice", provider: "codex" });
+    expect(run(onProvider(), { type: "providerSkip" })).toMatchObject({ step: "voice", provider: null });
+  });
+  it("stores the detection report with the recommendation", () => {
+    expect(run(onProvider(), { type: "providerReport", report, recommended: "claude" })).toMatchObject({ report, recommended: "claude" });
+  });
+  it("refuses « local » and unknown providers (nothing changes)", () => {
+    const s = onProvider();
+    expect(reduce(s, { type: "providerChosen", provider: "local" as never })).toBe(s);
+    expect(reduce(s, { type: "providerChosen", provider: "gpt" as never })).toBe(s);
+  });
+  it("provider actions do nothing on another step", () => {
+    const s = initialState();
+    expect(reduce(s, { type: "providerChosen", provider: "claude" })).toBe(s);
+    expect(reduce(s, { type: "providerSkip" })).toBe(s);
+  });
+  it("an error can be shown and is cleared by a new report", () => {
+    const e = run(onProvider(), { type: "providerError" });
+    expect(e.error).toBe("provider");
+    expect(run(e, { type: "providerReport", report, recommended: "claude" }).error).toBeNull();
   });
 });

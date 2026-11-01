@@ -8,13 +8,15 @@ const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Pr
 
 /** Boots the real entry point (ui/onboarding.ts) with a fake bridge and media query. */
 interface BootOpts { reducedFromMain?: unknown; media?: boolean; stateFails?: boolean; language?: Record<string, unknown>;
-  setLanguage?: (lang: unknown) => Promise<unknown> }
+  setLanguage?: (lang: unknown) => Promise<unknown>; providers?: () => Promise<unknown>; setProvider?: (p: unknown) => Promise<unknown> }
 async function boot(opts: BootOpts): Promise<Record<string, ReturnType<typeof vi.fn>>> {
   document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
   vi.stubGlobal("matchMedia", () => ({ matches: opts.media === true }));
   const bridge = {
     state: vi.fn(() => opts.stateFails ? Promise.reject(new Error("x"))
       : Promise.resolve({ voice: { voicevox: false, rvc: false }, folder: "voices/rvc", reduced: opts.reducedFromMain, ...opts.language })),
+    providers: vi.fn(opts.providers ?? (() => Promise.resolve({ report: { claude: "connecte", codex: "installe" }, recommended: "claude" }))),
+    setProvider: vi.fn(opts.setProvider ?? (() => Promise.resolve(true))),
     rescan: vi.fn(), openFolder: vi.fn(), setName: vi.fn(), finish: vi.fn(), done: vi.fn(),
     setLanguage: vi.fn(opts.setLanguage ?? ((lang: unknown) => Promise.resolve({ ok: true, lang }))),
   };
@@ -92,6 +94,9 @@ describe("onboarding entry: language step", () => {
     await flush();
     expect(document.title).toBe("Birth — Great Sage");
     document.querySelector<HTMLButtonElement>(".intro .btn.yes")!.click();
+    await flush();
+    expect(document.querySelector("h1")!.textContent).toBe("Who should think for you?");
+    document.querySelector<HTMLButtonElement>(".pfoot ~ .btn.skip")!.click();
     expect(document.querySelector("h1")!.textContent).toBe("Voice check");
   });
 
@@ -131,5 +136,79 @@ describe("onboarding entry: language step", () => {
     await flush();
     expect(bridge.setLanguage).toHaveBeenCalledTimes(3);
     expect(step()).toBe("intro");
+  });
+});
+
+describe("onboarding entry: provider step", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const step = () => document.getElementById("ob")!.dataset.step;
+  const card = (id: string) => document.querySelector<HTMLButtonElement>(`.pcard[data-provider="${id}"]`)!;
+  async function toProvider(opts: BootOpts = {}) {
+    const bridge = await boot(opts);
+    document.querySelector<HTMLButtonElement>(".intro .btn.yes")!.click();
+    await flush();
+    return bridge;
+  }
+
+  it("the intro leads to it; main's report fills the cards and the recommendation", async () => {
+    const bridge = await toProvider();
+    expect(step()).toBe("provider");
+    expect(bridge.providers).toHaveBeenCalledTimes(1);
+    expect(card("claude").classList.contains("rec")).toBe(true);
+    expect(card("codex").querySelector(".pst")!.textContent).toBe("trouvé, non connecté");
+  });
+
+  it("choosing Codex saves it in main, then the voice step opens", async () => {
+    const bridge = await toProvider();
+    card("codex").click();
+    card("codex").click(); // double click: sent once
+    await flush();
+    expect(bridge.setProvider).toHaveBeenCalledTimes(1);
+    expect(bridge.setProvider).toHaveBeenCalledWith("codex");
+    expect(step()).toBe("voice");
+  });
+
+  it("a refused or failed save keeps the step with an error, and a retry works", async () => {
+    let answer: Promise<unknown> = Promise.resolve(false);
+    const bridge = await toProvider({ setProvider: () => answer });
+    card("claude").click();
+    await flush();
+    expect(step()).toBe("provider");
+    expect(document.querySelector(".wrap .err")!.textContent).not.toBe("");
+    answer = Promise.reject(new Error("x"));
+    card("claude").click();
+    await flush();
+    expect(step()).toBe("provider");
+    answer = Promise.resolve(true);
+    card("claude").click();
+    await flush();
+    expect(bridge.setProvider).toHaveBeenCalledTimes(3);
+    expect(step()).toBe("voice");
+  });
+
+  it("ignoring the choice (PASSER; Escape is the same action, tested in the view) saves nothing and keeps Claude", async () => {
+    const bridge = await toProvider();
+    document.querySelector<HTMLButtonElement>(".pfoot ~ .btn.skip")!.click();
+    await flush();
+    expect(step()).toBe("voice");
+    expect(bridge.setProvider).not.toHaveBeenCalled();
+  });
+
+  it("the greyed local card sends nothing", async () => {
+    const bridge = await toProvider();
+    card("local").click();
+    await flush();
+    expect(step()).toBe("provider");
+    expect(bridge.setProvider).not.toHaveBeenCalled();
+  });
+
+  it("when detection fails, Claude can still be chosen", async () => {
+    const bridge = await toProvider({ providers: () => Promise.reject(new Error("x")) });
+    expect(card("claude").querySelector(".pst")!.textContent).toBe("vérification…");
+    card("claude").click();
+    await flush();
+    expect(bridge.setProvider).toHaveBeenCalledWith("claude");
+    expect(step()).toBe("voice");
   });
 });

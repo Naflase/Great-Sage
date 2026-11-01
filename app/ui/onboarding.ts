@@ -14,6 +14,8 @@ let finHandle: { skip(): void; stop(): void } | null = null;
 let finStarted = false;
 /** A language choice is on its way to main: a second click or Escape does not send another. */
 let choosing = false;
+/** Same for the provider choice. */
+let choosingProvider = false;
 
 /** The renderer's texts (ONBOARDING_TEXT, FIN_LABELS read the active language) and the document follow the language. */
 function applyLanguage(lang: Language): void {
@@ -46,6 +48,15 @@ const actions: OnboardingActions = {
     dispatch({ type: "refresh" });
     void rescan(); // the main process measures the refreshes itself
   },
+  providerChosen: (provider) => {
+    if (choosingProvider || state.step !== "provider" || (provider !== "claude" && provider !== "codex")) return;
+    choosingProvider = true;
+    void window.onboarding.setProvider(provider).then(
+      (ok) => { if (ok === true) dispatch({ type: "providerChosen", provider }); else dispatch({ type: "providerError" }); },
+      () => dispatch({ type: "providerError" }),
+    ).finally(() => { choosingProvider = false; });
+  },
+  providerSkip: () => dispatch({ type: "providerSkip" }), // nothing is saved: Claude stays
   voiceContinue: () => dispatch({ type: "voiceContinue" }),
   voiceSkip: () => dispatch({ type: "voiceSkip" }),
   nameInput: (value) => dispatch({ type: "nameInput", value }),
@@ -73,6 +84,12 @@ const actions: OnboardingActions = {
 };
 
 function onStep(): void {
+  if (state.step === "provider" && state.report === null) {
+    void window.onboarding.providers().then(
+      (p) => { if (p?.report) dispatch({ type: "providerReport", report: p.report, recommended: p.recommended === "codex" ? "codex" : "claude" }); },
+      () => {}, // no report: Claude stays choosable, Codex stays out of reach
+    );
+  }
   if (state.step === "voice" && state.voice === null) void window.onboarding.state().then((s) => dispatch({ type: "voiceStatus", voice: s.voice }), () => {});
   if (state.step === "fin") void startFin();
 }

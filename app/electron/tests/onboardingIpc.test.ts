@@ -9,11 +9,12 @@ import { loadOnboarding, type OnboardingData } from "../../core/onboardingStore.
 import { installOnboardingIpc, MeasureSession, rvcFolder } from "../onboardingIpc.js";
 
 type Event = { sender: unknown; senderFrame: unknown };
-const CHANNELS = ["onboarding:state", "onboarding:rescan", "onboarding:openFolder", "onboarding:setName", "onboarding:finish", "onboarding:done", "onboarding:setLanguage"];
+const CHANNELS = ["onboarding:state", "onboarding:rescan", "onboarding:openFolder", "onboarding:setName", "onboarding:finish", "onboarding:done", "onboarding:setLanguage", "onboarding:providers", "onboarding:setProvider"];
 const NAME = "Zéphyrine-Secrète";
 
 type Lang = "fr" | "en";
 function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; reduced?: boolean; identityFails?: boolean;
+  provider?: { detect?: () => Promise<unknown>; save?: (p: string) => void } | null;
   language?: { ask?: boolean; current?: Lang; system?: Lang; save?: (lang: Lang) => boolean } | null } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sage-onb-")));
   const storePath = join(root, "data", "onboarding.json");
@@ -38,6 +39,12 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; re
     ask: lo.ask ?? true, current: () => lo.current ?? "fr", system: () => lo.system ?? "en",
     save: (lang: Lang) => { const ok = lo.save ? lo.save(lang) : true; if (ok) langSaved.push(lang); return ok; },
   };
+  const providersSaved: string[] = [];
+  const po = opts.provider === null ? undefined : opts.provider ?? {};
+  const providerDeps = po && {
+    detect: po.detect ?? (() => Promise.resolve({ claude: "connecte", codex: "installe" })),
+    save: (p: string) => { po.save?.(p); providersSaved.push(p); },
+  };
   const win = { isDestroyed: () => destroyed, webContents: { mainFrame: {} } };
   installOnboardingIpc({ handle: (name, cb) => { handlers.set(name, cb); } }, win, {
     root, rvcDir: opts.rvcDir,
@@ -50,12 +57,13 @@ function setup(opts: { rvcDir?: string; data?: OnboardingData; rvc?: boolean; re
     reduced: opts.reduced === undefined ? undefined : () => opts.reduced === true,
     now: () => new Date(clock),
     ...(language ? { language } : {}),
+    ...(providerDeps ? { provider: providerDeps as never } : {}),
   });
   const event: Event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
   const call = (name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(event, ...args));
   const callFrom = (from: Event, name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(from, ...args));
   return {
-    root, storePath, identityPath, saved, langSaved, handlers, event, call, callFrom, grants, opened, done, voice, status, rescans,
+    root, storePath, identityPath, saved, langSaved, providersSaved, handlers, event, call, callFrom, grants, opened, done, voice, status, rescans,
     data: () => data, tick: (ms: number) => { clock += ms; }, destroy: () => { destroyed = true; },
     answer: (s: Partial<typeof status> = {}) => { Object.assign(status, s); rescans.shift()!({ ...status }); },
   };
@@ -78,7 +86,7 @@ describe("onboarding IPC: reduced motion", () => {
 });
 
 describe("onboarding IPC: sender checks", () => {
-  it("registers exactly the seven channels with handle", () => {
+  it("registers exactly the nine channels with handle", () => {
     const s = setup();
     expect([...s.handlers.keys()].sort()).toEqual([...CHANNELS].sort());
   });
@@ -102,6 +110,7 @@ describe("onboarding IPC: sender checks", () => {
     expect(s.done).not.toHaveBeenCalled();
     expect(s.saved).toEqual([]);
     expect(s.langSaved).toEqual([]);
+    expect(s.providersSaved).toEqual([]);
     expect(existsSync(s.storePath)).toBe(false);
   });
 
@@ -430,5 +439,54 @@ describe("onboarding IPC: language", () => {
     await s.call("onboarding:finish", { introSkipped: true });
     expect(await s.call("onboarding:setLanguage", "en")).toEqual({ ok: false, lang: null });
     expect(s.langSaved).toEqual([]);
+  });
+});
+
+describe("onboarding IPC: the provider choice", () => {
+  it("providers() answers the report and the recommendation, nothing else", async () => {
+    const s = setup({ provider: { detect: async () => ({ claude: "installe", codex: "connecte", email: "a@b.c", raw: "/Users/x" }) } });
+    const r = await s.call("onboarding:providers");
+    expect(r).toEqual({ report: { claude: "installe", codex: "connecte" }, recommended: "codex" });
+    expect(JSON.stringify(r)).not.toMatch(/a@b\.c|\/Users/);
+  });
+
+  it("recommends Claude when it is connected", async () => {
+    const r = await setup().call("onboarding:providers");
+    expect(r).toEqual({ report: { claude: "connecte", codex: "installe" }, recommended: "claude" });
+  });
+
+  it("a failing or malformed detection gives a neutral answer, no throw, no detail", async () => {
+    for (const detect of [() => Promise.reject(new Error("/Users/secret/bin")), async () => null, async () => ({ claude: "x", codex: 3 })]) {
+      const r = await setup({ provider: { detect } }).call("onboarding:providers");
+      expect(r).toEqual({ report: { claude: "absent", codex: "absent" }, recommended: "claude" });
+    }
+  });
+
+  it("setProvider saves claude and codex only", async () => {
+    const s = setup();
+    expect(await s.call("onboarding:setProvider", "codex")).toBe(true);
+    expect(await s.call("onboarding:setProvider", "claude")).toBe(true);
+    expect(s.providersSaved).toEqual(["codex", "claude"]);
+  });
+
+  it.each(["local", "gpt", "", "CLAUDE", "__proto__", 3, null, undefined, {}, ["claude"]])("setProvider refuses %j", async (value) => {
+    const s = setup();
+    expect(await s.call("onboarding:setProvider", value)).toBe(false);
+    expect(s.providersSaved).toEqual([]);
+  });
+
+  it("setProvider returns false, without throwing, when the save fails", async () => {
+    const s = setup({ provider: { save: () => { throw new Error("/Users/secret/settings.json"); } } });
+    expect(await s.call("onboarding:setProvider", "codex")).toBe(false);
+  });
+
+  it("is refused once the journey is finished, and without the dependency", async () => {
+    expect(await setup({ provider: null }).call("onboarding:setProvider", "claude")).toBe(false);
+    expect(await setup({ provider: null }).call("onboarding:providers")).toEqual({ report: { claude: "absent", codex: "absent" }, recommended: "claude" });
+    const s = setup();
+    await s.call("onboarding:state");
+    await s.call("onboarding:finish", { introSkipped: false });
+    expect(await s.call("onboarding:setProvider", "codex")).toBe(false);
+    expect(s.providersSaved).toEqual([]);
   });
 });

@@ -1,13 +1,21 @@
 import { isLanguage, type Language } from "../core/i18n.js";
+import type { ProviderReport } from "../core/providers.js";
 import { cleanName, cleanReading, MAX_READING } from "../core/onboarding.js";
 
 /** "lang" comes first, on a first launch only: the language choice, shown in both languages. */
-export type OnboardingStep = "lang" | "intro" | "voice" | "name" | "fin";
+export type OnboardingStep = "lang" | "intro" | "provider" | "voice" | "name" | "fin";
+/** The two providers the first launch can pick; « local » is shown « bientôt » and is never an action. */
+export type ChosenProvider = "claude" | "codex";
 export interface VoiceStatus { voicevox: boolean; rvc: boolean }
 
 export interface OnboardingState {
   step: OnboardingStep;
   voice: VoiceStatus | null;
+  /** The provider picked on the provider step (null: not chosen or ignored, which keeps Claude). */
+  provider: ChosenProvider | null;
+  /** Detected in main; the renderer only ever sees the statuses and the recommendation. */
+  report: ProviderReport | null;
+  recommended: ChosenProvider;
   refreshes: number;
   introSkipped: boolean;
   name: string;
@@ -27,6 +35,10 @@ export type OnboardingAction =
   | { type: "langError" }
   | { type: "introDone" }
   | { type: "introSkip" }
+  | { type: "providerReport"; report: ProviderReport; recommended: ChosenProvider }
+  | { type: "providerChosen"; provider: ChosenProvider }
+  | { type: "providerSkip" }
+  | { type: "providerError" }
   | { type: "voiceStatus"; voice: VoiceStatus }
   | { type: "folderOpened" }
   | { type: "refresh" }
@@ -43,7 +55,7 @@ export type OnboardingAction =
 /** `askLanguage`: a first launch (main decides); `lang`: the system language, preselected. */
 export function initialState(opts: { askLanguage?: boolean; lang?: Language } = {}): OnboardingState {
   const lang: Language = isLanguage(opts.lang) ? opts.lang : "fr";
-  return { step: opts.askLanguage === true ? "lang" : "intro", lang, voice: null, refreshes: 0, introSkipped: false, name: "", sayName: false, reading: "", error: null, folderOpened: false };
+  return { step: opts.askLanguage === true ? "lang" : "intro", lang, voice: null, provider: null, report: null, recommended: "claude", refreshes: 0, introSkipped: false, name: "", sayName: false, reading: "", error: null, folderOpened: false };
 }
 
 export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState {
@@ -55,9 +67,17 @@ export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState
     case "langError":
       return s.step === "lang" ? { ...s, error: "lang" } : s;
     case "introDone":
-      return s.step === "intro" ? { ...s, step: "voice" } : s;
+      return s.step === "intro" ? { ...s, step: "provider" } : s;
     case "introSkip":
-      return s.step === "intro" ? { ...s, step: "voice", introSkipped: true } : s;
+      return s.step === "intro" ? { ...s, step: "provider", introSkipped: true } : s;
+    case "providerReport":
+      return { ...s, report: a.report, recommended: a.recommended === "codex" ? "codex" : "claude", error: s.error === "provider" ? null : s.error };
+    case "providerChosen": // only « claude » and « codex »: the « local » card never produces an action
+      return s.step === "provider" && (a.provider === "claude" || a.provider === "codex") ? { ...s, step: "voice", provider: a.provider, error: null } : s;
+    case "providerSkip":
+      return s.step === "provider" ? { ...s, step: "voice", error: null } : s;
+    case "providerError":
+      return s.step === "provider" ? { ...s, error: "provider" } : s;
     case "voiceStatus":
       return { ...s, voice: { voicevox: !!a.voice.voicevox, rvc: !!a.voice.rvc } };
     case "folderOpened":

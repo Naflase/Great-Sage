@@ -133,3 +133,25 @@ body { background: #04080f; color: #eef6ff; font-family: "Hiragino Mincho ProN",
 .btn.lang { font: 700 20px Georgia, serif; letter-spacing: .4px; padding: 22px 0; width: 210px; max-width: 45%; }
 .btn.lang:focus-visible { outline: 2px solid #cfe3ff; outline-offset: 3px; }
 .langwrap .s + .s { margin-top: 4px; }
+
+/* First-launch provider choice: three cards side by side; the recommended one is outlined in turquoise. */
+.wrap.providerwrap { width: 900px; }
+.pcards { display: flex; gap: 14px; margin-top: 26px; align-items: stretch; }
+.pcard { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; box-sizing: border-box; padding: 16px 16px 14px;
+  font: 13px/1.4 Georgia, serif; color: #cfe3ff; background: rgba(5,12,26,.82); border: 1px solid rgba(156,195,255,.45); border-radius: 0; cursor: pointer; }
+.pcard:not(.off):not(.soon):hover { border-color: #7ff0e4; filter: brightness(1.12); }
+.pcard.rec { border: 2px solid #7ff0e4; padding: 15px 15px 13px; box-shadow: 0 0 18px rgba(127,240,228,.35), inset 0 0 14px rgba(127,240,228,.08); }
+.pcard:focus-visible { outline: 2px solid #eaf4ff; outline-offset: 3px; }
+.pcard .prec { font: 700 10.5px Menlo, monospace; letter-spacing: 2px; color: #7ff0e4; min-height: 14px; }
+.pcard .pname { font: 700 22px Georgia, serif; color: #eef6ff; text-shadow: 0 0 10px rgba(120,180,255,.6); }
+.pcard .pdesc { color: #bcd0e8; }
+.pcard .pst { font: 11.5px Menlo, monospace; letter-spacing: 1px; margin-top: auto; padding-top: 4px; }
+.pcard .pst.st-ok { color: #7ff0e4; }
+.pcard .pst.st-mid { color: #ffd98a; }
+.pcard .phint { font-size: 12px; color: #ffd98a; }
+.pcard .ppriv { font-size: 12px; padding: 8px 10px; color: #f0dde2; border: 1px solid rgba(255,154,168,.55); background: rgba(255,120,150,.07); }
+.pcard.off { opacity: .55; cursor: default; }
+.pcard.soon { opacity: .45; cursor: default; filter: grayscale(.8); border-style: dashed; }
+.pcard.soon .pst { color: #8fa9c8; }
+.pfoot { margin: 0; font: 12px Georgia, serif; color: #8fa9c8; }
+.providerwrap .bar { align-items: center; }
