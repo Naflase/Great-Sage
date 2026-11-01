@@ -81,6 +81,8 @@ export class LearnView {
   private zoom: Zoom = "lignes";
   private crumbs: string[] = [];
   private lineCrumbs: string[] = [];
+  /** This animation was reached by going down into a call: « remonter » goes back to the one before. */
+  private canGoUp = false;
 
   constructor(private readonly env: ViewEnv) {
     this.doc = env.doc;
@@ -206,14 +208,9 @@ export class LearnView {
       if (i > 0) crumbs.appendChild(this.h("span", "sep", ">"));
       crumbs.appendChild(this.h("span", i === this.crumbs.length - 1 ? "crumb now" : "crumb", c));
     });
+    // The map and path zooms are not built yet (spec §5.5): no tab for them, only « remonter » after going down into a call.
     const tabs = this.h("div", "zooms");
-    const levels: [Zoom, string][] = [["carte", this.t("learn.zoom.map")], ["trajet", this.t("learn.zoom.path")], ["lignes", this.t("learn.zoom.lines")]];
-    for (const [z, label] of levels) {
-      const b = this.button(label, () => this.post({ type: "zoom", vers: z }), z === this.zoom ? "btn f" : "btn");
-      if (z === this.zoom) b.setAttribute("aria-current", "true");
-      tabs.appendChild(b);
-    }
-    tabs.appendChild(this.button(this.t("learn.zoom.up"), () => this.post({ type: "zoom", vers: "remonter" })));
+    if (this.canGoUp && this.zoom === "lignes") tabs.appendChild(this.button(this.t("learn.zoom.up"), () => this.post({ type: "zoom", vers: "remonter" })));
     this.header.replaceChildren(crumbs, tabs);
   }
 
@@ -425,6 +422,7 @@ export class LearnView {
       rows: [], rowPos: [], orb: null, wrap: null, steps: [], dots: [], caption: null, watch: null, calls: null, recapBox: null, ask: null,
     };
     this.zoom = "lignes";
+    this.canGoUp = get(d, "retour") === true;
     this.lineCrumbs = [str(get(d, "projet"), 80), fichier, this.play.ex.symbole || this.play.titre].filter(Boolean);
     this.crumbs = [...this.lineCrumbs];
     this.renderHeader();
@@ -516,7 +514,6 @@ export class LearnView {
       pause,
       this.button("⏮", () => this.replay(true), "btn ctl", this.t("learn.ctl.replay")),
       slow,
-      this.button("🔍", () => this.post({ type: "zoom", vers: this.zoom === "lignes" ? "trajet" : "carte" }), "btn ctl", this.t("learn.ctl.zoom")),
       this.button("❓", () => { p.ask?.setAttribute("class", "ask open"); }, "btn ctl", this.t("learn.ctl.question")),
       this.button("⏭", () => this.skip(true), "btn ctl", this.t("learn.ctl.skip")),
       voice,

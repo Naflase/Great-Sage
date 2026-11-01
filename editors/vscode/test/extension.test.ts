@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
-import { __fire, __reset, __run, __statusItem, FileType } from "./vscodeFake.js";
+import { __commands, __fire, __panels, __receive, __reset, __run, __statusItem, FileType, Range, SymbolKind } from "./vscodeFake.js";
 import { start, type StartDeps } from "../src/extension.js";
 import { BeatClient } from "../src/client.js";
 import type { Memento } from "../src/consent.js";
@@ -12,6 +12,7 @@ const fake = vscode as unknown as {
   workspace: {
     isTrusted: boolean;
     getWorkspaceFolder: ReturnType<typeof vi.fn>;
+    openTextDocument: ReturnType<typeof vi.fn>;
     fs: { readFile: ReturnType<typeof vi.fn>; stat: ReturnType<typeof vi.fn>; readDirectory: ReturnType<typeof vi.fn> };
   };
 };
@@ -527,6 +528,74 @@ describe("learn mode in the editor", () => {
     ignored.clear();
     await __run("grandSage.explain");
     expect(f.client.explain).toHaveBeenCalledTimes(1);
+  });
+
+  /** An editor showing /p/src/app.ts: `run` (lines 0-3) calls `helper` (lines 5-8), both found by the symbol provider. */
+  function codeEditor() {
+    const lines = ["function run() {", "  const a = 1;", "  return helper(a);", "}", "", "function helper(x) {", "  const y = x + 1;", "  return y;", "}"];
+    const d = { uri: { scheme: "file", fsPath: "/p/src/app.ts" }, languageId: "typescript", get lineCount() { return lines.length; },
+      lineAt: (n: number) => ({ text: lines[n] }),
+      getText: (r?: Range) => (r ? lines.slice(r.start.line, Math.min(r.end.line, lines.length - 1) + 1) : lines).join("\n") };
+    const sym = (name: string, start: number, end: number) => ({ name, kind: SymbolKind.Function, range: new Range(start, 0, end, 1), selectionRange: new Range(start, 9, start, 9 + name.length), children: [] });
+    const helperItem = { name: "helper", kind: SymbolKind.Function, uri: d.uri, range: new Range(5, 0, 8, 1), selectionRange: new Range(5, 9, 5, 15) };
+    __commands({
+      "vscode.executeDocumentSymbolProvider": () => [sym("run", 0, 3), sym("helper", 5, 8)],
+      "vscode.prepareCallHierarchy": (_u: unknown, pos: unknown) => ((pos as { line: number }).line < 5 ? [{ name: "run", kind: SymbolKind.Function, uri: d.uri, range: new Range(0, 0, 3, 1), selectionRange: new Range(0, 9, 0, 12) }] : [helperItem]),
+      "vscode.provideOutgoingCalls": (item: unknown) => ((item as { name: string }).name === "run" ? [{ to: helperItem, fromRanges: [] }] : []),
+    });
+    fake.workspace.openTextDocument.mockResolvedValue(d);
+    const editor = { document: d, selection: { active: { line: 1 } }, setDecorations: vi.fn() };
+    fake.window.activeTextEditor = editor;
+    return editor;
+  }
+  const animate = (f: ReturnType<typeof learnFake>) => (f.client.explain as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (r: { extrait: { cle: string; empreinte: string } }) => ({ raison: "nouveau",
+    animation: { cle: r.extrait.cle, empreinte: r.extrait.empreinte, titre: "T", recap: "", idee: "", surTonCode: "", notions: [], exemple: true,
+      etapes: [{ ligne: 1, texte: "a", variables: [], appel: null }, { ligne: 2, texte: "b", variables: [], appel: "helper" }] } }) as never);
+  /** The ranges last set on the editor by the newest light: proposed lines (first decoration) and current line (second). */
+  const lit = (editor: ReturnType<typeof codeEditor>) => {
+    const calls = editor.setDecorations.mock.calls as [unknown, Range[]][];
+    const types = [...new Set(calls.map((c) => c[0]))].slice(-2);
+    return types.map((type) => ([...calls].reverse().find((c) => c[0] === type)?.[1] ?? []).map((r) => r.start.line));
+  };
+
+  it("the line the animation is on is lit in the editor, and cleared at the end or when the panel closes", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    const editor = codeEditor();
+    animate(f);
+    await __run("grandSage.explain");
+    expect(f.client.explain).toHaveBeenCalledTimes(1);
+    const cle = (f.client.explain.mock.calls[0] as unknown as [{ extrait: { cle: string; numeros: number[] } }])[0].extrait;
+    await vi.waitFor(() => expect(lit(editor)[0]).toEqual([cle.numeros[0] - 1]));
+    __receive(__panels[0] as never, { type: "etape", cle: cle.cle, n: 2 });
+    await vi.waitFor(() => expect(lit(editor)[1]).toEqual([cle.numeros[1] - 1]));
+    __receive(__panels[0] as never, { type: "fin", cle: cle.cle, choix: "compris" });
+    expect(lit(editor)).toEqual([[], []]);
+    await __run("grandSage.explain");
+    await vi.waitFor(() => expect(lit(editor)[0]).toEqual([cle.numeros[0] - 1]));
+    __panels.at(-1)!.dispose();
+    expect(lit(editor).every((l) => l.length === 0)).toBe(true);
+  });
+
+  it("going down into a call explains the called function, and « remonter » comes back", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    codeEditor();
+    animate(f);
+    await __run("grandSage.explain");
+    __receive(__panels[0] as never, { type: "descendre", appel: "helper" });
+    await vi.waitFor(() => expect(f.client.explain).toHaveBeenCalledTimes(2));
+    expect((f.client.explain.mock.calls[1] as unknown as [{ extrait: { symbole: string } }])[0].extrait.symbole).toBe("helper");
+    const shown = () => (__panels[0].webview.postMessage.mock.calls as [{ kind: string; data: { extrait?: { symbole: string }; retour?: boolean } }][]).map((c) => c[0]).filter((m) => m.kind === "play");
+    __receive(__panels[0] as never, { type: "ready" });
+    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "helper" }, retour: true }));
+    __receive(__panels[0] as never, { type: "zoom", vers: "remonter" });
+    await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "run" }, retour: false }));
+    expect(f.client.explain).toHaveBeenCalledTimes(2); // the animation already played comes back, no new call
   });
 
   it("deactivate cancels the wait", async () => {

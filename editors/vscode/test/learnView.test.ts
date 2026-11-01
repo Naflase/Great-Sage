@@ -127,8 +127,8 @@ describe("animation rendering", () => {
 
   it("controls have short translated labels under their icons", () => {
     play();
-    const keys = ["pause", "replay", "slow", "zoom", "question", "skip", "voice"];
-    expect(withClass(doc.root, "ctl")).toHaveLength(7);
+    const keys = ["pause", "replay", "slow", "question", "skip", "voice"];
+    expect(withClass(doc.root, "ctl")).toHaveLength(6);
     withClass(doc.root, "ctl").forEach((button, i) => {
       expect(withClass(button, "ctl-label")[0]?.textContent).toBe(t(`learn.ctl.${keys[i]}`));
     });
@@ -356,16 +356,21 @@ describe("other screens", () => {
     expect(withClass(doc.root, "memory-timeline")).toHaveLength(0);
   });
 
-  it("the map and the path show breadcrumbs and go up", () => {
+  it("the map and the path show breadcrumbs and go down into a function", () => {
     send("carte", { carte: { fichiers: ["a.ts", "b.ts"], liens: [[0, 1]] } });
     expect(visibleText(doc.root)).toContain("a.ts");
-    click(byText(doc.root, t("learn.zoom.up"))[0]);
-    expect(posted).toContainEqual({ type: "zoom", vers: "remonter" });
     send("trajet", { trajet: { action: "POST /tasks", fonctions: [{ nom: "route", fichier: "a.ts" }, { nom: "valider", fichier: "a.ts" }] } });
     click(byText(doc.root, "valider")[0]);
     expect(posted).toContainEqual({ type: "descendre", appel: "valider" });
-    click(byText(doc.root, t("learn.zoom.map"))[0]);
-    expect(posted).toContainEqual({ type: "zoom", vers: "carte" });
+  });
+
+  it("no zoom tab or control that does nothing; « remonter » only after going down into a call", () => {
+    play();
+    for (const key of ["learn.zoom.map", "learn.zoom.path", "learn.zoom.lines", "learn.zoom.up"]) expect(byText(doc.root, t(key))).toEqual([]);
+    expect(byText(doc.root, "🔍")).toEqual([]);
+    send("play", { animation: anim(), extrait: extrait(), niveau: 3, retour: true });
+    click(byText(doc.root, t("learn.zoom.up"))[0]);
+    expect(posted).toContainEqual({ type: "zoom", vers: "remonter" });
   });
 
   it("showMessage translates the key with its params", () => {

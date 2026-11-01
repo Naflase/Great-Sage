@@ -91,6 +91,9 @@ export class LearnPanel implements vscode.Disposable {
 
   private readonly emitter = new vscode.EventEmitter<PanelEvent>();
   readonly onEvent: vscode.Event<PanelEvent> = this.emitter.event;
+  private readonly closedEmitter = new vscode.EventEmitter<void>();
+  /** The user closed the panel (or it was disposed). */
+  readonly onClosed: vscode.Event<void> = this.closedEmitter.event;
   private readonly panel: vscode.WebviewPanel;
   private readonly listeners: vscode.Disposable[] = [];
   private closed = false;
@@ -116,6 +119,8 @@ export class LearnPanel implements vscode.Disposable {
         if (LearnPanel.current === this) LearnPanel.current = null;
         this.listeners.forEach((l) => l.dispose());
         this.emitter.dispose();
+        this.closedEmitter.fire();
+        this.closedEmitter.dispose();
       }),
     );
   }
@@ -165,7 +170,8 @@ export class LearnPanel implements vscode.Disposable {
     this.deliver(this.screen);
   }
 
-  play(a: Animation, extrait: PlayExtract, niveau: 1 | 2 | 3): void {
+  /** `retour`: reached by going down into a call, so « remonter » is offered. */
+  play(a: Animation, extrait: PlayExtract, niveau: 1 | 2 | 3, retour = false): void {
     const cle = field(a, "cle"), empreinte = field(a, "empreinte");
     const numeros = Array.isArray(extrait?.numeros) ? extrait.numeros : [];
     const steps = field(a, "etapes");
@@ -180,7 +186,7 @@ export class LearnPanel implements vscode.Disposable {
     const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
     this.cle = animation.cle;
     this.setScreen("play", {
-      animation, niveau,
+      animation, niveau, retour: retour === true,
       extrait: {
         numeros: [...numeros], lignes: lines.lignes,
         replieesAvant: count(extrait.replieesAvant), replieesApres: count(extrait.replieesApres),

@@ -13,8 +13,9 @@ import type { Animation, Extract as CodeExtract, LearnEvent, Order, Roadmap } fr
 import { LearnClient } from "./learn/client.js";
 import { entryFiles, readRoadmapFiles, type ExtractResult } from "./learn/extract.js";
 import { ExplainLens, explainAt } from "./learn/lens.js";
+import { LineLight } from "./learn/highlight.js";
 import { LearnPanel } from "./learn/panel.js";
-import { relativeTo, symbolNamed } from "./learn/symbols.js";
+import { outgoing, relativeTo, symbolNamed } from "./learn/symbols.js";
 import { checkStep, SaveWatcher, vscodeTests, type TestRunner } from "./learn/verify.js";
 
 /** What the editor's side of the learn mode uses of the learn client (tests give a fake). */
@@ -264,6 +265,11 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
   /** Roadmap steps last shown by the Sage (their files are watched on save, their symbols explained on « lancer »). */
   let steps: Roadmap["etapes"] = [];
   const extracts = new Map<string, CodeExtract>();
+  /** The animation shown, the ones left by going down into calls (« remonter »), and the editor light on its lines. */
+  let playing: { a: Animation; e: CodeExtract } | null = null;
+  const upstack: { a: Animation; e: CodeExtract }[] = [];
+  let light: LineLight | null = null;
+  const unlight = (): void => { light?.dispose(); light = null; };
   let mode = client.context?.mode ?? null;
 
   const root = (): vscode.Uri | null => {
@@ -289,8 +295,16 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
     const shown = LearnPanel.show(context, lang);
     if (shown !== panel) {
       panel = shown;
+      shown.onClosed(() => unlight());
       shown.onEvent((e) => {
-        if (e.type === "zoom" || e.type === "descendre" || e.type === "controle") return; // the panel handles them itself
+        if (e.type === "descendre") { void goDown(e.appel).catch(() => undefined); return; }
+        if (e.type === "zoom") { if (e.vers === "remonter") goUp(); return; } // the map and path zooms are not built yet
+        if (e.type === "controle") return; // the panel handles them itself
+        if (e.type === "etape" && playing?.a.cle === e.cle) {
+          const s = playing.a.etapes[e.n - 1];
+          if (s) light?.step(playing.e.numeros, s.ligne);
+        }
+        if (e.type === "fin" && e.choix !== "rejouer") unlight();
         send(e);
         if (e.type === "proposition" && e.choix === "lancer") void launch(e.etape).catch(() => undefined); // the editor starts it
       });
@@ -300,10 +314,31 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
     return shown;
   };
 
+  /** The proposed lines lit in an editor showing the explained file (§5.4), then the current line as the animation goes. */
+  const lightUp = (e: CodeExtract): void => {
+    unlight();
+    const base = root();
+    if (!base || !e.numeros.length) return;
+    const fsPath = vscode.Uri.joinPath(base, ...e.fichier.split("/")).fsPath;
+    const editor = [vscode.window.activeTextEditor, ...(vscode.window.visibleTextEditors ?? [])].find((ed) => ed?.document.uri.fsPath === fsPath);
+    if (!editor) return;
+    light = new LineLight(editor);
+    light.follow(e.cle, e.empreinte);
+    light.range({ start: e.numeros[0] - 1, end: e.numeros[e.numeros.length - 1] - 1 });
+  };
+
   const play = (a: Animation, e: CodeExtract, niveau: 1 | 2 | 3): void => {
     extracts.set(e.cle, e);
     while (extracts.size > 20) extracts.delete(extracts.keys().next().value as string);
-    showPanel().play(a, e, niveau);
+    playing = { a, e };
+    showPanel().play(a, e, niveau, upstack.length > 0);
+    lightUp(e);
+  };
+
+  /** « Remonter »: the animation left by going down into a call comes back (no new call to the Sage). */
+  const goUp = (): void => {
+    const prev = upstack.pop();
+    if (prev) play(prev.a, prev.e, 1);
   };
 
   const extractIn = async (fichier: string, symbole: string | null): Promise<ExtractResult> => {
@@ -320,7 +355,26 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
       return;
     }
     const res = await client.explain({ extrait: r.extrait, niveau: 1, zoom: "lignes" });
-    if (res?.animation) play(res.animation, r.extrait, 1);
+    if (!res?.animation) return;
+    upstack.length = 0; // a new explanation starts a new path
+    play(res.animation, r.extrait, 1);
+  };
+
+  /** 🔍 on a call: the called function (found by the editor's call hierarchy, inside the project) is explained in turn. */
+  const goDown = async (appel: string): Promise<void> => {
+    const cur = playing, base = root();
+    if (!cur || !base || !cur.e.symbole) return;
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(base, ...cur.e.fichier.split("/")));
+    const from = await symbolNamed(doc, cur.e.symbole);
+    const target = from ? (await outgoing(doc, from)).find((c) => c.nom === appel) : undefined;
+    if (!target) return;
+    const r = await extractIn(target.fichier, target.nom);
+    if (!r.ok) return explain(r);
+    const res = await client.explain({ extrait: r.extrait, niveau: 1, zoom: "lignes" });
+    if (!res?.animation || playing !== cur) return;
+    upstack.push(cur);
+    while (upstack.length > 10) upstack.shift();
+    play(res.animation, r.extrait, 1);
   };
 
   const explainDoc = async (doc: vscode.TextDocument | undefined, line: number): Promise<void> => {
@@ -368,9 +422,14 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
         return;
       case "montrerMemoire": showPanel().showMemory(o.resume); return;
       case "code": panel?.showCode(o.lignes); return;
-      case "controle": if (o.action !== "zoom") panel?.control(o.action); return;
+      case "controle": // « zoom » by voice: only « remonter » exists for now (map and path not built yet)
+        if (o.action !== "zoom") panel?.control(o.action);
+        else if (o.vers === "remonter") goUp();
+        return;
       case "arreter":
         saves.cancel();
+        unlight();
+        upstack.length = 0;
         panel?.dispose();
         panel = null;
         lens.refresh();
@@ -426,7 +485,7 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
     saves.cancel();
   };
   context.subscriptions.push(
-    lens, saves, { dispose: stop }, { dispose: () => panel?.dispose() },
+    lens, saves, { dispose: stop }, { dispose: () => panel?.dispose() }, { dispose: unlight },
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, lens),
     vscode.workspace.onDidSaveTextDocument((doc) => {
       const base = root();
