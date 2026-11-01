@@ -243,7 +243,7 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     }),
   );
 
-  const learn = d.learn ? startLearn(context, consent, d.learn) : null;
+  const learn = d.learn ? startLearn(context, consent, d.learn, d.git) : null;
   const timer = setInterval(() => void flushQuietly(), FLUSH_MS);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
   updateStatus();
@@ -256,7 +256,8 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
  * The editor's side of the learn mode: the long wait for the Sage's orders, the panel, the « Explain » link, step checks.
  * Only a consented project is ever named to the Sage; nothing runs while the extension is paused. Nothing is logged.
  */
-function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: NonNullable<StartDeps["learn"]>): { start(): void; stop(): void } {
+function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: NonNullable<StartDeps["learn"]>,
+  git: StartDeps["git"]): { start(): void; stop(): void } {
   const client = deps.client(() => consent.paused());
   let loop: AbortController | null = null;
   let panel: LearnPanel | null = null;
@@ -272,6 +273,15 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
   const projet = (): string | null => root()?.fsPath ?? null;
   const lens = new ExplainLens(() => client.context?.mode === "apprendre" && root() !== null);
   const send = (e: LearnEvent): void => { if (!consent.paused()) void client.event(e).catch(() => undefined); };
+  /** Same rule as the heartbeats: an untrusted workspace never runs git, so its files count as ignored (a failure too). */
+  const ignored = async (folder: string, rel: string): Promise<boolean> => {
+    try { return !vscode.workspace.isTrusted || await git.ignored(folder, rel); } catch { return true; }
+  };
+  /** A git-ignored file is never explained nor checked. */
+  const extractChecked = async (doc: vscode.TextDocument, line: number, base: vscode.Uri): Promise<ExtractResult> => {
+    const r = await explainAt(doc, line, base);
+    return r.ok && await ignored(base.fsPath, r.extrait.fichier) ? { ok: false, raison: "sensible" } : r;
+  };
 
   const showPanel = (): LearnPanel => {
     const lang = client.context?.langue ?? "fr";
@@ -301,7 +311,7 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
     if (!base) return { ok: false, raison: "horsProjet" };
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(base, ...fichier.split("/")));
     const found = symbole ? await symbolNamed(doc, symbole) : null;
-    return explainAt(doc, found?.range.start ?? 0, base);
+    return extractChecked(doc, found?.range.start ?? 0, base);
   };
 
   const explain = async (r: ExtractResult): Promise<void> => {
@@ -316,7 +326,7 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
   const explainDoc = async (doc: vscode.TextDocument | undefined, line: number): Promise<void> => {
     const base = root();
     if (!doc || !base || vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath !== base.fsPath) return;
-    await explain(await explainAt(doc, line, base));
+    await explain(await extractChecked(doc, line, base));
   };
 
   const launch = async (etape: string): Promise<void> => {
@@ -378,13 +388,14 @@ function startLearn(context: vscode.ExtensionContext, consent: Consent, deps: No
       }
       case "entrees": { // T19: names only; the Sage asks before any of them is read
         const base = root();
-        const fichiers = base ? await entryFiles(base) : [];
+        const fichiers: string[] = [];
+        for (const n of base ? await entryFiles(base) : []) if (base && !(await ignored(base.fsPath, n))) fichiers.push(n);
         if (base && projet() === dir) send({ type: "entrees", projet: dir, fichiers });
         return;
       }
       case "feuille": {
         const base = root();
-        const feuille = base ? await client.roadmap(dir, await readRoadmapFiles(base, o.fichiers)) : null;
+        const feuille = base ? await client.roadmap(dir, await readRoadmapFiles(base, o.fichiers, (rel) => ignored(base.fsPath, rel))) : null;
         if (feuille) { steps = feuille.etapes; showPanel().showRoadmap(feuille); }
         return;
       }

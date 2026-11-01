@@ -488,6 +488,47 @@ describe("learn mode in the editor", () => {
     expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
   });
 
+  it("a git-ignored file, or any file of an untrusted workspace, is never read for the roadmap nor offered", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    ignored.add("README.md");
+    fake.workspace.fs.readFile.mockResolvedValue(new TextEncoder().encode("# Notes"));
+    f.loops[0].onOrder({ type: "feuille", fichiers: ["README.md", "notes.md"] });
+    await vi.waitFor(() => expect(f.client.roadmap).toHaveBeenCalled());
+    expect(f.client.roadmap).toHaveBeenCalledWith("/p", [{ chemin: "notes.md", texte: "# Notes" }]);
+    expect(fake.workspace.fs.readFile).toHaveBeenCalledTimes(1);
+    fake.workspace.fs.readDirectory.mockResolvedValue([["README.md", FileType.File], ["package.json", FileType.File]]);
+    f.loops[0].onOrder({ type: "entrees" });
+    await vi.waitFor(() => expect(f.client.event).toHaveBeenCalled());
+    expect(f.client.event.mock.calls).toEqual([[{ type: "entrees", projet: "/p", fichiers: ["package.json"] }]]);
+    fake.workspace.isTrusted = false;
+    f.client.roadmap.mockClear();
+    fake.workspace.fs.readFile.mockClear();
+    f.loops[0].onOrder({ type: "feuille", fichiers: ["notes.md"] });
+    await vi.waitFor(() => expect(f.client.roadmap).toHaveBeenCalled());
+    expect(f.client.roadmap).toHaveBeenCalledWith("/p", []);
+    expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
+  });
+
+  it("a git-ignored file is never explained", async () => {
+    consented();
+    const f = learnFake();
+    boot("Oui", false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    const lines = ["function total() {", "  return 1;", "}"];
+    const d = { uri: { scheme: "file", fsPath: "/p/src/gen.ts" }, languageId: "typescript", lineCount: lines.length,
+      lineAt: (n: number) => ({ text: lines[n] }), getText: () => lines.join("\n") };
+    fake.window.activeTextEditor = { document: d, selection: { active: { line: 1 } } };
+    ignored.add("src/gen.ts");
+    await __run("grandSage.explain");
+    expect(f.client.explain).not.toHaveBeenCalled();
+    ignored.clear();
+    await __run("grandSage.explain");
+    expect(f.client.explain).toHaveBeenCalledTimes(1);
+  });
+
   it("deactivate cancels the wait", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     consented();

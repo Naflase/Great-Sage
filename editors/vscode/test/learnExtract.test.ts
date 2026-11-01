@@ -5,7 +5,7 @@ import { ENTRY_FILES, entryFiles, extractAt, readRoadmapFiles } from "../src/lea
 import { outgoing, symbolAt, symbolNamed } from "../src/learn/symbols.js";
 import { fingerprint, MASKED_LINE } from "../../../app/core/learnExtract.js";
 import { validateExplain } from "../../../app/core/learnProtocol.js";
-import { EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, ROADMAP_FILE_MAX_BYTES, TRAJET_MAX } from "../../../app/core/learnTypes.js";
+import { EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, TRAJET_MAX } from "../../../app/core/learnTypes.js";
 
 const fake = vscode as unknown as {
   workspace: {
@@ -382,15 +382,37 @@ describe("readRoadmapFiles", () => {
     expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([{ chemin: "README.md", texte: `# Site\n${MASKED_LINE}\nfin` }]);
   });
 
-  it("a file over ROADMAP_FILE_MAX_BYTES is skipped without being read", async () => {
+  it("a long file is cut to ROADMAP_FILE_MAX_LINES lines and ROADMAP_FILE_MAX_CHARS characters, never skipped", async () => {
     fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File, 20_000));
-    fake.workspace.fs.readFile.mockResolvedValue(bytes("x".repeat(20_000)));
+    fake.workspace.fs.readFile.mockResolvedValue(bytes(Array.from({ length: 300 }, (_, i) => `ligne ${i}`).join("\n")));
+    const [many] = await readRoadmapFiles(ROOT, ["README.md"]);
+    expect(many.texte.split("\n")).toHaveLength(ROADMAP_FILE_MAX_LINES);
+    expect(many.texte.startsWith("ligne 0\nligne 1\n")).toBe(true);
+    // wide lines: whole lines up to the character bound, a secret line still masked
+    const wide = ["API_KEY=sk_live_abcdefghijklmnop", ...Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(150)}`)].join("\n");
+    fake.workspace.fs.readFile.mockResolvedValue(bytes(wide));
+    const [cut] = await readRoadmapFiles(ROOT, ["README.md"]);
+    expect(cut.texte.length).toBeLessThanOrEqual(ROADMAP_FILE_MAX_CHARS);
+    expect(cut.texte.split("\n")[0]).toBe(MASKED_LINE);
+    expect(cut.texte.split("\n").length).toBeGreaterThan(20);
+    expect(cut.texte).not.toContain("sk_live");
+    // three-byte characters: the protocol's byte bound holds too
+    fake.workspace.fs.readFile.mockResolvedValue(bytes(Array.from({ length: 80 }, () => "€".repeat(60)).join("\n")));
+    const [euros] = await readRoadmapFiles(ROOT, ["README.md"]);
+    expect(new TextEncoder().encode(euros.texte).length).toBeLessThanOrEqual(ROADMAP_FILE_MAX_BYTES);
+  });
+
+  it("a file too big to read safely is skipped without being read", async () => {
+    fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File, 2_000_000));
     expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([]);
     expect(fake.workspace.fs.readFile).not.toHaveBeenCalled();
-    // A file that grew between stat and read is dropped too.
-    fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File, 10));
-    fake.workspace.fs.readFile.mockResolvedValue(bytes("x".repeat(ROADMAP_FILE_MAX_BYTES + 1)));
-    expect(await readRoadmapFiles(ROOT, ["README.md"])).toEqual([]);
+  });
+
+  it("a git-ignored file is skipped without being read", async () => {
+    fake.workspace.fs.readFile.mockResolvedValue(bytes("ok"));
+    const ignored = vi.fn(async (rel: string) => rel === "README.md");
+    expect(await readRoadmapFiles(ROOT, ["README.md", "NOTES.md"], ignored)).toEqual([{ chemin: "NOTES.md", texte: "ok" }]);
+    expect(fake.workspace.fs.readFile).toHaveBeenCalledTimes(1);
   });
 
   it("a symlink (to /etc/passwd) or a sensitive pattern is skipped", async () => {

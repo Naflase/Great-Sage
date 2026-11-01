@@ -4,10 +4,11 @@ import { withTimeout } from "./timeout.js";
 import { getLanguage, translate, type MessageKey } from "../core/i18n.js";
 import { isSensitivePath, safeRelPath } from "../core/beatRules.js";
 import { looksSecret } from "../core/learning.js";
+import { maskSecretLines } from "../core/learnExtract.js";
 import { cleanAnimation, cleanRoadmap, PROTOCOL_MASKED_LINE } from "../core/learnProtocol.js";
 import {
   ANIM_STEPS_MAX, EXPLAIN_MAX, EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, GOAL_MAX, LEARN_MAX_TURNS, LINE_MAX_CHARS,
-  NOTIONS_PER_ANIM, PLAN_TIMEOUT_MS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILES_MAX, ROADMAP_MAX, ROADMAP_MIN, SHOW_CODE_MAX_LINES,
+  NOTIONS_PER_ANIM, PLAN_TIMEOUT_MS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, ROADMAP_FILES_MAX, ROADMAP_MAX, ROADMAP_MIN, SHOW_CODE_MAX_LINES,
   STEP_FILES_MAX, STEP_TITLE_MAX, TEXT_TIMEOUT_MS, TRAJET_MAX, VARS_MAX,
   type Animation, type Extract, type Language, type Niveau, type Roadmap, type RoadmapStep, type TrajetPlan,
 } from "../core/learnTypes.js";
@@ -211,9 +212,10 @@ export async function planRoadmap(i: { projet: string; objectif: string | null; 
     const chemin = field(f, "chemin"), texte = field(f, "texte");
     // A file name is attacker-controlled (cloned repo): one carrying hidden characters is left out entirely.
     if (typeof chemin !== "string" || typeof texte !== "string" || promptText(chemin) !== chemin || !safeRelPath(chemin) || isSensitivePath(chemin)) continue;
-    // ROADMAP_FILE_MAX_BYTES is applied here in UTF-16 characters (an upper bound for the Sage);
-    // the extension measures the real UTF-8 bytes before sending (validateRoadmapRequest checks them again).
-    const lignes = boundedCode(texte.slice(0, ROADMAP_FILE_MAX_BYTES).split("\n"), ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_BYTES);
+    // Cut again here whatever the extension sent (never trusted): whole lines, at most ROADMAP_FILE_MAX_LINES lines
+    // and ROADMAP_FILE_MAX_CHARS characters, secret-looking lines masked.
+    const lignes = boundedCode(maskSecretLines(texte.slice(0, ROADMAP_FILE_MAX_BYTES).split("\n").slice(0, ROADMAP_FILE_MAX_LINES)),
+      ROADMAP_FILE_MAX_LINES, ROADMAP_FILE_MAX_CHARS);
     fichiers.push({ chemin, lignes });
   }
   if (objectif === null && fichiers.length === 0) return null;

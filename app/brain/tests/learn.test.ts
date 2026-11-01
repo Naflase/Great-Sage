@@ -4,7 +4,7 @@ import { planRoadmap, planTrajet, showCode, verifyStep, writeSteps } from "../le
 import { fakeQuery, resultError, resultSuccess } from "./fake-sdk.js";
 import { setLanguage } from "../../core/i18n.js";
 import {
-  LEARN_MAX_TURNS, PLAN_TIMEOUT_MS, RECAP_MAX, SHOW_CODE_MAX_LINES, TEXT_TIMEOUT_MS,
+  LEARN_MAX_TURNS, PLAN_TIMEOUT_MS, RECAP_MAX, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, SHOW_CODE_MAX_LINES, TEXT_TIMEOUT_MS,
   type Extract, type RoadmapStep, type TrajetPlan,
 } from "../../core/learnTypes.js";
 
@@ -218,6 +218,21 @@ describe("planRoadmap", () => {
     const r = await planRoadmap({ projet: "boutique", objectif: "Un jeu", fichiers: [], niveau: "debutant", langue: "fr" },
       { run: ok({ ...ROADMAP_REPLY, etapes: ROADMAP_REPLY.etapes.slice(0, 3) }) });
     expect(r).toBeNull();
+  });
+
+  it("a long listed file is cut to ROADMAP_FILE_MAX_LINES lines and ROADMAP_FILE_MAX_CHARS characters, secrets still masked", async () => {
+    const q = ok(ROADMAP_REPLY);
+    const many = Array.from({ length: 300 }, (_, i) => `ligne ${i}`).join("\n");
+    const wide = ["API_KEY=sk_live_abcdefghijklmnop", ...Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(150)}`)].join("\n");
+    await planRoadmap({ projet: "boutique", objectif: null, niveau: "debutant", langue: "fr",
+      fichiers: [{ chemin: "README.md", texte: many }, { chemin: "NOTES.md", texte: wide }] }, { run: q });
+    const { prompt } = q.calls[0];
+    const data = JSON.parse(prompt.slice(prompt.indexOf("\n<data>\n") + 8, prompt.lastIndexOf("\n</data>"))) as { fichiers: { lignes: string[] }[] };
+    expect(data.fichiers[0].lignes).toHaveLength(ROADMAP_FILE_MAX_LINES);
+    expect(data.fichiers[0].lignes[0]).toBe("ligne 0");
+    expect(data.fichiers[1].lignes.join("\n").length).toBeLessThanOrEqual(ROADMAP_FILE_MAX_CHARS);
+    expect(data.fichiers[1].lignes.length).toBeGreaterThan(20);
+    expect(prompt).not.toContain("sk_live");
   });
 
   it("listed files arrive fenced, sensitive ones and secret lines never", async () => {

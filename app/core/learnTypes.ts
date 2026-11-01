@@ -103,6 +103,9 @@ export const GOAL_MAX = 200;
 // (apprentissage.fichiersFeuille) or answers « Oui » / « Oui pour tout » when the Sage offers it (learnRunner, entry files).
 export const ROADMAP_FILES_MAX = 5;
 export const ROADMAP_FILE_MAX_BYTES = 8_192;
+/** A roadmap file longer than this is cut (whole lines), never skipped: by the extension, then again by the Sage. */
+export const ROADMAP_FILE_MAX_CHARS = 4_000;
+export const ROADMAP_FILE_MAX_LINES = 100;
 export const CACHE_MAX = 300;
 export const CACHE_TTL_DAYS = 60;
 export const CACHE_ENTRY_MAX_CHARS = 8_000;

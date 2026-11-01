@@ -71,6 +71,20 @@ const INVISIBLE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u00ad\u034f\u061c\u1
 // Seuls les 200 premiers caractères sortent : analyser les 2000 premiers borne le coût de looksSecret.
 const secretLine = (full: string) => { const text = full.slice(0, SCAN_MAX_CHARS); return looksSecret(text) || CODE_SECRETS.some(re => re.test(text)); };
 
+/**
+ * The extract's masking applied to every line of a roadmap file (Sage side, never trusting the extension): a
+ * secret-looking line, a line too long to scan, and a private-key block are masked whole.
+ */
+export function maskSecretLines(lines: readonly string[]): string[] {
+  let inPem = false;
+  return lines.map((line) => {
+    const clean = line.replace(INVISIBLE, "");
+    if (inPem) { if (PEM_END.test(clean)) inPem = false; return MASKED_LINE; }
+    if (PEM_BEGIN.test(clean)) { inPem = !PEM_END.test(clean); return MASKED_LINE; }
+    return line.length > SCAN_MAX_CHARS || secretLine(line) || secretLine(clean) ? MASKED_LINE : line;
+  });
+}
+
 export function boundLines(lines: readonly string[]): string[] {
   let remaining = EXTRACT_MAX_CHARS;
   let inPem = false;

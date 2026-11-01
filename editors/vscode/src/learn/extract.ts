@@ -6,7 +6,8 @@ import {
 } from "../../../../app/core/learnExtract.js";
 import { matchesPattern, validateOrder } from "../../../../app/core/learnProtocol.js";
 import {
-  EXTRACT_MAX_LINES, GENERATED_LINE_CHARS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILES_MAX, TRAJET_MAX, type Extract,
+  EXTRACT_MAX_LINES, GENERATED_LINE_CHARS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, ROADMAP_FILES_MAX, TRAJET_MAX,
+  type Extract,
 } from "../../../../app/core/learnTypes.js";
 import { outgoing, symbolAt } from "./symbols.js";
 
@@ -205,6 +206,24 @@ async function expand(root: vscode.Uri, pattern: string): Promise<string[]> {
 }
 
 const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+/** A roadmap file bigger than this is not read at all (it is cut to ROADMAP_FILE_MAX_CHARS once read). */
+const ROADMAP_READ_MAX_BYTES = 1_048_576;
+
+/** The first lines of `text`, masked, kept whole while they fit ROADMAP_FILE_MAX_LINES / _CHARS and the protocol's bytes. */
+function roadmapText(text: string): string {
+  const masked = maskText(text.replace(/\r\n?/g, "\n").split("\n", ROADMAP_FILE_MAX_LINES).join("\n")).split("\n");
+  const out: string[] = [];
+  let chars = 0, bytes = 0;
+  for (const line of masked) {
+    const sep = out.length ? 1 : 0;
+    const c = line.length + sep, b = utf8Bytes(line) + sep;
+    if (chars + c > ROADMAP_FILE_MAX_CHARS || bytes + b > ROADMAP_FILE_MAX_BYTES) break;
+    out.push(line);
+    chars += c;
+    bytes += b;
+  }
+  return out.join("\n");
+}
 
 /** T19: the usual entry files a roadmap may start from, by priority (looked up at the project root only). */
 export const ENTRY_FILES: readonly string[] = [
@@ -232,11 +251,12 @@ export async function entryFiles(root: vscode.Uri): Promise<string[]> {
 }
 
 /**
- * The roadmap files (D7): only the patterns received, at most ROADMAP_FILES_MAX files of at most
- * ROADMAP_FILE_MAX_BYTES each, never through a symbolic link, never a file that may not be explained.
- * No pattern: nothing is touched on disk.
+ * The roadmap files (D7): only the patterns received, at most ROADMAP_FILES_MAX files, each cut to its first
+ * ROADMAP_FILE_MAX_LINES lines and ROADMAP_FILE_MAX_CHARS characters, never through a symbolic link, never a file that
+ * may not be explained nor one `ignored` says git ignores. No pattern: nothing is touched on disk.
  */
-export async function readRoadmapFiles(root: vscode.Uri, patterns: readonly string[]): Promise<{ chemin: string; texte: string }[]> {
+export async function readRoadmapFiles(root: vscode.Uri, patterns: readonly string[],
+  ignored: (rel: string) => Promise<boolean> = async () => false): Promise<{ chemin: string; texte: string }[]> {
   const out: { chemin: string; texte: string }[] = [];
   if (!Array.isArray(patterns) || patterns.length === 0) return out;
   if (root.scheme !== "file" || !safeProject(root.fsPath)) return out;
@@ -250,12 +270,12 @@ export async function readRoadmapFiles(root: vscode.Uri, patterns: readonly stri
       if (seen.has(rel) || !matchesPattern(rel, pattern) || !canExplain(rel)) continue;
       seen.add(rel);
       try {
+        if (await ignored(rel)) continue;
         const st = await plainFile(root, rel);
-        if (!st || !(st.size >= 0 && st.size <= ROADMAP_FILE_MAX_BYTES)) continue;
+        if (!st || !(st.size >= 0 && st.size <= ROADMAP_READ_MAX_BYTES)) continue;
         const data = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, ...rel.split("/")));
-        if (!(data instanceof Uint8Array) || data.byteLength > ROADMAP_FILE_MAX_BYTES) continue;
-        const texte = maskText(new TextDecoder("utf-8", { fatal: true }).decode(data));
-        if (texte.length > ROADMAP_FILE_MAX_BYTES || utf8Bytes(texte) > ROADMAP_FILE_MAX_BYTES) continue;
+        if (!(data instanceof Uint8Array) || data.byteLength > ROADMAP_READ_MAX_BYTES) continue;
+        const texte = roadmapText(new TextDecoder("utf-8", { fatal: true }).decode(data));
         out.push({ chemin: rel, texte });
       } catch { /* unreadable or not UTF-8: skipped */ }
     }
