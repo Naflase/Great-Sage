@@ -7,7 +7,7 @@ import { runTask } from "../brain/task.js";
 import { runCodexTask } from "../brain/codex.js";
 import { chosenProvider, loadBrainSettingsSafely, pickRunner } from "../brain/provider.js";
 import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
-import { installQuietMode } from "./quietMode.js";
+import { installQuietMode, isQuiet } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
   type ProgressionPort, type SelfPort, type SuggestionsPort, type UiPort } from "../core/orchestrator.js";
@@ -398,7 +398,7 @@ async function showRecoveryPhrase(phrase: string, replaced: boolean): Promise<vo
 function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[], reason: "perdue" | "differente"): void {
   let recovered = false;
   const w = new BrowserWindow({
-    width: 520, height: 360, resizable: false, title: t("app.name"), backgroundColor: "#0b0d12",
+    width: 520, height: 360, show: !isQuiet(), resizable: false, title: t("app.name"), backgroundColor: "#0b0d12",
     webPreferences: { preload: join(here, "recuperationPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   installRecoveryIpc(ipcMain, w, {
@@ -530,7 +530,7 @@ async function main(): Promise<void> {
     { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", migrate: migrateLegacy(identityFile) });
   const firstLaunch = !onboarding.done; // a replay must never turn an existing user into a first launch
   // An existing install gets the provider choice once (provider step only); never in fake mode without SAGE_ONBOARDING=1 nor in quiet e2e runs.
-  let providerOnly = shouldOfferProvider(onboarding, { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", quiet: process.env.SAGE_E2E_QUIET === "1" });
+  let providerOnly = shouldOfferProvider(onboarding, { fake: FAKE, force: FAKE && process.env.SAGE_ONBOARDING === "1", quiet: process.env.SAGE_E2E_QUIET === "1", providerOffer: process.env.SAGE_PROVIDER_OFFER === "1" });
   let onboardingActive = shouldOpenOnboarding(onboarding) || providerOnly;
   overlayHeld = onboardingActive;
   const win = createOverlay();
@@ -801,7 +801,7 @@ async function main(): Promise<void> {
     if (!onboardingActive) micBeforeOnboarding = !realVoice?.status.connected || realVoice.status.listening;
     onboardingActive = true;
     const w = new BrowserWindow({
-      width: 1100, height: 760, title: t("onboarding.title", { name: t("app.name") }), backgroundColor: "#000000",
+      width: 1100, height: 760, show: !isQuiet(), title: t("onboarding.title", { name: t("app.name") }), backgroundColor: "#000000",
       webPreferences: { preload: join(here, "onboardingPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
     onboardingWin = w;
