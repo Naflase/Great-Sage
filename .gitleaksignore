@@ -3,3 +3,16 @@ a229b9f499176477d3af00c95e50dea758507b63:app/core/tests/learning.test.ts:aws-acc
 c3eb92d15928875a0169c934f9fcae5a32b2fe2d:docs/superpowers/plans/2026-09-27-plan-6-memoire-apprise.md:aws-access-token:251
 app/core/tests/learning.test.ts:aws-access-token:8
 docs/superpowers/plans/2026-09-27-plan-6-memoire-apprise.md:aws-access-token:251
+# Learn mode: fake secrets of the masking tests (old commits), not real credentials
+26e908692b7de30cff7b84df75b345290426434c:app/brain/tests/learn.test.ts:stripe-access-token:226
+26e908692b7de30cff7b84df75b345290426434c:editors/vscode/test/learnExtract.test.ts:stripe-access-token:392
+29a9054a5d6b8c050a30859986e0632f88fd79d3:docs/superpowers/plans/2026-10-23-plan-18-mode-apprentissage.md:generic-api-key:199
+2f5a76015427d72f464ff75c02e2d193caf7bb51:app/core/tests/learnExtract.test.ts:generic-api-key:156
+2f5a76015427d72f464ff75c02e2d193caf7bb51:app/core/tests/learnExtract.test.ts:stripe-access-token:156
+3499aab19c4238f050af215479abbf9887a2e5c0:app/core/tests/learnExtract.test.ts:generic-api-key:175
+5a7072f6d5d14ee2e608375d1aa4952301017050:app/core/tests/learnExtract.test.ts:generic-api-key:57
+6fb405f4c53502b6809fd8c1b72b85e48e2c6be1:editors/vscode/test/learnExtract.test.ts:stripe-access-token:334
+735a941329f97d1ec1cd51fec72aa348812afdf8:app/core/tests/learnExtract.test.ts:generic-api-key:104
+735a941329f97d1ec1cd51fec72aa348812afdf8:app/core/tests/learnExtract.test.ts:stripe-access-token:105
+79c3f682f85dc3381cc9540407f06d267edefa88:editors/vscode/test/learnExtract.test.ts:private-key:358
+e03c02483a90edf3b58a77081d58f400703c23e9:editors/vscode/test/learnExtract.test.ts:stripe-access-token:304
