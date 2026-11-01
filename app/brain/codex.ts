@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { describeTool } from "./describe.js";
 import type { BrainEvent, Summary, TaskOutcome } from "./events.js";
 import { sageInstructions } from "./prompt.js";
@@ -22,6 +22,8 @@ const { notions: _notions, ...STRICT_PROPERTIES } = SUMMARY_SCHEMA.properties;
 export const CODEX_SUMMARY_SCHEMA = { ...SUMMARY_SCHEMA, properties: STRICT_PROPERTIES, required: [...SUMMARY_SCHEMA.required] };
 
 const KILL_DELAY_MS = 2000;
+/** Longest unterminated JSONL line kept in memory; beyond it the run is killed and fails. */
+export const MAX_LINE_BYTES = 1024 * 1024;
 const FALLBACK_JP = "告。処理が完了しました。";
 
 export function codexArgs(o: RunTaskOptions, schemaFile: string): string[] {
@@ -36,6 +38,25 @@ export function codexArgs(o: RunTaskOptions, schemaFile: string): string[] {
 function unwrapCommand(command: string): string {
   const m = /^\S*\/(?:z|ba)?sh -lc '([\s\S]*)'$/.exec(command);
   return m ? m[1].replace(/'\\''/g, "'") : command;
+}
+
+const PATH_RE = /(['"])((?:~\/|\/)[^'"]*)\1|(^|[\s=(])((?:~\/|\/)[^\s'"`;|&<>()]*)/g;
+
+function scrubPath(p: string, projectDir: string): string {
+  if (p === "/") return p;
+  const abs = resolve(p.startsWith("~/") ? join(homedir(), p.slice(2)) : p);
+  const rel = relative(resolve(projectDir), abs);
+  if (rel === "") return ".";
+  if (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel)) return rel;
+  return `…/${basename(abs)}`;
+}
+
+/** Absolute and home paths of a command: relative inside the project, `…/<basename>` outside. Never a full path. */
+export function scrubPaths(command: string, projectDir: string): string {
+  return command.replace(PATH_RE, (_m, q?: string, quoted?: string, lead?: string, bare?: string) =>
+    q !== undefined && quoted !== undefined
+      ? `${q}${scrubPath(quoted, projectDir)}${q}`
+      : `${lead ?? ""}${scrubPath(bare ?? "", projectDir)}`);
 }
 
 type Item = { id?: unknown; type?: unknown; text?: unknown; command?: unknown };
@@ -56,7 +77,6 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
     if (finished) return;
     emit(e);
     finished = true;
-    clearTimeout(killTimer);
     if (dir) {
       try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort, never logged */ }
       dir = undefined;
@@ -66,12 +86,21 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
   const fail = (key: "brain.provider.codexMissing" | "brain.provider.codexFailed") =>
     finish({ type: "failed", reason: t(key), retryable: false });
 
+  let exited = false;
+  let terminating = false;
+  /** SIGTERM, then SIGKILL after KILL_DELAY_MS if the process is still there. */
+  const terminate = () => {
+    if (!child || exited || terminating) return;
+    terminating = true;
+    child.kill("SIGTERM");
+    killTimer = setTimeout(() => { if (!exited) child?.kill("SIGKILL"); }, KILL_DELAY_MS);
+  };
+
   const stop = () => {
     if (finished || stopped) return;
     stopped = true;
     if (!child) return finish({ type: "stopped" });
-    child.kill("SIGTERM");
-    killTimer = setTimeout(() => { if (!finished) child?.kill("SIGKILL"); }, KILL_DELAY_MS);
+    terminate();
   };
 
   emit({ type: "mode", mode: "analyse" });
@@ -87,7 +116,7 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
     if (announced.has(item.id) || typeof item.command !== "string") return;
     announced.add(item.id);
     // only the command line: never its output (aggregated_output)
-    emit({ type: "tool", tool: "Bash", detail: describeTool("Bash", { command: unwrapCommand(item.command) }, o.settings.projectDir) });
+    emit({ type: "tool", tool: "Bash", detail: describeTool("Bash", { command: scrubPaths(unwrapCommand(item.command), o.settings.projectDir) }, o.settings.projectDir) });
   };
 
   const onLine = (line: string) => {
@@ -120,11 +149,11 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
     }
   };
 
-  const summaryOf = (text: string | undefined): Summary => {
+  /** Codex text is never copied into the summary: it may carry file contents or paths. */
+  const summaryOf = (text: string): Summary => {
     let parsed: unknown;
-    try { parsed = text === undefined ? undefined : JSON.parse(text); } catch { parsed = undefined; }
-    return parseSummary(parsed) ??
-      { status: "success", jp: FALLBACK_JP, fr: text?.trim().slice(0, 300) || t("brain.task.done"), chips: [] };
+    try { parsed = JSON.parse(text); } catch { parsed = undefined; }
+    return parseSummary(parsed) ?? { status: "success", jp: FALLBACK_JP, fr: t("brain.task.done"), chips: [] };
   };
 
   try {
@@ -147,6 +176,11 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
       onLine(buffer.slice(0, nl));
       buffer = buffer.slice(nl + 1);
     }
+    if (Buffer.byteLength(buffer) > MAX_LINE_BYTES) {
+      buffer = "";
+      fail("brain.provider.codexFailed");
+      terminate();
+    }
   });
   child.stdout?.on("error", () => { malformed = true; });
 
@@ -156,12 +190,14 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn): Tas
   });
 
   child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
+    exited = true;
+    clearTimeout(killTimer);
     if (finished) return;
     if (buffer) { onLine(buffer); buffer = ""; } // a last line without newline (truncated output)
     if (stopped || signal) return finish({ type: "stopped" });
     if (turnFailed || malformed) return fail("brain.provider.codexFailed");
     if (code !== 0) return fail(sawEvent ? "brain.provider.codexFailed" : "brain.provider.codexMissing");
-    if (!turnCompleted) return fail("brain.provider.codexFailed");
+    if (!turnCompleted || finalText === undefined) return fail("brain.provider.codexFailed");
     finish({ type: "done", mode: "analyse", summary: summaryOf(finalText), estimatedCostUsd: 0 });
   });
 

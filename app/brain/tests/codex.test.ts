@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { type Spawn, CODEX_SUMMARY_SCHEMA, codexArgs, runCodexTask } from "../codex.js";
+import { type Spawn, CODEX_SUMMARY_SCHEMA, MAX_LINE_BYTES, codexArgs, runCodexTask, scrubPaths } from "../codex.js";
 import type { BrainEvent } from "../events.js";
 import { DEFAULTS } from "../settings.js";
 import type { RunTaskOptions } from "../task.js";
@@ -294,12 +294,88 @@ describe("runCodexTask", () => {
     expect(r.events).toHaveLength(n);
   });
 
-  it("final message that is not JSON → done with a fallback summary", async () => {
+  it("final message that is not JSON → done with the generic summary, never the Codex text", async () => {
     const jsonl = '{"type":"thread.started","thread_id":"x"}\n'
-      + '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Le dossier est vide."}}\n'
+      + '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Contenu de /Users/me/.ssh/config : Host x"}}\n'
       + '{"type":"turn.completed","usage":{}}\n';
     const r = await run((c) => c.play(jsonl));
-    expect(r.outcome).toMatchObject({ type: "done", summary: { status: "success", fr: "Le dossier est vide." } });
+    expect(r.outcome).toEqual({ type: "done", mode: "analyse",
+      summary: { status: "success", jp: "告。処理が完了しました。", fr: t("brain.task.done"), chips: [] }, estimatedCostUsd: 0 });
+    expect(JSON.stringify(r.events)).not.toContain(".ssh");
+  });
+
+  it("turn.completed without any agent_message → failed", async () => {
+    const jsonl = '{"type":"thread.started","thread_id":"x"}\n{"type":"turn.started"}\n{"type":"turn.completed","usage":{}}\n';
+    const r = await run((c) => c.play(jsonl));
+    expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexFailed"), retryable: false });
+    expect(terminals(r.events)).toHaveLength(1);
+  });
+
+  it("a line longer than the cap without newline → process killed, one failed, temp dir removed", async () => {
+    const events: BrainEvent[] = [];
+    const f = fakeSpawn();
+    const handle = runCodexTask(options({}, events), f.spawn);
+    f.child.stdout.write('{"type":"thread.started","thread_id":"x"}\n');
+    f.child.stdout.write("x".repeat(MAX_LINE_BYTES + 1));
+    const outcome = await handle.done;
+    expect(outcome).toEqual({ type: "failed", reason: t("brain.provider.codexFailed"), retryable: false });
+    expect(f.child.kills).toEqual(["SIGTERM"]);
+    expect(terminals(events)).toHaveLength(1);
+    expect(events.at(-1)).toBe(outcome);
+    const file = f.calls[0].args[f.calls[0].args.indexOf("--output-schema") + 1];
+    expect(existsSync(file)).toBe(false);
+    await new Promise((res) => setImmediate(res));
+    expect(events.at(-1)).toBe(outcome);
+  });
+
+  it("the cap counts across chunks", async () => {
+    const events: BrainEvent[] = [];
+    const f = fakeSpawn();
+    const handle = runCodexTask(options({}, events), f.spawn);
+    const half = "y".repeat(MAX_LINE_BYTES / 2 + 1);
+    f.child.stdout.write(half);
+    f.child.stdout.write(half);
+    expect(await handle.done).toMatchObject({ type: "failed", retryable: false });
+    expect(f.child.kills[0]).toBe("SIGTERM");
+  });
+
+  it("tool details carry no absolute path", async () => {
+    const jsonl = '{"type":"thread.started","thread_id":"x"}\n'
+      + '{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc \'cat /Users/alice/.ssh/config\'","status":"in_progress"}}\n'
+      + '{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc \'sed -n 1,5p /Users/me/projet/src/app.ts\'","status":"in_progress"}}\n'
+      + '{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"{}"}}\n'
+      + '{"type":"turn.completed","usage":{}}\n';
+    const r = await run((c) => c.play(jsonl));
+    expect(r.events.filter((e) => e.type === "tool")).toEqual([
+      { type: "tool", tool: "Bash", detail: "Bash cat …/config" },
+      { type: "tool", tool: "Bash", detail: "Bash sed -n 1,5p src/app.ts" },
+    ]);
+  });
+});
+
+describe("scrubPaths", () => {
+  it("makes paths inside the project relative", () => {
+    expect(scrubPaths("cat /Users/me/projet/src/a.ts", P)).toBe("cat src/a.ts");
+    expect(scrubPaths("ls /Users/me/projet", P)).toBe("ls .");
+    expect(scrubPaths("rg foo '/Users/me/projet/lib/x y'", P)).toBe("rg foo 'lib/x y'");
+  });
+
+  it("hides paths outside the project behind …/<basename>", () => {
+    expect(scrubPaths("cat /Users/alice/.ssh/config", P)).toBe("cat …/config");
+    expect(scrubPaths("cat /Users/me/projet/../secret.txt", P)).toBe("cat …/secret.txt");
+    expect(scrubPaths("cat /Users/me/projet-other/a.ts", P)).toBe("cat …/a.ts");
+    expect(scrubPaths("diff /etc/hosts --file=/var/db/x.db", P)).toBe("diff …/hosts --file=…/x.db");
+  });
+
+  it("hides home-relative paths", () => {
+    expect(scrubPaths("cat ~/.ssh/id_rsa", P)).toBe("cat …/id_rsa");
+    expect(scrubPaths('cat "~/Documents/notes.md"', P)).toBe('cat "…/notes.md"');
+  });
+
+  it("leaves a command without path unchanged", () => {
+    expect(scrubPaths("rg --files", P)).toBe("rg --files");
+    expect(scrubPaths("ls -la src", P)).toBe("ls -la src");
+    expect(scrubPaths("echo a/b", P)).toBe("echo a/b");
   });
 });
 
