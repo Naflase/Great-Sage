@@ -54,6 +54,7 @@ export const fr_learn = {
   "learn.more": "Plus de détails",
   "learn.showCode": "Montre le code",
   "learn.step.done": "✔ Étape {n} validée. Prochaine : « {suivante} ».",
+  "learn.step.doneMany": "✔ Étapes {liste} validées. Prochaine : « {suivante} ».",
   "learn.step.notYet": "Pas encore : {raison}. Veux-tu une explication ?",
   "learn.step.explain": "Explique-moi",
   "learn.step.undo": "Ce n'est pas fini",

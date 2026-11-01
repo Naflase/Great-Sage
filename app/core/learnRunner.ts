@@ -374,10 +374,11 @@ export class LearnRunner {
     if (strikes.length) this.validate(projet, strikes);
   }
 
-  /** D15: each step is done and struck (automatic, reversible), the last one announced, the next step proposed. */
+  /** D15: each step is done and struck (automatic, reversible), all of them announced at once, the next step proposed. */
   private validate(dir: string, steps: { id: string; commit: string }[]): void {
     const now = iso(this.host.now());
-    let last: { n: number; suivante: string } | null = null;
+    const numbers: number[] = [];
+    let suivante = "";
     this.change(dir, (x) => {
       let feuille = x.feuille;
       const rayures = [...x.rayures];
@@ -386,13 +387,15 @@ export class LearnRunner {
         if (!done) continue;
         feuille = done.feuille;
         rayures.push(done.rayure);
-        last = { n: feuille.etapes.findIndex((e) => e.id === s.id) + 1, suivante: currentStep(feuille)?.titre ?? "" };
+        numbers.push(feuille.etapes.findIndex((e) => e.id === s.id) + 1);
+        suivante = currentStep(feuille)?.titre ?? "";
       }
       return { ...x, feuille, rayures: rayures.slice(-200) };
     });
-    const done = last as { n: number; suivante: string } | null;
-    if (!done) return;
-    this.host.tell({ jp: "告。ステップ完了。", fr: t("learn.step.done", done) });
+    if (!numbers.length) return;
+    numbers.sort((a, b) => a - b);
+    this.host.tell({ jp: "告。ステップ完了。", fr: numbers.length === 1 ? t("learn.step.done", { n: numbers[0], suivante })
+      : t("learn.step.doneMany", { liste: numbers.join(", "), suivante }) });
     this.propose(dir, true);
   }
 

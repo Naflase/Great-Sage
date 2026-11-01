@@ -172,6 +172,18 @@ describe("learn verify: a step that holds (D15)", () => {
     expect(h.said.tell.at(-1)?.fr).toBe(t("learn.step.done", { n: 1, suivante: "Lire les touches" }));
   });
 
+  it("commits that strike several steps announce every one of them, each reversible", () => {
+    const h = harness();
+    h.runner.commits(DIR, [{ hash: "a".repeat(40), sujet: "feat: ajouter la route post tasks" }, { hash: "d".repeat(40), sujet: "feat: lire les touches" }]);
+    const p = h.store.data.projets[DIR];
+    expect(p.feuille?.etapes.map((s) => s.etat)).toEqual(["faite", "faite", "en_cours"]);
+    expect(h.said.tell).toHaveLength(1);
+    expect(h.said.tell[0].fr).toBe(t("learn.step.doneMany", { liste: "1, 2", suivante: "Écrire les tests du score" }));
+    expect(h.runner.undoLastStep()).not.toBeNull();
+    expect(h.runner.undoLastStep()).not.toBeNull();
+    expect(h.store.data.projets[DIR].feuille?.etapes.filter((s) => s.etat === "faite")).toEqual([]);
+  });
+
   it("a vague commit validates nothing", () => {
     const h = harness();
     h.runner.commits(DIR, [{ hash: "b".repeat(40), sujet: "fix stuff" }]);
