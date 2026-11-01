@@ -71,7 +71,7 @@ export function reduce(s: OnboardingState, a: OnboardingAction): OnboardingState
     case "introSkip":
       return s.step === "intro" ? { ...s, step: "provider", introSkipped: true } : s;
     case "providerReport":
-      return { ...s, report: a.report, recommended: a.recommended === "codex" ? "codex" : "claude", error: s.error === "provider" ? null : s.error };
+      return s.step !== "provider" ? s : { ...s, report: a.report, recommended: a.recommended === "codex" ? "codex" : "claude", error: s.error === "provider" ? null : s.error };
     case "providerChosen": // only « claude » and « codex »: the « local » card never produces an action
       return s.step === "provider" && (a.provider === "claude" || a.provider === "codex") ? { ...s, step: "voice", provider: a.provider, error: null } : s;
     case "providerSkip":

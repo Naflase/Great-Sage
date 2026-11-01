@@ -56,7 +56,7 @@ const actions: OnboardingActions = {
       () => dispatch({ type: "providerError" }),
     ).finally(() => { choosingProvider = false; });
   },
-  providerSkip: () => dispatch({ type: "providerSkip" }), // nothing is saved: Claude stays
+  providerSkip: () => { if (!choosingProvider) dispatch({ type: "providerSkip" }); }, // nothing is saved; ignored while a save is in flight
   voiceContinue: () => dispatch({ type: "voiceContinue" }),
   voiceSkip: () => dispatch({ type: "voiceSkip" }),
   nameInput: (value) => dispatch({ type: "nameInput", value }),

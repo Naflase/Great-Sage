@@ -195,6 +195,19 @@ describe("onboarding entry: provider step", () => {
     expect(bridge.setProvider).not.toHaveBeenCalled();
   });
 
+  it("PASSER does nothing while a choice is being saved (no race with the in-flight save)", async () => {
+    let resolve!: (v: unknown) => void;
+    const bridge = await toProvider({ setProvider: () => new Promise((r) => { resolve = r; }) });
+    card("codex").click();
+    document.querySelector<HTMLButtonElement>(".pfoot ~ .btn.skip")!.click();
+    await flush();
+    expect(step()).toBe("provider");
+    resolve(true);
+    await flush();
+    expect(step()).toBe("voice");
+    expect(bridge.setProvider).toHaveBeenCalledWith("codex");
+  });
+
   it("the greyed local card sends nothing", async () => {
     const bridge = await toProvider();
     card("local").click();

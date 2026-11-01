@@ -149,6 +149,10 @@ describe("onboarding reducer: the provider step", () => {
   it("stores the detection report with the recommendation", () => {
     expect(run(onProvider(), { type: "providerReport", report, recommended: "claude" })).toMatchObject({ report, recommended: "claude" });
   });
+  it("a report arriving after the step is left changes nothing", () => {
+    const s = run(onProvider(), { type: "providerSkip" });
+    expect(reduce(s, { type: "providerReport", report, recommended: "codex" })).toBe(s);
+  });
   it("refuses « local » and unknown providers (nothing changes)", () => {
     const s = onProvider();
     expect(reduce(s, { type: "providerChosen", provider: "local" as never })).toBe(s);
