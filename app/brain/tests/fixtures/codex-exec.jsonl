@@ -1,0 +1,10 @@
+{"type":"thread.started","thread_id":"acct-x-thread"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Configured service tier `priority` is not advertised as supported for model `gpt-6-luna` and will be omitted from requests."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Je vais lister le contenu du dossier de travail."}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc 'rg --files'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc 'rg --files'","aggregated_output":"","exit_code":1,"status":"failed"}}
+{"type":"item.started","item":{"id":"item_3","type":"command_execution","command":"/bin/zsh -lc 'ls -la'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"command_execution","command":"/bin/zsh -lc 'ls -la'","aggregated_output":"total 0\ndrwxr-xr-x@  2 user  wheel   64 Nov  1 14:29 .\ndrwx------@ 20 user  wheel  640 Nov  1 14:29 ..\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"Le dossier est vide. OK."}}
+{"type":"turn.completed","usage":{"input_tokens":58571,"cached_input_tokens":50432,"cache_write_input_tokens":0,"output_tokens":125,"reasoning_output_tokens":24}}

@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"acct-x-thread"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Configured service tier `priority` is not advertised as supported for model `gpt-6-luna` and will be omitted from requests."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"{\"status\":\"success\",\"jp\":\"成功\",\"fr\":\"Succès\",\"chips\":[],\"apprentissages\":{\"faits\":[],\"projet\":null,\"lecon\":null}}"}}
+{"type":"turn.completed","usage":{"input_tokens":19552,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":45,"reasoning_output_tokens":0}}
