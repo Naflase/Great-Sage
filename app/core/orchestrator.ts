@@ -175,6 +175,8 @@ export interface SelfPort {
   setMuet?(on: boolean): void;
   aideCode?(): AideCode;
   setAideCode?(v: AideCode): void;
+  provider?(): ProviderId;
+  setProvider?(v: "claude" | "codex"): void;
   readBacklog(): string | null;
   readLog(): string | null;
 }
@@ -243,6 +245,8 @@ export interface OrchestratorOptions {
   narrate?: (journal: string[], periode: string, ton: string) => Promise<Line | null>;
   suggestions?: SuggestionsPort;
   self?: SelfPort;
+  /** Current Codex availability from detectProviders; only connected or installed Codex can be selected. */
+  codexStatus?(): "connecte" | "installe" | "absent";
   improve?: ImprovePort;
   onSuggestionsChanged?: () => void;
   onImprovementReady?: (v: ImprovementView) => void;
@@ -1592,6 +1596,7 @@ export class Orchestrator {
       { key: "export", k: "出", fr: t("menu.export") },
       { key: "muet", k: "黙", fr: t("menu.mute"), v: this.output.manual ? t("menu.on") : t("menu.off") },
       { key: "aide", k: "学", fr: t("menu.aide"), v: t(this.aide === "apprendre" ? "menu.aide.apprendre" : "menu.aide.direct") },
+      ...(this.opts.self?.setProvider ? [{ key: "fournisseur" as const, k: "脳", fr: t("menu.provider"), v: this.opts.self.provider?.() === "codex" ? "Codex" : "Claude" }] : []),
       ...(this.learnRunner?.readsAll() ? [{ key: "lecture" as const, k: "読", fr: t("menu.lecture"), v: t("menu.on") }] : []),
       ...(this.opts.self?.setLanguage ? [{ key: "langue" as const, k: "言語", fr: t("menu.language"), v: languageLabel(language) }] : []),
       ...(this.opts.agents ? [{ key: "agents" as const, k: "代理", fr: t("menu.agents") }] : []),
@@ -1638,7 +1643,32 @@ export class Orchestrator {
     else this.reply(line);
   }
 
+  private switchProvider(target?: "claude" | "codex"): void {
+    const self = this.opts.self;
+    if (!self?.setProvider) return;
+    const current = self.provider?.() === "codex" ? "codex" : "claude";
+    const next = target ?? (current === "claude" ? "codex" : "claude");
+    if (this.task) {
+      const line = { jp: "告。", fr: t("orchestrator.provider.busy") };
+      if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
+      else this.reply(line);
+      return;
+    }
+    if (next === "codex" && !["connecte", "installe"].includes(this.opts.codexStatus?.() ?? "absent")) {
+      this.reply({ jp: "告。", fr: t("brain.provider.codexMissing") });
+      return;
+    }
+    try { self.setProvider(next); }
+    catch { this.reply({ jp: "告。", fr: t("orchestrator.mode.saveFailed") }); return; }
+    this.opts.onSettingsChanged?.();
+    this.reply({ jp: "了。", fr: t("orchestrator.provider.changed", { provider: next === "codex" ? "Codex" : "Claude" }) });
+  }
+
   dispatch(input: Input): void {
+    if (input.type === "heard" && input.heard.wake && !input.heard.stop) {
+      const spokenProvider = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i.exec(input.heard.command);
+      if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
+    }
     // a held or hidden question must find the task on screen when the video ends: no menu over it meanwhile
     if (this.hidden && ((input.type === "heard" && input.heard.wake && !input.heard.mode) || input.type === "hotkey"
       || input.type === "escape" || input.type === "run" || input.type === "menuOpen")) this.dropHidden();
@@ -2103,7 +2133,8 @@ export class Orchestrator {
         this.growthCommand(e.command);
         return;
       case "menuAction":
-        if (e.action === "memoire") this.opts.openMemoire?.();
+        if (e.action === "fournisseur") this.switchProvider();
+        else if (e.action === "memoire") this.opts.openMemoire?.();
         else if (e.action === "amelioration") this.opts.openImprovements?.();
         else if (e.action === "intro") this.opts.openOnboarding?.();
         else if (e.action === "export") this.opts.openExport?.();

@@ -163,6 +163,7 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "export":
     case "lecture":
     case "theme":
+    case "fournisseur":
       return { state: rest(s), effects: [{ type: "menuAction", action: key }] };
     case "recharger":
     case "majour": { // both restart the Sage: asked first

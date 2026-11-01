@@ -4,6 +4,9 @@ import type { fr_ui } from "./fr.ui.js";
 export const en_ui: Record<keyof typeof fr_ui, string> = {
   "menu.projets.title": "Recent projects",
   "menu.projets.empty": "No recent projects",
+  "menu.provider": "Provider",
+  "orchestrator.provider.busy": "Finish the current task first.",
+  "orchestrator.provider.changed": "I’ll work with {provider}.",
 
   "ui.notes.close": "Close",
   "ui.notes.yes": "Yes",

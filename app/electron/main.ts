@@ -637,6 +637,7 @@ async function main(): Promise<void> {
   // the session value changes even when the save fails, as in the orchestrator: the tray shows what the Sage really does
   const muetNow = sessionSetting(settings.muet, (on) => saveMuet(on, settingsFile));
   const aideNow = sessionSetting(settings.aideCode, (v) => saveAideCode(v, settingsFile));
+  let codexStatus: "connecte" | "installe" | "absent" = "absent";
   const self: SelfPort = {
     language: () => languageNow,
     setLanguage: (lang) => { saveLanguage(lang, settingsFile); languageNow = lang; setLanguage(languageOf(lang, app.getLocale())); realVoice?.setListeningLanguage(getLanguage());
@@ -657,6 +658,8 @@ async function main(): Promise<void> {
     setMuet: muetNow.set, // a failed write throws: the orchestrator says it was not saved
     aideCode: aideNow.get,
     setAideCode: aideNow.set,
+    provider: () => loadBrainSettings(settingsFile).provider,
+    setProvider: (provider) => saveProvider(settingsFile ?? join(ROOT, "settings.json"), provider),
     readBacklog: () => (FAKE ? null : readIf(join(ROOT, "docs", "ameliorations.md"))),
     readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
   };
@@ -708,10 +711,12 @@ async function main(): Promise<void> {
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
     onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
     onSettingsChanged: () => tray?.refreshMenu(),
+    codexStatus: () => codexStatus,
     openMemoire, openImprovements: openSuggestions, openOnboarding, openExport: () => exportAction?.(),
   });
 
   orchRef = orch;
+  void detectProviders(realDetectDeps()).then((report) => { codexStatus = report.codex; orch.refresh(); });
   const learnRunner = orch.learnServer();
   if (FAKE && learnRunner) Object.assign(globalThis, fakeLearnHooks(learnRunner));
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"

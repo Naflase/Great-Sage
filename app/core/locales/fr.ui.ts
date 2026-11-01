@@ -2,6 +2,9 @@
 export const fr_ui = {
   "menu.projets.title": "Projets récents",
   "menu.projets.empty": "Aucun projet récent",
+  "menu.provider": "Fournisseur",
+  "orchestrator.provider.busy": "Termine d'abord la tâche en cours.",
+  "orchestrator.provider.changed": "Je travaillerai avec {provider}.",
 
   "ui.notes.close": "Fermer",
   "ui.notes.yes": "Oui",

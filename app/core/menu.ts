@@ -9,7 +9,7 @@ import { type LanguageSetting, t } from "./i18n.js";
 export type MenuPage = "main" | "confirmations" | "voix" | "langue" | "agents" | "projets";
 export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration" | "intro" | "export" | "recharger" | "majour"
   | "toujours" | "risque" | "auto" | "retour" | "theme" | "voix" | "vitesse" | "intonation"
-  | "langue" | "langAuto" | "francais" | "english" | "agents" | "muet" | "aide" | "lecture" | AgentMenuKey | ProjectKey;
+  | "langue" | "langAuto" | "francais" | "english" | "agents" | "muet" | "aide" | "lecture" | "fournisseur" | AgentMenuKey | ProjectKey;
 
 /** A recent project on the « projets » page, by its rank (at most RECENT_PROJECTS). */
 export type ProjectKey = `projet:${0 | 1 | 2}`;
@@ -33,6 +33,7 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["croissance", /\b(?:croissance|growth|progress)\b/], ["confirmations", /\bconfirmations?\b/], ["memoire", /\b(?:memoire|memory)\b/],
     ["amelioration", /\b(?:ameliorations?|improvements?|self improve)\b/], ["intro", /\bintro\b/], ["export", /\bexport(?:er)?\b/], ["recharger", /\breload\b|\brecharge[rz]?\b|\bredemarre[rz]?\b/], ["majour", /\bupdate\b|\b(?:mettre|mets|mise) a jour\b/],
     ["theme", /\btheme\b/], ["muet", /\b(?:muet|mute)\b/], ["aide", /\b(?:aide au code|coding help|apprendre|learn)\b/],
+    ["fournisseur", /\b(?:fournisseur|utilise claude|utilise codex|use claude|use codex)\b/],
     ["lecture", /\b(?:lecture des fichiers|file reading)\b/],
     ["voix", /\b(?:voix|voice)\b|\breglages? de la voix\b|\b(?:vitesse|speed)\b/],
     ["langue", /\blangues?\b|\blanguages?\b/],

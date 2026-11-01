@@ -112,7 +112,7 @@ export type Effect =
   | { type: "withdrawEvolution" }
   /** A mode word (« tais-toi », « mode apprendre »…) or the menu: changes how the Sage answers, never the task. */
   | { type: "setMode"; mode: ModeWord }
-  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation" | "lecture";
+  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation" | "lecture" | "fournisseur";
       value?: Confirmation }
   | { type: "menuAction"; action: "langue"; language: LanguageSetting }
   | { type: "menuAction"; action: "agents"; key: AgentMenuKey }
