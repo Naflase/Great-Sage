@@ -6,7 +6,7 @@ Ce document décrit ce que le Grand Sage garde, où, combien de temps, et ce qui
 
 Le Grand Sage est une application locale pour macOS, avec une extension VS Code facultative. Il n'y a pas de serveur du projet : l'auteur ne reçoit rien.
 
-- Tout ce que le Sage apprend reste sur ton Mac.
+- Les données d'apprentissage que le Sage conserve restent sur ton Mac. Si tu choisis Codex, ta demande et les fichiers qu'il lit sont envoyés à OpenAI ; voir la section 3.
 - Rien n'est envoyé à l'auteur du projet.
 - Il n'y a ni analyse d'usage ni télémétrie.
 - Les seules sorties sont listées en section 3.
@@ -76,12 +76,21 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 | Destination | Quoi | Quand |
 |---|---|---|
 | Anthropic, via Claude Code | tes demandes et le contexte nécessaire à la tâche (extraits de ta mémoire, noms de projets, fichiers que la tâche lit) | à chaque demande ; régi par ta connexion et les conditions d'Anthropic |
+| OpenAI, via Codex | ta demande et le contenu des fichiers que Codex lit | à chaque demande d'analyse avec Codex ; régi par ta connexion OpenAI et ses conditions |
 | Anthropic, outil de recherche web | la ville et les sujets d'actus (et la date), rien d'autre | une fois, le matin, seulement après un « oui » à la météo ou aux actus |
 | Dépôt GitHub privé que tu configures | une sauvegarde chiffrée (`memoire.gsm`) | seulement si tu l'actives ; au plus une fois par 24 h |
 | Hugging Face | téléchargement de modèles (Whisper, RVC de base) | au premier usage |
 | VOICEVOX | téléchargement du moteur de voix | à l'installation du moteur |
 
 Ce qui ne sort pas : la voix et la reconnaissance vocale tournent en local ; le service voix n'écoute que `127.0.0.1:8765` ; les battements n'arrivent que sur `127.0.0.1`. Ton prénom n'est pas envoyé à Claude.
+
+### Fournisseur (Claude ou Codex)
+
+Tu choisis le fournisseur sur l'écran du premier lancement, dans l'entrée de menu « Fournisseur », ou à la voix (« utilise Claude » / « utilise Codex »). Sur les installations existantes, cet écran s'affiche une fois. Ton choix est enregistré sans chiffrement dans `settings.json` → `brain.provider` ; c'est une préférence, pas une donnée personnelle. Les valeurs sont `claude` (par défaut) ou `codex`. `local` est réservé pour une prochaine version et ne peut pas être sélectionné.
+
+Avec Codex, ta demande et le contenu de chaque fichier qu'il lit sont envoyés à OpenAI. Codex fonctionne en lecture seule dans le dossier du projet : il ne peut pas écrire ni modifier de fichiers. Le mode lecture seule ne limite pas ses lectures à ce dossier. Codex peut lire tout fichier accessible à ton compte utilisateur, y compris hors du projet, et son contenu est envoyé à OpenAI. Ce point a été vérifié avec Codex 0.166 : il a pu lire `/etc/hosts` en étant lancé avec un autre dossier courant. Les protections `privateFiles` et `protectedRoots` du Sage ne s'appliquent pas à Codex. C'est une limite de sécurité connue.
+
+Dans cette version, Codex ne fait que de l'analyse en lecture seule et n'apporte aucune modification. Les tâches d'amélioration du Sage lui-même (workdir) utilisent toujours Claude. Le mode apprentissage n'enregistre pas de « notions » quand Codex répond. Les tâches Codex n'ont pas de durée maximale ; seul « Stop » les arrête. Les sessions Codex ne peuvent pas être reprises. Si Codex n'est pas installé ou connecté quand tu fais une demande, la tâche échoue et te propose de repasser à Claude.
 
 ## 4. Tes droits (RGPD) et où les exercer
 

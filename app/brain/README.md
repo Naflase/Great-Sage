@@ -38,6 +38,12 @@ doit renvoyer `false` immédiatement (spec §5).
 `projectDir` (relatif à la racine du dépôt), `confirmation` (`toujours` | `risque`),
 `model` (optionnel), `maxTurns`, `confirmTimeoutMs`, `longTaskMs`.
 
+## Fournisseurs
+
+`brain.provider` vaut `claude` (par défaut) ou `codex` ; `local` est réservé (« bientôt ») et n'est pas sélectionnable. Le choix se fait sur l'écran du premier lancement (affiché une fois sur les installations existantes), dans l'entrée de menu « Fournisseur », ou à la voix (« utilise Claude » / « utilise Codex »).
+
+Claude conserve le flux existant. Codex utilise `codex exec --json` en lecture seule et ne modifie aucun fichier. Cette lecture seule bloque les écritures, pas les lectures : Codex peut lire tout fichier accessible au compte utilisateur, même en dehors du dossier du projet. Codex 0.166 a pu lire `/etc/hosts` en étant lancé avec un autre dossier courant. Les fichiers lus et la demande sont envoyés à OpenAI. Les protections `privateFiles` et `protectedRoots` du Sage ne s'appliquent pas à Codex. Il ne fait que de l'analyse ; les tâches d'amélioration du Sage (workdir) restent confiées à Claude. Le mode apprentissage n'enregistre pas de notions pour ses réponses, ses tâches n'ont pas de délai maximal (seul « Stop » les arrête) et ses sessions ne sont pas reprises. Si Codex est absent ou déconnecté, la tâche échoue avec une proposition de repasser à Claude.
+
 ## Lancer
 
     cd app
