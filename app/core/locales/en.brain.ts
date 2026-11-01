@@ -118,6 +118,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   // brain/codex.ts — Codex provider (read-only)
   "brain.provider.codexMissing": "Codex is not installed or not signed in. Say “use Claude” or change the provider in the settings.",
   "brain.provider.codexFailed": "Codex could not finish the task. Try again, or say “use Claude” if it keeps happening.",
+  "brain.provider.localSoon": "The local AI is coming soon: pick Claude or Codex in the settings.",
 
   "brain.retry.prompt": "The previous attempt failed: {reason} Find the cause of this failure and fix it to complete the task; if this approach cannot work, try another one. Attempt {attempt}/{max}.",
   "brain.retry.network": "The connection was cut during the previous attempt. Pick the task up where it stopped, without redoing what is already done. Attempt {attempt}/{max}.",

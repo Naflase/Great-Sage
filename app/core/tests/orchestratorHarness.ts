@@ -10,6 +10,7 @@ import type { MemoryContext } from "../../brain/prompt.js";
 import { EMPTY_MEMORY } from "../memoryStore.js";
 import { EMPTY_JOURNAL, type JournalData } from "../journal.js";
 import type { Mode } from "../../brain/policy.js";
+import type { ProviderId } from "../../brain/provider.js";
 export const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 export const SUMMARY = { status: "success" as const, jp: "解。二つです。", fr: "Il y en a deux.", chips: [] };
 
@@ -55,7 +56,9 @@ export const askConfirm = (t: T, id = "c1", over: { kind?: "action" | "continue"
   return answer;
 };
 
-export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; canConfirm?: boolean } = {}) {
+export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; canConfirm?: boolean;
+  /** The brain's chosen provider, read at each task (settings brain.provider); absent: one provider only. */
+  provider?: () => ProviderId } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -75,6 +78,7 @@ export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; c
     memory: undefined as MemoryContext | undefined, workdir: undefined as string | undefined,
     extra: undefined as RunExtra | undefined, runs: 0 };
   const brain: BrainPort = {
+    ...(opts.provider ? { provider: opts.provider } : {}),
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
       Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir, extra, stopped: false, runs: task.runs + 1 });
       return { stop: () => { task.stopped = true; } };

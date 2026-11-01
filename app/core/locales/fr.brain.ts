@@ -126,6 +126,7 @@ export const fr_brain = {
   // brain/codex.ts — Codex provider (read-only)
   "brain.provider.codexMissing": "Codex n'est pas installé ou pas connecté. Dis « utilise Claude » ou change le fournisseur dans les réglages.",
   "brain.provider.codexFailed": "Codex n'a pas pu terminer la tâche. Réessaie, ou dis « utilise Claude » si ça se répète.",
+  "brain.provider.localSoon": "L'IA locale arrive bientôt : choisis Claude ou Codex dans les réglages.",
 
   // core/retry.ts — sent in the resumed session
   "brain.retry.prompt": "La tentative précédente a échoué : {reason} Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative {attempt}/{max}.",

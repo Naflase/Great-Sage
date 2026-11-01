@@ -14,6 +14,7 @@ import type { Confirmation } from "../brain/settings.js";
 import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
+import type { ProviderId } from "../brain/provider.js";
 import { type GrowthData, addShortcut, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record,
   grantBirthSkills, settleNow } from "./growth.js";
 import { EVOLUTION_POSTPONED, EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS } from "./evolutionSteps.js";
@@ -101,9 +102,16 @@ export interface RunExtra {
   pause?: PauseGate;
   /** How the Sage helps on this task: answer directly or teach (read by the brain, T12/T16). */
   aide?: AideCode;
+  /** Who runs the task, read when it started (BrainPort.provider): every attempt keeps it. */
+  provider?: ProviderId;
 }
 
 export interface BrainPort {
+  /**
+   * Who runs the next task (settings.json brain.provider, read at each task). A conversation is continued and a task
+   * retried only with the provider that opened its session: a Claude session never goes to Codex. Absent: one provider.
+   */
+  provider?(): ProviderId;
   run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[],
     context?: ConversationContext, memory?: MemoryContext, workdir?: string,
     /** A retry keeps the first attempt's mode and « tout accepter » (spec réessai §3). */
@@ -304,7 +312,7 @@ export class Orchestrator {
   private evolutionShown = false;
   private saveWarned = false;
   /** Last finished task's conversation, kept in memory only (a restart starts afresh). */
-  private conversation: (ConversationContext & { at: number }) | null = null;
+  private conversation: (ConversationContext & { at: number; provider?: ProviderId }) | null = null;
   private continued = false;
   private reloadPending = false;
   private memoryData: MemoryData | null = null;
@@ -335,7 +343,9 @@ export class Orchestrator {
     refused: boolean; acceptAll: boolean; reason: string; max: number; netRetries: number; coupure: boolean;
     longue: boolean; testsFailed: boolean; firstFailure: string | null;
     /** How the Sage helped when the task started: its retries keep it, and only « apprendre » records notions. */
-    aide: AideCode } | null = null;
+    aide: AideCode;
+    /** Who runs this task (read when it started): its retries go to the same one. */
+    provider?: ProviderId } | null = null;
   private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string; ready?: boolean } | null = null;
   /** « Publier » only right after a successful merge, and only once. */
   private publishable = false;
@@ -1808,7 +1818,7 @@ export class Orchestrator {
       this.growth.endTask();
       // no conversation to continue, no points, no journal entry: only its own result
     } else if (event.type === "done" || event.type === "stopped") {
-      this.conversation = a.sessionId ? { sessionId: a.sessionId, previous: e.command, at: this.now() } : null;
+      this.conversation = a.sessionId ? { sessionId: a.sessionId, previous: e.command, at: this.now(), provider: a.provider } : null;
     } else {
       this.conversation = null; // a broken session is not resumed
     }
@@ -1909,7 +1919,8 @@ export class Orchestrator {
     }, this.growthData?.preferences.map((p) => p.texte) ?? [], context,
     this.memoryData && this.opts.memory
       ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
-      : { ton: toneLine(this.stage), ...skills }, e.workdir, { ...extra, aide: a.aide, pause: this.gate });
+      : { ton: toneLine(this.stage), ...skills }, e.workdir,
+    { ...extra, aide: a.aide, pause: this.gate, ...(a.provider !== undefined ? { provider: a.provider } : {}) });
   }
 
   private run(e: Effect): void {
@@ -1918,8 +1929,10 @@ export class Orchestrator {
         // a heard phrase only, after shortcuts, routines and rituals (the reducer's order): never a suggestion or a question
         if (this.inputType === "heard" && e.workdir === undefined && e.prompt === undefined
           && (this.learnGoal(e.command) || this.learnCommand(e.command))) return;
+        const provider = this.brain.provider?.();
         const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
-        const context = c && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
+        const context = c && c.provider === provider // a session of another provider is never resumed (Claude ≠ Codex)
+          && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
         const habit = e.workdir ? null : habitOfCommand(e.command);
         if (habit) this.observe(habit);
@@ -1928,7 +1941,8 @@ export class Orchestrator {
         this.taskStartedAt = this.now();
         this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
           max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
-          longue: false, testsFailed: false, firstFailure: null, aide: e.workdir ? "direct" : this.aide };
+          longue: false, testsFailed: false, firstFailure: null, aide: e.workdir ? "direct" : this.aide,
+          ...(provider !== undefined ? { provider } : {}) };
         this.launch(e.prompt ?? e.command, context, this.factors(e));
         return;
       }

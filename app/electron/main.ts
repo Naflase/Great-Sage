@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../brain/settings.js";
 import { runTask } from "../brain/task.js";
+import { runCodexTask } from "../brain/codex.js";
+import { type ProviderId, pickRunner } from "../brain/provider.js";
 import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
@@ -554,9 +556,14 @@ async function main(): Promise<void> {
     notes: (visible) => sendTo(win, "notes", visible),
     cut: () => sendTo(win, "cut"), // a video came in front: the screen stops the phrase now
   };
+  // Read at each task, so the menu and the first-launch screen take effect at once; a broken file keeps Claude.
+  const chosenProvider = (): ProviderId => { try { return loadBrainSettings().provider; } catch { return "claude"; } };
   const brain: BrainPort = FAKE ? fakeBrain : {
+    provider: chosenProvider,
+    // the provider read when the task started (its retries keep it), else the setting now
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) =>
-      runTask({ command, settings: applyFactors({ ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
+      pickRunner(extra?.provider ?? chosenProvider(), { claude: runTask, codex: runCodexTask })({ command,
+        settings: applyFactors({ ...loadBrainSettings(), ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
         preferences, resume: context, memory, restricted: workdir !== undefined, ...taskModes(extra) }),
   };
 
