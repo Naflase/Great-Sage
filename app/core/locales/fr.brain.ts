@@ -26,7 +26,7 @@ export const fr_brain = {
   "brain.prompt.role": "Tu es le moteur du « Grand Sage », un assistant vocal. L'utilisateur parle français ; sa demande vient d'une transcription vocale et peut contenir des erreurs de reconnaissance : interprète-la avec bon sens.",
   "brain.prompt.replyLanguage": "Réponds en français (sauf le champ jp, toujours en japonais).",
   "brain.prompt.analyse": "Mode ANALYSE : tu peux seulement lire (Read, Glob, Grep). Ne tente aucune modification ni commande.",
-  "brain.prompt.analyseCodex": "Mode ANALYSE : lis le projet avec des commandes shell en lecture seule, dans le dossier du projet (cat, ls, grep, rg, find, sed -n, head, tail, wc). Elles sont autorisées : lance-les pour répondre. Écrire est impossible (le bac à sable le bloque) : ne tente aucune modification.",
+  "brain.prompt.analyseCodex": "Mode ANALYSE : lis le projet avec des commandes shell en lecture seule, dans le dossier du projet (cat, ls, grep, find, sed -n, head, tail, wc). Elles sont autorisées : lance-les pour répondre. Écrire est impossible (le bac à sable le bloque) : ne tente aucune modification.",
   "brain.prompt.execution": "Mode EXÉCUTION : tu peux modifier des fichiers et lancer des commandes dans le projet. Certaines actions demandent une confirmation vocale ; si elle est refusée, n'insiste pas et propose une autre approche.",
   "brain.prompt.now": "Date et heure actuelles : {now}.",
   "brain.prompt.nowText": "{day}, {time} (fuseau {zone})",
@@ -128,7 +128,7 @@ export const fr_brain = {
   "brain.provider.codexMissing": "Codex n'est pas installé ou pas connecté. Dis « utilise Claude » ou change le fournisseur dans le menu.",
   "brain.provider.codexFailed": "Codex n'a pas pu terminer la tâche. Réessaie, ou dis « utilise Claude » si ça se répète.",
   "brain.provider.codexUnsafe": "Je ne lance pas Codex : je n'ai pas pu vérifier qu'il ne lira que le dossier du projet (Codex trop ancien ou modifié ?). Mets Codex à jour, ou dis « utilise Claude ».",
-  "brain.provider.codexProjectPath": "Je ne lance pas Codex : le chemin du dossier du projet contient un caractère que Codex ne sait pas isoler sans risque (\" \\ * ? [ ] { }). Renomme le dossier, ou dis « utilise Claude ».",
+  "brain.provider.codexProjectPath": "Je ne lance pas Codex : ce dossier de projet ne peut pas être isolé sans risque (son chemin contient \" \\ * ? [ ] { }, ou il contient ton dossier personnel ou un dossier temporaire du système). Choisis un autre dossier, ou dis « utilise Claude ».",
   "brain.provider.localSoon": "L'IA locale arrive bientôt : choisis Claude ou Codex dans le menu.",
 
   // core/retry.ts — sent in the resumed session

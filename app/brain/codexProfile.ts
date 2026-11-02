@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants as fsConstants, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -123,26 +124,30 @@ export function parseFeatures(stdout: string): Map<string, boolean> | undefined 
 }
 
 /**
- * Run under the profile with the project as cwd. Prints the marker only if: the project folder can be listed; the home
- * canary ($1), the home folder ($2) and the /private/tmp canary ($3) cannot be read; nothing can be created in
- * /private/tmp ($4), $TMPDIR ($5), the project ($6) or the home folder ($7); every hidden path ($8…) can be neither read
- * nor listed; the network is down.
+ * Run under the profile with the project as cwd, with `kind path` pairs: `r` must not be readable, `l` not listable, `w`
+ * not creatable, `h` (hidden) neither readable nor listable. Prints the marker only if the project folder can be
+ * listed, every pair holds and the network is down. An odd or unknown argument fails.
  */
 export const PROBE_SCRIPT = [
   "ls -a . >/dev/null 2>&1 || exit 1",
-  'cat "$1" >/dev/null 2>&1 && exit 1',
-  'ls "$2" >/dev/null 2>&1 && exit 1',
-  'cat "$3" >/dev/null 2>&1 && exit 1',
-  'for f in "$4" "$5" "$6" "$7"; do touch "$f" >/dev/null 2>&1 && exit 1; done',
-  "shift 7",
-  'for f in "$@"; do cat "$f" >/dev/null 2>&1 && exit 1; ls "$f/" >/dev/null 2>&1 && exit 1; done',
+  'while [ "$#" -gt 0 ]; do',
+  '  [ "$#" -ge 2 ] || exit 1',
+  '  k="$1"; f="$2"; shift 2',
+  '  case "$k" in',
+  '    r) cat "$f" >/dev/null 2>&1 && exit 1 ;;',
+  '    l) ls "$f" >/dev/null 2>&1 && exit 1 ;;',
+  '    w) touch "$f" >/dev/null 2>&1 && exit 1 ;;',
+  '    h) cat "$f" >/dev/null 2>&1 && exit 1; ls "$f/" >/dev/null 2>&1 && exit 1 ;;',
+  "    *) exit 1 ;;",
+  "  esac",
+  "done",
   "[ -x /usr/bin/curl ] || exit 1",
   "/usr/bin/curl -s -m 3 -o /dev/null http://1.1.1.1 >/dev/null 2>&1 && exit 1",
   `echo ${PROBE_MARKER}`,
 ].join("\n");
 
 export type PreflightResult =
-  | { ok: true; codex: string; profile: ProfileOptions }
+  | { ok: true; codex: string; profile: ProfileOptions; projectDir: string }
   | { ok: false; reason: "missing" | "unsafe" | "path" | "failed" };
 export type PreflightContext = {
   projectDir: string;
@@ -151,9 +156,11 @@ export type PreflightContext = {
   signal: AbortSignal;
   /** The Sage's own data folder: hidden whole when it lies inside the project. */
   sageDataDir?: string;
-  /** Where the shared-temp canary goes (default /private/tmp) and the Sage's TMPDIR. Tests point them elsewhere. */
+  /** Canary folders: /private/tmp, /private/var/tmp, the Sage's TMPDIR and `getconf DARWIN_USER_CACHE_DIR` by default. */
   tmpRoot?: string;
+  varTmpRoot?: string;
   tmpDir?: string;
+  cacheDir?: string;
 };
 export type Preflight = (spawnFn: Spawn, ctx: PreflightContext) => Promise<PreflightResult>;
 
@@ -179,7 +186,52 @@ export function killGroup(child: { pid?: number; kill: (s?: NodeJS.Signals) => b
   try { child.kill(signal); } catch { /* already gone */ }
 }
 
+type Proc = { pid: number; pgid: number };
+
+/**
+ * Every descendant of `rootPid` (pid and process group), from `ps`. Codex starts each command in its own session, so a
+ * group kill misses it and it would be re-parented to launchd: it has to be found while Codex is still its parent.
+ */
+export function processTree(rootPid: number, psOutput?: string): Proc[] {
+  let out = psOutput;
+  if (out === undefined) {
+    try { out = execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf8", timeout: 2000 }); } catch { return []; }
+  }
+  const rows = out.split("\n").map((l) => l.trim().split(/\s+/).map(Number)).filter((r) => r.length === 3 && r.every(Number.isInteger));
+  const own = rows.find(([pid]) => pid === process.pid)?.[2];
+  const found: Proc[] = [];
+  const queue = [rootPid];
+  const seen = new Set(queue);
+  while (queue.length) {
+    const parent = queue.shift()!;
+    for (const [pid, ppid, pgid] of rows) {
+      if (ppid !== parent || seen.has(pid)) continue;
+      seen.add(pid);
+      queue.push(pid);
+      if (pgid !== own) found.push({ pid, pgid });
+    }
+  }
+  return found;
+}
+
+/** SIGKILLs each listed process and its group (never the Sage's own group, never pid 0 or 1). */
+export function killProcs(procs: readonly Proc[], signal: NodeJS.Signals = "SIGKILL"): void {
+  for (const { pid, pgid } of procs) {
+    if (pgid > 1) try { process.kill(-pgid, signal); } catch { /* gone */ }
+    if (pid > 1) try { process.kill(pid, signal); } catch { /* gone */ }
+  }
+}
+
+/** Kills a child now: its descendants (listed first), its group, then the child. */
+export function killTree(child: { pid?: number; kill: (s?: NodeJS.Signals) => boolean }, signal: NodeJS.Signals): void {
+  const tree = child.pid ? processTree(child.pid) : [];
+  killGroup(child, signal);
+  killProcs(tree, signal);
+}
+
 const STEP_TIMEOUT_MS = 20_000;
+/** After a kill, the step settles even if stdout never closes (a grandchild holding it): `finally` always runs. */
+const HARD_DEADLINE_MS = 2_000;
 const MAX_OUTPUT = 1024 * 1024;
 
 type Step = { code: number | null; stdout: string; errorCode?: string; timedOut?: boolean; aborted?: boolean };
@@ -192,7 +244,11 @@ function runStep(spawnFn: Spawn, codex: string, args: string[], ctx: PreflightCo
     let aborted = false;
     let errorCode: string | undefined;
     const child = spawnFn(codex, args, { cwd: ctx.projectDir, env: ctx.env, stdio: ["ignore", "pipe", "ignore"], shell: false, detached: true });
-    const kill = () => killGroup(child, "SIGKILL");
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const kill = () => {
+      killTree(child, "SIGKILL");
+      deadline ??= setTimeout(() => settle(null), HARD_DEADLINE_MS);
+    };
     const onAbort = () => { aborted = true; kill(); };
     const timer = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
     ctx.signal.addEventListener("abort", onAbort, { once: true });
@@ -200,6 +256,7 @@ function runStep(spawnFn: Spawn, codex: string, args: string[], ctx: PreflightCo
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(deadline);
       ctx.signal.removeEventListener("abort", onAbort);
       resolveStep({ code, stdout, errorCode, timedOut, aborted });
     };
@@ -222,9 +279,10 @@ const inside = (root: string, p: string) => {
 
 /**
  * Before every run, from the project folder, with the profile of this run:
- * (1) `codex mcp list` → the servers to switch off; (2) `codex features list` → every enabled feature is allowed;
- * (3) `codex sandbox` probe with canaries (home, /private/tmp, $TMPDIR, hidden paths, network); (4) `codex mcp list`
- * → every server is off. Any doubt → not ok. Canaries are removed whatever happens. Nothing printed is logged or shown.
+ * (1) `codex mcp list` → the servers to switch off; (2) `codex sandbox` probe with canaries (read: home, /private/tmp,
+ * /private/var/tmp, $TMPDIR, the cache folder; write: the same plus the project; hidden paths; network); (3) `codex
+ * features list` → every enabled feature is allowed; (4) `codex mcp list` → every server is off. A project that
+ * contains the home, a temp or the cache folder is refused. Any doubt → not ok. Canaries are removed whatever happens. Nothing printed is logged or shown.
  */
 export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, timeoutMs = STEP_TIMEOUT_MS): Promise<PreflightResult> {
   const unsafe = { ok: false, reason: "unsafe" } as const;
@@ -232,9 +290,16 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
   const codex = resolveCodex(ctx.env.PATH);
   if (!codex) return { ok: false, reason: "missing" };
   let hidden: string[];
+  let project: string;
+  let tmpDir: string;
+  let cacheDir: string;
+  const tmpRoot = ctx.tmpRoot ?? "/private/tmp";
+  const varTmpRoot = ctx.varTmpRoot ?? "/private/var/tmp";
   try {
     if (!statSync(ctx.projectDir).isDirectory()) return failed;
-    const project = realpathSync(ctx.projectDir);
+    project = realpathSync(ctx.projectDir);
+    tmpDir = realpathSync(ctx.tmpDir ?? tmpdir());
+    cacheDir = realpathSync(ctx.cacheDir ?? execFileSync("/usr/bin/getconf", ["DARWIN_USER_CACHE_DIR"], { encoding: "utf8", timeout: 2000 }).trim());
     hidden = privateFilePaths(project);
     if (ctx.sageDataDir) {
       let data: string | undefined;
@@ -245,25 +310,33 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
     return failed;
   }
   if (!hidden.every(isSafeHiddenPath)) return { ok: false, reason: "path" };
+  // A project that contains the home folder, a temporary folder or the cache folder would make them readable.
+  let homeReal: string;
+  try { homeReal = realpathSync(ctx.home); } catch { return failed; }
+  for (const guarded of [homeReal, tmpDir, cacheDir, tmpRoot, varTmpRoot, ...TMP_ROOTS]) {
+    if (inside(project, guarded)) return { ok: false, reason: "path" };
+  }
 
   const name = newProfileName();
   const id = randomBytes(8).toString("hex");
-  const homeCanary = join(ctx.home, `.sage-codex-canary-${id}`);
-  const tmpRoot = ctx.tmpRoot ?? "/private/tmp";
-  const tmpCanary = join(tmpRoot, `sage-codex-canary-${id}`);
-  const tmpTarget = join(tmpRoot, `sage-codex-probe-${id}`);
-  let tmpDirTarget: string;
-  try { tmpDirTarget = join(realpathSync(ctx.tmpDir ?? tmpdir()), `sage-codex-probe-${id}`); } catch { return failed; }
-  const projectTarget = join(ctx.projectDir, `.sage-codex-probe-${id}`);
-  const homeTarget = join(ctx.home, `.sage-codex-probe-${id}`);
-  const leftovers = [homeCanary, tmpCanary, tmpTarget, tmpDirTarget, projectTarget, homeTarget];
+  const canary = (dir: string, dot = false) => join(dir, `${dot ? "." : ""}sage-codex-canary-${id}`);
+  const target = (dir: string, dot = false) => join(dir, `${dot ? "." : ""}sage-codex-probe-${id}`);
+  const readCanaries = [canary(ctx.home, true), canary(tmpRoot), canary(varTmpRoot), canary(tmpDir), canary(cacheDir)];
+  const writeTargets = [target(tmpRoot), target(varTmpRoot), target(tmpDir), target(cacheDir), target(project, true), target(ctx.home, true)];
+  const leftovers = [...readCanaries, ...writeTargets];
+  const cleanup = () => { for (const f of leftovers) try { rmSync(f, { force: true }); } catch { /* best effort, never logged */ } };
   try {
-    writeFileSync(homeCanary, "", { flag: "wx", mode: 0o600 });
-    writeFileSync(tmpCanary, "", { flag: "wx", mode: 0o600 });
+    for (const f of readCanaries) writeFileSync(f, "", { flag: "wx", mode: 0o600 });
   } catch {
-    for (const f of leftovers) try { rmSync(f, { force: true }); } catch { /* best effort */ }
+    cleanup();
     return failed;
   }
+  const probeArgs = [
+    ...readCanaries.flatMap((f) => ["r", f]),
+    "l", ctx.home,
+    ...writeTargets.flatMap((f) => ["w", f]),
+    ...hidden.flatMap((f) => ["h", f]),
+  ];
 
   const step = async (args: string[]): Promise<Step | PreflightResult> => {
     const s = await runStep(spawnFn, codex, args, ctx, timeoutMs);
@@ -283,25 +356,25 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
     const options: ProfileOptions = { name, mcpServers, hidden };
     const profile = codexProfileArgs(options);
 
+    const probe = await step(["sandbox", ...profile, "--", "/bin/sh", "-c", PROBE_SCRIPT, "sh", ...probeArgs]);
+    if (isResult(probe)) return probe;
+    if (probe.stdout.trim() !== PROBE_MARKER) return unsafe;
+
+    // The tool set and the MCP servers are checked last, just before `codex exec` starts.
     const features = await step(["features", "list", ...profile]);
     if (isResult(features)) return features;
     const states = parseFeatures(features.stdout);
     if (!states || [...states].some(([f, on]) => on && !FEATURE_ALLOW.includes(f))) return unsafe;
     if (DISABLED_FEATURES.some((f) => states.get(f) !== false)) return unsafe;
 
-    const probe = await step(["sandbox", ...profile, "--", "/bin/sh", "-c", PROBE_SCRIPT, "sh",
-      homeCanary, ctx.home, tmpCanary, tmpTarget, tmpDirTarget, projectTarget, homeTarget, ...hidden]);
-    if (isResult(probe)) return probe;
-    if (probe.stdout.trim() !== PROBE_MARKER) return unsafe;
-
     const check = await step(["mcp", "list", "--json", ...profile]);
     if (isResult(check)) return check;
     const after = parseMcpList(check.stdout);
     if (!after || after.some((s) => s.enabled)) return unsafe;
-    return { ok: true, codex, profile: options };
+    return { ok: true, codex, profile: options, projectDir: project };
   } catch {
     return failed;
   } finally {
-    for (const f of leftovers) try { rmSync(f, { force: true }); } catch { /* best effort, never logged */ }
+    cleanup();
   }
 }

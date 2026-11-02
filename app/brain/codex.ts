@@ -8,7 +8,7 @@ import { sageInstructions } from "./prompt.js";
 import { type RunTaskOptions, SUMMARY_SCHEMA, type TaskHandle, parseSummary } from "./task.js";
 import { t } from "../core/i18n.js";
 import { searchPath } from "../core/providers.js";
-import { type Preflight, type ProfileOptions, codexPreflight, codexProfileArgs, killGroup } from "./codexProfile.js";
+import { type Preflight, type ProfileOptions, codexPreflight, codexProfileArgs, killGroup, killProcs, processTree } from "./codexProfile.js";
 import { ROOT } from "./settings.js";
 
 /**
@@ -31,14 +31,14 @@ export const MAX_LINE_BYTES = 1024 * 1024;
 const FALLBACK_JP = "告。処理が完了しました。";
 
 /** `profile`: what the preflight verified (MCP servers to switch off, private files to hide). */
-export function codexArgs(o: RunTaskOptions, schemaFile: string, profile: ProfileOptions): string[] {
+export function codexArgs(o: RunTaskOptions, schemaFile: string, profile: ProfileOptions, projectDir = o.settings.projectDir): string[] {
   const instructions = sageInstructions("analyse", o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct", "codex");
   // The prompt is one argument and starts with the instructions: the demand can never be read as an option.
   const prompt = `${instructions}\n\n${o.command}`;
   // Never `-s`: it would replace the permission profile.
   // `--ignore-rules`: no user or project `.rules` file may approve a command.
   return ["exec", "--json", "--skip-git-repo-check", "--ignore-rules", ...codexProfileArgs(profile), "--ephemeral",
-    "--output-schema", schemaFile, "-C", o.settings.projectDir, prompt];
+    "--output-schema", schemaFile, "-C", projectDir, prompt];
 }
 
 /** `/bin/zsh -lc 'ls -la'` → `ls -la` (Codex wraps every command in a login shell). */
@@ -151,12 +151,22 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
 
   let exited = false;
   let terminating = false;
-  /** SIGTERM, then SIGKILL after KILL_DELAY_MS if the process is still there. */
+  /**
+   * SIGINT to Codex's group: Codex then ends the commands it started (each runs in its own session, out of reach of a
+   * group signal). After KILL_DELAY_MS: SIGKILL to the group, and to every descendant listed before the first signal
+   * and again now (a command Codex failed to end would otherwise be re-parented to launchd and keep running).
+   */
   const terminate = () => {
     if (!child || exited || terminating) return;
     terminating = true;
-    killGroup(child, "SIGTERM");
-    killTimer = setTimeout(() => { if (!exited && child) killGroup(child, "SIGKILL"); }, KILL_DELAY_MS);
+    const tree = child.pid ? processTree(child.pid) : [];
+    killGroup(child, "SIGINT");
+    killTimer = setTimeout(() => {
+      const late = child?.pid && !exited ? processTree(child.pid) : [];
+      if (!exited && child) killGroup(child, "SIGKILL");
+      killProcs([...tree, ...late]);
+    }, KILL_DELAY_MS);
+    killTimer.unref?.();
   };
 
   const checking = new AbortController();
@@ -223,14 +233,15 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
 
   const env = codexEnv(process.env);
   /** Starts `codex exec` with the profile the preflight verified. Only called after a verified profile. */
-  const launch = (codex: string, profile: ProfileOptions) => {
+  const launch = (codex: string, profile: ProfileOptions, projectDir: string) => {
     try {
       dir = mkdtempSync(join(tmpdir(), "sage-codex-"));
       const schemaFile = join(dir, "schema.json");
       writeFileSync(schemaFile, JSON.stringify(CODEX_SUMMARY_SCHEMA), { mode: 0o600 });
       // The absolute path the preflight resolved and checked; its own process group, killed whole.
-      child = spawnFn(codex, codexArgs(o, schemaFile, profile),
-        { cwd: o.settings.projectDir, stdio: ["ignore", "pipe", "ignore"], shell: false, env, detached: true });
+      // projectDir: the real path the preflight checked (a symlink swapped since then changes nothing).
+      child = spawnFn(codex, codexArgs(o, schemaFile, profile, projectDir),
+        { cwd: projectDir, stdio: ["ignore", "pipe", "ignore"], shell: false, env, detached: true });
     } catch {
       fail("brain.provider.codexFailed");
       return;
@@ -261,7 +272,7 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
 
     child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
       exited = true;
-      clearTimeout(killTimer);
+      // killTimer is kept: its SIGKILL of the listed descendants is the backstop for commands that outlive Codex.
       if (finished) return;
       if (buffer) { onLine(buffer); buffer = ""; } // a last line without newline (truncated output)
       if (stopped || signal) return finish({ type: "stopped" });
@@ -278,7 +289,7 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
     if (finished) return;
     if (stopped) return finish({ type: "stopped" });
     if (!r.ok) return fail(REASON_KEY[r.reason]);
-    launch(r.codex, r.profile);
+    launch(r.codex, r.profile, r.projectDir);
   }, () => fail("brain.provider.codexFailed"));
 
   return { done, stop };

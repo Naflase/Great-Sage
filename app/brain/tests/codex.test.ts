@@ -32,7 +32,7 @@ class FakeChild extends EventEmitter {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   kills: string[] = [];
-  /** When false, SIGTERM is ignored (the process only dies on SIGKILL). */
+  /** When false, SIGINT/SIGTERM are ignored (the process only dies on SIGKILL). */
   obeysTerm = true;
   kill(signal: NodeJS.Signals = "SIGTERM") {
     this.kills.push(signal);
@@ -66,7 +66,8 @@ function fakeSpawn() {
 
 const PROFILE = { name: "sage_00112233445566ff", mcpServers: ["node_repl"], hidden: [`${P}/data`] };
 const CODEX_BIN = "/opt/homebrew/bin/codex";
-const okPreflight: Preflight = async () => ({ ok: true, codex: CODEX_BIN, profile: PROFILE });
+const REAL_P = "/Volumes/real/projet";
+const okPreflight: Preflight = async () => ({ ok: true, codex: CODEX_BIN, profile: PROFILE, projectDir: REAL_P });
 const tick = () => new Promise((r) => setImmediate(r));
 
 const terminals = (events: BrainEvent[]) => events.filter((e) => e.type === "done" || e.type === "failed" || e.type === "stopped");
@@ -309,7 +310,7 @@ describe("runCodexTask", () => {
     expect(terminals(r.events)).toHaveLength(1);
   });
 
-  it("stop(): SIGTERM → stopped", async () => {
+  it("stop(): SIGINT to the group (Codex ends its command sessions) → stopped", async () => {
     const events: BrainEvent[] = [];
     const f = fakeSpawn();
     const handle = runCodexTask(options({}, events), f.spawn, okPreflight);
@@ -317,11 +318,11 @@ describe("runCodexTask", () => {
     f.child.stdout.write('{"type":"thread.started","thread_id":"x"}\n');
     handle.stop();
     expect(await handle.done).toEqual({ type: "stopped" });
-    expect(f.child.kills).toEqual(["SIGTERM"]);
+    expect(f.child.kills).toEqual(["SIGINT"]);
     expect(terminals(events)).toHaveLength(1);
   });
 
-  it("stop(): SIGKILL after 2 s when SIGTERM is ignored", async () => {
+  it("stop(): SIGKILL after 2 s when SIGINT is ignored", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const events: BrainEvent[] = [];
@@ -330,11 +331,11 @@ describe("runCodexTask", () => {
       const handle = runCodexTask(options({}, events), f.spawn, okPreflight);
       await tick();
       handle.stop();
-      expect(f.child.kills).toEqual(["SIGTERM"]);
+      expect(f.child.kills).toEqual(["SIGINT"]);
       vi.advanceTimersByTime(1999);
-      expect(f.child.kills).toEqual(["SIGTERM"]);
+      expect(f.child.kills).toEqual(["SIGINT"]);
       vi.advanceTimersByTime(1);
-      expect(f.child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+      expect(f.child.kills).toEqual(["SIGINT", "SIGKILL"]);
       expect(await handle.done).toEqual({ type: "stopped" });
       expect(terminals(events)).toHaveLength(1);
     } finally {
@@ -376,7 +377,7 @@ describe("runCodexTask", () => {
     f.child.stdout.write("x".repeat(MAX_LINE_BYTES + 1));
     const outcome = await handle.done;
     expect(outcome).toEqual({ type: "failed", reason: t("brain.provider.codexFailed"), retryable: false });
-    expect(f.child.kills).toEqual(["SIGTERM"]);
+    expect(f.child.kills).toEqual(["SIGINT"]);
     expect(terminals(events)).toHaveLength(1);
     expect(events.at(-1)).toBe(outcome);
     const file = f.calls[0].args[f.calls[0].args.indexOf("--output-schema") + 1];
@@ -394,7 +395,7 @@ describe("runCodexTask", () => {
     f.child.stdout.write(half);
     f.child.stdout.write(half);
     expect(await handle.done).toMatchObject({ type: "failed", retryable: false });
-    expect(f.child.kills[0]).toBe("SIGTERM");
+    expect(f.child.kills[0]).toBe("SIGINT");
   });
 
   it("tool details carry no absolute path", async () => {
@@ -447,7 +448,7 @@ describe("runCodexTask preflight (fail closed)", () => {
   it("stop() during the check → stopped, codex exec never started", async () => {
     let release!: () => void;
     const r = await withPreflight((_s, ctx) => new Promise((res) => {
-      release = () => res({ ok: true, codex: CODEX_BIN, profile: PROFILE });
+      release = () => res({ ok: true, codex: CODEX_BIN, profile: PROFILE, projectDir: REAL_P });
       ctx.signal.addEventListener("abort", () => res({ ok: false, reason: "failed" }));
     }), true);
     release?.();
@@ -477,7 +478,9 @@ describe("runCodexTask preflight (fail closed)", () => {
     expect(r.calls[0].args).toContain("mcp_servers.node_repl.enabled=false");
     expect(r.calls[0].args.join(" ")).toContain(`"${P}/data"="none"`);
     expect(r.calls[0].args).toContain(`default_permissions="${PROFILE.name}"`);
-    expect(r.calls[0].opts.cwd).toBe(P);
+    // the real path the preflight checked, never the configured (maybe symlinked) one
+    expect(r.calls[0].opts.cwd).toBe(REAL_P);
+    expect(r.calls[0].args[r.calls[0].args.indexOf("-C") + 1]).toBe(REAL_P);
   });
 });
 

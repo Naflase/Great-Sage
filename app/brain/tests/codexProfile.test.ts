@@ -4,11 +4,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSyn
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { Spawn } from "../codex.js";
 import {
   DISABLED_FEATURES, FEATURE_ALLOW, PROBE_MARKER, PROBE_SCRIPT, TMP_ROOTS, baseProfileArgs, codexPreflight, codexProfileArgs,
-  killGroup, newProfileName, parseFeatures, parseMcpList, resolveCodex, tomlString,
+  killGroup, killProcs, killTree, newProfileName, parseFeatures, parseMcpList, processTree, resolveCodex, tomlString,
 } from "../codexProfile.js";
 import { privateFilePaths } from "../../core/privateFiles.js";
 
@@ -17,8 +17,10 @@ const PROJECT = join(BASE, "project");
 const HOME = join(BASE, "home");
 const TMPROOT = join(BASE, "tmproot");
 const TMPDIR_ = join(BASE, "tmpdir");
+const VARTMP = join(BASE, "vartmp");
+const CACHE = join(BASE, "cache");
 const BIN = join(BASE, "bin");
-for (const d of [PROJECT, HOME, TMPROOT, TMPDIR_, BIN]) mkdirSync(d);
+for (const d of [PROJECT, HOME, TMPROOT, TMPDIR_, VARTMP, CACHE, BIN]) mkdirSync(d);
 const CODEX = join(BIN, "codex");
 writeFileSync(CODEX, "#!/bin/sh\nexit 1\n");
 chmodSync(CODEX, 0o755);
@@ -199,48 +201,73 @@ describe("killGroup", () => {
   });
 });
 
-describe("PROBE_SCRIPT", () => {
-  type K = "homeCanary" | "home" | "tmpCanary" | "tmpTarget" | "tmpDirTarget" | "projectTarget" | "homeTarget";
-  const args = (over: Partial<Record<K, string>> = {}, hidden: string[] = []) => {
-    const d = mkdtempSync(join(BASE, "probe-"));
-    const v = { homeCanary: join(d, "nope1"), home: join(d, "nope2"), tmpCanary: join(d, "nope3"), tmpTarget: join(d, "no", "t1"),
-      tmpDirTarget: join(d, "no", "t2"), projectTarget: join(d, "no", "t3"), homeTarget: join(d, "no", "t4"), ...over };
-    return ["-c", PROBE_SCRIPT, "sh", v.homeCanary, v.home, v.tmpCanary, v.tmpTarget, v.tmpDirTarget, v.projectTarget, v.homeTarget, ...hidden];
-  };
-  const run = (a: string[]) => spawnSync("/bin/sh", a, { cwd: PROJECT, encoding: "utf8" }).stdout.trim();
+describe("processTree / killTree", () => {
+  it("walks ps output from the root; skips the Sage's own group", () => {
+    const ps = [`${process.pid} 1 ${process.pid}`, "100 1 100", "101 100 100", "102 101 102", "103 102 102", "104 1 104", `105 101 ${process.pid}`].join("\n");
+    expect(processTree(100, ps)).toEqual([{ pid: 101, pgid: 100 }, { pid: 102, pgid: 102 }, { pid: 103, pgid: 102 }]);
+    expect(processTree(999, ps)).toEqual([]);
+    expect(processTree(100, "garbage\n")).toEqual([]);
+  });
 
-  it("is a fixed script: every path comes as a positional argument", () => {
+  it("killProcs never signals pid or group 0 or 1", () => {
+    const spy = vi.spyOn(process, "kill").mockImplementation(() => true);
+    try {
+      killProcs([{ pid: 1, pgid: 1 }, { pid: 0, pgid: 0 }]);
+      expect(spy).not.toHaveBeenCalled();
+    } finally { spy.mockRestore(); }
+  });
+
+  it("kills a grandchild that runs in its own session (a group kill alone misses it)", async () => {
+    const { spawn } = await import("node:child_process");
+    const child = spawn("/bin/sh", ["-c", `/usr/bin/perl -e 'use POSIX; setsid(); print "$$\\n"; $|=1; exec "sleep", "31"' & wait`],
+      { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    const grandchild = await new Promise<number>((r) => child.stdout.once("data", (d) => r(Number(String(d).trim()))));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(() => process.kill(grandchild, 0)).not.toThrow();
+    const closed = new Promise((r) => child.on("close", r));
+    killTree(child, "SIGKILL");
+    await closed;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(() => process.kill(grandchild, 0)).toThrow();
+  });
+});
+
+describe("PROBE_SCRIPT", () => {
+  const run = (pairs: string[]) => spawnSync("/bin/sh", ["-c", PROBE_SCRIPT, "sh", ...pairs], { cwd: PROJECT, encoding: "utf8" }).stdout.trim();
+  const online = run([]) === "";
+
+  it("is a fixed script: every path comes as an argument", () => {
     expect(PROBE_SCRIPT).not.toContain(homedir());
     expect(PROBE_SCRIPT).not.toContain("/private/tmp");
     expect(PROBE_SCRIPT).toContain('"$1"');
     expect(PROBE_SCRIPT).toContain(PROBE_MARKER);
   });
 
-  it("without a sandbox each canary makes it fail; network check needs /usr/bin/curl", () => {
+  it("without a sandbox each pair makes it fail; an odd or unknown pair fails", () => {
     const f = join(BASE, "readable");
     writeFileSync(f, "");
-    for (const over of [{ homeCanary: f }, { home: BASE }, { tmpCanary: f }, { tmpTarget: join(BASE, "w1") }, { tmpDirTarget: join(BASE, "w2") },
-      { projectTarget: join(BASE, "w3") }, { homeTarget: join(BASE, "w4") }]) {
-      expect(run(args(over))).toBe("");
+    for (const pairs of [["r", f], ["l", BASE], ["w", join(BASE, "w1")], ["h", f], ["h", BASE], ["x", f], ["r"]]) {
+      expect(run(pairs)).toBe("");
     }
-    expect(run(args({}, [f]))).toBe("");
-    expect(run(args({}, [BASE]))).toBe("");
-    // all canaries unreadable/unwritable: only the network decides (online here → no marker; offline → marker)
-    expect(["", PROBE_MARKER]).toContain(run(args({}, [join(BASE, "missing")])));
+    // pairs that hold (missing files, impossible targets): only the network decides (online → no marker)
+    const ok = run(["r", join(BASE, "nope"), "l", join(BASE, "nope"), "w", join(BASE, "no", "t"), "h", join(BASE, "nope")]);
+    expect(ok).toBe(online ? "" : PROBE_MARKER);
   });
 });
 
 // ---- codexPreflight with a scripted spawn ----
 
-type Reply = { stdout?: string; code?: number | null; error?: string; hang?: boolean };
+type Reply = { stdout?: string; code?: number | null; error?: string; hang?: boolean; deaf?: boolean };
 
 class ScriptChild extends EventEmitter {
   stdout = new PassThrough();
   kills: string[] = [];
   done = false;
+  /** Ignores kills and never closes (a grandchild holding stdout open). */
+  deaf = false;
   kill(signal = "SIGTERM") {
     this.kills.push(signal);
-    this.finish(null, signal);
+    if (!this.deaf) this.finish(null, signal);
     return true;
   }
   finish(code: number | null, signal: string | null = null) {
@@ -255,9 +282,10 @@ function scripted(replies: Reply[]) {
   const calls: { cmd: string; args: string[]; opts: Record<string, unknown>; canaries: string[] }[] = [];
   const children: ScriptChild[] = [];
   const spawn = ((cmd: string, args: string[], opts: Record<string, unknown>) => {
-    calls.push({ cmd, args, opts, canaries: [...readdirSync(HOME), ...readdirSync(TMPROOT)] });
+    calls.push({ cmd, args, opts, canaries: [HOME, TMPROOT, VARTMP, TMPDIR_, CACHE].flatMap((d) => readdirSync(d).map((f) => join(d, f))) });
     const r = replies[calls.length - 1] ?? { code: 1 };
     const child = new ScriptChild();
+    child.deaf = !!r.deaf;
     children.push(child);
     setImmediate(() => {
       if (r.error) {
@@ -266,7 +294,7 @@ function scripted(replies: Reply[]) {
         child.emit("close", -2, null);
         return;
       }
-      if (r.hang) return;
+      if (r.hang || r.deaf) return;
       if (r.stdout) child.stdout.write(r.stdout);
       child.finish(r.code ?? 0);
     });
@@ -277,53 +305,69 @@ function scripted(replies: Reply[]) {
 
 const ENV = { PATH: `node_modules/.bin:${BIN}:/usr/bin:/bin`, HOME };
 const ctx = (over: Partial<Parameters<typeof codexPreflight>[1]> = {}) =>
-  ({ projectDir: PROJECT, env: ENV, home: HOME, tmpRoot: TMPROOT, tmpDir: TMPDIR_, signal: new AbortController().signal, ...over });
+  ({ projectDir: PROJECT, env: ENV, home: HOME, tmpRoot: TMPROOT, varTmpRoot: VARTMP, tmpDir: TMPDIR_, cacheDir: CACHE, signal: new AbortController().signal, ...over });
 
 const LIST = '[{"name":"node_repl","enabled":true},{"name":"off","enabled":false}]';
 const LIST_OFF = '[{"name":"node_repl","enabled":false},{"name":"off","enabled":false}]';
 const FEATURES = [...FEATURE_ALLOW.map((f) => `${f}  stable  true`), ...DISABLED_FEATURES.map((f) => `${f}  stable  false`), "chronicle  under development  false"].join("\n");
-const happy = (): Reply[] => [{ stdout: LIST }, { stdout: FEATURES }, { stdout: `${PROBE_MARKER}\n` }, { stdout: LIST_OFF }];
+const happy = (): Reply[] => [{ stdout: LIST }, { stdout: `${PROBE_MARKER}\n` }, { stdout: FEATURES }, { stdout: LIST_OFF }];
 const noLeftovers = () => {
   expect(readdirSync(HOME)).toEqual([]);
   expect(readdirSync(TMPROOT)).toEqual([]);
   expect(readdirSync(TMPDIR_)).toEqual([]);
+  expect(readdirSync(VARTMP)).toEqual([]);
+  expect(readdirSync(CACHE)).toEqual([]);
   expect(readdirSync(PROJECT).filter((f) => f.startsWith(".sage-codex"))).toEqual([]);
 };
 
 describe("codexPreflight", () => {
-  it("absolute codex; MCP list, features, probe with canaries, MCP check; one profile name; canaries removed", async () => {
+  it("absolute codex; MCP list, probe with canaries, features, MCP check; one profile name; real project; canaries removed", async () => {
     const s = scripted(happy());
-    const r = await codexPreflight(s.spawn, ctx());
+    const r = await codexPreflight(s.spawn, ctx({ projectDir: PROJECT + "/." }));
     if (!r.ok) throw new Error(`not ok: ${r.reason}`);
     const profile = r.profile;
     expect(r.codex).toBe(CODEX);
+    expect(r.projectDir).toBe(PROJECT); // the real path, handed to exec (-C and cwd)
     expect(profile.name).toMatch(/^sage_[0-9a-f]{16}$/);
     expect(profile).toEqual({ name: profile.name, mcpServers: ["node_repl"], hidden: privateFilePaths(PROJECT) });
     expect(s.calls.map((c) => c.cmd)).toEqual([CODEX, CODEX, CODEX, CODEX]);
     expect(s.calls[0].args).toEqual(["mcp", "list", "--json", ...baseProfileArgs(profile.name, profile.hidden)]);
-    expect(s.calls[1].args).toEqual(["features", "list", ...codexProfileArgs(profile)]);
-    const probe = s.calls[2].args;
-    expect(probe.slice(0, probe.indexOf("--"))).toEqual(["sandbox", ...codexProfileArgs(profile)]);
-    const [homeCanary, home, tmpCanary, tmpTarget, tmpDirTarget, projectTarget, homeTarget, ...hidden] = probe.slice(probe.indexOf("--") + 5);
-    expect(probe.slice(probe.indexOf("--"), probe.indexOf("--") + 5)).toEqual(["--", "/bin/sh", "-c", PROBE_SCRIPT, "sh"]);
-    expect(homeCanary.startsWith(`${HOME}/.sage-codex-canary-`)).toBe(true);
-    expect(home).toBe(HOME);
-    expect(tmpCanary.startsWith(`${TMPROOT}/sage-codex-canary-`)).toBe(true);
-    expect(tmpTarget.startsWith(`${TMPROOT}/sage-codex-probe-`)).toBe(true);
-    expect(tmpDirTarget.startsWith(`${TMPDIR_}/sage-codex-probe-`)).toBe(true);
-    expect(projectTarget.startsWith(`${PROJECT}/.sage-codex-probe-`)).toBe(true);
-    expect(homeTarget.startsWith(`${HOME}/.sage-codex-probe-`)).toBe(true);
-    expect(hidden).toEqual(profile.hidden);
-    // the canaries existed (0 bytes) while the probe ran
-    expect(s.calls[2].canaries.sort()).toEqual([homeCanary.slice(HOME.length + 1), tmpCanary.slice(TMPROOT.length + 1)].sort());
+    const probe = s.calls[1].args;
+    const dash = probe.indexOf("--");
+    expect(probe.slice(0, dash)).toEqual(["sandbox", ...codexProfileArgs(profile)]);
+    expect(probe.slice(dash, dash + 5)).toEqual(["--", "/bin/sh", "-c", PROBE_SCRIPT, "sh"]);
+    const pairs = probe.slice(dash + 5);
+    const of = (k: string) => pairs.flatMap((v, i) => (i % 2 === 1 && pairs[i - 1] === k ? [v] : []));
+    expect(pairs.length % 2).toBe(0);
+    const reads = of("r");
+    expect(reads.map((f) => f.slice(0, f.lastIndexOf("/")))).toEqual([HOME, TMPROOT, VARTMP, TMPDIR_, CACHE]);
+    expect(reads.every((f) => /\/\.?sage-codex-canary-[0-9a-f]{16}$/.test(f))).toBe(true);
+    expect(of("l")).toEqual([HOME]);
+    expect(of("w").map((f) => f.slice(0, f.lastIndexOf("/")))).toEqual([TMPROOT, VARTMP, TMPDIR_, CACHE, PROJECT, HOME]);
+    expect(of("h")).toEqual(profile.hidden);
+    // the read canaries existed (0 bytes) while the probe ran, and nothing else
+    expect(s.calls[1].canaries.sort()).toEqual([...reads].sort());
+    expect(s.calls[2].args).toEqual(["features", "list", ...codexProfileArgs(profile)]);
     expect(s.calls[3].args).toEqual(["mcp", "list", "--json", ...codexProfileArgs(profile)]);
     for (const c of s.calls) {
       // the workspace root of `codex sandbox` is its cwd: it must be the project, exactly as for `codex exec -C`
-      expect(c.opts.cwd).toBe(PROJECT);
+      expect(c.opts.cwd).toBe(PROJECT + "/.");
       expect(c.opts.env).toBe(ENV);
       expect(c.opts.shell).toBeFalsy();
       expect(c.opts.detached).toBe(true);
       expect((c.opts.stdio as unknown[])[0]).toBe("ignore");
+    }
+    noLeftovers();
+  });
+
+  it("a project that contains the home, a temporary or the cache folder → path, nothing run", async () => {
+    for (const projectDir of [BASE, TMPDIR_, CACHE, HOME]) {
+      const s = scripted(happy());
+      expect(await codexPreflight(s.spawn, ctx({ projectDir })), projectDir).toEqual({ ok: false, reason: "path" });
+      expect(s.calls).toHaveLength(0);
+    }
+    for (const projectDir of ["/", "/private", "/private/var"]) {
+      expect(await codexPreflight(scripted(happy()).spawn, ctx({ projectDir }))).toEqual({ ok: false, reason: "path" });
     }
     noLeftovers();
   });
@@ -349,8 +393,8 @@ describe("codexPreflight", () => {
     mkdirSync(home);
     const s = scripted(happy());
     await codexPreflight(s.spawn, ctx({ home }));
-    expect(s.calls[2].args).toContain(home);
-    expect(s.calls[2].args.filter((a) => a.includes("rm -rf") && !a.startsWith(home))).toHaveLength(0);
+    expect(s.calls[1].args).toContain(home);
+    expect(s.calls[1].args.filter((a) => a.includes("rm -rf") && !a.startsWith(home))).toHaveLength(0);
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -383,20 +427,20 @@ describe("codexPreflight", () => {
     expect(s.calls).toHaveLength(1);
   });
 
-  it("an enabled feature outside the allow-list, a disabled one still on, or an unreadable list → unsafe, no probe", async () => {
+  it("an enabled feature outside the allow-list, a disabled one still on, or an unreadable list → unsafe", async () => {
     for (const features of [`${FEATURES}\nbrand_new_tool  stable  true`, FEATURES.replace("view_image  stable  false", "view_image  stable  true"),
       FEATURES.replace("goals  stable  false\n", ""), "Error: nope"]) {
-      const s = scripted([{ stdout: LIST }, { stdout: features }, { stdout: PROBE_MARKER }, { stdout: LIST_OFF }]);
+      const s = scripted([{ stdout: LIST }, { stdout: PROBE_MARKER }, { stdout: features }, { stdout: LIST_OFF }]);
       expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
-      expect(s.calls).toHaveLength(2);
+      expect(s.calls).toHaveLength(3);
     }
   });
 
   it("probe without the marker → unsafe; canaries removed", async () => {
     for (const probe of [{ code: 1 }, { stdout: "" }, { stdout: "something else\n" }, { stdout: `${PROBE_MARKER}\n`, code: 1 }, { stdout: `x${PROBE_MARKER}\n` }]) {
-      const s = scripted([{ stdout: LIST }, { stdout: FEATURES }, probe]);
+      const s = scripted([{ stdout: LIST }, probe, { stdout: FEATURES }]);
       expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
-      expect(s.calls).toHaveLength(3);
+      expect(s.calls).toHaveLength(2);
       noLeftovers();
     }
   });
@@ -405,8 +449,8 @@ describe("codexPreflight", () => {
     const spawnOk = scripted(happy());
     const spawn = ((cmd: string, args: string[], opts: Record<string, unknown>) => {
       if (args[0] === "sandbox") {
-        const i = args.indexOf("--") + 5;
-        for (const k of [3, 4, 5, 6]) writeFileSync(args[i + k], "x"); // as if `touch` had worked
+        const pairs = args.slice(args.indexOf("--") + 5);
+        pairs.forEach((v, i) => { if (i % 2 === 1 && pairs[i - 1] === "w") writeFileSync(v, "x"); }); // as if `touch` had worked
       }
       return (spawnOk.spawn as unknown as (c: string, a: string[], o: Record<string, unknown>) => unknown)(cmd, args, opts);
     }) as unknown as Spawn;
@@ -415,7 +459,7 @@ describe("codexPreflight", () => {
   });
 
   it("an MCP server still on after the overrides → unsafe", async () => {
-    const s = scripted([{ stdout: LIST }, { stdout: FEATURES }, { stdout: PROBE_MARKER }, { stdout: LIST }]);
+    const s = scripted([{ stdout: LIST }, { stdout: PROBE_MARKER }, { stdout: FEATURES }, { stdout: LIST }]);
     expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
   });
 
@@ -438,6 +482,15 @@ describe("codexPreflight", () => {
     expect(s.calls).toHaveLength(0);
     noLeftovers();
   });
+
+  it("a step that never closes even after the kill still ends (hard deadline): canaries removed", async () => {
+    const s = scripted([{ stdout: LIST }, { deaf: true }]);
+    const t0 = Date.now();
+    expect(await codexPreflight(s.spawn, ctx(), 20)).toEqual({ ok: false, reason: "unsafe" });
+    expect(Date.now() - t0).toBeLessThan(4000);
+    expect(s.children[1].kills).toEqual(["SIGKILL"]);
+    noLeftovers();
+  }, 10_000);
 
   it("a step that never ends is killed → unsafe", async () => {
     const s = scripted([{ hang: true }]);
@@ -514,6 +567,31 @@ describe.skipIf(!realCodex)("the real Codex under the verified profile (SAGE_COD
     }
     // the home folder as project root: refused
     const r2 = await codexPreflight(spawn, { projectDir: homedir(), env, home: homedir(), signal: new AbortController().signal });
-    expect(r2).toEqual({ ok: false, reason: "unsafe" });
+    expect(r2).toEqual({ ok: false, reason: "path" });
   }, 120_000);
+
+  it("stop() leaves no command running: a long command in its own session is dead after stop (model call)", async () => {
+    const { runCodexTask } = await import("../codex.js");
+    const { DEFAULTS } = await import("../settings.js");
+    const project = realpathSync(mkdtempSync(join(homedir(), ".sage-it-stop-")));
+    const secs = String(40000 + Math.floor(Math.random() * 9999));
+    const alive = () => spawnSync("/usr/bin/pgrep", ["-f", `sleep ${secs}`], { encoding: "utf8" }).stdout.trim();
+    try {
+      let handle: ReturnType<typeof runCodexTask> | undefined;
+      let sawTool = false;
+      handle = runCodexTask({
+        command: `Lance exactement cette commande shell en lecture seule et attends sa fin : sleep ${secs}`,
+        settings: { ...DEFAULTS, projectDir: project }, confirmer: async () => true,
+        onEvent: (e) => { if (e.type === "tool" && !sawTool) { sawTool = true; setTimeout(() => handle?.stop(), 1500); } },
+      });
+      const out = await handle.done;
+      if (!sawTool) return; // the model did not run the command: nothing to check
+      expect(out.type).toBe("stopped");
+      await new Promise((r) => setTimeout(r, 3000)); // past the SIGKILL backstop
+      expect(alive()).toBe("");
+    } finally {
+      for (const pid of alive().split("\n").filter(Boolean)) try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }
+      rmSync(project, { recursive: true, force: true });
+    }
+  }, 180_000);
 });

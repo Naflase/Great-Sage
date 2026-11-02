@@ -26,7 +26,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.prompt.role": "You are the engine of the “Great Sage”, a voice assistant. The user speaks English; their request comes from a speech transcription and may contain recognition errors: interpret it with common sense.",
   "brain.prompt.replyLanguage": "Reply in English (except the jp field, always in Japanese).",
   "brain.prompt.analyse": "ANALYSIS mode: you may only read (Read, Glob, Grep). Do not attempt any change or command.",
-  "brain.prompt.analyseCodex": "ANALYSIS mode: read the project with read-only shell commands inside the project folder (cat, ls, grep, rg, find, sed -n, head, tail, wc). They are allowed: run them to answer. Writing is impossible (the sandbox blocks it): do not attempt any change.",
+  "brain.prompt.analyseCodex": "ANALYSIS mode: read the project with read-only shell commands inside the project folder (cat, ls, grep, find, sed -n, head, tail, wc). They are allowed: run them to answer. Writing is impossible (the sandbox blocks it): do not attempt any change.",
   "brain.prompt.execution": "EXECUTION mode: you may edit files and run commands in the project. Some actions require a spoken confirmation; if it is refused, do not insist and suggest another approach.",
   "brain.prompt.now": "Current date and time: {now}.",
   "brain.prompt.nowText": "{day}, {time} (time zone {zone})",
@@ -120,7 +120,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.provider.codexMissing": "Codex is not installed or not signed in. Say “use Claude” or change the provider in the menu.",
   "brain.provider.codexFailed": "Codex could not finish the task. Try again, or say “use Claude” if it keeps happening.",
   "brain.provider.codexUnsafe": "I am not starting Codex: I could not check that it will read only the project folder (Codex too old or changed?). Update Codex, or say “use Claude”.",
-  "brain.provider.codexProjectPath": "I am not starting Codex: the project folder path holds a character Codex cannot isolate safely (\" \\ * ? [ ] { }). Rename the folder, or say “use Claude”.",
+  "brain.provider.codexProjectPath": "I am not starting Codex: this project folder cannot be isolated safely (its path holds \" \\ * ? [ ] { }, or it contains your home folder or a system temporary folder). Pick another folder, or say “use Claude”.",
   "brain.provider.localSoon": "The local AI is coming soon: pick Claude or Codex in the menu.",
 
   "brain.retry.prompt": "The previous attempt failed: {reason} Find the cause of this failure and fix it to complete the task; if this approach cannot work, try another one. Attempt {attempt}/{max}.",
