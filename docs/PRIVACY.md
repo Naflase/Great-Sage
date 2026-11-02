@@ -97,6 +97,7 @@ Before every Codex task, the Sage runs a local check, with no network and no mod
 - It resolves `codex` from the absolute `PATH` entries only.
 - It checks that every Codex feature still switched on is on a list the Sage knows, and that the MCP servers are off.
 - It runs a probe under that exact profile, from the project folder. The probe uses empty canary files that the Sage creates and removes afterwards. It checks that the project folder can be listed. It checks that a canary in your home folder, the home folder itself, a canary in `/private/tmp` and the Sage's private data cannot be read. It checks that no file can be created in `/private/tmp`, the Sage's temporary folder, the project or the home folder, and that the network is down.
+- During this check, empty files named `.sage-codex-canary-…` / `.sage-codex-probe-…` / `sage-codex-canary-…` are created for a moment in your home folder, in `/private/tmp` and (only if the sandbox failed to block it) in the project, then deleted. If the Sage is killed during the check, one may stay behind.
 
 If anything fails, Codex is not started and the task fails with a message suggesting you update Codex or switch to Claude. This also happens when the project folder is your home folder. If the project folder's path contains `"`, `\`, `*`, `?`, `[`, `]`, `{` or `}`, the task fails with its own message: Codex 0.166 would write such a path into its sandbox rules without escaping it.
 

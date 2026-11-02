@@ -32,7 +32,7 @@ const FALLBACK_JP = "告。処理が完了しました。";
 
 /** `profile`: what the preflight verified (MCP servers to switch off, private files to hide). */
 export function codexArgs(o: RunTaskOptions, schemaFile: string, profile: ProfileOptions): string[] {
-  const instructions = sageInstructions("analyse", o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct");
+  const instructions = sageInstructions("analyse", o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct", "codex");
   // The prompt is one argument and starts with the instructions: the demand can never be read as an option.
   const prompt = `${instructions}\n\n${o.command}`;
   // Never `-s`: it would replace the permission profile.

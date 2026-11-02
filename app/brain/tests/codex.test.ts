@@ -122,9 +122,35 @@ describe("codexArgs", () => {
   it("prompt = the Sage instructions for analyse, then the demand", () => {
     const prompt = codexArgs(options(), "/s.json", { name: PROFILE.name, mcpServers: [], hidden: [] }).at(-1)!;
     expect(prompt.startsWith(t("brain.prompt.role"))).toBe(true);
-    expect(prompt).toContain(t("brain.prompt.analyse"));
+    expect(prompt).toContain(t("brain.prompt.analyseCodex"));
+    // Claude's tool names would make Codex refuse its shell: never in the Codex prompt
+    expect(prompt).not.toContain(t("brain.prompt.analyse"));
+    expect(prompt).not.toMatch(/Read, Glob, Grep/);
     expect(prompt).not.toContain(t("brain.prompt.execution"));
     expect(prompt.endsWith("analyse ce projet")).toBe(true);
+  });
+});
+
+describe("Codex analyse instructions", () => {
+  it("allow read-only shell commands in the project and say writing is impossible, in French and English", async () => {
+    const { setLanguage } = await import("../../core/i18n.js");
+    for (const [lang, allowed, noWrite] of [["fr", "autorisées", "Écrire est impossible"], ["en", "allowed", "Writing is impossible"]] as const) {
+      setLanguage(lang);
+      try {
+        const line = t("brain.prompt.analyseCodex");
+        for (const cmd of ["cat", "ls", "grep", "find", "sed -n", "head"]) expect(line).toContain(cmd);
+        expect(line).toContain(allowed);
+        expect(line).toContain(noWrite);
+        expect(line).not.toMatch(/Read|Glob|Grep/);
+        expect(codexArgs(options(), "/s.json", PROFILE).at(-1)).toContain(line);
+      } finally { setLanguage("fr"); }
+    }
+  });
+
+  it("Claude keeps its own analyse line", async () => {
+    const { sageInstructions } = await import("../prompt.js");
+    expect(sageInstructions("analyse")).toContain(t("brain.prompt.analyse"));
+    expect(sageInstructions("analyse")).not.toContain(t("brain.prompt.analyseCodex"));
   });
 });
 

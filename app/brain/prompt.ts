@@ -59,12 +59,15 @@ function reminderLines(mode: Mode, checks: string[] = []): string[] {
  */
 export function sageInstructions(
   mode: Mode, preferences: string[] = [], now: Date = new Date(), memory: MemoryContext = {}, aide: AideCode = "direct",
+  provider: "claude" | "codex" = "claude",
 ): string {
   const learn = aide === "apprendre";
+  // Codex has no Read/Glob/Grep: its analyse line names the read-only shell commands its sandbox allows.
+  const analyse = provider === "codex" ? "brain.prompt.analyseCodex" : "brain.prompt.analyse";
   return [
     t("brain.prompt.role"),
     t("brain.prompt.replyLanguage"),
-    t(mode === "analyse" ? "brain.prompt.analyse" : "brain.prompt.execution"),
+    t(mode === "analyse" ? analyse : "brain.prompt.execution"),
     ...(learn ? [t("brain.prompt.apprendre")] : []),
     t("brain.prompt.now", { now: nowText(now) }),
     t("brain.prompt.output"),
