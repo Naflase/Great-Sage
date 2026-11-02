@@ -115,7 +115,7 @@ export interface BrainPort {
   run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[],
     context?: ConversationContext, memory?: MemoryContext, workdir?: string,
     /** A retry keeps the first attempt's mode and « tout accepter » (spec réessai §3). */
-    extra?: RunExtra): { stop(): void };
+    extra?: RunExtra): { stop(): void; shutdown?(): void };
 }
 
 export interface MemoryPort {
@@ -299,7 +299,7 @@ const TASK_PHASES: ReadonlySet<Phase> = new Set<Phase>(["reflexion", "travail", 
 export class Orchestrator {
   private state: SageState = INITIAL;
   private subtitle: Line | null = null;
-  private task: { stop(): void } | null = null;
+  private task: { stop(): void; shutdown?(): void } | null = null;
   private pending = new Map<string, (answer: Answer) => void>();
   private listenTimer: ReturnType<typeof setTimeout> | undefined;
   private lastSayId: string | null = null;
@@ -792,11 +792,23 @@ export class Orchestrator {
     if (this.noteDue !== null) this.noteTimer = setTimeout(() => { this.noteTimer = undefined; this.syncNotes(true); }, Math.max(0, this.noteDue - now));
   }
 
-  /** Stops every timer of the orchestrator (app quitting, tests). */
+  /**
+   * Stops every timer of the orchestrator and the running task (app quitting, tests). The task is detached first (its
+   * late events change nothing), then shut down synchronously when its handle can (Codex: killed before app.exit, it
+   * runs detached and would outlive the app), otherwise stopped (Claude).
+   */
   dispose(): void {
     for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer]) clearTimeout(timer);
     this.noteTimer = undefined;
     this.noteDue = null;
+    const task = this.task;
+    this.task = null;
+    this.attempt = null;
+    this.handleEvent = null;
+    this.held = [];
+    for (const resolve of this.pending.values()) resolve(false);
+    this.pending.clear();
+    if (task) safely(() => (task.shutdown ? task.shutdown() : task.stop()));
   }
 
   /** A phrase as a written note: no voice, the microphone stays open; questions and failures are important. */

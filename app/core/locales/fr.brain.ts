@@ -128,7 +128,7 @@ export const fr_brain = {
   "brain.provider.codexMissing": "Codex n'est pas installé ou pas connecté. Dis « utilise Claude » ou change le fournisseur dans le menu.",
   "brain.provider.codexFailed": "Codex n'a pas pu terminer la tâche. Réessaie, ou dis « utilise Claude » si ça se répète.",
   "brain.provider.codexUnsafe": "Je ne lance pas Codex : je n'ai pas pu vérifier qu'il ne lira que le dossier du projet (Codex trop ancien ou modifié ?). Mets Codex à jour, ou dis « utilise Claude ».",
-  "brain.provider.codexProjectPath": "Je ne lance pas Codex : ce dossier de projet ne peut pas être isolé sans risque (son chemin contient \" \\ * ? [ ] { }, ou il contient ton dossier personnel ou un dossier temporaire du système). Choisis un autre dossier, ou dis « utilise Claude ».",
+  "brain.provider.codexProjectPath": "Je ne lance pas Codex : ce dossier de projet ne peut pas être isolé sans risque (son chemin contient \" \\ * ? [ ] { }, ou il contient ton dossier personnel, un dossier temporaire du système ou ton dossier de cache). Choisis un autre dossier, ou dis « utilise Claude ».",
   "brain.provider.localSoon": "L'IA locale arrive bientôt : choisis Claude ou Codex dans le menu.",
 
   // core/retry.ts — sent in the resumed session

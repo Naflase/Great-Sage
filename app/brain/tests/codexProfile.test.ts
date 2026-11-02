@@ -1,13 +1,13 @@
 import { EventEmitter } from "node:events";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { Spawn } from "../codex.js";
 import {
-  DISABLED_FEATURES, FEATURE_ALLOW, PROBE_MARKER, PROBE_SCRIPT, TMP_ROOTS, baseProfileArgs, codexPreflight, codexProfileArgs,
+  DISABLED_FEATURES, FEATURE_ALLOW, PROBE_MARKER, PROBE_SCRIPT, SHUTDOWN, TMP_ROOTS, baseProfileArgs, codexPreflight, codexProfileArgs,
   killGroup, killProcs, killTree, newProfileName, parseFeatures, parseMcpList, processTree, resolveCodex, tomlString,
 } from "../codexProfile.js";
 import { privateFilePaths } from "../../core/privateFiles.js";
@@ -257,10 +257,15 @@ describe("PROBE_SCRIPT", () => {
 
 // ---- codexPreflight with a scripted spawn ----
 
-type Reply = { stdout?: string; code?: number | null; error?: string; hang?: boolean; deaf?: boolean };
+type Reply = { stdout?: string; code?: number | null; error?: string; hang?: boolean; deaf?: boolean;
+  /** A pid (never signalled: process.kill is mocked in these tests). */
+  pid?: number;
+  /** Emits `exit` but never closes (a grandchild holds stdout): its pid may be reused from then on. */
+  exitOnly?: boolean };
 
 class ScriptChild extends EventEmitter {
   stdout = new PassThrough();
+  pid?: number;
   kills: string[] = [];
   done = false;
   /** Ignores kills and never closes (a grandchild holding stdout open). */
@@ -285,7 +290,8 @@ function scripted(replies: Reply[]) {
     calls.push({ cmd, args, opts, canaries: [HOME, TMPROOT, VARTMP, TMPDIR_, CACHE].flatMap((d) => readdirSync(d).map((f) => join(d, f))) });
     const r = replies[calls.length - 1] ?? { code: 1 };
     const child = new ScriptChild();
-    child.deaf = !!r.deaf;
+    child.deaf = !!r.deaf || !!r.exitOnly;
+    child.pid = r.pid;
     children.push(child);
     setImmediate(() => {
       if (r.error) {
@@ -294,6 +300,7 @@ function scripted(replies: Reply[]) {
         child.emit("close", -2, null);
         return;
       }
+      if (r.exitOnly) { child.emit("exit", 0, null); return; }
       if (r.hang || r.deaf) return;
       if (r.stdout) child.stdout.write(r.stdout);
       child.finish(r.code ?? 0);
@@ -351,7 +358,7 @@ describe("codexPreflight", () => {
     expect(s.calls[3].args).toEqual(["mcp", "list", "--json", ...codexProfileArgs(profile)]);
     for (const c of s.calls) {
       // the workspace root of `codex sandbox` is its cwd: it must be the project, exactly as for `codex exec -C`
-      expect(c.opts.cwd).toBe(PROJECT + "/.");
+      expect(c.opts.cwd).toBe(PROJECT); // the real path, never the configured one
       expect(c.opts.env).toBe(ENV);
       expect(c.opts.shell).toBeFalsy();
       expect(c.opts.detached).toBe(true);
@@ -370,6 +377,51 @@ describe("codexPreflight", () => {
       expect(await codexPreflight(scripted(happy()).spawn, ctx({ projectDir }))).toEqual({ ok: false, reason: "path" });
     }
     noLeftovers();
+  });
+
+  it("TMPDIR = /tmp (or a link to a shared temp folder): one canary per real folder, the check still runs", async () => {
+    const link = join(BASE, "tmplink");
+    symlinkSync(TMPROOT, link);
+    const varLink = join(BASE, "vartmplink");
+    symlinkSync(VARTMP, varLink);
+    try {
+      for (const over of [{ tmpDir: TMPROOT }, { tmpDir: link }, { tmpDir: link, tmpRoot: link, varTmpRoot: varLink }]) {
+        const s = scripted(happy());
+        const r = await codexPreflight(s.spawn, ctx(over));
+        expect(r.ok, JSON.stringify(over)).toBe(true);
+        const pairs = s.calls[1].args.slice(s.calls[1].args.indexOf("--") + 5);
+        const of = (k: string) => pairs.flatMap((v, i) => (i % 2 === 1 && pairs[i - 1] === k ? [v] : []));
+        const dirs = (k: string) => of(k).map((f) => f.slice(0, f.lastIndexOf("/")));
+        expect(dirs("r")).toEqual([HOME, TMPROOT, VARTMP, CACHE]);
+        expect(dirs("w")).toEqual([TMPROOT, VARTMP, CACHE, PROJECT, HOME]);
+        noLeftovers();
+      }
+    } finally {
+      unlinkSync(link);
+      unlinkSync(varLink);
+    }
+  });
+
+  it("a project named with another case than the home folder on disk is still refused (canonical real paths)", async () => {
+    const upper = join(BASE, "HOME");
+    if (!existsSync(upper)) return; // case-sensitive volume: nothing to check
+    const s = scripted(happy());
+    expect(await codexPreflight(s.spawn, ctx({ projectDir: upper }))).toEqual({ ok: false, reason: "path" });
+    expect(await codexPreflight(s.spawn, ctx({ projectDir: PROJECT, home: upper.replace("/HOME", "/Home") }))).toMatchObject({ ok: true });
+    noLeftovers();
+  });
+
+  it("a guarded folder whose name starts with two dots inside the project is still inside", async () => {
+    const project = join(BASE, "dots");
+    const home = join(project, "..home");
+    mkdirSync(home, { recursive: true });
+    try {
+      const s = scripted(happy());
+      expect(await codexPreflight(s.spawn, ctx({ projectDir: project, home }))).toEqual({ ok: false, reason: "path" });
+      expect(s.calls).toHaveLength(0);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
   });
 
   it("a fresh profile name each run", async () => {
@@ -511,6 +563,58 @@ describe("codexPreflight", () => {
     noLeftovers();
   });
 
+  it("app quitting (abort with SHUTDOWN): the step is killed and the canaries removed before abort() returns", async () => {
+    const spy = vi.spyOn(process, "kill").mockImplementation(() => true);
+    try {
+      const s = scripted([{ stdout: LIST }, { hang: true, pid: 4_000_001 }, ...happy()]);
+      const ac = new AbortController();
+      const p = codexPreflight(s.spawn, ctx({ signal: ac.signal }));
+      while (s.calls.length < 2) await new Promise((r) => setImmediate(r));
+      expect(readdirSync(HOME)).not.toEqual([]); // the canaries are there while the probe runs
+      ac.abort(SHUTDOWN);
+      expect(spy).toHaveBeenCalledWith(-4_000_001, "SIGKILL"); // synchronously
+      noLeftovers(); // synchronously: the app exits right after
+      expect(await p).toEqual({ ok: false, reason: "failed" });
+      expect(s.calls).toHaveLength(2);
+      noLeftovers();
+    } finally { spy.mockRestore(); }
+  });
+
+  it("a Stop (plain abort) kills the step after an asynchronous ps: the Electron loop is never blocked", async () => {
+    const spy = vi.spyOn(process, "kill").mockImplementation(() => true);
+    try {
+      const s = scripted([{ hang: true, pid: 4_000_002 }]);
+      const ac = new AbortController();
+      const p = codexPreflight(s.spawn, ctx({ signal: ac.signal }));
+      while (s.calls.length < 1) await new Promise((r) => setImmediate(r));
+      ac.abort();
+      expect(spy).not.toHaveBeenCalled(); // not yet: ps runs asynchronously first
+      expect(await p).toEqual({ ok: false, reason: "failed" });
+      expect(spy).toHaveBeenCalledWith(-4_000_002, "SIGKILL");
+      noLeftovers();
+    } finally { spy.mockRestore(); }
+  }, 10_000);
+
+  it("already aborted: nothing written, nothing run", async () => {
+    const ac = new AbortController();
+    ac.abort(SHUTDOWN);
+    const s = scripted(happy());
+    expect(await codexPreflight(s.spawn, ctx({ signal: ac.signal }))).toEqual({ ok: false, reason: "failed" });
+    expect(s.calls).toHaveLength(0);
+    noLeftovers();
+  });
+
+  it("a step that exited (its pid may be reused) is never signalled by pid or group; the deadline still ends it", async () => {
+    const spy = vi.spyOn(process, "kill").mockImplementation(() => true);
+    try {
+      const s = scripted([{ exitOnly: true, pid: 4_000_003 }]);
+      expect(await codexPreflight(s.spawn, ctx(), 20)).toEqual({ ok: false, reason: "unsafe" });
+      expect(spy).not.toHaveBeenCalled();
+      expect(s.children[0].kills).toEqual([]);
+      noLeftovers();
+    } finally { spy.mockRestore(); }
+  }, 10_000);
+
   it("other spawn errors → unsafe", async () => {
     expect(await codexPreflight(scripted([{ error: "EACCES" }]).spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
   });
@@ -569,6 +673,65 @@ describe.skipIf(!realCodex)("the real Codex under the verified profile (SAGE_COD
     const r2 = await codexPreflight(spawn, { projectDir: homedir(), env, home: homedir(), signal: new AbortController().signal });
     expect(r2).toEqual({ ok: false, reason: "path" });
   }, 120_000);
+
+  it("app quitting during a real preflight: its step is dead and no canary is left when abort() returns", async () => {
+    const { spawn } = await import("node:child_process");
+    const { codexEnv } = await import("../codex.js");
+    const env = codexEnv(process.env);
+    const project = realpathSync(mkdtempSync(join(homedir(), ".sage-it-quit-")));
+    const cache = realpathSync(execFileSync("/usr/bin/getconf", ["DARWIN_USER_CACHE_DIR"], { encoding: "utf8" }).trim());
+    const dirs = [homedir(), "/private/tmp", "/private/var/tmp", realpathSync(tmpdir()), cache];
+    const canaries = () => dirs.flatMap((d) => readdirSync(d).filter((f) => /^\.?sage-codex-(canary|probe)-/.test(f)).map((f) => join(d, f)));
+    const before = new Set(canaries());
+    const mine = () => canaries().filter((f) => !before.has(f));
+    let caught = false;
+    try {
+      for (let attempt = 0; attempt < 20 && !caught; attempt++) {
+        const ac = new AbortController();
+        let settled = false;
+        const p = codexPreflight(spawn, { projectDir: project, env, home: homedir(), signal: ac.signal }).finally(() => { settled = true; });
+        while (!settled && mine().length === 0) await new Promise((r) => setImmediate(r));
+        if (!settled) {
+          const id = /([0-9a-f]{16})$/.exec(mine()[0])![1];
+          ac.abort(SHUTDOWN);
+          expect(mine()).toEqual([]); // synchronously
+          await new Promise((r) => setTimeout(r, 300));
+          expect(spawnSync("/usr/bin/pgrep", ["-f", id], { encoding: "utf8" }).stdout.trim()).toBe("");
+          caught = true;
+        }
+        expect(await p).toMatchObject({ ok: caught ? false : true });
+      }
+      expect(caught).toBe(true);
+    } finally {
+      for (const f of mine()) rmSync(f, { force: true });
+      rmSync(project, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("shutdown() kills a long command at once, with no delay (model call)", async () => {
+    const { runCodexTask } = await import("../codex.js");
+    const { DEFAULTS } = await import("../settings.js");
+    const project = realpathSync(mkdtempSync(join(homedir(), ".sage-it-shut-")));
+    const secs = String(40000 + Math.floor(Math.random() * 9999));
+    const alive = () => spawnSync("/usr/bin/pgrep", ["-f", `sleep ${secs}`], { encoding: "utf8" }).stdout.trim();
+    try {
+      let handle: ReturnType<typeof runCodexTask> | undefined;
+      let sawTool = false;
+      handle = runCodexTask({
+        command: `Lance exactement cette commande shell en lecture seule et attends sa fin : sleep ${secs}`,
+        settings: { ...DEFAULTS, projectDir: project }, confirmer: async () => true,
+        onEvent: (e) => { if (e.type === "tool" && !sawTool) { sawTool = true; setTimeout(() => handle?.shutdown?.(), 1500); } },
+      });
+      const out = await handle.done;
+      if (!sawTool) return; // the model did not run the command: nothing to check
+      expect(out.type).toBe("stopped");
+      await new Promise((r) => setTimeout(r, 300)); // signal delivery only: no 2 s backstop
+      expect(alive()).toBe("");
+    } finally {
+      for (const pid of alive().split("\n").filter(Boolean)) try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }
+      rmSync(project, { recursive: true, force: true });
+    }
+  }, 180_000);
 
   it("stop() leaves no command running: a long command in its own session is dead after stop (model call)", async () => {
     const { runCodexTask } = await import("../codex.js");

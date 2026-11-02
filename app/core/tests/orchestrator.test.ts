@@ -108,6 +108,32 @@ describe("Orchestrator", () => {
     expect(t.task.stopped).toBe(true);
   });
 
+  it("dispose (app quitting) shuts the running task down at once; its late events change nothing", () => {
+    const t = setup();
+    t.hear({ wake: true, command: "corrige" });
+    const views = t.views.length;
+    t.orch.dispose();
+    expect(t.task.shutdown).toBe(true);
+    expect(t.task.stopped).toBe(false); // the synchronous kill, not the 2 s stop
+    t.task.emit({ type: "stopped" });
+    expect(t.views).toHaveLength(views);
+    t.orch.dispose(); // twice: nothing more
+  });
+
+  it("dispose stops a task whose handle has no shutdown (Claude runner)", () => {
+    const t = setup({ stopOnly: true });
+    t.hear({ wake: true, command: "corrige" });
+    t.orch.dispose();
+    expect(t.task.stopped).toBe(true);
+  });
+
+  it("dispose without a task does nothing", () => {
+    const t = setup();
+    t.orch.dispose();
+    expect(t.task.stopped).toBe(false);
+    expect(t.task.shutdown).toBe(false);
+  });
+
   it("refresh renders the current view, and tells the screen when the microphone is unavailable", () => {
     const t = setup();
     t.orch.refresh();

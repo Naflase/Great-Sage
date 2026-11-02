@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, constants as fsConstants, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -178,6 +178,13 @@ export function resolveCodex(pathVar: string | undefined): string | undefined {
   return undefined;
 }
 
+/**
+ * Abort reason when the app quits: the preflight then kills its step and removes its canaries synchronously, before
+ * `abort()` returns (Electron exits right after `will-quit`; no later callback would run).
+ */
+export const SHUTDOWN = "sage-shutdown";
+const isShutdown = (signal: AbortSignal) => signal.aborted && signal.reason === SHUTDOWN;
+
 /** Kills the whole process group (codex is spawned detached), or the child alone when it has no pid. */
 export function killGroup(child: { pid?: number; kill: (s?: NodeJS.Signals) => boolean }, signal: NodeJS.Signals): void {
   try {
@@ -186,16 +193,20 @@ export function killGroup(child: { pid?: number; kill: (s?: NodeJS.Signals) => b
   try { child.kill(signal); } catch { /* already gone */ }
 }
 
-type Proc = { pid: number; pgid: number };
+export type Proc = { pid: number; pgid: number };
+const PS_ARGS = ["-A", "-o", "pid=,ppid=,pgid="];
+const PS_TIMEOUT_MS = 2000;
 
 /**
  * Every descendant of `rootPid` (pid and process group), from `ps`. Codex starts each command in its own session, so a
  * group kill misses it and it would be re-parented to launchd: it has to be found while Codex is still its parent.
+ * Without `psOutput` it runs `ps` synchronously, which blocks the Electron main loop for a few milliseconds: only for the
+ * app's shutdown, where nothing asynchronous would run before exit. Stop and timeouts use processTreeAsync.
  */
 export function processTree(rootPid: number, psOutput?: string): Proc[] {
   let out = psOutput;
   if (out === undefined) {
-    try { out = execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf8", timeout: 2000 }); } catch { return []; }
+    try { out = execFileSync("/bin/ps", PS_ARGS, { encoding: "utf8", timeout: PS_TIMEOUT_MS }); } catch { return []; }
   }
   const rows = out.split("\n").map((l) => l.trim().split(/\s+/).map(Number)).filter((r) => r.length === 3 && r.every(Number.isInteger));
   const own = rows.find(([pid]) => pid === process.pid)?.[2];
@@ -214,6 +225,17 @@ export function processTree(rootPid: number, psOutput?: string): Proc[] {
   return found;
 }
 
+/** processTree without blocking the main loop (Stop, timeouts); an unreadable `ps` lists nothing. */
+export function processTreeAsync(rootPid: number): Promise<Proc[]> {
+  return new Promise((resolveTree) => {
+    try {
+      execFile("/bin/ps", PS_ARGS, { encoding: "utf8", timeout: PS_TIMEOUT_MS }, (err, out) => resolveTree(err ? [] : processTree(rootPid, out)));
+    } catch {
+      resolveTree([]);
+    }
+  });
+}
+
 /** SIGKILLs each listed process and its group (never the Sage's own group, never pid 0 or 1). */
 export function killProcs(procs: readonly Proc[], signal: NodeJS.Signals = "SIGKILL"): void {
   for (const { pid, pgid } of procs) {
@@ -222,11 +244,28 @@ export function killProcs(procs: readonly Proc[], signal: NodeJS.Signals = "SIGK
   }
 }
 
-/** Kills a child now: its descendants (listed first), its group, then the child. */
-export function killTree(child: { pid?: number; kill: (s?: NodeJS.Signals) => boolean }, signal: NodeJS.Signals): void {
+type Killable = { pid?: number; kill: (s?: NodeJS.Signals) => boolean };
+
+/** Kills a child now: its descendants (listed first, synchronous `ps`: shutdown only), its group, then the child. */
+export function killTree(child: Killable, signal: NodeJS.Signals): void {
   const tree = child.pid ? processTree(child.pid) : [];
   killGroup(child, signal);
   killProcs(tree, signal);
+}
+
+/**
+ * killTree with an asynchronous `ps` (the descendants are listed first, while the child is still their parent). The
+ * group is killed only if `alive()` still holds when `ps` answers: an exited child's pid may already be reused.
+ */
+export function killTreeAsync(child: Killable, signal: NodeJS.Signals, alive: () => boolean): Promise<void> {
+  if (!child.pid) {
+    killGroup(child, signal);
+    return Promise.resolve();
+  }
+  return processTreeAsync(child.pid).then((tree) => {
+    if (alive()) killGroup(child, signal);
+    killProcs(tree, signal);
+  });
 }
 
 const STEP_TIMEOUT_MS = 20_000;
@@ -236,17 +275,26 @@ const MAX_OUTPUT = 1024 * 1024;
 
 type Step = { code: number | null; stdout: string; errorCode?: string; timedOut?: boolean; aborted?: boolean };
 
-function runStep(spawnFn: Spawn, codex: string, args: string[], ctx: PreflightContext, timeoutMs: number): Promise<Step> {
+/** `cwd`: the real project path (the workspace root of `codex sandbox` is its cwd). */
+function runStep(spawnFn: Spawn, codex: string, args: string[], cwd: string, ctx: PreflightContext, timeoutMs: number): Promise<Step> {
   return new Promise((resolveStep) => {
     let stdout = "";
     let settled = false;
     let timedOut = false;
     let aborted = false;
     let errorCode: string | undefined;
-    const child = spawnFn(codex, args, { cwd: ctx.projectDir, env: ctx.env, stdio: ["ignore", "pipe", "ignore"], shell: false, detached: true });
+    const child = spawnFn(codex, args, { cwd, env: ctx.env, stdio: ["ignore", "pipe", "ignore"], shell: false, detached: true });
     let deadline: ReturnType<typeof setTimeout> | undefined;
+    /** Set on `exit`: from then on its pid (and group id) may belong to another process, so it is never signalled. */
+    let exited = false;
+    let killing = false;
     const kill = () => {
-      killTree(child, "SIGKILL");
+      if (!exited && !killing) {
+        killing = true;
+        // App quitting: everything now, synchronously. Otherwise ps runs without blocking the main loop.
+        if (isShutdown(ctx.signal)) killTree(child, "SIGKILL");
+        else void killTreeAsync(child, "SIGKILL", () => !exited);
+      }
       deadline ??= setTimeout(() => settle(null), HARD_DEADLINE_MS);
     };
     const onAbort = () => { aborted = true; kill(); };
@@ -267,14 +315,16 @@ function runStep(spawnFn: Spawn, codex: string, args: string[], ctx: PreflightCo
     });
     child.stdout?.on("error", () => { /* the close event decides */ });
     child.on("error", (err: NodeJS.ErrnoException) => { errorCode = err?.code ?? "ERR"; settle(null); });
-    child.on("close", (code: number | null) => settle(code));
+    child.on("exit", () => { exited = true; });
+    child.on("close", (code: number | null) => { exited = true; settle(code); });
     if (ctx.signal.aborted) onAbort();
   });
 }
 
-const inside = (root: string, p: string) => {
+/** `p` is `root` or lies under it (a child folder named `..x` is inside). */
+export const inside = (root: string, p: string) => {
   const rel = relative(root, p);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel));
 };
 
 /**
@@ -282,28 +332,37 @@ const inside = (root: string, p: string) => {
  * (1) `codex mcp list` → the servers to switch off; (2) `codex sandbox` probe with canaries (read: home, /private/tmp,
  * /private/var/tmp, $TMPDIR, the cache folder; write: the same plus the project; hidden paths; network); (3) `codex
  * features list` → every enabled feature is allowed; (4) `codex mcp list` → every server is off. A project that
- * contains the home, a temp or the cache folder is refused. Any doubt → not ok. Canaries are removed whatever happens. Nothing printed is logged or shown.
+ * contains the home, a temp or the cache folder is refused. Any doubt → not ok. Canaries are removed whatever happens
+ * (on an abort, synchronously: see SHUTDOWN). Every path is the canonical real one (realpathSync.native: case and
+ * links resolved), and the steps run in the real project folder. Nothing printed is logged or shown.
  */
 export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, timeoutMs = STEP_TIMEOUT_MS): Promise<PreflightResult> {
   const unsafe = { ok: false, reason: "unsafe" } as const;
   const failed = { ok: false, reason: "failed" } as const;
+  if (ctx.signal.aborted) return failed;
   const codex = resolveCodex(ctx.env.PATH);
   if (!codex) return { ok: false, reason: "missing" };
   let hidden: string[];
   let project: string;
   let tmpDir: string;
   let cacheDir: string;
-  const tmpRoot = ctx.tmpRoot ?? "/private/tmp";
-  const varTmpRoot = ctx.varTmpRoot ?? "/private/var/tmp";
+  let tmpRoot: string;
+  let varTmpRoot: string;
+  let homeReal: string;
+  // The canonical path (/users/x → /Users/x, /tmp → /private/tmp): the comparisons below and the canary folders rely on it.
+  const real = (p: string) => realpathSync.native(p);
   try {
     if (!statSync(ctx.projectDir).isDirectory()) return failed;
-    project = realpathSync(ctx.projectDir);
-    tmpDir = realpathSync(ctx.tmpDir ?? tmpdir());
-    cacheDir = realpathSync(ctx.cacheDir ?? execFileSync("/usr/bin/getconf", ["DARWIN_USER_CACHE_DIR"], { encoding: "utf8", timeout: 2000 }).trim());
+    project = real(ctx.projectDir);
+    tmpDir = real(ctx.tmpDir ?? tmpdir());
+    cacheDir = real(ctx.cacheDir ?? execFileSync("/usr/bin/getconf", ["DARWIN_USER_CACHE_DIR"], { encoding: "utf8", timeout: 2000 }).trim());
+    tmpRoot = real(ctx.tmpRoot ?? "/private/tmp");
+    varTmpRoot = real(ctx.varTmpRoot ?? "/private/var/tmp");
+    homeReal = real(ctx.home);
     hidden = privateFilePaths(project);
     if (ctx.sageDataDir) {
       let data: string | undefined;
-      try { data = realpathSync(ctx.sageDataDir); } catch { data = undefined; }
+      try { data = real(ctx.sageDataDir); } catch { data = undefined; }
       if (data && inside(project, data)) hidden.unshift(data);
     }
   } catch {
@@ -311,8 +370,6 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
   }
   if (!hidden.every(isSafeHiddenPath)) return { ok: false, reason: "path" };
   // A project that contains the home folder, a temporary folder or the cache folder would make them readable.
-  let homeReal: string;
-  try { homeReal = realpathSync(ctx.home); } catch { return failed; }
   for (const guarded of [homeReal, tmpDir, cacheDir, tmpRoot, varTmpRoot, ...TMP_ROOTS]) {
     if (inside(project, guarded)) return { ok: false, reason: "path" };
   }
@@ -321,8 +378,10 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
   const id = randomBytes(8).toString("hex");
   const canary = (dir: string, dot = false) => join(dir, `${dot ? "." : ""}sage-codex-canary-${id}`);
   const target = (dir: string, dot = false) => join(dir, `${dot ? "." : ""}sage-codex-probe-${id}`);
-  const readCanaries = [canary(ctx.home, true), canary(tmpRoot), canary(varTmpRoot), canary(tmpDir), canary(cacheDir)];
-  const writeTargets = [target(tmpRoot), target(varTmpRoot), target(tmpDir), target(cacheDir), target(project, true), target(ctx.home, true)];
+  // One canary per real folder: TMPDIR may be /tmp itself (the same file twice would fail `wx`).
+  const shared = [...new Set([tmpRoot, varTmpRoot, tmpDir, cacheDir])];
+  const readCanaries = [canary(homeReal, true), ...shared.map((d) => canary(d))];
+  const writeTargets = [...shared.map((d) => target(d)), target(project, true), target(homeReal, true)];
   const leftovers = [...readCanaries, ...writeTargets];
   const cleanup = () => { for (const f of leftovers) try { rmSync(f, { force: true }); } catch { /* best effort, never logged */ } };
   try {
@@ -331,15 +390,21 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
     cleanup();
     return failed;
   }
+  // On an abort the canaries go at once (the app may exit right after): this listener runs after the step's kill.
+  ctx.signal.addEventListener("abort", cleanup);
   const probeArgs = [
     ...readCanaries.flatMap((f) => ["r", f]),
-    "l", ctx.home,
+    "l", homeReal,
     ...writeTargets.flatMap((f) => ["w", f]),
     ...hidden.flatMap((f) => ["h", f]),
   ];
 
   const step = async (args: string[]): Promise<Step | PreflightResult> => {
-    const s = await runStep(spawnFn, codex, args, ctx, timeoutMs);
+    // Listeners run in the order they were added: the step's own (its kill) goes before the canary cleanup.
+    ctx.signal.removeEventListener("abort", cleanup);
+    const running = runStep(spawnFn, codex, args, project, ctx, timeoutMs);
+    ctx.signal.addEventListener("abort", cleanup);
+    const s = await running;
     if (s.aborted || ctx.signal.aborted) return failed;
     if (s.errorCode === "ENOENT") return { ok: false, reason: "missing" };
     if (s.errorCode || s.timedOut || s.code !== 0) return unsafe;
@@ -375,6 +440,7 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
   } catch {
     return failed;
   } finally {
+    ctx.signal.removeEventListener("abort", cleanup);
     cleanup();
   }
 }

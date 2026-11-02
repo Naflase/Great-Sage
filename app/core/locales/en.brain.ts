@@ -120,7 +120,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.provider.codexMissing": "Codex is not installed or not signed in. Say “use Claude” or change the provider in the menu.",
   "brain.provider.codexFailed": "Codex could not finish the task. Try again, or say “use Claude” if it keeps happening.",
   "brain.provider.codexUnsafe": "I am not starting Codex: I could not check that it will read only the project folder (Codex too old or changed?). Update Codex, or say “use Claude”.",
-  "brain.provider.codexProjectPath": "I am not starting Codex: this project folder cannot be isolated safely (its path holds \" \\ * ? [ ] { }, or it contains your home folder or a system temporary folder). Pick another folder, or say “use Claude”.",
+  "brain.provider.codexProjectPath": "I am not starting Codex: this project folder cannot be isolated safely (its path holds \" \\ * ? [ ] { }, or it contains your home folder, a system temporary folder or your cache folder). Pick another folder, or say “use Claude”.",
   "brain.provider.localSoon": "The local AI is coming soon: pick Claude or Codex in the menu.",
 
   "brain.retry.prompt": "The previous attempt failed: {reason} Find the cause of this failure and fix it to complete the task; if this approach cannot work, try another one. Attempt {attempt}/{max}.",

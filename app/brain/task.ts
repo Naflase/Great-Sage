@@ -105,6 +105,11 @@ const RESTRICTED_BASH = /\b(npm|pnpm|yarn|bun)\s+(install|i|ci|add|remove|uninst
 export interface TaskHandle {
   done: Promise<TaskOutcome>;
   stop(): void;
+  /**
+   * App quitting: kills everything the task started before returning (no timer, no later callback: Electron exits
+   * right after). Codex only: it runs detached and would outlive the app. Without it, the caller uses stop().
+   */
+  shutdown?(): void;
 }
 
 export function runTask(o: RunTaskOptions): TaskHandle {

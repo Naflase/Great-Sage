@@ -8,7 +8,9 @@ import { sageInstructions } from "./prompt.js";
 import { type RunTaskOptions, SUMMARY_SCHEMA, type TaskHandle, parseSummary } from "./task.js";
 import { t } from "../core/i18n.js";
 import { searchPath } from "../core/providers.js";
-import { type Preflight, type ProfileOptions, codexPreflight, codexProfileArgs, killGroup, killProcs, processTree } from "./codexProfile.js";
+import {
+  type Preflight, type Proc, type ProfileOptions, SHUTDOWN, codexPreflight, codexProfileArgs, killGroup, killProcs, processTree, processTreeAsync,
+} from "./codexProfile.js";
 import { ROOT } from "./settings.js";
 
 /**
@@ -149,24 +151,41 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
   const fail = (key: (typeof REASON_KEY)[keyof typeof REASON_KEY]) =>
     finish({ type: "failed", reason: t(key), retryable: false });
 
+  /** Set on Codex's `exit`: from then on its pid (and group id) may belong to another process, so neither is signalled. */
   let exited = false;
   let terminating = false;
+  let shutDown = false;
+  /** Codex's descendants, listed before the first signal (each command runs in its own session). */
+  let tree: Proc[] = [];
   /**
    * SIGINT to Codex's group: Codex then ends the commands it started (each runs in its own session, out of reach of a
    * group signal). After KILL_DELAY_MS: SIGKILL to the group, and to every descendant listed before the first signal
    * and again now (a command Codex failed to end would otherwise be re-parented to launchd and keep running).
+   * `ps` runs asynchronously (never blocks the Electron main loop); the descendants are listed before each signal.
    */
   const terminate = () => {
     if (!child || exited || terminating) return;
     terminating = true;
-    const tree = child.pid ? processTree(child.pid) : [];
-    killGroup(child, "SIGINT");
-    killTimer = setTimeout(() => {
-      const late = child?.pid && !exited ? processTree(child.pid) : [];
-      if (!exited && child) killGroup(child, "SIGKILL");
-      killProcs([...tree, ...late]);
-    }, KILL_DELAY_MS);
-    killTimer.unref?.();
+    const c = child;
+    const backstop = () => {
+      killTimer = undefined;
+      const last = (late: Proc[]) => {
+        if (shutDown) return; // shutdown() already killed everything
+        if (!exited) killGroup(c, "SIGKILL");
+        killProcs([...tree, ...late]);
+      };
+      if (c.pid && !exited) void processTreeAsync(c.pid).then(last);
+      else last([]);
+    };
+    const begin = (listed: Proc[]) => {
+      if (shutDown) return;
+      tree = listed;
+      if (!exited) killGroup(c, "SIGINT");
+      killTimer = setTimeout(backstop, KILL_DELAY_MS); // also when Codex exited meanwhile: the listed commands may outlive it
+      killTimer.unref?.();
+    };
+    if (c.pid) void processTreeAsync(c.pid).then(begin);
+    else begin([]);
   };
 
   const checking = new AbortController();
@@ -176,6 +195,28 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
     checking.abort();
     if (!child) return finish({ type: "stopped" });
     terminate();
+  };
+
+  /**
+   * App quitting (TaskHandle.shutdown): everything now, before returning. The preflight is aborted with SHUTDOWN (it
+   * kills its step and removes its canaries synchronously); Codex's group and every descendant get SIGKILL, with no
+   * delay. `ps` runs synchronously here on purpose: Electron exits right after, so no callback or timer would run.
+   */
+  const shutdown = () => {
+    if (shutDown) return;
+    shutDown = true;
+    stopped = true;
+    checking.abort(SHUTDOWN);
+    clearTimeout(killTimer);
+    killTimer = undefined;
+    if (child && !exited) {
+      const late = child.pid ? processTree(child.pid) : [];
+      killGroup(child, "SIGKILL");
+      killProcs([...tree, ...late]);
+    } else {
+      killProcs(tree); // Codex is gone; commands listed by an earlier stop may not be
+    }
+    finish({ type: "stopped" });
   };
 
   emit({ type: "mode", mode: "analyse" });
@@ -270,6 +311,7 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
       fail(err?.code === "ENOENT" ? "brain.provider.codexMissing" : "brain.provider.codexFailed");
     });
 
+    child.on("exit", () => { exited = true; });
     child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
       exited = true;
       // killTimer is kept: its SIGKILL of the listed descendants is the backstop for commands that outlive Codex.
@@ -284,13 +326,13 @@ export function runCodexTask(o: RunTaskOptions, spawnFn: Spawn = nodeSpawn, pref
   };
 
   // Fail closed: no verified profile, no Codex.
-  Promise.resolve().then(() => preflight(spawnFn,
+  Promise.resolve().then(() => finished ? undefined : preflight(spawnFn,
     { projectDir: o.settings.projectDir, env, home: homedir(), signal: checking.signal, sageDataDir: join(ROOT, "data") })).then((r) => {
-    if (finished) return;
+    if (finished || !r) return;
     if (stopped) return finish({ type: "stopped" });
     if (!r.ok) return fail(REASON_KEY[r.reason]);
     launch(r.codex, r.profile, r.projectDir);
   }, () => fail("brain.provider.codexFailed"));
 
-  return { done, stop };
+  return { done, stop, shutdown };
 }

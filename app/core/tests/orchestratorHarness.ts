@@ -58,7 +58,9 @@ export const askConfirm = (t: T, id = "c1", over: { kind?: "action" | "continue"
 
 export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; canConfirm?: boolean;
   /** The brain's chosen provider, read at each task (settings brain.provider); absent: one provider only. */
-  provider?: () => ProviderId } = {}) {
+  provider?: () => ProviderId;
+  /** The handle has stop() only, like the Claude runner (no synchronous shutdown). */
+  stopOnly?: boolean } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -73,15 +75,16 @@ export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; c
   const notes: Note[][] = [];
   const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms) => plays.push({ id, path, ms }),
     notes: (visible) => notes.push(visible) };
-  const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false,
+  const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false, shutdown: false,
     preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined,
     memory: undefined as MemoryContext | undefined, workdir: undefined as string | undefined,
     extra: undefined as RunExtra | undefined, runs: 0 };
   const brain: BrainPort = {
     ...(opts.provider ? { provider: opts.provider } : {}),
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
-      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir, extra, stopped: false, runs: task.runs + 1 });
-      return { stop: () => { task.stopped = true; } };
+      Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir, extra, stopped: false, shutdown: false,
+        runs: task.runs + 1 });
+      return { stop: () => { task.stopped = true; }, ...(opts.stopOnly ? {} : { shutdown: () => { task.shutdown = true; } }) };
     },
   };
   const phases: string[] = [];

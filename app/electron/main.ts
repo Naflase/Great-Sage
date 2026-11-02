@@ -1012,8 +1012,8 @@ async function main(): Promise<void> {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
+    orch.dispose(); // first: kills a running Codex task now (it runs detached and would outlive the app), see TaskHandle.shutdown
     contextWatcher?.stop();
-    orch.dispose();
     watcher.close();
     void beatServer?.close(); // first: stops accepting beats (token file rewritten with port 0 synchronously)
     work.flush(); // then saves, synchronously, before app.exit

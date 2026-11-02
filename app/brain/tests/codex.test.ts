@@ -1,12 +1,13 @@
+import { spawn as nodeSpawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { type Spawn, CODEX_ENV_ALLOW, CODEX_SUMMARY_SCHEMA, MAX_LINE_BYTES, codexArgs, codexEnv, runCodexTask, scrubPaths } from "../codex.js";
 import type { BrainEvent } from "../events.js";
-import { type Preflight, codexProfileArgs } from "../codexProfile.js";
+import { type Preflight, SHUTDOWN, codexProfileArgs } from "../codexProfile.js";
 import { DEFAULTS, ROOT } from "../settings.js";
 import type { RunTaskOptions } from "../task.js";
 import { t } from "../../core/i18n.js";
@@ -32,6 +33,7 @@ class FakeChild extends EventEmitter {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   kills: string[] = [];
+  pid?: number;
   /** When false, SIGINT/SIGTERM are ignored (the process only dies on SIGKILL). */
   obeysTerm = true;
   kill(signal: NodeJS.Signals = "SIGTERM") {
@@ -44,7 +46,7 @@ class FakeChild extends EventEmitter {
     this.exitCode = code;
     this.signalCode = signal;
     this.stdout.end();
-    setImmediate(() => this.emit("close", code, signal));
+    setImmediate(() => { this.emit("exit", code, signal); this.emit("close", code, signal); });
   }
   /** Writes the JSONL then exits with `code`. */
   play(text: string, code = 0) {
@@ -343,6 +345,113 @@ describe("runCodexTask", () => {
     }
   });
 
+  it("stop() lists Codex's descendants with an asynchronous ps first (the Electron loop is never blocked), then SIGINT", async () => {
+    const spy = vi.spyOn(process, "kill").mockImplementation(() => true);
+    try {
+      const f = fakeSpawn();
+      f.child.pid = 4_000_101; // never exists (macOS pids stay below 100 000); process.kill is mocked anyway
+      const handle = runCodexTask(options(), f.spawn, okPreflight);
+      await tick();
+      handle.stop();
+      expect(spy).not.toHaveBeenCalled();
+      while (!spy.mock.calls.length) await tick();
+      expect(spy.mock.calls[0]).toEqual([-4_000_101, "SIGINT"]);
+      f.child.exit(null, "SIGINT");
+      expect(await handle.done).toEqual({ type: "stopped" });
+    } finally { spy.mockRestore(); }
+  });
+
+  it("after Codex's exit event its pid (and group) are never signalled again: stop, then the 2 s backstop", async () => {
+    const spy = vi.spyOn(process, "kill").mockImplementation(() => true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // exit without close: a command still holds stdout; Codex's pid may be reused from now on
+      const f = fakeSpawn();
+      f.child.pid = 4_000_102;
+      const handle = runCodexTask(options(), f.spawn, okPreflight);
+      await tick();
+      f.child.emit("exit", 0, null);
+      handle.stop();
+      for (let i = 0; i < 20; i++) await tick();
+      expect(spy).not.toHaveBeenCalled();
+      f.child.emit("close", 0, null);
+      expect(await handle.done).toEqual({ type: "stopped" });
+
+      // stopped while alive, exited before the backstop: no SIGKILL to its group
+      const g = fakeSpawn();
+      g.child.pid = 4_000_103;
+      g.child.obeysTerm = false;
+      const h2 = runCodexTask(options(), g.spawn, okPreflight);
+      await tick();
+      h2.stop();
+      while (!spy.mock.calls.length) await tick();
+      expect(spy.mock.calls).toEqual([[-4_000_103, "SIGINT"]]);
+      g.child.emit("exit", 0, null);
+      vi.advanceTimersByTime(2000);
+      for (let i = 0; i < 20; i++) await tick();
+      expect(spy.mock.calls).toEqual([[-4_000_103, "SIGINT"]]);
+    } finally {
+      vi.useRealTimers();
+      spy.mockRestore();
+    }
+  });
+
+  it("shutdown() (app quitting): Codex, its group and a command in its own session are killed before it returns", async () => {
+    const tag = String(50000 + Math.floor(Math.random() * 9999));
+    const alive = () => spawnSync("/usr/bin/pgrep", ["-f", `sleep ${tag}`], { encoding: "utf8" }).stdout.trim().split("\n").filter(Boolean);
+    const events: BrainEvent[] = [];
+    // a stand-in for codex: one command in its group, one in its own session (as unified_exec starts them)
+    const spawn = ((_cmd: string, _args: string[], opts: Record<string, unknown>) =>
+      nodeSpawn("/bin/sh", ["-c", `sleep ${tag}1 & /usr/bin/perl -e 'use POSIX; setsid(); exec "sleep", "${tag}2"' & wait`],
+        { ...opts, cwd: realpathSync(tmpdir()) })) as unknown as Spawn;
+    try {
+      const handle = runCodexTask(options({}, events), spawn, okPreflight);
+      while (alive().length < 2) await new Promise((r) => setTimeout(r, 20));
+      handle.shutdown!();
+      await new Promise((r) => setTimeout(r, 100)); // signal delivery only: no timer of the Sage is involved
+      expect(alive()).toEqual([]);
+      expect(await handle.done).toEqual({ type: "stopped" });
+      expect(terminals(events)).toEqual([{ type: "stopped" }]);
+    } finally {
+      for (const pid of alive()) try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }
+    }
+  }, 10_000);
+
+  it("shutdown() removes the schema folder and ends the task synchronously", async () => {
+    const events: BrainEvent[] = [];
+    const f = fakeSpawn();
+    const handle = runCodexTask(options({}, events), f.spawn, okPreflight);
+    await tick();
+    const i = f.calls[0].args.indexOf("--output-schema");
+    const schema = f.calls[0].args[i + 1];
+    expect(existsSync(schema)).toBe(true);
+    handle.shutdown!();
+    expect(existsSync(schema)).toBe(false);
+    expect(terminals(events)).toEqual([{ type: "stopped" }]);
+    expect(f.child.kills).toEqual(["SIGKILL"]);
+    handle.shutdown!(); // twice: nothing more
+    handle.stop();
+    expect(f.child.kills).toEqual(["SIGKILL"]);
+  });
+
+  it("shutdown() after a stop runs the 2 s backstop at once and cancels it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const f = fakeSpawn();
+      f.child.obeysTerm = false;
+      const handle = runCodexTask(options(), f.spawn, okPreflight);
+      await tick();
+      handle.stop();
+      expect(f.child.kills).toEqual(["SIGINT"]);
+      handle.shutdown!();
+      expect(f.child.kills).toEqual(["SIGINT", "SIGKILL"]);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(await handle.done).toEqual({ type: "stopped" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stop() after a finished run does nothing", async () => {
     const r = await run((c) => c.play(fixture("codex-exec-summary.jsonl")));
     const n = r.events.length;
@@ -446,16 +555,57 @@ describe("runCodexTask preflight (fail closed)", () => {
   });
 
   it("stop() during the check → stopped, codex exec never started", async () => {
+    const events: BrainEvent[] = [];
+    const f = fakeSpawn();
+    let seen: Parameters<Preflight>[1] | undefined;
     let release!: () => void;
-    const r = await withPreflight((_s, ctx) => new Promise((res) => {
+    const handle = runCodexTask(options({}, events), f.spawn, (_s, ctx) => new Promise((res) => {
+      seen = ctx;
       release = () => res({ ok: true, codex: CODEX_BIN, profile: PROFILE, projectDir: REAL_P });
-      ctx.signal.addEventListener("abort", () => res({ ok: false, reason: "failed" }));
-    }), true);
-    release?.();
+    }));
     await tick();
+    handle.stop();
+    expect(seen!.signal.aborted).toBe(true);
+    expect(seen!.signal.reason).not.toBe(SHUTDOWN);
+    release(); // a check that still answers ok after the stop
+    expect(await handle.done).toEqual({ type: "stopped" });
+    await tick();
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("stop() before the check started → stopped, the check never runs", async () => {
+    const r = await withPreflight(async () => ({ ok: true, codex: CODEX_BIN, profile: PROFILE, projectDir: REAL_P }), true);
     expect(r.outcome).toEqual({ type: "stopped" });
+    expect(r.seen).toHaveLength(0);
     expect(r.calls).toHaveLength(0);
-    expect(r.seen[0].signal.aborted).toBe(true);
+  });
+
+  it("shutdown() during the check aborts it with SHUTDOWN at once (its canaries go synchronously); never started", async () => {
+    const events: BrainEvent[] = [];
+    const f = fakeSpawn();
+    let seen: Parameters<Preflight>[1] | undefined;
+    let abortedInside = false;
+    const handle = runCodexTask(options({}, events), f.spawn, (_s, ctx) => new Promise((res) => {
+      seen = ctx;
+      ctx.signal.addEventListener("abort", () => { abortedInside = ctx.signal.reason === SHUTDOWN; res({ ok: false, reason: "failed" }); });
+    }));
+    await tick();
+    handle.shutdown!();
+    expect(abortedInside).toBe(true);
+    expect(seen!.signal.reason).toBe(SHUTDOWN);
+    expect(terminals(events)).toEqual([{ type: "stopped" }]);
+    expect(await handle.done).toEqual({ type: "stopped" });
+    await tick();
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("shutdown() before the check started: the check never runs", async () => {
+    let ran = false;
+    const handle = runCodexTask(options(), fakeSpawn().spawn, async () => { ran = true; return { ok: false, reason: "failed" }; });
+    handle.shutdown!();
+    expect(await handle.done).toEqual({ type: "stopped" });
+    await tick();
+    expect(ran).toBe(false);
   });
 
   it("the check gets the project, the filtered environment and the home folder", async () => {
@@ -471,6 +621,13 @@ describe("runCodexTask preflight (fail closed)", () => {
     expect(r.outcome).toEqual({ type: "failed", reason: t("brain.provider.codexProjectPath"), retryable: false });
     expect(t("brain.provider.codexProjectPath")).not.toBe(t("brain.provider.codexUnsafe"));
     expect(r.calls).toHaveLength(0);
+  });
+
+  it("the project path message names every refused case, cache folder included, in French and English", async () => {
+    const { fr } = await import("../../core/locales/fr.js");
+    const { en } = await import("../../core/locales/en.js");
+    expect(fr["brain.provider.codexProjectPath"]).toMatch(/dossier personnel.*dossier temporaire.*cache/);
+    expect(en["brain.provider.codexProjectPath"]).toMatch(/home folder.*temporary folder.*cache folder/);
   });
 
   it("the profile verified by the check is the one of codex exec, which starts in the project folder", async () => {
