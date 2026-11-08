@@ -69,6 +69,16 @@ describe("runTask", () => {
     expect(outcome).toEqual(events.at(-1));
   });
 
+  it("a TodoWrite event carries the cleaned step in progress, never the raw list", async () => {
+    const todos = { todos: [{ content: "lire", status: "completed" }, { content: "<b>écrire</b> le test", status: "in_progress" },
+      { content: "lancer", status: "pending" }] };
+    const { events, handle } = setup({ script: async function* () { yield assistantToolUse("TodoWrite", todos); yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    const e = events.find((x) => x.type === "tool");
+    expect(e).toMatchObject({ type: "tool", tool: "TodoWrite", step: { k: 2, n: 3, titre: "écrire le test" } });
+    expect(JSON.stringify(e)).not.toContain("lancer");
+  });
+
   it("reports which credential the session uses", async () => {
     const { events, handle } = setup({ script: async function* () { yield systemInit("none"); yield resultSuccess(SUMMARY); } });
     await handle.done;

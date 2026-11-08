@@ -32,6 +32,9 @@ import { GrowthTracker, safely } from "./growthTracker.js";
 import { type Line, NEW_CONVERSATION, RELOAD, labelled, timeLine } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import { norm } from "./quick.js";
+import { SUITE_MAX, cleanLine } from "./untrusted.js";
+import { nextStepOffer, recentStarts, stepText, taskAptitudes, withReview } from "./afterTask.js";
+import type { Aptitudes } from "../brain/task.js";
 import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
@@ -104,6 +107,8 @@ export interface RunExtra {
   aide?: AideCode;
   /** Who runs the task, read when it started (BrainPort.provider): every attempt keeps it. */
   provider?: ProviderId;
+  /** Lot B skills owned when the task started (core/afterTask.ts): every attempt keeps them. */
+  aptitudes?: Aptitudes;
 }
 
 export interface BrainPort {
@@ -349,7 +354,13 @@ export class Orchestrator {
     /** How the Sage helped when the task started: its retries keep it, and only « apprendre » records notions. */
     aide: AideCode;
     /** Who runs this task (read when it started): its retries go to the same one. */
-    provider?: ProviderId } | null = null;
+    provider?: ProviderId;
+    /** Lot B aptitudes asked when it started (none for an improvement): its retries keep them. */
+    aptitudes?: Aptitudes } | null = null;
+  /** Recent task starts (bounded to the rhythm window, core/afterTask.ts): Empathie's rhythm. */
+  private taskStarts: number[] = [];
+  /** The suggestion of the next step a report offered: asked once, when the Sage is next at rest. */
+  private offerId: string | null = null;
   private improving: { id: string; dir: string; ligne: string | null; titre: string; resume: string; ready?: boolean } | null = null;
   /** « Publier » only right after a successful merge, and only once. */
   private publishable = false;
@@ -953,6 +964,14 @@ export class Orchestrator {
       let question: HabitQuestion | null = null;
       safely(() => { question = this.rituals?.dueQuestion() ?? null; });
       if (this.state.phase !== "veille") return; // the learning review uses the same yes/no channel
+      const offer = this.offerId ? this.suggestionsData?.items.find((x) => x.id === this.offerId && x.etat === "nouvelle") : undefined;
+      this.offerId = null;
+      if (offer) { // the next step a report offered, once, right after it (never over a video: flushOnce waits above)
+        this.dispatch({ type: "suggest", id: offer.id, titre: offer.titre });
+        clearTimeout(this.suggestTimer);
+        this.armQuestionTimer(`sugg:${offer.id}`);
+        return;
+      }
       if (question) { // the habit question of the day, right after the greeting (never over a video or a game)
         this.dispatch({ type: "habit", question });
         this.armQuestionTimer(`habit:${question}`);
@@ -1058,6 +1077,13 @@ export class Orchestrator {
         this.reply(SUGGESTION_APPLIED);
         if (a.type === "confirmation") this.opts.onSettingsChanged?.();
         else this.reloadPending = true; // the voice service reads its settings at start-up
+        return;
+      }
+      if (a.type === "suite") { // the same conversation continues (finishTask kept it)
+        const command = cleanLine(a.commande, SUITE_MAX);
+        if (!command) throw new Error(t("orchestrator.taskUnfinished"));
+        done("faite");
+        this.startRun({ command, prompt: command }); // a prompt: never read as a learning request
         return;
       }
       if (a.type === "cause") {
@@ -1886,6 +1912,13 @@ export class Orchestrator {
       safely(() => this.saveProgression(recordNotions(this.progressionData ?? EMPTY_PROGRESSION, notions, new Date(this.now()))));
     }
     if (mine) safely(() => this.live(e.command, issue, a.n));
+    const suite = event.type === "done" ? nextStepOffer(event.summary, abilities(this.ownedNow), mine) : null;
+    if (suite && this.suggestionsData) {
+      const r = requestSuggestion(this.suggestionsData, { cle: `suite:${norm(suite)}`, famille: "projet", titre: t("afterTask.offer", { suite }),
+        detail: e.command, action: { type: "suite", commande: suite } }, new Date(this.now()));
+      this.saveSuggestions(r.data);
+      this.offerId = r.id;
+    }
     const cause = this.causeRuns.get(e.command);
     if (cause && this.suggestionsData) {
       this.causeRuns.delete(e.command);
@@ -1921,8 +1954,12 @@ export class Orchestrator {
     const checks = mine && projet !== undefined ? [...new Set([...reminders(mine, projet), ...(work ? codeReminders(mine, work, projet, new Date(this.now())) : [])])].slice(0,3) : [];
     const skills = { ...(languages.length ? { langages: languages } : {}), ...(notes.length ? { competences: notes } : {}), ...(checks.length ? { verifications: checks } : {}) };
     let ended = false; // this attempt already ended (finished or waiting for its retry): its handle is not kept
-    const handle = (event: BrainEvent): void => {
+    const handle = (raw: BrainEvent): void => {
       if (this.attempt !== a) return; // a stopped task's late events
+      const can = abilities(this.ownedNow);
+      const event: BrainEvent = raw.type === "done" ? { ...raw, summary: withReview(raw.summary, can) } : raw;
+      const step = event.type === "tool" ? stepText(can, event.step) : null;
+      if (step) this.subtitle = { jp: "", fr: step };
       if (event.type === "confirm") this.confirmEvents.set(event.id, event);
       if (event.type === "session" && event.sessionId) a.sessionId = event.sessionId;
       if (event.type === "mode") a.mode = event.mode;
@@ -1975,7 +2012,8 @@ export class Orchestrator {
     this.memoryData && this.opts.memory
       ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
       : { ton: toneLine(this.stage), ...skills }, e.workdir,
-    { ...extra, aide: a.aide, pause: this.gate, ...(a.provider !== undefined ? { provider: a.provider } : {}) });
+    { ...extra, aide: a.aide, pause: this.gate, ...(a.provider !== undefined ? { provider: a.provider } : {}),
+      ...(a.aptitudes ? { aptitudes: a.aptitudes } : {}) });
     if (!ended) this.task = task; // a runner that ended before returning (synchronous) leaves no stale task
   }
 
@@ -1996,10 +2034,14 @@ export class Orchestrator {
         this.taskFiles = [];
         this.growth.startTask(!e.workdir, this.inputType === "heard", context !== undefined);
         this.taskStartedAt = this.now();
+        this.taskStarts = recentStarts(this.taskStarts, this.now());
+        this.offerId = null; // a new request: an earlier offer is stale
+        const aptitudes = e.workdir ? undefined
+          : taskAptitudes(abilities(this.ownedNow), this.taskStarts, this.suggestionsData?.observations.coupures ?? [], new Date(this.now()));
         this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
           max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
           longue: false, testsFailed: false, firstFailure: null, aide: e.workdir ? "direct" : this.aide,
-          ...(provider !== undefined ? { provider } : {}) };
+          ...(provider !== undefined ? { provider } : {}), ...(aptitudes ? { aptitudes } : {}) };
         this.launch(e.prompt ?? e.command, context, this.factors(e));
         return;
       }

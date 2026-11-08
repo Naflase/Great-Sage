@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Ability } from "../catalogue.js";
 import type { Summary } from "../../brain/events.js";
-import { aptitudesFor, nextStepOffer, rhythm, stepLine } from "../afterTask.js";
+import { BRIEF_WINDOW_MS, aptitudesFor, nextStepOffer, recentStarts, rhythm, stepLine, stepText, taskAptitudes, withReview } from "../afterTask.js";
+import { t } from "../i18n.js";
 
 const set = (...a: Ability[]) => new Set<Ability>(a);
 const ok = (suite?: string): Summary => ({ status: "success", jp: "解。", fr: "ok", chips: [], suite });
@@ -61,5 +62,28 @@ describe("nextStepOffer", () => {
     expect(nextStepOffer(ok("x"), set(), true)).toBeNull();
     expect(nextStepOffer(ok(""), set("suite"), true)).toBeNull();
     expect(nextStepOffer(ok("x"), set("prediction"), true)).toBe("x");
+  });
+});
+
+describe("wiring helpers", () => {
+  it("recentStarts keeps the window only, with this start", () => {
+    const now = noon.getTime();
+    expect(recentStarts([now - BRIEF_WINDOW_MS - 1, now - 1000], now)).toEqual([now - 1000, now]);
+  });
+  it("taskAptitudes is undefined without abilities and counts the cuts in the window only", () => {
+    expect(taskAptitudes(set(), [], [], noon)).toBeUndefined();
+    const iso = (ms: number) => new Date(noon.getTime() - ms).toISOString();
+    expect(taskAptitudes(set("rythme"), [], [iso(1000), iso(2000)], noon)).toEqual({ bref: true });
+    expect(taskAptitudes(set("rythme"), [], [iso(1000), iso(BRIEF_WINDOW_MS + 1000)], noon)).toBeUndefined();
+  });
+  it("stepText needs etapes and strips markup", () => {
+    expect(stepText(set(), { k: 1, n: 3, titre: "a" })).toBeNull();
+    expect(stepText(set("etapes"), undefined)).toBeNull();
+    expect(stepText(set("etapes"), { k: 1, n: 3, titre: "<i>lire</i>" })).toBe(t("afterTask.step", { k: 1, n: 3, titre: "lire" }));
+  });
+  it("withReview appends the findings only with relecture", () => {
+    const s: Summary = { ...ok(), chips: ["x"], relecture: ["cas vide"] };
+    expect(withReview(s, set())).toBe(s);
+    expect(withReview(s, set("relecture")).chips).toEqual(["x", t("afterTask.review", { item: "cas vide" })]);
   });
 });

@@ -30,7 +30,8 @@ export type BrainEvent =
   | { type: "session"; apiKeySource: string; /** to continue this conversation later */ sessionId?: string }
   | { type: "mode"; mode: Mode }
   | { type: "tool"; tool: string; detail: string; /** absolute path, for Read */ file?: string;
-    /** what the scene shows: project-relative path, web host or search query */ target?: string }
+    /** what the scene shows: project-relative path, web host or search query */ target?: string;
+    /** TodoWrite: the step in progress, cleaned (core/afterTask.ts stepLine) */ step?: { k: number; n: number; titre: string } }
   | { type: "denied"; tool: string; detail: string; reason: string }
   // auto: « tout accepter » would answer it (an ordinary action, not a dangerous one)
   | { type: "confirm"; id: string; kind: "action" | "continue"; tool: string; detail: string; reason: string; auto?: boolean }

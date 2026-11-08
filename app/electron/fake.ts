@@ -31,9 +31,10 @@ let failing = false;
 /**
  * Scripted brain for demos and the end-to-end tests: "corrige…" runs an Exécution with one confirmation,
  * "…échoue…" fails on every attempt, "réessaie…" fails once and succeeds on the second attempt.
+ * Asked for a next step (Anticipation / Prédiction), a first successful attempt gives one.
  */
 export const fakeBrain: BrainPort = {
-  run(command, confirmer, onEvent) {
+  run(command, confirmer, onEvent, _preferences, _context, _memory, _workdir, extra) {
     let stopped = false;
     const emit = (e: BrainEvent) => {
       if (!stopped) onEvent(e);
@@ -72,6 +73,7 @@ export const fakeBrain: BrainPort = {
         if (!ok) emit({ type: "denied", tool: "Edit", detail: "Edit src/utils/date.ts", reason: t("fake.denied") });
       }
       await wait(retry ? 500 : 1200);
+      const suite = extra?.aptitudes?.suite && !retry && !fail ? { suite: t("fake.suite") } : {};
       emit({
         type: "done", mode: execution ? "execution" : "analyse", estimatedCostUsd: 0,
         summary: fail
@@ -79,9 +81,9 @@ export const fakeBrain: BrainPort = {
           : retry
           ? { status: "success", jp: "告。成功しました。ビルドを修復しました。", fr: t("fake.repaired"), chips: [t("fake.repaired.chip")] }
           : execution
-          ? { status: "success", jp: "告。成功しました。テストを三件修正しました。", fr: t("fake.fixed"), chips: [t("fake.fixed.chip.tests"), t("fake.fixed.chip.passed")] }
+          ? { status: "success", jp: "告。成功しました。テストを三件修正しました。", fr: t("fake.fixed"), chips: [t("fake.fixed.chip.tests"), t("fake.fixed.chip.passed")], ...suite }
           : { status: "success", jp: "解。ファイルは四十二件です。", fr: t("fake.count"), chips: [t("fake.count.chip.files"), t("fake.count.chip.changes")],
-            apprentissages: { faits: [t("fake.fact")], projet: t("fake.project"), lecon: null } },
+            apprentissages: { faits: [t("fake.fact")], projet: t("fake.project"), lecon: null }, ...suite },
       });
     })();
     return { stop: () => { stopped = true; onEvent({ type: "stopped" }); } };

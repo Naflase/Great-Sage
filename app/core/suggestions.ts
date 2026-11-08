@@ -6,6 +6,8 @@ export type Action =
   | { type: "silence"; ms: number }
   | { type: "confirmation" }
   | { type: "cause"; commande: string }
+  /** The next step a report offered (Anticipation / Prédiction): « oui » starts it in the same conversation. */
+  | { type: "suite"; commande: string }
   | { type: "code"; source: "backlog" | "log"; ligne: string };
 
 export interface Suggestion {

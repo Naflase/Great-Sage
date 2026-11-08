@@ -137,6 +137,11 @@ describe("what a task run receives", () => {
       .toEqual({ mode: "execution", acceptAll: true, pause, aide: "apprendre" });
     expect(taskModes(undefined)).toEqual({ mode: undefined, acceptAll: undefined, pause: undefined, aide: undefined });
   });
+
+  it("passes the skills' aptitudes to the brain", () => {
+    expect(taskModes({ aptitudes: { suite: true, bref: true } }).aptitudes).toEqual({ suite: true, bref: true });
+    expect(taskModes({}).aptitudes).toBeUndefined();
+  });
 });
 
 describe("tray mute and coding help", () => {

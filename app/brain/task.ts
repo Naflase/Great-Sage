@@ -10,6 +10,7 @@ import type { BrainSettings } from "./settings.js";
 import { type MessageKey, t } from "../core/i18n.js";
 import type { AideCode } from "../core/outputMode.js";
 import { cleanLine, cleanNotions, cleanRelecture, SUITE_MAX } from "../core/untrusted.js";
+import { stepLine } from "../core/afterTask.js";
 
 export const SUMMARY_SCHEMA = {
   type: "object",
@@ -227,8 +228,9 @@ export function runTask(o: RunTaskOptions): TaskHandle {
               const file = block.name === "Read" && typeof input.file_path === "string"
                 ? resolve(o.settings.projectDir, input.file_path) : undefined;
               const target = toolTarget(block.name, input, o.settings.projectDir);
+              const step = block.name === "TodoWrite" ? stepLine(input) : null;
               emit({ type: "tool", tool: block.name, detail: describeTool(block.name, input, o.settings.projectDir),
-                ...(file ? { file } : {}), ...(target ? { target } : {}) });
+                ...(file ? { file } : {}), ...(target ? { target } : {}), ...(step ? { step } : {}) });
             }
           }
         } else if (m.type === "system" && m.subtype === "init") {

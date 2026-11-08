@@ -120,6 +120,7 @@ export const fr_electron = {
   "fake.fixed": "3 tests corrigés, 14/14 réussis.",
   "fake.fixed.chip.tests": "3 tests",
   "fake.fixed.chip.passed": "14/14 ✓",
+  "fake.suite": "lancer les tests du module date",
   "fake.count": "Le projet contient 42 fichiers.",
   "fake.count.chip.files": "42 fichiers",
   "fake.count.chip.changes": "0 modification",
