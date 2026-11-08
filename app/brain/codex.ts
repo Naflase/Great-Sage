@@ -18,6 +18,7 @@ import { ROOT } from "./settings.js";
  * brain/tests/fixtures/codex-exec-schema.md). The commands Codex runs can read the project folder and the macOS system
  * files only, and write nowhere; a preflight verifies the profile before every run, and Codex is never started without
  * it. Codex does not go through canUseTool: inside the project, only the Sage's private files are hidden (by the profile).
+ * The trust grants (`o.grants`, `settings.grants`) are ignored on purpose: Codex stays read-only and offline.
  * Nothing it prints (paths, file contents, error messages) reaches a log or an event reason: only fixed i18n messages do.
  */
 export type Spawn = typeof import("node:child_process").spawn;

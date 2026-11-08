@@ -4,7 +4,7 @@ import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, type PauseGate, withTimeout } from "./confirm.js";
 import { describeTool, toolTarget } from "./describe.js";
 import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
-import { EXECUTION_TOOLS, type Mode, READ_ONLY_TOOLS, decide } from "./policy.js";
+import { EXECUTION_TOOLS, type Grants, type Mode, NO_GRANTS, READ_ONLY_TOOLS, decide } from "./policy.js";
 import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings } from "./settings.js";
 import { type MessageKey, t } from "../core/i18n.js";
@@ -108,6 +108,11 @@ export interface RunTaskOptions {
   aide?: AideCode;
   /** Skills owned: extra prompt lines, kept summary fields and the refusal message (see Aptitudes). */
   aptitudes?: Aptitudes;
+  /**
+   * Effective trust grants (the user's switch AND the skill owned), computed by the caller; ignored when `restricted`.
+   * Never read from `settings.grants` here: a switch left on after the skill is lost must not count.
+   */
+  grants?: Grants;
 }
 
 // Improvement tasks run in a scratch copy linked to the project's real node_modules and git repository.
@@ -143,6 +148,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
   let seq = 0;
   /** After « oui pour tout »: the rest of this task runs in "auto" (never for an improvement of the Sage's code). */
   let acceptAll = o.acceptAll === true && !o.restricted;
+  const grants: Grants = o.restricted ? NO_GRANTS : (o.grants ?? NO_GRANTS);
 
   const ask = async (kind: "action" | "continue", tool: string, detail: string, reason: string, auto = false) => {
     const id = `c${++seq}`;
@@ -175,18 +181,19 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           return { behavior: "deny", message: reason };
         }
         const level = o.restricted ? "toujours" : acceptAll ? "auto" : o.settings.confirmation;
-        const d = decide(toolName, input, mode, level, o.settings.projectDir);
+        // Subagent calls arrive here too (the SDK forwards them with options.agentID): same rules, same grants.
+        const d = decide(toolName, input, mode, level, o.settings.projectDir, grants);
         if (d.action === "allow") return { behavior: "allow", updatedInput: input };
         if (d.action === "deny") {
           emit({ type: "denied", tool: toolName, detail, reason: d.reason });
           return { behavior: "deny", message: d.reason };
         }
         // re-checked now: « tout accepter » may have been answered while this call waited
-        if (acceptAll && !o.restricted && decide(toolName, input, mode, "auto", o.settings.projectDir).action === "allow") {
+        if (acceptAll && !o.restricted && decide(toolName, input, mode, "auto", o.settings.projectDir, grants).action === "allow") {
           return { behavior: "allow", updatedInput: input };
         }
         const ok = await ask("action", toolName, detail, d.reason,
-          decide(toolName, input, mode, "auto", o.settings.projectDir).action === "allow");
+          decide(toolName, input, mode, "auto", o.settings.projectDir, grants).action === "allow");
         return ok
           ? { behavior: "allow", updatedInput: input }
           : { behavior: "deny", message: t(o.aptitudes?.autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") };
@@ -215,7 +222,9 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           settingSources: [], // user "always allow" rules must not bypass the Sage's confirmation
           permissionMode: "default",
           canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
-          tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS],
+          // A subagent's tools are taken from this list (built-in agents: all of it, or less), and each of its calls
+          // meets canUseTool: it can never do more than the task. No `agents` option: no definition with its own mode.
+          tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS, ...(grants.subagents === true ? ["Agent"] : [])],
           systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct", "claude", o.aptitudes) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
         },

@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { resolveRoot } from "../core/sageRoot.js";
 import { fileURLToPath } from "node:url";
 import { isProvider, type ProviderId } from "./provider.js";
+import { type Grants, NO_GRANTS } from "./policy.js";
 
 // rootFrom and resolveRoot live in core/sageRoot.ts (no side effect at import: the agent hook command uses them too).
 export { resolveRoot, rootFrom } from "../core/sageRoot.js";
@@ -19,6 +20,8 @@ export interface BrainSettings {
   maxTurns: number;
   confirmTimeoutMs: number;
   longTaskMs: number;
+  /** The user's switches for the trust skills; the task gets them only when the skill is owned too (the caller decides). */
+  grants: Grants;
 }
 
 export const DEFAULTS: BrainSettings = {
@@ -28,7 +31,14 @@ export const DEFAULTS: BrainSettings = {
   maxTurns: 40,
   confirmTimeoutMs: 30_000,
   longTaskMs: 600_000,
+  grants: NO_GRANTS,
 };
+
+/** Each grant is on only for a strict `true`; anything else (missing, string, number…) is off. */
+export function readGrants(value: unknown): Grants {
+  const g = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return { webSearch: g.webSearch === true, webFetch: g.webFetch === true, subagents: g.subagents === true };
+}
 
 /** Reads the "brain" section of settings.json; invalid values fall back to the (safe) defaults. */
 export function loadBrainSettings(path: string = resolve(ROOT, "settings.json")): BrainSettings {
@@ -41,6 +51,7 @@ export function loadBrainSettings(path: string = resolve(ROOT, "settings.json"))
     s.confirmation = section.confirmation;
   }
   if (typeof section.model === "string" && section.model) s.model = section.model;
+  s.grants = readGrants(section.grants);
   for (const key of ["maxTurns", "confirmTimeoutMs", "longTaskMs"] as const) {
     const v = section[key];
     if (typeof v === "number" && Number.isFinite(v) && v > 0) s[key] = v;

@@ -7,6 +7,10 @@ import { DEFAULTS, type BrainSettings } from "../settings.js";
 import { t } from "../../core/i18n.js";
 import { SUMMARY_SCHEMA, parseLearned, parseSummary, runTask } from "../task.js";
 import { assistantToolUse, fakeQuery, resultError, resultSuccess, systemInit } from "./fake-sdk.js";
+import { codexArgs } from "../codex.js";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const P = "/Users/me/projet";
 const SUMMARY = { status: "success", jp: "告。解析が完了しました。", fr: "Analyse terminée.", chips: ["42 fichiers"] };
@@ -488,5 +492,81 @@ describe("retry support", () => {
       script: async function* (o) { await tryTool(o, ...edit("a.ts")); yield resultSuccess(SUMMARY); } });
     await handle.done;
     expect(asked).toBe(1);
+  });
+});
+
+describe("grants (lot C)", () => {
+  const ALL = { webSearch: true, webFetch: true, subagents: true };
+  const EXEC = ["Read", "Glob", "Grep", "TodoWrite", "Edit", "Write", "NotebookEdit", "Bash", "TaskStop", "WebFetch", "WebSearch"];
+
+  it("without grants, nothing changes: no Agent tool and the network is asked", async () => {
+    let decisions: string[] = [];
+    const { q, handle } = setup({ mode: "execution", confirmer: async () => false,
+      script: async function* (o) { decisions = await decide(o, [["WebSearch", { query: "x" }], ["WebFetch", { url: "https://x" }], ["Agent", { description: "d", prompt: "p" }]]); yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(q.calls[0].options!.tools).toEqual(EXEC);
+    expect(decisions).toEqual(["deny", "deny", "deny"]); // asked, then refused by the user
+  });
+
+  it("the subagent grant adds the Agent tool, and nothing else, in Exécution only", async () => {
+    const exec = setup({ mode: "execution", over: { grants: { webSearch: false, webFetch: false, subagents: true } } });
+    await exec.handle.done;
+    const o = exec.q.calls[0].options!;
+    expect(o.tools).toEqual([...EXEC, "Agent"]);
+    expect(o.allowedTools).toBeUndefined();
+    expect(o).not.toHaveProperty("agents"); // no agent definition that could carry its own permission mode
+    expect(o.permissionMode).toBe("default");
+    const analyse = setup({ mode: "analyse", over: { grants: ALL } });
+    await analyse.handle.done;
+    expect(analyse.q.calls[0].options!.tools).toEqual(["Read", "Glob", "Grep", "TodoWrite"]);
+  });
+
+  it("web grants let the network through without a question", async () => {
+    const asked: string[] = [];
+    let decisions: string[] = [];
+    const { handle } = setup({ mode: "execution", over: { grants: ALL }, confirmer: async (c) => { asked.push(c.tool); return false; },
+      script: async function* (o) { decisions = await decide(o, [["WebSearch", { query: "x" }], ["WebFetch", { url: "https://x" }], ["Agent", { description: "d", prompt: "p" }], bash("rm -rf build")]); yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(decisions).toEqual(["allow", "allow", "allow", "deny"]);
+    expect(asked).toEqual(["Bash"]);
+  });
+
+  it("a subagent tool call goes through decide", async () => {
+    // The SDK forwards a subagent's permission request to the same canUseTool, with options.agentID set
+    // (sdk.mjs processControlRequest: agentID: e.request.agent_id). It must meet the same refusals.
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "proj-")));
+    mkdirSync(join(dir, "data"));
+    writeFileSync(join(dir, "data", "onboarding.json"), "{}");
+    const events: BrainEvent[] = [];
+    const asked: string[] = [];
+    const results: string[] = [];
+    const q = fakeQuery(async function* (o) {
+      const sub = { signal: new AbortController().signal, agentID: "agent-1", toolUseID: "tu_1" } as never;
+      results.push((await o.canUseTool!("Read", { file_path: join(dir, "data/onboarding.json") }, sub))!.behavior);
+      results.push((await o.canUseTool!("Bash", { command: "rm -rf build" }, sub))!.behavior);
+      results.push((await o.canUseTool!("Write", { file_path: "/tmp/x" }, sub))!.behavior);
+      yield resultSuccess(SUMMARY);
+    });
+    const handle = runTask({ command: "x", settings: { ...DEFAULTS, projectDir: dir, confirmation: "auto" }, query: q,
+      confirmer: async (c) => { asked.push(c.tool); return false; }, onEvent: (e) => events.push(e),
+      classify: async () => "execution", grants: ALL });
+    await handle.done;
+    expect(results).toEqual(["deny", "deny", "deny"]);
+    expect(asked).toEqual(["Bash", "Write"]); // the private file is refused without a question
+    expect(events).toContainEqual(expect.objectContaining({ type: "denied", tool: "Read" }));
+  });
+
+  it("restricted and codex tasks ignore grants", async () => {
+    let decisions: string[] = [];
+    const { q, handle } = setup({ mode: "execution", over: { restricted: true, grants: ALL }, confirmer: async () => false,
+      script: async function* (o) { decisions = await decide(o, [["WebSearch", { query: "x" }], ["WebFetch", { url: "https://x" }], ["Agent", { description: "d", prompt: "p" }]]); yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(q.calls[0].options!.tools).toEqual(EXEC);
+    expect(decisions).toEqual(["deny", "deny", "deny"]);
+    // Codex: the same arguments whatever the grants (it never goes through decide and stays read-only)
+    const base = { command: "x", settings: { ...DEFAULTS, projectDir: P }, confirmer: async () => true, onEvent: () => {} };
+    const profile = { name: "sage_00112233445566ff", mcpServers: [], hidden: [] };
+    const withGrants = codexArgs({ ...base, settings: { ...base.settings, grants: ALL }, grants: ALL }, "/s.json", profile);
+    expect(withGrants).toEqual(codexArgs(base, "/s.json", profile));
   });
 });

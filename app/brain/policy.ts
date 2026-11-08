@@ -15,6 +15,25 @@ export const EXECUTION_TOOLS = [...READ_ONLY_TOOLS, "Edit", "Write", "NotebookEd
 const READ_ONLY = new Set<string>(READ_ONLY_TOOLS);
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const NETWORK_TOOLS = new Set(["WebSearch", "WebFetch"]);
+/** The Claude Agent SDK's subagent tool, and its older name. */
+export const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
+
+/**
+ * Trust skills (lot C) switched on by the user: each one only turns the plain question for its own tool into « allow »,
+ * after every other rule. Private files, Analyse, writes outside the project or to sensitive files and dangerous
+ * commands keep their answer. Never applied to Codex nor to an improvement of the Sage's own code.
+ */
+export interface Grants { webSearch: boolean; webFetch: boolean; subagents: boolean }
+export const NO_GRANTS: Grants = Object.freeze({ webSearch: false, webFetch: false, subagents: false });
+
+/** The grant that would open `tool`, if any; only a strict `true` counts. */
+function granted(tool: string, input: Record<string, unknown>, grants: Grants): boolean {
+  if (tool === "WebSearch") return grants.webSearch === true;
+  if (tool === "WebFetch") return grants.webFetch === true;
+  // A git worktree (writes to .git) or a remote environment (out of this policy's reach) is still asked.
+  if (SUBAGENT_TOOLS.has(tool)) return grants.subagents === true && input.isolation === undefined;
+  return false;
+}
 
 // Labels for the confirmation question. Safety does not rely on this list: see isSafeBash().
 const RISKY: Array<[RegExp, MessageKey]> = [
@@ -106,7 +125,7 @@ function readTargets(tool: string, input: Record<string, unknown>): string[] {
 }
 
 export function decide(tool: string, input: Record<string, unknown>, mode: Mode, confirmation: Confirmation,
-  projectDir: string): Decision {
+  projectDir: string, grants: Grants = NO_GRANTS): Decision {
   // The app's own private state (core/privateFiles.ts) is refused in every mode and at every confirmation level.
   const priv = privateAccessReason(tool, input, projectDir);
   if (priv) return { action: "deny", reason: priv };
@@ -136,6 +155,8 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
     if (confirmation === "risque" && isSafeBash(command)) return { action: "allow" };
     return { action: "ask", reason: t(confirmation === "risque" ? "policy.reason.unknownCommand" : "policy.reason.command") };
   }
+  // Last step: only the network and subagent questions below can be turned into « allow » by a grant.
+  if (granted(tool, input, grants)) return { action: "allow" };
   if (NETWORK_TOOLS.has(tool)) return confirmation === "auto" ? { action: "allow" } : { action: "ask", reason: t("policy.reason.internet") };
   return { action: "ask", reason: t("policy.reason.tool", { tool }) };
 }

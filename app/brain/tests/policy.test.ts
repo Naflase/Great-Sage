@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decide, isInside, isSafeBash, riskyBash } from "../policy.js";
+import { type Grants, NO_GRANTS, decide, isInside, isSafeBash, riskyBash } from "../policy.js";
 
 const P = "/Users/me/projet";
 
@@ -220,5 +220,92 @@ describe("the app's private state file is out of the brain's reach", () => {
   it("without the file, a project-wide Grep is allowed", () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "proj-")));
     expect(decide("Grep", { pattern: "x" }, "analyse", "toujours", dir)).toEqual({ action: "allow" });
+  });
+});
+
+describe("grants (lot C: Œil céleste, Filet céleste, Calcul parallèle)", () => {
+  const ALL: Grants = { webSearch: true, webFetch: true, subagents: true };
+  const project = () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "proj-")));
+    mkdirSync(join(dir, "data"));
+    writeFileSync(join(dir, "data", "onboarding.json"), '{"name":"Zéphyrine"}');
+    return dir;
+  };
+
+  it("NO_GRANTS closes everything", () => {
+    expect(NO_GRANTS).toEqual({ webSearch: false, webFetch: false, subagents: false });
+  });
+
+  it("grants open only the network and subagents", () => {
+    const dir = project();
+    const d = (tool: string, input: Record<string, unknown>) => decide(tool, input, "execution", "toujours", dir, ALL);
+    expect(d("WebSearch", { query: "x" })).toEqual({ action: "allow" });
+    expect(d("WebFetch", { url: "https://x" })).toEqual({ action: "allow" });
+    expect(d("Agent", { description: "d", prompt: "p" })).toEqual({ action: "allow" });
+    expect(d("Task", { description: "d", prompt: "p" })).toEqual({ action: "allow" });
+    expect(d("Bash", { command: "rm -rf x" }).action).toBe("ask");
+    expect(d("Read", { file_path: join(dir, "data/onboarding.json") }).action).toBe("deny");
+    expect(d("Write", { file_path: "/tmp/x" })).toEqual({ action: "ask", reason: "écriture hors du dossier du projet" });
+    expect(d("Write", { file_path: join(dir, ".env") })).toEqual({ action: "ask", reason: "fichier de configuration sensible" });
+    expect(d("Edit", { file_path: join(dir, "a.ts") })).toEqual({ action: "ask", reason: "modification de fichier" });
+    expect(d("Read", { file_path: "/Users/me/.ssh/id_rsa" })).toEqual({ action: "ask", reason: "lecture hors du dossier du projet" });
+    expect(d("mcp__mail__send", {}).action).toBe("ask");
+    // a private file stays refused even when a grant would let the tool through (WebFetch of a file URL, a subagent prompt)
+    expect(d("WebFetch", { url: "x", file_path: join(dir, "data/onboarding.json") }).action).toBe("deny");
+    for (const level of ["risque", "auto"] as const) {
+      expect(decide("Bash", { command: "rm -rf x" }, "execution", level, dir, ALL).action).toBe("ask");
+      expect(decide("Bash", { command: "cat data/onboarding.json" }, "execution", level, dir, ALL).action).toBe("deny");
+    }
+  });
+
+  it("each grant opens only its own tool", () => {
+    const d = (tool: string, g: Partial<Grants>) => decide(tool, {}, "execution", "toujours", P, { ...NO_GRANTS, ...g }).action;
+    expect([d("WebSearch", { webSearch: true }), d("WebFetch", { webSearch: true }), d("Agent", { webSearch: true })])
+      .toEqual(["allow", "ask", "ask"]);
+    expect([d("WebSearch", { webFetch: true }), d("WebFetch", { webFetch: true }), d("Agent", { webFetch: true })])
+      .toEqual(["ask", "allow", "ask"]);
+    expect([d("WebSearch", { subagents: true }), d("WebFetch", { subagents: true }), d("Agent", { subagents: true })])
+      .toEqual(["ask", "ask", "allow"]);
+  });
+
+  it("a subagent in a git worktree or a remote environment is still asked", () => {
+    for (const isolation of ["worktree", "remote", "anything"]) {
+      expect(decide("Agent", { description: "d", prompt: "p", isolation }, "execution", "auto", P, ALL).action).toBe("ask");
+    }
+  });
+
+  it("only a strict true opens a grant", () => {
+    const loose = { webSearch: "yes", webFetch: 1, subagents: {} } as unknown as Grants;
+    for (const tool of ["WebSearch", "WebFetch", "Agent"]) expect(decide(tool, {}, "execution", "toujours", P, loose).action).toBe("ask");
+  });
+
+  it("analyse mode still denies the network with grants", () => {
+    for (const tool of ["WebSearch", "WebFetch", "Agent", "Task"]) {
+      for (const level of ["toujours", "risque", "auto"] as const) {
+        expect(decide(tool, {}, "analyse", level, P, ALL).action).toBe("deny");
+      }
+    }
+  });
+
+  it("no grants keeps today's answers", () => {
+    const dir = project();
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["WebSearch", { query: "x" }], ["WebFetch", { url: "https://x" }], ["Agent", { description: "d", prompt: "p" }],
+      ["Task", { description: "d", prompt: "p" }], ["Bash", { command: "rm -rf x" }], ["Bash", { command: "npm test" }],
+      ["Edit", { file_path: join(dir, "a.ts") }], ["Write", { file_path: "/tmp/x" }], ["Read", { file_path: join(dir, "data/onboarding.json") }],
+      ["Read", { file_path: join(dir, "a.ts") }], ["mcp__x__y", {}],
+    ];
+    for (const mode of ["analyse", "execution"] as const) {
+      for (const level of ["toujours", "risque", "auto"] as const) {
+        for (const [tool, input] of cases) {
+          const before = decide(tool, input, mode, level, dir);
+          expect(decide(tool, input, mode, level, dir, NO_GRANTS), `${tool} ${mode} ${level}`).toEqual(before);
+        }
+      }
+    }
+    // today's answers, written out
+    expect(decide("WebSearch", {}, "execution", "toujours", P)).toEqual({ action: "ask", reason: "accès à internet" });
+    expect(decide("WebFetch", {}, "execution", "auto", P)).toEqual({ action: "allow" });
+    expect(decide("Agent", {}, "execution", "auto", P)).toEqual({ action: "ask", reason: "outil Agent" });
   });
 });

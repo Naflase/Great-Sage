@@ -49,6 +49,34 @@ describe("loadBrainSettings", () => {
   });
 });
 
+describe("grants", () => {
+  it("are all off by default", () => {
+    expect(DEFAULTS.grants).toEqual({ webSearch: false, webFetch: false, subagents: false });
+    expect(loadBrainSettings(join(tmp(), "absent.json")).grants).toEqual(DEFAULTS.grants);
+  });
+
+  it("reads each strict boolean", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ brain: { grants: { webSearch: true, webFetch: false, subagents: true } } }));
+    expect(loadBrainSettings(p).grants).toEqual({ webSearch: true, webFetch: false, subagents: true });
+  });
+
+  it("settings: a non-boolean grant is false", () => {
+    const p = join(tmp(), "settings.json");
+    for (const grants of [{ webSearch: "true", webFetch: 1, subagents: {} }, "all", true, null, [true, true, true]]) {
+      writeFileSync(p, JSON.stringify({ brain: { grants } }));
+      expect(loadBrainSettings(p).grants, JSON.stringify(grants)).toEqual({ webSearch: false, webFetch: false, subagents: false });
+    }
+  });
+
+  it("DEFAULTS are never shared with a loaded value", () => {
+    const p = join(tmp(), "settings.json");
+    writeFileSync(p, JSON.stringify({ brain: {} }));
+    loadBrainSettings(p).grants.webSearch = true;
+    expect(DEFAULTS.grants.webSearch).toBe(false);
+  });
+});
+
 describe("resolveRoot", () => {
   const none = () => null;
   it("uses SAGE_ROOT first", () => {
