@@ -63,6 +63,24 @@ describe("trust page (plan 20, lot C)", () => {
     expect(spokenGrant(phrase, all)).toEqual({ key, on });
   });
 
+  it.each([
+    "coupe la recherche libre", "couper la recherche libre", "arrête la recherche libre", "arreter la recherche libre",
+    "enlève la recherche libre", "retire la recherche libre", "éteins la recherche libre",
+    "switch off free search", "stop free search", "turn off free search", "disable free search",
+  ])("« %s » turns the switch off", (phrase) => {
+    expect(spokenGrant(phrase, all)).toEqual({ key: "webSearch", on: false });
+  });
+
+  it.each(["switch on free search", "allume la recherche libre"])("« %s » turns the switch on", (phrase) => {
+    expect(spokenGrant(phrase, all)).toEqual({ key: "webSearch", on: true });
+  });
+
+  it.each(["coupe la recherche libre s'il te plaît", "arrête la recherche", "stop the search please", "non pas la recherche",
+    "désactive les sous-agents maintenant", "turn off page reading now"])(
+    "a negative phrase on the page never toggles a switch: %s", (phrase) => {
+      expect(menuKey("confiance", phrase, all)).toBeNull();
+    });
+
   it("a switch phrase counts only with its skill and as the whole phrase", () => {
     expect(spokenGrant("active la recherche libre", new Set())).toBeNull();
     expect(spokenGrant("active les sous-agents", search)).toBeNull();

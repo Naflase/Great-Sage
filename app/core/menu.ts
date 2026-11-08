@@ -94,8 +94,13 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
 /** « utilise Claude » / « use Codex » (a normalized phrase): sets that provider; the orchestrator intercepts it everywhere. */
 export const SPOKEN_PROVIDER = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i;
 
-// « active la recherche libre » / « disable free search »: the whole phrase only, a verb then the switch's name
-const SPOKEN_GRANT = /^(activer?|actives|enable|turn on|desactiver?|desactives|disable|turn off) (?:(?:la|le|les|l) )?(recherche libre|free search|lecture web libre|lecture libre|free web reading|free page reading|sous ?agents?|sub ?agents?)$/;
+// « active la recherche libre » / « coupe la recherche libre » / « disable free search »: the whole phrase only, a verb then the switch's name
+const ON_VERBS = "activer?|actives|allumer?|allumes|enable|turn on|switch on";
+const OFF_VERBS = "desactiver?|desactives|couper?|coupes|arreter?|arretes|enlever?|enleves|retirer?|retires|eteins|eteindre|disable|turn off|switch off|stop";
+/** A negative word anywhere in a phrase: on the « Confiance » page it never toggles a switch (it could turn one on). */
+export const NEGATIVE = new RegExp(`\\b(?:${OFF_VERBS}|non|pas|plus|no|not|off)\\b`);
+const SPOKEN_GRANT = new RegExp(`^(${ON_VERBS}|${OFF_VERBS}) (?:(?:la|le|les|l|the) )?(recherche libre|free search|lecture web libre|lecture libre|free web reading|free page reading|sous ?agents?|sub ?agents?)$`);
+const OFF = new RegExp(`^(?:${OFF_VERBS})$`);
 const GRANT_NAMES: Array<[RegExp, GrantKey]> = [[/search|recherche/, "rechercheLibre"], [/lecture|reading/, "lectureWebLibre"], [/agent/, "sousAgents"]];
 
 /** A spoken trust switch, only when its skill is owned (otherwise the phrase is an ordinary request). */
@@ -104,7 +109,7 @@ export function spokenGrant(text: string, can: ReadonlySet<Ability>): { key: key
   if (!m) return null;
   const menu = GRANT_NAMES.find(([re]) => re.test(m[2]!))![1];
   if (!allowed(menu, can)) return null;
-  return { key: GRANT_OF[menu], on: !/^(?:des|disable|turn off)/.test(m[1]!) };
+  return { key: GRANT_OF[menu], on: !OFF.test(m[1]!) };
 }
 
 export const MENU_CLOSE = /^(?:stop|cancel|close|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;
@@ -126,6 +131,8 @@ function projectKey(n: string, names: readonly string[]): ProjectKey | null {
 export function menuKey(page: MenuPage, text: string, can: ReadonlySet<Ability> = new Set(), projects: readonly string[] = []): MenuKey | null {
   const n = norm(text);
   if (page === "projets") return projectKey(n, projects);
+  // a negative phrase that is not an exact switch command (spokenGrant) must never toggle: only « retour » may still count
+  if (page === "confiance" && NEGATIVE.test(n)) return /\bretour\b|\brevenir\b|\bback\b/.test(n) ? "retour" : null;
   return WORDS[page].find(([key, re]) => allowed(key, can) && re.test(n))?.[0] ?? null;
 }
 

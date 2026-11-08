@@ -3,7 +3,7 @@ import type { Grants } from "../../brain/policy.js";
 import { EMPTY_SUGGESTIONS, type Suggestion, type SuggestionsData } from "../suggestions.js";
 import { addEntry, type JournalData, EMPTY_JOURNAL } from "../journal.js";
 import { t as tr } from "../i18n.js";
-import { type T, SUMMARY, askConfirm, endSpeech, finishTask, growthPort, journalPort, selfPort, setup, tick } from "./orchestratorHarness.js";
+import { type T, SUMMARY, askConfirm, endSpeech, finishTask, growthPort, improvePort, journalPort, selfPort, setup, tick } from "./orchestratorHarness.js";
 
 const DAY = new Date("2026-11-08T14:00:00+01:00").getTime();
 const USUAL = "lance les tests du module date";
@@ -99,6 +99,36 @@ describe("the trust page (plan 20, lot C)", () => {
     expect(g.written).toEqual(["webSearch:false", "webSearch:true"]);
   });
 
+  it.each(["coupe la recherche libre", "arrête la recherche", "stop free search"])(
+    "in the menu, a negative phrase never turns an off switch on: %s", (text) => {
+      const g = grantsSelf();
+      const t = withSkills(["oeil-celeste"], { self: g.self });
+      t.orch.dispatch({ type: "menuOpen" });
+      t.orch.dispatch({ type: "menuPick", key: "confiance" });
+      t.hear({ text });
+      expect(g.written.filter((w) => w.endsWith(":true"))).toEqual([]);
+    });
+
+  it.each([["reflexion"], ["confirmation"]] as const)("said during a task (%s): the task screen stays, the answer comes after it", async (phase) => {
+    const g = grantsSelf();
+    const t = withSkills(["oeil-celeste"], { self: g.self });
+    t.hear({ wake: true, command: "corrige la date" });
+    if (phase === "confirmation") {
+      t.task.emit({ type: "mode", mode: "execution" });
+      void askConfirm(t, "c1", { auto: true });
+    }
+    expect(t.views.at(-1)!.phase).toBe(phase);
+    t.hear({ wake: true, command: "active la recherche libre" });
+    await tick();
+    expect(g.written).toEqual(["webSearch:true"]);
+    expect(t.views.at(-1)!.phase).toBe(phase);
+    if (phase === "confirmation") t.orch.dispatch({ type: "click", id: "c1", ok: true });
+    await finishTask(t, "execution", SUMMARY, phase === "reflexion");
+    const line = tr("orchestrator.grantOn", { name: tr("menu.grant.webSearch") });
+    for (let i = 0; i < 4 && !t.views.some((v) => v.subtitle?.fr === line); i++) await endSpeech(t);
+    expect(t.views.some((v) => v.subtitle?.fr === line)).toBe(true);
+  });
+
   it("by voice without the skill: an ordinary request, nothing written", async () => {
     const g = grantsSelf();
     const t = withSkills([], { self: g.self });
@@ -135,6 +165,20 @@ describe("effective grants of a task", () => {
     await finishTask(t, "analyse", { ...SUMMARY, status: "failure", fr: "Raté." }, false);
     await endSpeech(t);
     expect(t.task.runs).toBe(2);
+    expect(t.task.extra?.grants).toBeUndefined();
+  });
+});
+
+describe("effective grants: never for an improvement", () => {
+  it("an improvement of the Sage's own code (workdir) gets no grants, even with the switches on and the skills owned", async () => {
+    const g = grantsSelf({ webSearch: true, webFetch: true, subagents: true });
+    const self = { ...g.self, readBacklog: () => "- [ ] Rendre le menu plus lisible" };
+    const sugg = { data: { ...EMPTY_SUGGESTIONS } as SuggestionsData };
+    const t = withSkills(["oeil-celeste", "filet-celeste", "calcul-parallele"], { self, improve: improvePort(),
+      suggestions: { load: () => sugg.data, save: (d) => { sugg.data = d; }, warning: null } });
+    t.orch.improveNext();
+    await tick(); await tick();
+    expect(t.task.workdir).toBeDefined();
     expect(t.task.extra?.grants).toBeUndefined();
   });
 });

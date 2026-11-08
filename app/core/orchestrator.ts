@@ -1707,10 +1707,15 @@ export class Orchestrator {
   private setGrant(key: keyof Grants, on: boolean, spoken: boolean): void {
     const self = this.opts.self;
     if (!self?.setGrant) return;
+    // said during a task: the answer waits for rest (an announce now would be dropped, or replace the task's screen)
+    const answer = (line: Line) => {
+      if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
+      else this.reply(line);
+    };
     try { self.setGrant(key, on); }
-    catch { this.reply({ jp: "告。", fr: t("orchestrator.mode.saveFailed") }); return; }
+    catch { answer({ jp: "告。", fr: t("orchestrator.mode.saveFailed") }); return; }
     this.opts.onSettingsChanged?.();
-    if (spoken) this.reply({ jp: "了。", fr: t(on ? "orchestrator.grantOn" : "orchestrator.grantOff", { name: t(`menu.grant.${key}`) }) });
+    if (spoken) answer({ jp: "了。", fr: t(on ? "orchestrator.grantOn" : "orchestrator.grantOff", { name: t(`menu.grant.${key}`) }) });
   }
 
   private switchProvider(target?: "claude" | "codex"): void {
