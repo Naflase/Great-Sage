@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadAppSettings, saveAgents, saveMuet, saveAideCode, saveTitresNavigateur, saveTestsAuto, saveProvider } from "../appSettings.js";
+import { loadAppSettings, saveAgents, saveMuet, saveAideCode, saveTitresNavigateur, saveTestsAuto, saveProvider, saveGrant } from "../appSettings.js";
 import { classifyFront, mergeRules } from "../activity.js";
 
 function settingsPath(data?: unknown): string {
@@ -168,4 +168,16 @@ it("saveTestsAuto changes only the safe project's permission, without duplicates
   writeFileSync(p, "{broken");
   expect(() => saveTestsAuto("/tmp/site", true, p)).toThrow();
   expect(readFileSync(p, "utf8")).toBe("{broken");
+});
+
+it("saveGrant changes only one brain.grants switch, atomically, and keeps the rest of the file", () => {
+  const p = join(mkdtempSync(join(tmpdir(), "sage-grant-")), "settings.json");
+  writeFileSync(p, JSON.stringify({ brain: { confirmation: "risque", grants: { webFetch: true } }, app: { muet: true } }));
+  saveGrant("webSearch", true, p);
+  expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ brain: { confirmation: "risque", grants: { webFetch: true, webSearch: true } }, app: { muet: true } });
+  saveGrant("webFetch", false, p);
+  expect(JSON.parse(readFileSync(p, "utf8")).brain.grants).toEqual({ webFetch: false, webSearch: true });
+  writeFileSync(p, "{ cassé");
+  expect(() => saveGrant("subagents", true, p)).toThrow();
+  expect(readFileSync(p, "utf8")).toBe("{ cassé");
 });

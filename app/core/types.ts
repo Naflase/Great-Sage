@@ -6,7 +6,7 @@ import type { ThemeSetting } from "./themes.js";
 import type { Confirmation } from "../brain/settings.js";
 import type { EvoStepName } from "./evolutionSteps.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
-import type { Mode } from "../brain/policy.js";
+import type { Grants, Mode } from "../brain/policy.js";
 import type { GrowthView } from "./growth.js";
 import type { Line } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
@@ -36,7 +36,8 @@ export interface ToolLine {
 
 export interface PendingConfirm {
   id: string;
-  kind: "action" | "continue" | "suggestion" | "evolution" | "habitude";
+  /** "confiance": Lien de confiance's « Tâche habituelle : tout accepter cette fois ? » before a repeated task's first question. */
+  kind: "action" | "continue" | "suggestion" | "evolution" | "habitude" | "confiance";
   detail: string;
   reason: string;
   /** « tout accepter » answers it too (an ordinary action of the task). */
@@ -97,6 +98,8 @@ export type Input =
   | { type: "habit"; question: HabitQuestion }
   /** « Tu veux commencer quel projet ? »: the ring menu opens on the recent projects. */
   | { type: "projectMenu" }
+  /** Lien de confiance: a repeated task asks « tout accepter cette fois ? » before its first ordinary question. */
+  | { type: "usualTask"; id: string }
   | { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean };
 
 export type Effect =
@@ -117,6 +120,8 @@ export type Effect =
   | { type: "menuAction"; action: "langue"; language: LanguageSetting }
   | { type: "menuAction"; action: "agents"; key: AgentMenuKey }
   | { type: "menuAction"; action: "projet"; index: number }
+  /** A trust switch of the « Confiance » page (lot C): flips brain.grants[grant]. */
+  | { type: "menuAction"; action: "grant"; grant: keyof Grants }
   /** A ritual or task phrase (« ajoute une tâche : … »), handled by the app. */
   | { type: "ritual"; command: RitualCommand };
 

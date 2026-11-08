@@ -6,7 +6,7 @@ import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../bra
 import { runTask } from "../brain/task.js";
 import { runCodexTask } from "../brain/codex.js";
 import { chosenProvider, loadBrainSettingsSafely, pickRunner } from "../brain/provider.js";
-import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, saveGrant, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode, isQuiet } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -663,6 +663,9 @@ async function main(): Promise<void> {
     setAideCode: aideNow.set,
     provider: () => chosenProvider(() => loadBrainSettings(settingsFile)), // a broken settings.json keeps Claude: the menu still opens
     setProvider: (provider) => saveProvider(settingsFile ?? join(ROOT, "settings.json"), provider),
+    // the user's trust switches, read at each menu render and each task (a broken settings.json reads as all off)
+    grants: () => loadBrainSettingsSafely(() => loadBrainSettings(settingsFile)).grants,
+    setGrant: (key, on) => saveGrant(key, on, settingsFile), // atomic (temp file + rename); a failed write throws
     readBacklog: () => (FAKE ? null : readIf(join(ROOT, "docs", "ameliorations.md"))),
     readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
   };

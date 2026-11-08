@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Confirmation, ROOT } from "../brain/settings.js";
 import { type ProviderId } from "../brain/provider.js";
+import type { Grants } from "../brain/policy.js";
 import { safeProject } from "./beatRules.js";
 import { isLanguageSetting, type LanguageSetting } from "./i18n.js";
 import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voiceFeel.js";
@@ -158,6 +159,16 @@ export function loadAppSettings(path: string = SETTINGS, opts: { strict?: boolea
 /** Changes only brain.confirmation; throws (and writes nothing) if the file is not valid JSON. */
 export function saveConfirmation(value: Confirmation, path: string = SETTINGS): void {
   update(path, (data) => { data.brain = { ...plain(data.brain), confirmation: value }; });
+}
+
+/** Changes only brain.grants[key] (a trust switch, lot C); atomic, writes nothing on invalid JSON or an unknown switch. */
+export function saveGrant(key: keyof Grants, on: boolean, path: string = SETTINGS): void {
+  if (!(key === "webSearch" || key === "webFetch" || key === "subagents") || typeof on !== "boolean") throw new RangeError("grant: unknown switch");
+  update(path, (data) => {
+    const brain = { ...plain(data.brain) };
+    brain.grants = { ...plain(brain.grants), [key]: on };
+    data.brain = brain;
+  });
 }
 
 /** Changes only brain.provider, preserving the rest of the brain section and settings file. */

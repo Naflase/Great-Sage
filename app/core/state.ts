@@ -3,8 +3,8 @@ import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
 import { type ModeWord, modeOf } from "./modeWords.js";
 import type { AideCode } from "./outputMode.js";
-import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, NEEDS, PROJECT_KEY, VOIX_QUESTION,
-  languageQuestion, menuKey } from "./menu.js";
+import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, GRANT_OF, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, PROJECT_KEY,
+  TRUST_QUESTION, VOIX_QUESTION, allowed, languageQuestion, menuKey } from "./menu.js";
 import { matchRitualCommand } from "./ritualWords.js";
 import { projectLine } from "./ritualLines.js";
 import type { BrainEvent } from "../brain/events.js";
@@ -123,8 +123,7 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     return project && s.menu?.page === "projets" ? { state: rest(s), effects: [{ type: "menuAction", action: "projet", index: Number(project[1]) }] }
       : { state: s, effects: [] };
   }
-  const needed = NEEDS[key];
-  if (needed && !ctx.abilities?.has(needed)) return { state: s, effects: [] };
+  if (!allowed(key, ctx.abilities)) return { state: s, effects: [] };
   switch (key) {
     case "voix": {
       const [state, eff] = say({ ...s, menu: { page: "voix" } }, VOIX_QUESTION);
@@ -143,6 +142,14 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "agentsPause":
     case "surveillance": // stays on the page: the node shows the new state once the action is done
       return { state: s, effects: [{ type: "menuAction", action: "agents", key }] };
+    case "confiance": {
+      const [state, eff] = say({ ...s, menu: { page: "confiance" } }, TRUST_QUESTION);
+      return { state, effects: [eff] };
+    }
+    case "rechercheLibre":
+    case "lectureWebLibre":
+    case "sousAgents": // a switch: stays on the page, the node shows its new state
+      return { state: s, effects: [{ type: "menuAction", action: "grant", grant: GRANT_OF[key] }] };
     case "langue": {
       const [state, eff] = say({ ...s, menu: { page: "langue" } }, languageQuestion());
       return { state, effects: [eff] };
@@ -196,13 +203,16 @@ function answer(s: SageState, ok: boolean, all = false): Result {
   if (current.kind === "habitude") { // « Oui pour tout » only where it is offered (a learn file read)
     return { state: { ...rest(s), phase: "reflexion" }, effects: [{ type: "answer", id: current.id, ok, ...(all && current.auto ? { all: true } : {}) }] };
   }
+  // Lien de confiance: « oui » to the usual-task question is « tout accepter »; « non » only lets the next question come
+  const trust = current.kind === "confiance";
+  if (trust && ok) all = true;
   // « tout accepter »: the ordinary questions waiting behind it are answered too; dangerous ones are still asked
   const queued = all ? waiting.filter((c) => !c.auto) : waiting;
   const effects: Effect[] = all
     ? [current, ...waiting.filter((c) => c.auto)].map((c) => ({ type: "answer" as const, id: c.id, ok: true, all: true }))
     : [{ type: "answer", id: current.id, ok }];
-  const tools = ok ? s.tools : markDenied(s.tools, current.detail) ?? s.tools;
-  const scene = ok ? s.scene : sceneDeny(s.scene, current.detail);
+  const tools = ok || trust ? s.tools : markDenied(s.tools, current.detail) ?? s.tools;
+  const scene = ok || trust ? s.scene : sceneDeny(s.scene, current.detail);
   let state: SageState = {
     ...s, tools, scene, confirms: queued, askedId: null, asked: false,
     // a site confirmation belongs to a growth command: back to thinking until its result is announced
@@ -352,6 +362,14 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
     case "menuOpen": {
       if (!(s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.mode && !s.confirms.length))) return same;
       const [state, eff] = say({ ...rest(s), phase: "menu", menu: { page: "main" } }, MENU_QUESTION);
+      return { state, effects: [eff] };
+    }
+    case "usualTask": { // asked like a task's question, in its turn
+      if (!ACTIVE.has(s.phase)) return same;
+      const c: PendingConfirm = { id: input.id, kind: "confiance", detail: "", reason: "" };
+      const confirms = [...s.confirms, c];
+      if (s.phase === "confirmation") return { state: { ...s, confirms }, effects: [] };
+      const [state, eff] = ask({ ...s, confirms, phase: "confirmation" }, c);
       return { state, effects: [eff] };
     }
     case "menuPick":

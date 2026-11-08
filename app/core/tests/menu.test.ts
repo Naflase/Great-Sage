@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SPOKEN_PROVIDER, menuKey } from "../menu.js";
+import { SPOKEN_PROVIDER, menuKey, spokenGrant } from "../menu.js";
 
 describe("provider menu words", () => {
   it.each([
@@ -26,4 +26,47 @@ describe("provider menu words", () => {
     "does not treat a task request as the provider menu command: %s",
     (phrase) => expect(menuKey("main", phrase)).toBeNull(),
   );
+});
+
+describe("trust page (plan 20, lot C)", () => {
+  const search = new Set(["recherche-libre"] as const);
+  const all = new Set(["recherche-libre", "lecture-web-libre", "sous-agents"] as const);
+
+  it("no « confiance » entry without one of the three skills", () => {
+    expect(menuKey("main", "confiance")).toBeNull();
+    expect(menuKey("main", "trust", new Set(["discernement"]))).toBeNull();
+  });
+
+  it.each([["recherche-libre"], ["lecture-web-libre"], ["sous-agents"]] as const)("the entry exists with %s alone", (ability) => {
+    expect(menuKey("main", "confiance", new Set([ability]))).toBe("confiance");
+    expect(menuKey("main", "trust", new Set([ability]))).toBe("confiance");
+  });
+
+  it("each switch needs its own skill", () => {
+    expect(menuKey("confiance", "recherche libre", search)).toBe("rechercheLibre");
+    expect(menuKey("confiance", "free search", search)).toBe("rechercheLibre");
+    expect(menuKey("confiance", "lecture web", search)).toBeNull();
+    expect(menuKey("confiance", "sous-agents", search)).toBeNull();
+    expect(menuKey("confiance", "lecture web libre", all)).toBe("lectureWebLibre");
+    expect(menuKey("confiance", "page reading", all)).toBe("lectureWebLibre");
+    expect(menuKey("confiance", "sous-agents", all)).toBe("sousAgents");
+    expect(menuKey("confiance", "subagents", all)).toBe("sousAgents");
+    expect(menuKey("confiance", "retour", all)).toBe("retour");
+  });
+
+  it.each([
+    ["active la recherche libre", "webSearch", true], ["Désactive la recherche libre.", "webSearch", false],
+    ["enable free search", "webSearch", true], ["disable free search", "webSearch", false],
+    ["active la lecture web libre", "webFetch", true], ["turn off free web reading", "webFetch", false],
+    ["active les sous-agents", "subagents", true], ["désactive les sous agents", "subagents", false], ["enable subagents", "subagents", true],
+  ] as const)("%s → %s %s", (phrase, key, on) => {
+    expect(spokenGrant(phrase, all)).toEqual({ key, on });
+  });
+
+  it("a switch phrase counts only with its skill and as the whole phrase", () => {
+    expect(spokenGrant("active la recherche libre", new Set())).toBeNull();
+    expect(spokenGrant("active les sous-agents", search)).toBeNull();
+    expect(spokenGrant("active la recherche libre sur les chats", all)).toBeNull();
+    expect(spokenGrant("cherche des chats", all)).toBeNull();
+  });
 });

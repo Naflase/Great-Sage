@@ -142,6 +142,12 @@ describe("what a task run receives", () => {
     expect(taskModes({ aptitudes: { suite: true, bref: true } }).aptitudes).toEqual({ suite: true, bref: true });
     expect(taskModes({}).aptitudes).toBeUndefined();
   });
+
+  it("passes the effective trust grants the orchestrator computed (never the settings' own)", () => {
+    const grants = { webSearch: true, webFetch: false, subagents: false };
+    expect(taskModes({ grants }).grants).toEqual(grants);
+    expect(taskModes({}).grants).toBeUndefined();
+  });
 });
 
 describe("tray mute and coding help", () => {

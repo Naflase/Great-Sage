@@ -82,9 +82,13 @@ export function fakeFrontEntry(set: (c: Category) => void): (category: unknown) 
   };
 }
 
-/** What a run passes to the brain besides the request: mode, « tout accepter », pause gate, coding help and the skills' aptitudes. */
-export function taskModes(extra: RunExtra | undefined): Pick<RunExtra, "mode" | "acceptAll" | "pause" | "aide" | "aptitudes"> {
-  return { mode: extra?.mode, acceptAll: extra?.acceptAll, pause: extra?.pause, aide: extra?.aide, aptitudes: extra?.aptitudes };
+/**
+ * What a run passes to the brain besides the request: mode, « tout accepter », pause gate, coding help, the skills' aptitudes
+ * and the effective trust grants (computed by the orchestrator from the switches AND the skills owned; Codex ignores them).
+ */
+export function taskModes(extra: RunExtra | undefined): Pick<RunExtra, "mode" | "acceptAll" | "pause" | "aide" | "aptitudes" | "grants"> {
+  return { mode: extra?.mode, acceptAll: extra?.acceptAll, pause: extra?.pause, aide: extra?.aide, aptitudes: extra?.aptitudes,
+    ...(extra?.grants ? { grants: extra.grants } : {}) };
 }
 
 /** Tray: « Mode muet » and « Aide au code »; a click takes the same path as the mode words (saved and announced). */

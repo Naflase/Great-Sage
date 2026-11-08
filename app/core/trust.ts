@@ -1,7 +1,7 @@
 // Pure decisions of the trust skills (lot C): confirmation proposals, effective grants, repeated tasks.
 import type { Ability } from "./catalogue.js";
 import type { Confirmation } from "../brain/settings.js";
-import type { Grants } from "../brain/policy.js";
+import { type Grants, NO_GRANTS } from "../brain/policy.js";
 import { MASKED_COMMAND, commandText, type JournalData } from "./journal.js";
 import { formatCount, t } from "./i18n.js";
 import { norm } from "./quick.js";
@@ -56,4 +56,20 @@ export function repeatedTask(j: JournalData, command: string, now: Date): boolea
   const n = j.entries.filter((e) => e.type === "tache" && e.issue === "reussie" && e.toutAccepte === true
     && within(e.date, now, TRUST_WINDOW_DAYS) && norm(commandText(e.texte)) === k).length;
   return n >= REPEAT_ACCEPT_ALL;
+}
+
+/** The grants a task gets, or undefined when none is on (the brain then runs exactly as without the skills). */
+export function taskGrants(settings: Grants | undefined, can: ReadonlySet<Ability>): Grants | undefined {
+  const g = effectiveGrants(settings ?? NO_GRANTS, can);
+  return g.webSearch || g.webFetch || g.subagents ? g : undefined;
+}
+
+/** Lien de confiance: a repeated request is offered « tout accepter » before its first ordinary question. */
+export function offersUsualTask(j: JournalData | null, command: string, now: Date, can: ReadonlySet<Ability>): boolean {
+  return can.has("tache-repetee") && j !== null && repeatedTask(j, command, now);
+}
+
+/** The level an accepted confirmation proposal sets; none (detectSelf's proposal, an older file) or an unknown one is « risque ». */
+export function proposedLevel(niveau: unknown): Confirmation {
+  return niveau === "toujours" || niveau === "auto" ? niveau : "risque";
 }

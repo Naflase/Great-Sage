@@ -39,7 +39,9 @@ import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
-import { CONFIRMATION_LABELS, SPOKEN_PROVIDER } from "./menu.js";
+import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, allowed, menuAbilities, spokenGrant } from "./menu.js";
+import { detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
+import type { Grants } from "../brain/policy.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
@@ -109,6 +111,8 @@ export interface RunExtra {
   provider?: ProviderId;
   /** Lot B skills owned when the task started (core/afterTask.ts): every attempt keeps them. */
   aptitudes?: Aptitudes;
+  /** Trust grants of this attempt (the switch on AND the skill owned, read when it starts); absent: none. */
+  grants?: Grants;
 }
 
 export interface BrainPort {
@@ -182,6 +186,9 @@ export interface SelfPort {
   setAideCode?(v: AideCode): void;
   provider?(): ProviderId;
   setProvider?(v: "claude" | "codex"): void;
+  /** settings.json brain.grants (the user's trust switches, lot C); absent in tests that do not use them. setGrant may throw. */
+  grants?(): Grants;
+  setGrant?(key: keyof Grants, on: boolean): void;
   readBacklog(): string | null;
   readLog(): string | null;
 }
@@ -356,7 +363,9 @@ export class Orchestrator {
     /** Who runs this task (read when it started): its retries go to the same one. */
     provider?: ProviderId;
     /** Lot B aptitudes asked when it started (none for an improvement): its retries keep them. */
-    aptitudes?: Aptitudes } | null = null;
+    aptitudes?: Aptitudes;
+    /** Lien de confiance: « tout accepter cette fois ? » is due before the first ordinary question, asked, or answered. */
+    usual?: "due" | "asked" | "answered" } | null = null;
   /** Recent task starts (bounded to the rhythm window, core/afterTask.ts): Empathie's rhythm. */
   private taskStarts: number[] = [];
   /** The suggestion of the next step a report offered: asked once, when the Sage is next at rest. */
@@ -1030,6 +1039,7 @@ export class Orchestrator {
     const now = new Date(this.now());
     const found = [
       ...detectSelf(d.observations, now, { ...self.readListen(), confirmation: self.confirmation(), seuilVariante: this.bonus.variantes }),
+      ...detectTrust(d.observations, now, { confirmation: self.confirmation() }, abilities(this.ownedNow)),
       ...(this.journalData ? detectFailures(this.journalData, now) : []),
       ...detectCode(self.readBacklog(), self.readLog()),
     ];
@@ -1072,7 +1082,7 @@ export class Orchestrator {
         if (!self) throw new Error(t("orchestrator.settingsUnavailable"));
         if (a.type === "variante") self.addWakeVariant(a.texte);
         else if (a.type === "silence") self.setSilenceMs(a.ms);
-        else self.setConfirmation("risque");
+        else self.setConfirmation(proposedLevel(a.niveau));
         done("faite");
         this.reply(SUGGESTION_APPLIED);
         if (a.type === "confirmation") this.opts.onSettingsChanged?.();
@@ -1269,12 +1279,13 @@ export class Orchestrator {
   }
 
   /** End of a task: journal, first time on the project, then at most one rare remark queued after the others. */
-  private live(command: string, issue: "reussie" | "echouee" | "arretee", attempts = 1): void {
+  private live(command: string, issue: "reussie" | "echouee" | "arretee", attempts = 1, toutAccepte = false): void {
     const j = this.journalData;
     if (!j) return;
     const projet = this.opts.memory?.projectDir ?? null;
     if (projet && !j.entries.some((e) => e.type === "projet" && e.texte === projet)) this.note({ type: "projet", texte: projet });
-    this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}), ...(attempts > 1 ? { tentatives: attempts } : {}) });
+    this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}), ...(attempts > 1 ? { tentatives: attempts } : {}),
+      ...(toutAccepte ? { toutAccepte: true as const } : {}) });
     const { remark, journal } = pickRemark(this.journalData!, { now: new Date(this.now()), projet, command, success: issue === "reussie",
       tachesReussies: this.growthData?.compteurs.taches ?? 0 }, this.stage);
     this.journalData = journal;
@@ -1615,6 +1626,16 @@ export class Orchestrator {
         { key: "retour", k: "戻る", fr: t("menu.back") },
       ] };
     }
+    if (m.page === "confiance") { // only the switches whose skill is owned; each off unless brain.grants says a strict true
+      const can = abilities(this.ownedNow);
+      let saved: Grants | undefined;
+      safely(() => { saved = this.opts.self?.grants?.(); });
+      const KANJI = { rechercheLibre: "天眼", lectureWebLibre: "天網", sousAgents: "並列" } as const;
+      return { page: m.page, items: [...GRANT_KEYS.filter((key) => allowed(key, can)).map((key) => {
+        const on = saved?.[GRANT_OF[key]] === true;
+        return { key, k: KANJI[key], fr: t(`menu.grant.${GRANT_OF[key]}`), v: on ? t("menu.on") : t("menu.off"), ...(on ? { sel: true } : {}) };
+      }), { key: "retour" as const, k: "戻る", fr: t("menu.back") }] };
+    }
     const feel = this.opts.self?.voiceFeel?.() ?? DEFAULT_FEEL;
     if (m.page === "voix") {
       return { page: m.page, items: [
@@ -1641,6 +1662,7 @@ export class Orchestrator {
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
         ? [{ key: "theme" as const, k: "色", fr: t("menu.theme"), v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
       ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: t("menu.voice"), v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
+      ...(this.opts.self?.setGrant && allowed("confiance", abilities(this.ownedNow)) ? [{ key: "confiance" as const, k: "信頼", fr: t("menu.trust") }] : []),
       { key: "recharger", k: "再起動", fr: t("menu.reload") },
       { key: "majour", k: "更新", fr: t("menu.update") },
     ] };
@@ -1681,6 +1703,16 @@ export class Orchestrator {
     else this.reply(line);
   }
 
+  /** A trust switch (menu « Confiance » or voice): saved in brain.grants; only a phrase gets an answer (the node shows it). */
+  private setGrant(key: keyof Grants, on: boolean, spoken: boolean): void {
+    const self = this.opts.self;
+    if (!self?.setGrant) return;
+    try { self.setGrant(key, on); }
+    catch { this.reply({ jp: "告。", fr: t("orchestrator.mode.saveFailed") }); return; }
+    this.opts.onSettingsChanged?.();
+    if (spoken) this.reply({ jp: "了。", fr: t(on ? "orchestrator.grantOn" : "orchestrator.grantOff", { name: t(`menu.grant.${key}`) }) });
+  }
+
   private switchProvider(target?: "claude" | "codex"): void {
     const self = this.opts.self;
     if (!self?.setProvider) return;
@@ -1710,6 +1742,12 @@ export class Orchestrator {
     if (input.type === "heard" && input.heard.wake && !input.heard.stop) {
       const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.command));
       if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
+      const grant = this.opts.self?.setGrant ? spokenGrant(input.heard.command, abilities(this.ownedNow)) : null;
+      if (grant) { this.setGrant(grant.key, grant.on, true); this.refresh(); return; }
+    }
+    if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu") { // « désactive … » sets, never toggles
+      const grant = this.opts.self?.setGrant ? spokenGrant(input.heard.text, abilities(this.ownedNow)) : null;
+      if (grant) { this.setGrant(grant.key, grant.on, false); this.refresh(); return; }
     }
     if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu" && this.state.menu?.page === "main") {
       const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.text));
@@ -1735,7 +1773,7 @@ export class Orchestrator {
     this.inputType = input.type;
     this.growth.input(input);
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined,
-      abilities: this.voiceFeelOwned ? abilities(this.ownedNow) : new Set(), muet: this.output.manual, aide: this.aide,
+      abilities: menuAbilities(abilities(this.ownedNow), { voice: this.voiceFeelOwned, grants: !!this.opts.self?.setGrant }), muet: this.output.manual, aide: this.aide,
       ...(this.state.menu?.page === "projets" && this.rituals ? { projects: this.rituals.projectNames() } : {}) });
     this.state = state;
     if (state.phase === "menu" && before !== "menu") this.growth.bump("menu");
@@ -1911,7 +1949,7 @@ export class Orchestrator {
       const notions = event.summary.notions;
       safely(() => this.saveProgression(recordNotions(this.progressionData ?? EMPTY_PROGRESSION, notions, new Date(this.now()))));
     }
-    if (mine) safely(() => this.live(e.command, issue, a.n));
+    if (mine) safely(() => this.live(e.command, issue, a.n, a.acceptAll));
     const suite = event.type === "done" ? nextStepOffer(event.summary, abilities(this.ownedNow), mine) : null;
     if (suite && this.suggestionsData) {
       const r = requestSuggestion(this.suggestionsData, { cle: `suite:${norm(suite)}`, famille: "projet", titre: t("afterTask.offer", { suite }),
@@ -1953,6 +1991,10 @@ export class Orchestrator {
     const languages = mine && work && projet !== undefined ? languageMemory(mine, work, projet, e.command, new Date(this.now())) : [];
     const checks = mine && projet !== undefined ? [...new Set([...reminders(mine, projet), ...(work ? codeReminders(mine, work, projet, new Date(this.now())) : [])])].slice(0,3) : [];
     const skills = { ...(languages.length ? { langages: languages } : {}), ...(notes.length ? { competences: notes } : {}), ...(checks.length ? { verifications: checks } : {}) };
+    // read at each attempt from the settings now and the skills owned now: a switch turned off or a skill lost counts at once
+    let saved: Grants | undefined;
+    safely(() => { saved = this.opts.self?.grants?.(); });
+    const grants = e.workdir === undefined ? taskGrants(saved, abilities(this.ownedNow)) : undefined;
     let ended = false; // this attempt already ended (finished or waiting for its retry): its handle is not kept
     const handle = (raw: BrainEvent): void => {
       if (this.attempt !== a) return; // a stopped task's late events
@@ -1996,6 +2038,12 @@ export class Orchestrator {
         ended = true;
         this.finishTask(a, event);
       }
+      // Lien de confiance: before the first ordinary question (asked again if a video put it aside unanswered)
+      if (event.type === "confirm" && event.auto && !a.acceptAll && (a.usual === "due"
+        || (a.usual === "asked" && !this.state.confirms.some((c) => c.kind === "confiance")))) {
+        a.usual = "asked";
+        this.dispatch({ type: "usualTask", id: `trust:${event.id}` });
+      }
       this.dispatch({ type: "brain", event });
     };
     this.handleEvent = handle;
@@ -2013,7 +2061,7 @@ export class Orchestrator {
       ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
       : { ton: toneLine(this.stage), ...skills }, e.workdir,
     { ...extra, aide: a.aide, pause: this.gate, ...(a.provider !== undefined ? { provider: a.provider } : {}),
-      ...(a.aptitudes ? { aptitudes: a.aptitudes } : {}) });
+      ...(a.aptitudes ? { aptitudes: a.aptitudes } : {}), ...(grants ? { grants } : {}) });
     if (!ended) this.task = task; // a runner that ended before returning (synchronous) leaves no stale task
   }
 
@@ -2041,7 +2089,8 @@ export class Orchestrator {
         this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
           max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
           longue: false, testsFailed: false, firstFailure: null, aide: e.workdir ? "direct" : this.aide,
-          ...(provider !== undefined ? { provider } : {}), ...(aptitudes ? { aptitudes } : {}) };
+          ...(provider !== undefined ? { provider } : {}), ...(aptitudes ? { aptitudes } : {}),
+          ...(!e.workdir && offersUsualTask(this.journalData, e.command, new Date(this.now()), abilities(this.ownedNow)) ? { usual: "due" as const } : {}) };
         this.launch(e.prompt ?? e.command, context, this.factors(e));
         return;
       }
@@ -2144,6 +2193,15 @@ export class Orchestrator {
           }
           return;
         }
+        if (e.id.startsWith("trust:")) { // the usual-task question: « oui » came as « tout accepter » for the questions behind it
+          const a = this.attempt;
+          if (a) a.usual = "answered";
+          if (a && e.all && !a.acceptAll && a.e.workdir === undefined) {
+            this.growth.bump("toutAccepter");
+            a.acceptAll = true;
+          }
+          return;
+        }
         const resolve = this.pending.get(e.id);
         const mine = this.attempt?.e.workdir === undefined; // an improvement's confirmations are not the user's habits
         if (resolve && mine && e.all && this.attempt && !this.attempt.acceptAll) this.growth.bump("toutAccepter"); // once per task
@@ -2230,6 +2288,10 @@ export class Orchestrator {
           const agents = this.opts.agents;
           safely(() => agents.act(e.key));
           this.refresh();
+        } else if (e.action === "grant") {
+          let now: Grants | undefined;
+          safely(() => { now = this.opts.self?.grants?.(); });
+          this.setGrant(e.grant, now?.[e.grant] !== true, false);
         } else if (e.action === "projet") {
           const index = e.index;
           safely(() => this.rituals?.pickProject(index));

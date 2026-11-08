@@ -63,6 +63,15 @@ describe("journal.json", () => {
     expect(loadJournal(p).data).toEqual(j);
   });
 
+  it("keeps « tout accepté » on a task entry (Lien de confiance reads it), only as a strict true", () => {
+    const p = file();
+    const j = addEntry(EMPTY_JOURNAL, { type: "tache", texte: "lance les tests", issue: "reussie", toutAccepte: true }, at(27, 9));
+    saveJournal(p, j);
+    expect(loadJournal(p).data).toEqual(j);
+    writeFileSync(p, JSON.stringify({ version: 1, entries: [{ date: "2026-09-27T09:00:00.000Z", type: "tache", texte: "x", toutAccepte: "oui" }] }));
+    expect(loadJournal(p).data.entries[0].toutAccepte).toBeUndefined();
+  });
+
   it("keeps only valid entries of a hand-edited file, and puts an unreadable one aside", () => {
     const p = file();
     writeFileSync(p, JSON.stringify({ version: 1, entries: [{ date: "2026-09-27T09:00:00.000Z", type: "appris", texte: "ok" },

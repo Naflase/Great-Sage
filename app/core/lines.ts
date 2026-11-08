@@ -34,6 +34,8 @@ export const confirmLine = (c: PendingConfirm): Line =>
       ? EVOLUTION_QUESTION
       : c.kind === "habitude"
       ? askLine(c.detail as HabitQuestion)
+      : c.kind === "confiance"
+      ? { jp: "問。いつもの作業です。今回はすべて承認しますか？", fr: t("lines.confirmUsualTask") }
       : { jp: "問。この操作を実行してもよろしいですか？", fr: t("lines.confirmAction", { reason: c.reason, detail: c.detail }) };
 
 export const REPEAT: Line = { jp: "問。もう一度お願いします。", get fr() { return t("lines.repeat"); } };

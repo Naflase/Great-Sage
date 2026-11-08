@@ -16,7 +16,8 @@ function coerce(raw: unknown): JournalData | null {
     .map((e) => ({ date: e.date, type: e.type, texte: e.type === "tache" ? commandText(e.texte) : e.texte,
       ...(typeof e.projet === "string" ? { projet: e.projet } : {}),
       ...(e.issue === "reussie" || e.issue === "echouee" || e.issue === "arretee" ? { issue: e.issue } : {}),
-      ...(Number.isInteger(e.tentatives) && (e.tentatives as number) > 1 ? { tentatives: e.tentatives as number } : {}) }))
+      ...(Number.isInteger(e.tentatives) && (e.tentatives as number) > 1 ? { tentatives: e.tentatives as number } : {}),
+      ...(e.type === "tache" && e.toutAccepte === true ? { toutAccepte: true as const } : {}) }))
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
     .slice(-MAX_ENTRIES);
   const r = isObject(raw.remarques) ? raw.remarques : {};

@@ -62,6 +62,7 @@ export function render(doc: Document, v: View): void {
   if (all) all.hidden = !((c?.kind === "action" && !c.id.includes(":")) || (c?.kind === "habitude" && c.auto === true));
   setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? t("ui.render.continueTask")
     : c.kind === "suggestion" ? t("ui.render.suggestion", { detail: c.detail })
+    : c.kind === "confiance" ? t("lines.confirmUsualTask")
     : c.kind === "habitude" && (c.detail === "meteo" || c.detail === "actus" || c.detail === "soir") ? askLine(c.detail).fr : t("ui.render.reasonDetail", { reason: c.reason, detail: c.detail }));
 
   const result = doc.getElementById("result");
