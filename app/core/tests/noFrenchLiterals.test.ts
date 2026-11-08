@@ -80,6 +80,8 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
     reason: "Words the user says (French or Japanese speech) that detectors match; they are input vocabulary, not output.",
     files: {
       "core/detectors.ts": ["voilà", "écoute", "plaît", "toujours"],
+      "core/suggestions.ts": ["toujours"],
+      "core/trust.ts": ["toujours"],
     },
   },
   japaneseOutput: {

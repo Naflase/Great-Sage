@@ -14,6 +14,8 @@ export interface JournalEntry {
   issue?: "reussie" | "echouee" | "arretee";
   /** attempts of the task, when it took more than one (spec réessai §3) */
   tentatives?: number;
+  /** the user accepted every step of this task (lot C: a repeated task may run without asking) */
+  toutAccepte?: true;
 }
 
 /** When the last remark was made, and which types were already used today. */

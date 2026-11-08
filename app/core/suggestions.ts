@@ -4,7 +4,7 @@ export type Etat = "nouvelle" | "acceptee" | "refusee" | "faite" | "echouee";
 export type Action =
   | { type: "variante"; texte: string }
   | { type: "silence"; ms: number }
-  | { type: "confirmation" }
+  | { type: "confirmation"; niveau?: "toujours" | "risque" | "auto" }
   | { type: "cause"; commande: string }
   /** The next step a report offered (Anticipation / Prédiction): « oui » starts it in the same conversation. */
   | { type: "suite"; commande: string }
