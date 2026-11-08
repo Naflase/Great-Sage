@@ -63,6 +63,27 @@ export function cleanShort(v: unknown, max: number): string | null {
   return s === "" ? null : s;
 }
 
+export const SUITE_MAX = 120;
+export const RELECTURE_MAX = 3;
+export const RELECTURE_ITEM_MAX = 140;
+
+/** Text returned by Claude that may be shown or re-sent: tags removed, invisible characters stripped, cut to `max`. */
+export function cleanLine(v: unknown, max: number): string | null {
+  if (typeof v !== "string") return null;
+  return cleanShort(v.replace(/<[^>]*>/g, ""), max);
+}
+
+/** At most RELECTURE_MAX clean items of at most RELECTURE_ITEM_MAX characters; anything else yields []. */
+export function cleanRelecture(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (let i = 0; i < Math.min(raw.length, RELECTURE_MAX * 4) && out.length < RELECTURE_MAX; i++) {
+    const s = cleanLine(raw[i], RELECTURE_ITEM_MAX);
+    if (s) out.push(s);
+  }
+  return out;
+}
+
 /** Task text stays data: strip invisible characters, then cut without splitting a code point. */
 export function cleanTaskText(v: unknown): string | null {
   if (typeof v !== "string") return null;

@@ -34,6 +34,10 @@ export const fr_brain = {
   "brain.prompt.status": '- status : "success" si la demande est accomplie, sinon "failure".',
   "brain.prompt.jp": "- jp : une ou deux phrases courtes en japonais, lues à voix haute, commençant par 「告。」 (information) ou 「解。」 (réponse). Pas de chemins de fichiers ni de code.",
   "brain.prompt.fr": "- fr : le même contenu en français, plus précis (1 à 3 phrases), pour les sous-titres.",
+  "brain.prompt.suite": "- suite : la prochaine étape la plus utile, en une phrase que l'utilisateur pourrait dire comme commande (120 caractères au plus), ou rien si aucune ne s'impose.",
+  "brain.prompt.relecture": "Avant de rendre le résumé, relis ton propre diff en lecture seule et liste dans relecture (3 éléments au plus, 140 caractères chacun) les problèmes trouvés, sans les corriger.",
+  "brain.prompt.etapes": "Pour une tâche de 3 étapes ou plus, tiens la liste des étapes avec TodoWrite.",
+  "brain.prompt.bref": "Réponse brève : jp en une seule phrase, fr de 140 caractères au plus.",
   "brain.prompt.chips": "- chips : 2 à 4 étiquettes très courtes en français (ex. « 42 fichiers », « 2 risques », « 14/14 tests »).",
   "brain.prompt.learning": "- apprentissages : ce que tu as appris de durable et d'utile pour plus tard — le plus souvent rien ([] / null / null) ; n'invente rien :",
   "brain.prompt.learning.facts": "  • faits : 0 à 2 faits durables sur l'utilisateur (ses outils, sa façon de travailler, ses préférences), en français ;",
@@ -113,6 +117,7 @@ export const fr_brain = {
 
   // brain/task.ts — answers to Claude's tool calls and end-of-task reasons
   "brain.task.refused": "L'utilisateur a refusé cette action. N'insiste pas.",
+  "brain.task.refusedAlternative": "L'utilisateur a refusé cette action. Ne la redemande pas ; propose une autre approche ou arrête-toi.",
   "brain.task.restricted": "interdit pendant une amélioration du Grand Sage",
   "brain.task.longTask": "tâche en cours depuis longtemps",
   "brain.task.maxTurns": "Nombre maximal d'étapes atteint.",

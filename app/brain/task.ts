@@ -9,7 +9,7 @@ import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings } from "./settings.js";
 import { type MessageKey, t } from "../core/i18n.js";
 import type { AideCode } from "../core/outputMode.js";
-import { cleanNotions } from "../core/untrusted.js";
+import { cleanLine, cleanNotions, cleanRelecture, SUITE_MAX } from "../core/untrusted.js";
 
 export const SUMMARY_SCHEMA = {
   type: "object",
@@ -32,6 +32,9 @@ export const SUMMARY_SCHEMA = {
     // malformed tag (2.5, null, a string) must never make the structured output retry and fail the user's task;
     // cleanNotions does all the filtering afterwards.
     notions: {},
+    // Optional, asked only with the matching aptitude; permissive for the same reason as notions (cleaned afterwards).
+    suite: {},
+    relecture: {},
   },
   required: ["status", "jp", "fr", "chips", "apprentissages"],
   additionalProperties: false,
@@ -62,7 +65,10 @@ export function parseLearned(value: unknown): Learned | null {
   return { faits, projet: text(v.projet), lecon: text(v.lecon) };
 }
 
-export function parseSummary(value: unknown): Summary | null {
+/** Skills owned for this task (lot B): each one adds a prompt line and, for suite and relecture, a kept summary field. */
+export interface Aptitudes { suite?: boolean; relecture?: boolean; etapes?: boolean; bref?: boolean; autreApproche?: boolean }
+
+export function parseSummary(value: unknown, aptitudes: Aptitudes = {}): Summary | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
   if (v.status !== "success" && v.status !== "failure") return null;
@@ -70,8 +76,10 @@ export function parseSummary(value: unknown): Summary | null {
   const chips = Array.isArray(v.chips) ? v.chips.filter((c): c is string => typeof c === "string").slice(0, 4) : [];
   const learned = parseLearned(v.apprentissages);
   const notions = cleanNotions(v.notions); // untrusted tags: validated before they leave the brain
+  const suite = aptitudes.suite ? cleanLine(v.suite, SUITE_MAX) : null;
+  const relecture = aptitudes.relecture ? cleanRelecture(v.relecture) : [];
   return { status: v.status, jp: v.jp, fr: v.fr, chips, ...(learned ? { apprentissages: learned } : {}),
-    ...(notions.length ? { notions } : {}) };
+    ...(notions.length ? { notions } : {}), ...(suite ? { suite } : {}), ...(relecture.length ? { relecture } : {}) };
 }
 
 export interface RunTaskOptions {
@@ -97,6 +105,8 @@ export interface RunTaskOptions {
   pause?: PauseGate;
   /** Coding help mode: "apprendre" adds the learning guidance and asks for notion tags; "direct" by default. */
   aide?: AideCode;
+  /** Skills owned: extra prompt lines, kept summary fields and the refusal message (see Aptitudes). */
+  aptitudes?: Aptitudes;
 }
 
 // Improvement tasks run in a scratch copy linked to the project's real node_modules and git repository.
@@ -178,7 +188,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           decide(toolName, input, mode, "auto", o.settings.projectDir).action === "allow");
         return ok
           ? { behavior: "allow", updatedInput: input }
-          : { behavior: "deny", message: t("brain.task.refused") };
+          : { behavior: "deny", message: t(o.aptitudes?.autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") };
       };
 
       const armLongTaskCheck = () => {
@@ -205,7 +215,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           permissionMode: "default",
           canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
           tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS],
-          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct") },
+          systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct", "claude", o.aptitudes) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },
         },
       });
@@ -234,7 +244,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       if (result.subtype !== "success" || result.is_error) {
         return finish({ type: "failed", reason: t(FAILURES[result.subtype] ?? "brain.task.failed"), retryable: RETRYABLE.has(result.subtype) });
       }
-      const summary = parseSummary(result.structured_output) ??
+      const summary = parseSummary(result.structured_output, o.aptitudes) ??
         { status: "success", jp: FALLBACK_JP, fr: result.result.slice(0, 300) || t("brain.task.done"), chips: [] };
       return finish({ type: "done", mode, summary, estimatedCostUsd: result.total_cost_usd });
     } catch (err) {

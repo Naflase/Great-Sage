@@ -20,6 +20,10 @@ export interface Summary {
   apprentissages?: Learned;
   /** Notion tags of a learning-mode task, already cleaned by core/untrusted.ts; untrusted, never shown. */
   notions?: Notion[];
+  /** Next most useful step, one sentence a user could say; cleaned by core/untrusted.ts. Only with the "suite" aptitude. */
+  suite?: string;
+  /** Problems found by the Sage's read-only review of its own diff (at most 3); cleaned. Only with the "relecture" aptitude. */
+  relecture?: string[];
 }
 
 export type BrainEvent =

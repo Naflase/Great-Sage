@@ -34,6 +34,10 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.prompt.status": '- status: "success" if the request is accomplished, otherwise "failure".',
   "brain.prompt.jp": "- jp: one or two short sentences in Japanese, read aloud, starting with 「告。」 (information) or 「解。」 (answer). No file paths or code.",
   "brain.prompt.fr": "- fr: the same content in English, more precise (1 to 3 sentences), for the subtitles (the field keeps the name fr).",
+  "brain.prompt.suite": "- suite: the most useful next step, in one sentence the user could say as a command (120 characters at most), or nothing if none stands out.",
+  "brain.prompt.relecture": "Before returning the summary, re-read your own diff read-only and list the problems found in relecture (3 items at most, 140 characters each), without fixing them.",
+  "brain.prompt.etapes": "For a task of 3 steps or more, keep the list of steps with TodoWrite.",
+  "brain.prompt.bref": "Short reply: jp in a single sentence, fr of 140 characters at most.",
   "brain.prompt.chips": "- chips: 2 to 4 very short labels in English (e.g. “42 files”, “2 risks”, “14/14 tests”).",
   "brain.prompt.learning": "- apprentissages: what you learned that is lasting and useful later — most often nothing ([] / null / null); do not make anything up:",
   "brain.prompt.learning.facts": "  • faits: 0 to 2 lasting facts about the user (their tools, the way they work, their preferences), in English;",
@@ -105,6 +109,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.code.tests": "tests: {list}",
 
   "brain.task.refused": "The user refused this action. Do not insist.",
+  "brain.task.refusedAlternative": "The user refused this action. Do not ask again; propose another approach or stop.",
   "brain.task.restricted": "not allowed during an improvement of the Great Sage",
   "brain.task.longTask": "task running for a long time",
   "brain.task.maxTurns": "Maximum number of steps reached.",

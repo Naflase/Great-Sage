@@ -1,6 +1,7 @@
 import type { Mode } from "./policy.js";
 import { isCheckTool } from "../core/skillTypes.js";
 import { localeOf, t } from "../core/i18n.js";
+import type { Aptitudes } from "./task.js";
 import type { AideCode } from "../core/outputMode.js";
 
 /** Appended to the Claude Code system prompt for every task; every sentence follows the interface language (core/locales/*.brain.ts). */
@@ -59,7 +60,7 @@ function reminderLines(mode: Mode, checks: string[] = []): string[] {
  */
 export function sageInstructions(
   mode: Mode, preferences: string[] = [], now: Date = new Date(), memory: MemoryContext = {}, aide: AideCode = "direct",
-  provider: "claude" | "codex" = "claude",
+  provider: "claude" | "codex" = "claude", aptitudes: Aptitudes = {},
 ): string {
   const learn = aide === "apprendre";
   // Codex has no Read/Glob/Grep: its analyse line names the read-only shell commands its sandbox allows.
@@ -76,6 +77,10 @@ export function sageInstructions(
     t("brain.prompt.fr"),
     t("brain.prompt.chips"),
     ...(learn ? [t("brain.prompt.notions")] : []),
+    ...(aptitudes.suite ? [t("brain.prompt.suite")] : []),
+    ...(aptitudes.relecture ? [t("brain.prompt.relecture")] : []),
+    ...(aptitudes.etapes ? [t("brain.prompt.etapes")] : []),
+    ...(aptitudes.bref ? [t("brain.prompt.bref")] : []),
     ...LEARNING(),
     ...(preferences.length ? [t("brain.prompt.preferences"), ...preferences.map((p) => `- ${p}`)] : []),
     ...(memory.ton ? [memory.ton] : []),

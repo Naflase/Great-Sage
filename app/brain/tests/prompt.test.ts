@@ -132,4 +132,14 @@ describe("coding help mode (apprendre)", () => {
     expect(sageInstructions("analyse", [], NOW)).not.toContain(t("brain.prompt.notions"));
     expect(sageInstructions("analyse", [], NOW)).not.toContain(t("brain.prompt.apprendre"));
   });
+
+  it("adds one line per aptitude, none without", () => {
+    const base = sageInstructions("analyse", [], NOW);
+    const lines = sageInstructions("analyse", [], NOW, {}, "direct", "claude", { suite: true });
+    expect(lines).toContain(t("brain.prompt.suite"));
+    expect(lines).not.toContain(t("brain.prompt.relecture"));
+    expect(base).not.toContain(t("brain.prompt.suite"));
+    const all = sageInstructions("analyse", [], NOW, {}, "direct", "claude", { suite: true, relecture: true, etapes: true, bref: true });
+    for (const k of ["suite", "relecture", "etapes", "bref"]) expect(all).toContain(t(`brain.prompt.${k}` as never));
+  });
 });

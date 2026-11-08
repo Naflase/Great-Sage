@@ -4,6 +4,7 @@ import type { Confirmer } from "../confirm.js";
 import type { BrainEvent } from "../events.js";
 import type { Mode } from "../policy.js";
 import { DEFAULTS, type BrainSettings } from "../settings.js";
+import { t } from "../../core/i18n.js";
 import { SUMMARY_SCHEMA, parseLearned, parseSummary, runTask } from "../task.js";
 import { assistantToolUse, fakeQuery, resultError, resultSuccess, systemInit } from "./fake-sdk.js";
 
@@ -278,6 +279,45 @@ describe("apprentissages", () => {
     expect(parseSummary({ ...base, apprentissages: { faits: ["x"], projet: null, lecon: null } })?.apprentissages)
       .toEqual({ faits: ["x"], projet: null, lecon: null });
     expect(parseSummary({ ...base, apprentissages: 42 })).toEqual(base);
+  });
+
+  it("suite and relecture are cleaned and bounded", async () => {
+    const { handle } = setup({
+      over: { aptitudes: { suite: true, relecture: true } },
+      script: async function* () {
+        yield resultSuccess({ ...SUMMARY, suite: `<b>${"a".repeat(500)}</b>`, relecture: ["1", "2", "3", "4", "5", "6"].map((n) => `<i>p${n}</i>`) });
+      },
+    });
+    const outcome = await handle.done;
+    if (outcome.type !== "done") throw new Error("not done");
+    expect(outcome.summary.suite!.length).toBeLessThanOrEqual(120);
+    expect(outcome.summary.suite).not.toMatch(/[<>]/);
+    expect(outcome.summary.relecture).toEqual(["p1", "p2", "p3"]);
+  });
+
+  it("fields are dropped without the aptitude", async () => {
+    const { handle } = setup({ script: async function* () { yield resultSuccess({ ...SUMMARY, suite: "continue", relecture: ["x"] }); } });
+    const outcome = await handle.done;
+    if (outcome.type !== "done") throw new Error("not done");
+    expect(outcome.summary.suite).toBeUndefined();
+    expect(outcome.summary.relecture).toBeUndefined();
+  });
+
+  it("the prompt adds one line per aptitude", async () => {
+    const { q, handle } = setup({ over: { aptitudes: { suite: true } } });
+    await handle.done;
+    expect(systemAppend(q)).toContain(t("brain.prompt.suite"));
+    expect(systemAppend(q)).not.toContain(t("brain.prompt.relecture"));
+  });
+
+  it("a refusal asks for another approach with the aptitude, not without", async () => {
+    for (const autreApproche of [true, false]) {
+      const { q, handle } = setup({ mode: "execution", confirmer: async () => false, over: { aptitudes: { autreApproche } },
+        script: async function* () { yield resultSuccess(SUMMARY); } });
+      await handle.done;
+      const r = await tryTool(q.calls[0].options!, "Bash", { command: "make deploy" });
+      expect(r).toMatchObject({ behavior: "deny", message: t(autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") });
+    }
   });
 
   it("SUMMARY_SCHEMA does not require notions", () => {

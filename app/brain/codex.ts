@@ -22,7 +22,7 @@ import { ROOT } from "./settings.js";
  */
 export type Spawn = typeof import("node:child_process").spawn;
 
-const { notions: _notions, ...STRICT_PROPERTIES } = SUMMARY_SCHEMA.properties;
+const { notions: _notions, suite: _suite, relecture: _relecture, ...STRICT_PROPERTIES } = SUMMARY_SCHEMA.properties;
 
 /** SUMMARY_SCHEMA without `notions`: Codex (strict structured output) requires every property to be required. */
 export const CODEX_SUMMARY_SCHEMA = { ...SUMMARY_SCHEMA, properties: STRICT_PROPERTIES, required: [...SUMMARY_SCHEMA.required] };
