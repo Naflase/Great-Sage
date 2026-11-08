@@ -4,16 +4,17 @@ import { readProtected, writeProtected } from "./protectedStore.js";
 import { dataCodec, makeCodec, setDataCodec, type DataCodec } from "./secureFile.js";
 import type { HabitQuestion, RitualStamps } from "./rituals.js";
 import { TASKS_PER_SOURCE, type Strike, type Task } from "./tasks.js";
+import { SCHEDULES_MAX, SCHEDULE_TEXT_MAX, type Schedule } from "./schedules.js";
 import { cleanCity, cleanTaskText, cleanTitle, cleanTopic, TOPICS_MAX } from "./untrusted.js";
 
 export interface RitualPrefs { meteo: boolean | null; actus: string[] | null; ville: string | null; soir: boolean | null }
 export interface ProjectTasks { dictees: Task[]; rayees: Strike[]; refusees: string[] }
-export interface RitualData { version: 1; prefs: RitualPrefs; asked: HabitQuestion[]; stamps: RitualStamps; bonjours: string[]; taches: Record<string, ProjectTasks> }
+export interface RitualData { version: 1; prefs: RitualPrefs; asked: HabitQuestion[]; stamps: RitualStamps; bonjours: string[]; taches: Record<string, ProjectTasks>; planifiees: Schedule[] }
 
 export const RECENT_GREETINGS = 5;
 export const EMPTY_RITUALS: RitualData = {
   version: 1, prefs: { meteo: null, actus: null, ville: null, soir: null }, asked: [],
-  stamps: { bonjour: null, rebonjour: null, soir: null, nuit: null, question: null, reprise: {} }, bonjours: [], taches: {},
+  stamps: { bonjour: null, rebonjour: null, soir: null, nuit: null, question: null, reprise: {} }, bonjours: [], taches: {}, planifiees: [],
 };
 const PROJECTS_MAX = 30;
 const STRIKES_MAX = 200;
@@ -55,6 +56,26 @@ function tasks(raw: Record<string, unknown>): ProjectTasks {
   return { dictees, rayees: rayees.slice(-STRIKES_MAX), refusees: [...new Set(refusees)] };
 }
 
+function schedules(raw: unknown): Schedule[] {
+  const out: Schedule[] = [];
+  for (const v of array(raw)) {
+    if (!isObject(v) || typeof v.id !== "string" || !/^[a-z0-9]{1,32}$/.test(v.id) || out.some(o => o.id === v.id)) continue;
+    const days = array(v.jours);
+    if (days.length < 1 || days.length > 7 || !days.every(d => Number.isInteger(d) && (d as number) >= 0 && (d as number) <= 6)
+        || new Set(days).size !== days.length) continue;
+    if (!Number.isInteger(v.heure) || (v.heure as number) < 0 || (v.heure as number) > 23) continue;
+    if (!Number.isInteger(v.minute) || (v.minute as number) < 0 || (v.minute as number) > 59) continue;
+    const commande = cleanTaskText(v.commande);
+    if (commande === null || commande !== v.commande || Array.from(commande).length > SCHEDULE_TEXT_MAX) continue;
+    if (typeof v.execution !== "boolean") continue;
+    if (v.derniere !== null && (typeof v.derniere !== "string" || !Number.isFinite(Date.parse(v.derniere)))) continue;
+    out.push({ id: v.id, jours: [...(days as number[])], heure: v.heure as number, minute: v.minute as number, commande,
+      execution: v.execution, derniere: v.derniere });
+    if (out.length === SCHEDULES_MAX) break;
+  }
+  return out;
+}
+
 function coerce(raw: unknown): RitualData | null {
   if (!isObject(raw) || raw.version !== 1) return null;
   const prefs = isObject(raw.prefs) ? raw.prefs : {};
@@ -72,6 +93,7 @@ function coerce(raw: unknown): RitualData | null {
     stamps: { bonjour: day(stamps.bonjour), rebonjour: timestamp(stamps.rebonjour), soir: day(stamps.soir),
       nuit: timestamp(stamps.nuit), question: day(stamps.question), reprise: reprise as Record<string, string> },
     bonjours: array(raw.bonjours).map(cleanTitle).filter((v): v is string => v !== null).slice(-RECENT_GREETINGS), taches,
+    planifiees: schedules(raw.planifiees),
   };
 }
 

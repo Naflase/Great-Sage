@@ -151,4 +151,32 @@ describe("RitualStore", () => {
     expect(readFileSync(p).equals(before)).toBe(true);
     expect(existsSync(`${p}.corrompu-x`)).toBe(true);
   });
+
+  describe("planifiees", () => {
+    const good = { id: "a1", jours: [1, 3], heure: 9, minute: 30, commande: "ouvre mon mail", execution: false, derniere: null };
+    const write = (planifiees?: unknown) => {
+      const f = file();
+      const raw: Record<string, unknown> = { ...structuredClone(EMPTY_RITUALS) };
+      delete raw.planifiees;
+      if (planifiees !== undefined) raw.planifiees = planifiees;
+      writeFileSync(f, JSON.stringify(raw));
+      return new RitualStore(f).load();
+    };
+    it("loads an old file without planifiees as []", () => { expect(write().planifiees).toEqual([]); });
+    it("keeps valid entries and round-trips", () => {
+      expect(write([good]).planifiees).toEqual([good]);
+      const f = file(), store = new RitualStore(f);
+      store.save({ ...sample(), planifiees: [{ ...good, derniere: "2026-11-09T08:30:00.000Z" }] });
+      expect(store.load().planifiees[0].derniere).toBe("2026-11-09T08:30:00.000Z");
+    });
+    it("drops invalid entries and caps at 10", () => {
+      const bad = [{ ...good, jours: [7] }, { ...good, jours: [1, 1] }, { ...good, heure: 24 }, { ...good, minute: 60 },
+        { ...good, commande: "" }, { ...good, commande: "a".repeat(121) }, { ...good, execution: "yes" }, { ...good, derniere: "nope" },
+        { ...good, derniere: undefined }, { ...good, id: "bad id" }, "x", null];
+      expect(write([...bad, good]).planifiees).toEqual([good]);
+      const many = Array.from({ length: 15 }, (_, i) => ({ ...good, id: `r${i}` }));
+      expect(write(many).planifiees).toHaveLength(10);
+      expect(write("nope").planifiees).toEqual([]);
+    });
+  });
 });

@@ -1,9 +1,11 @@
 import { norm } from "./quick.js";
+import { parseSchedule, type ParsedSchedule } from "./schedules.js";
 
 export type RitualCommand =
   | { kind: "ajouteTache"; texte: string } | { kind: "tacheFaite"; texte: string | null } | { kind: "pasFinie" }
   | { kind: "supprimeTache"; texte: string } | { kind: "ouJenEtais" } | { kind: "listeTaches" }
   | { kind: "ville"; texte: string } | { kind: "actus"; sujets: string[] }
+  | { kind: "planifie"; texte: string; routine: ParsedSchedule | null } | { kind: "listeRoutines" } | { kind: "supprimeRoutine"; ref: string }
   | { kind: "arrete"; quoi: "meteo" | "actus" | "soir" } | { kind: "active"; quoi: "meteo" | "actus" | "soir" };
 
 const TOPICS_MAX = 3;
@@ -32,7 +34,12 @@ export function matchRitualCommand(command: string): RitualCommand | null {
     }
     return { kind, texte };
   }
+  const plan = /^\s*(?:planifie|planifier|schedule)\s*:?\s+(.+?)[\s.!]*$/i.exec(command);
+  if (plan && norm(plan[1])) return { kind: "planifie", texte: plan[1].trim(), routine: parseSchedule(plan[1]) };
+  const del = /^\s*(?:(?:supprime|supprimer|efface|effacer)\s+la\s+routine|delete\s+the\s+routine)\s+(.+?)[\s.!]*$/i.exec(command);
+  if (del && norm(del[1])) return { kind: "supprimeRoutine", ref: del[1].trim() };
   const n = norm(command);
+  if (/^(?:liste mes routines|liste de mes routines|quelles sont mes routines|list my routines)$/.test(n)) return { kind: "listeRoutines" };
   if (/^(?:c est fait|j ai fini|tache faite)$/.test(n)) return { kind: "tacheFaite", texte: null };
   if (/^(?:(?:non )?elle n est pas finie|pas finie|it s not done)$/.test(n)) return { kind: "pasFinie" };
   if (/^(?:ou j en etais|ou en etais je|on en etait ou|where was i)$/.test(n)) return { kind: "ouJenEtais" };

@@ -453,6 +453,7 @@ export class RitualRunner {
   /** A ritual phrase; false: not one after all (an unknown « X est fait »), the orchestrator sends it to Claude. */
   async command(c: RitualCommand): Promise<boolean> {
     if (c.kind === "ville" || c.kind === "actus") this.freeAnswer = null;
+    if (c.kind === "planifie" || c.kind === "listeRoutines" || c.kind === "supprimeRoutine") return false; // routines: wired in task 10
     switch (c.kind) {
       case "ville": {
         const ville = cleanCity(c.texte);
