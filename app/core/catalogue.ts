@@ -34,7 +34,7 @@ export interface Bonus {
 /** The colour themes a birth skill unlocks (spec onboarding §5); the default look is always allowed. */
 export type ThemeId = "aube" | "plein-jour" | "crepuscule" | "nuit";
 /** What an aptitude or an activation switches on (read by themes.ts abilities()). */
-export type Ability = "reglages-voix" | "nom-dit" | "bonjour-matin" | "pause-nuit" | "matin-soir" | "reprise-projet";
+export type Ability = "reglages-voix" | "nom-dit" | "bonjour-matin" | "pause-nuit" | "matin-soir" | "reprise-projet" | "etapes" | "suite" | "relecture" | "rythme" | "prediction" | "autre-approche" | "discernement" | "proposer-auto" | "tache-repetee" | "recherche-libre" | "lecture-web-libre" | "sous-agents" | "raccourcis-proposes" | "ameliorations-proposees" | "routines" | "enchainement";
 
 export type EffectType = "titre" | "bonus" | "aptitude" | "activation" | "theme";
 export interface Effet {
@@ -141,7 +141,7 @@ export const CATALOGUE: SkillDef[] = [
   ...rows("extraordinaire", [
     [36, "analyse-rapide", "高速解析", "Analyse rapide", evo("analyste", "analyses", 100), bonus("rapports d'analyse plus directs")],
     [37, "execution-precise", "精密実行", "Exécution précise", evo("executant", "executions", 100), bonus("+25 % d'étapes par tâche", { etapes: 1.25 })],
-    [38, "discernement", "洞察", "Discernement", evo("prudence", "confirmations", 100), aptitude("propose le mode de confirmation qui te correspond")],
+    [38, "discernement", "洞察", "Discernement", evo("prudence", "confirmations", 100), { ...aptitude("propose le mode de confirmation qui te correspond"), capacite: "discernement" }],
     [39, "memoire-etendue", "記憶拡張", "Mémoire étendue", evo("memoire", "faits", 25), bonus("150 faits retenus (au lieu de 100)", { faits: 150 })],
     [40, "cartographe", "地図作成", "Cartographe", evo("explorateur", "fichiers", 5000), bonus("mémoire de projet plus détaillée")],
     [41, "expert", "達人", "Expert", evo("maitrise", "taches", 500), bonus("+10 % de points de croissance", { points: 1.1 })],
@@ -161,13 +161,13 @@ export const CATALOGUE: SkillDef[] = [
     [55, "auto-perfection", "自己改良", "Auto-perfection", evo("reparateur", "ameliorations", 10), titre()],
     [56, "stratege", "参謀", "Stratège", evo("conseil", "suggestions", 30), titre()],
     [57, "tenacite", "粘り強さ", "Ténacité", evo("perseverance", "reprisesReussies", 30), bonus("consigne de reprise plus précise")],
-    [58, "confiance-totale", "全幅の信頼", "Confiance totale", evo("confiance", "toutAccepter", 100), activation("propose le mode Automatique")],
+    [58, "confiance-totale", "全幅の信頼", "Confiance totale", evo("confiance", "toutAccepter", 100), { ...activation("propose le mode Automatique"), capacite: "proposer-auto" }],
     [59, "ecoute-parfaite", "心話", "Écoute parfaite", evo("voix-familiere", "demandesVoix", 1000), bonus("apprend une variante du nom en 2 fois au lieu de 3", { variantes: 2 })],
     [60, "chroniqueur", "年代記", "Chroniqueur", evo("rapporteur", "notices", 500), titre()],
   ]),
   ...rows("unique", [
     [61, "grand-sage", "大賢者", "Grand Sage", DEPART, titre("le cœur du Sage ; évolue en Raphael")],
-    [62, "pensee-parallele", "並列思考", "Pensée parallèle", fusion("analyse-rapide", "execution-precise"), aptitude("découpe les grosses tâches en étapes annoncées")],
+    [62, "pensee-parallele", "並列思考", "Pensée parallèle", fusion("analyse-rapide", "execution-precise"), { ...aptitude("découpe les grosses tâches en étapes annoncées"), capacite: "etapes" }],
     [63, "analyse-universelle", "万象解析", "Analyse universelle", fusion("lecture-rapide", "recherche-etendue"), bonus("contexte de projet plus riche"),
       evo("lecture-rapide", "recherchesCode", 1000)],
     [64, "indomptable", "不撓不屈", "Indomptable", fusion("tenacite", "constance"), bonus("4 tentatives au lieu de 3", { tentatives: 4 }),
@@ -179,40 +179,40 @@ export const CATALOGUE: SkillDef[] = [
     [67, "lignes-force", "地脈", "Lignes de force", fusion("cartographe", "conquerant"), { ...aptitude("rappelle où tu en étais sur le projet au premier lancement du jour"), capacite: "reprise-projet" },
       evo("cartographe", "projets", 10)],
     [68, "celerite", "神速", "Célérité", fusion("commande-rapide", "scribe"), bonus("annonces plus brèves")],
-    [69, "oeil-celeste", "天眼", "Œil céleste", fusion("clairvoyance", "reseau-informations"), activation("recherches web sans confirmation")],
+    [69, "oeil-celeste", "天眼", "Œil céleste", fusion("clairvoyance", "reseau-informations"), { ...activation("recherches web sans confirmation"), capacite: "recherche-libre" }],
     [70, "aube-crepuscule", "暁と宵", "Aube et crépuscule", fusion("aurore", "maitre-nuit"), { ...aptitude("résumé du matin et bilan du soir"), capacite: "matin-soir" },
       evo("aurore", "tachesNuit", 25)],
-    [71, "guide-supreme", "導き手", "Guide suprême", fusion("balise", "stratege"), aptitude("propose des raccourcis pour les sites que tu ouvres souvent")],
+    [71, "guide-supreme", "導き手", "Guide suprême", fusion("balise", "stratege"), { ...aptitude("propose des raccourcis pour les sites que tu ouvres souvent"), capacite: "raccourcis-proposes" }],
     [72, "resonance", "共鳴", "Résonance", fusion("maitre-dialogue", "ecoute-parfaite"), bonus("écoute plus longue après une question")],
-    [73, "auto-evolution", "自己進化", "Auto-évolution", fusion("auto-perfection", "stratege"), aptitude("propose lui-même des lignes pour ameliorations.md")],
-    [74, "lien-confiance", "信頼の絆", "Lien de confiance", fusion("confiance-totale", "discernement"), activation("« tout accepter » proposé pour les tâches répétitives")],
+    [73, "auto-evolution", "自己進化", "Auto-évolution", fusion("auto-perfection", "stratege"), { ...aptitude("propose lui-même des lignes pour ameliorations.md"), capacite: "ameliorations-proposees" }],
+    [74, "lien-confiance", "信頼の絆", "Lien de confiance", fusion("confiance-totale", "discernement"), { ...activation("« tout accepter » proposé pour les tâches répétitives"), capacite: "tache-repetee" }],
     [75, "roi-archives", "記録の王", "Roi des archives", fusion("archiviste", "chroniqueur"), titre(),
       evo("archiviste", "notices", 250)],
     [76, "volonte-acier", "鋼の意志", "Volonté d'acier", fusion("constance", "expert"), bonus("+25 % de points de croissance", { points: 1.25 }),
       evo("expert", "serie", 15)],
-    [77, "anticipation", "先見", "Anticipation", fusion("discernement", "stratege"), aptitude("propose la suite après une tâche")],
-    [78, "oeil-expert", "鑑定眼", "Œil d'expert", fusion("analyse-rapide", "scribe"), aptitude("relit ses propres modifications avant le rapport")],
+    [77, "anticipation", "先見", "Anticipation", fusion("discernement", "stratege"), { ...aptitude("propose la suite après une tâche"), capacite: "suite" }],
+    [78, "oeil-expert", "鑑定眼", "Œil d'expert", fusion("analyse-rapide", "scribe"), { ...aptitude("relit ses propres modifications avant le rapport"), capacite: "relecture" }],
   ]),
   ...rows("ultime", [
     [79, "raphael", "智慧之王", "Raphael", { type: "raphael" }, aptitude("thème or, personnalité posée", true)],
-    [80, "calcul-parallele", "並列演算", "Calcul parallèle", fusion("raphael", "concentration", "analyse-universelle"), activation("Claude peut lancer des sous-agents")],
+    [80, "calcul-parallele", "並列演算", "Calcul parallèle", fusion("raphael", "concentration", "analyse-universelle"), { ...activation("Claude peut lancer des sous-agents"), capacite: "sous-agents" }],
     [81, "roi-memoire", "記憶之王", "Roi de la mémoire", fusion("raphael", "palais-memoire"), bonus("500 faits, mémoire de projet complète", { faits: 500 })],
     [82, "inalterable", "不滅", "Inaltérable", fusion("raphael", "indomptable", "volonte-acier"), bonus("5 tentatives", { tentatives: 5 })],
-    [83, "filet-celeste", "天網", "Filet céleste", fusion("raphael", "oeil-celeste", "guide-supreme"), activation("lecture de pages web sans confirmation")],
-    [84, "maitre-temps", "時空之王", "Maître du temps", fusion("raphael", "aube-crepuscule", "roi-archives"), aptitude("routines planifiées que tu valides")],
-    [85, "autocreation", "自己創造", "Autocréation", fusion("raphael", "auto-evolution", "lien-confiance"), aptitude("enchaîne plusieurs améliorations (validées une par une)")],
-    [86, "empathie", "共感", "Empathie", fusion("raphael", "resonance", "anticipation"), aptitude("adapte la longueur des réponses à ton rythme du moment")],
+    [83, "filet-celeste", "天網", "Filet céleste", fusion("raphael", "oeil-celeste", "guide-supreme"), { ...activation("lecture de pages web sans confirmation"), capacite: "lecture-web-libre" }],
+    [84, "maitre-temps", "時空之王", "Maître du temps", fusion("raphael", "aube-crepuscule", "roi-archives"), { ...aptitude("routines planifiées que tu valides"), capacite: "routines" }],
+    [85, "autocreation", "自己創造", "Autocréation", fusion("raphael", "auto-evolution", "lien-confiance"), { ...aptitude("enchaîne plusieurs améliorations (validées une par une)"), capacite: "enchainement" }],
+    [86, "empathie", "共感", "Empathie", fusion("raphael", "resonance", "anticipation"), { ...aptitude("adapte la longueur des réponses à ton rythme du moment"), capacite: "rythme" }],
   ]),
   ...rows("origine", [
     [87, "origine", "起源", "Origine", fusion("raphael", "calcul-parallele", "roi-memoire", "inalterable", "filet-celeste", "maitre-temps", "autocreation", "empathie"),
-      aptitude("Prédiction : propose de lui-même la prochaine étape après chaque tâche")],
+      { ...aptitude("Prédiction : propose de lui-même la prochaine étape après chaque tâche"), capacite: "prediction" }],
     [88, "omniscience", "万能", "Omniscience", fusion("origine", ...RESISTANCE_IDS), titre("thème nacré, titre final")],
   ]),
   ...rows("resistance", [
     [89, "resistance-reseau", "通信耐性", "Résistance réseau", resist("echecsReseau", 10), bonus("réessaie après une coupure réseau", { reprisesReseau: 1 })],
     [90, "resistance-delais", "時間耐性", "Résistance aux délais", resist("delais", 10), bonus("délai avant « continuer ? » +50 %", { continuer: 1.5 })],
     [91, "resistance-echec", "失敗耐性", "Résistance à l'échec", resist("echecs", 20), bonus("la reprise cite les échecs précédents")],
-    [92, "resistance-refus", "拒否耐性", "Résistance au refus", resist("refus", 20), aptitude("propose une autre approche au lieu d'insister")],
+    [92, "resistance-refus", "拒否耐性", "Résistance au refus", resist("refus", 20), { ...aptitude("propose une autre approche au lieu d'insister"), capacite: "autre-approche" }],
     [93, "resistance-tests", "試験耐性", "Résistance aux tests rouges", resist("testsRougesVerts", 10), titre()],
     [94, "resistance-confusion", "混乱耐性", "Résistance à la confusion", resist("repetitions", 20), bonus("apprend plus vite les variantes du nom", { variantes: 2 })],
     [95, "resistance-fatigue", "疲労耐性", "Résistance à la fatigue", resist("sessionsLongues", 20), titre()],

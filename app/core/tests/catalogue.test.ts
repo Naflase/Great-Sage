@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CATALOGUE, RESISTANCE_IDS, conditionText, displayName, effectToCome, obtentionText, skillById } from "../catalogue.js";
 import { RANK_ORDER, heraldMs, heraldOf } from "../ranks.js";
 import { CHECK_TOOLS, COUNTER_KEYS, EMPTY_COUNTERS, isCheckTool } from "../skillTypes.js";
+import { abilities } from "../themes.js";
 
 const get = (id: string) => skillById.get(id)!;
 
@@ -154,4 +155,18 @@ it("archivist and king of archives are titles", () => {
     expect(get(id).effet).toEqual({ type: "titre", texte: "" });
     expect(effectToCome(get(id).effet)).toBe(false);
   }
+});
+
+it("each aptitude and activation of lots B, C, D has its ability", () => {
+  const pairs = [
+    ["pensee-parallele", "etapes"], ["discernement", "discernement"], ["confiance-totale", "proposer-auto"],
+    ["oeil-celeste", "recherche-libre"], ["guide-supreme", "raccourcis-proposes"], ["auto-evolution", "ameliorations-proposees"],
+    ["lien-confiance", "tache-repetee"], ["anticipation", "suite"], ["oeil-expert", "relecture"],
+    ["calcul-parallele", "sous-agents"], ["filet-celeste", "lecture-web-libre"], ["maitre-temps", "routines"],
+    ["autocreation", "enchainement"], ["empathie", "rythme"], ["origine", "prediction"], ["resistance-refus", "autre-approche"],
+  ] as const;
+  for (const [id, ability] of pairs) {
+    expect(abilities(new Set([id])), id).toEqual(new Set([ability]));
+  }
+  expect(abilities(new Set())).toEqual(new Set());
 });
