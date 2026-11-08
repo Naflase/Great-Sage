@@ -243,4 +243,8 @@ export const fr_skills = {
   "skill.measure1.projets": "projet différent",
   "skill.measure.serie": "jours d'affilée avec une tâche",
   "skill.measure1.serie": "jour d'affilée avec une tâche",
+  "autonomy.shortcutTitle": "Ajouter {nom} à tes raccourcis",
+  "autonomy.shortcutDetail": "Tu as ouvert {host} {count} fois ces derniers jours.",
+  "autonomy.lineTitle": "Noter dans les améliorations : {texte}",
+  "autonomy.lineDetail": "Une ligne de plus dans docs/ameliorations.md.",
 };

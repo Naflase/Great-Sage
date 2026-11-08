@@ -1,7 +1,7 @@
 import { t } from "./i18n.js";
 import { renameSync } from "node:fs";
 import { basename } from "node:path";
-import { EMPTY_SUGGESTIONS, type SuggestionsData } from "./suggestions.js";
+import { EMPTY_SUGGESTIONS, SITES_MAX, SITE_WINDOW_DAYS, type SuggestionsData } from "./suggestions.js";
 import { readProtected, writeProtected } from "./protectedStore.js";
 
 const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -13,6 +13,10 @@ function coerce(raw: unknown): SuggestionsData | null {
     && isObject(s.action) && typeof s.action.type === "string");
   const o = isObject(raw.observations) ? raw.observations : {};
   const dates = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const cutoff = Date.now() - SITE_WINDOW_DAYS * 86_400_000;
+  const sites = Object.fromEntries(Object.entries(isObject(o.sites) ? o.sites : {})
+    .map(([k, v]) => [k, dates(v).filter((x) => new Date(x).getTime() >= cutoff)] as const)
+    .filter(([, v]) => v.length).slice(-SITES_MAX));
   return {
     version: 1, items,
     observations: {
@@ -20,6 +24,7 @@ function coerce(raw: unknown): SuggestionsData | null {
       coupures: dates(o.coupures),
       confirmations: (Array.isArray(o.confirmations) ? o.confirmations : [])
         .filter((c: unknown) => isObject(c) && typeof c.date === "string" && typeof c.ok === "boolean"),
+      ...(Object.keys(sites).length ? { sites } : {}),
     },
     voix: {
       derniere: typeof raw.voix?.derniere === "string" ? raw.voix.derniere : null,

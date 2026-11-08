@@ -1104,6 +1104,7 @@ export class Orchestrator {
         return;
       }
       if (!this.opts.improve || this.improving) throw new Error(this.improving ? t("orchestrator.alreadyImproving") : t("orchestrator.improvementUnavailable"));
+      if (a.type !== "code") throw new Error(t("orchestrator.improvementUnavailable")); // raccourci / ligne: handled by their own task
       done("acceptee");
       const ligne = a.source === "backlog" ? a.ligne : null;
       const improving = { id, dir: "", ligne, titre: s.titre, resume: "" };

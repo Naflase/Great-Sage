@@ -8,6 +8,10 @@ export type Action =
   | { type: "cause"; commande: string }
   /** The next step a report offered (Anticipation / Prédiction): « oui » starts it in the same conversation. */
   | { type: "suite"; commande: string }
+  /** A site opened often: « oui » adds it as a shortcut. */
+  | { type: "raccourci"; nom: string; url: string }
+  /** A backlog line proposed from a cause or a logged error. */
+  | { type: "ligne"; texte: string }
   | { type: "code"; source: "backlog" | "log"; ligne: string };
 
 export interface Suggestion {
@@ -28,7 +32,12 @@ export interface Observations {
   variantes: Record<string, string[]>;
   coupures: string[];
   confirmations: Array<{ date: string; ok: boolean }>;
+  /** Hosts opened, with the dates (optional: older files do not have it). */
+  sites?: Record<string, string[]>;
 }
+
+export const SITE_WINDOW_DAYS = 14;
+export const SITES_MAX = 200;
 
 export interface SuggestionsData {
   version: 1;
@@ -86,7 +95,7 @@ export function markProposed(d: SuggestionsData, id: string, now: Date): Suggest
   };
 }
 
-export function observe(d: SuggestionsData, o: { variante?: string; coupure?: true; confirmation?: boolean }, now: Date): SuggestionsData {
+export function observe(d: SuggestionsData, o: { variante?: string; coupure?: true; confirmation?: boolean; site?: string }, now: Date): SuggestionsData {
   const keep = (dates: string[]) => dates.filter((x) => age(x, now) <= KEEP_DAYS * DAY);
   const iso = now.toISOString();
   const variantes = Object.fromEntries(Object.entries(d.observations.variantes)
@@ -95,7 +104,16 @@ export function observe(d: SuggestionsData, o: { variante?: string; coupure?: tr
   const coupures = [...keep(d.observations.coupures), ...(o.coupure ? [iso] : [])];
   const confirmations = [...d.observations.confirmations.filter((c) => age(c.date, now) <= KEEP_DAYS * DAY),
     ...(o.confirmation === undefined ? [] : [{ date: iso, ok: o.confirmation }])];
-  return { ...d, observations: { variantes, coupures, confirmations } };
+  const sites = Object.fromEntries(Object.entries(d.observations.sites ?? {})
+    .map(([k, v]) => [k, v.filter((x) => age(x, now) <= SITE_WINDOW_DAYS * DAY)] as const).filter(([, v]) => v.length));
+  if (o.site) sites[o.site] = [...(sites[o.site] ?? []), iso];
+  const hosts = Object.keys(sites);
+  if (hosts.length > SITES_MAX) {
+    const last = (h: string) => sites[h][sites[h].length - 1];
+    hosts.sort((a, b) => last(a).localeCompare(last(b)));
+    for (const h of hosts.slice(0, hosts.length - SITES_MAX)) delete sites[h];
+  }
+  return { ...d, observations: { variantes, coupures, confirmations, sites } };
 }
 
 /** A new code suggestion whose backlog line was ticked or removed is done: nobody should work on it any more. */

@@ -212,4 +212,8 @@ export const en_skills = {
   "skill.measure.faits": "facts learned", "skill.measure1.faits": "fact learned",
   "skill.measure.projets": "different projects", "skill.measure1.projets": "different project",
   "skill.measure.serie": "days in a row with a task", "skill.measure1.serie": "day in a row with a task",
+  "autonomy.shortcutTitle": "Add {nom} to your shortcuts",
+  "autonomy.shortcutDetail": "You opened {host} {count} times in the last few days.",
+  "autonomy.lineTitle": "Note in the improvements: {texte}",
+  "autonomy.lineDetail": "One more line in docs/ameliorations.md.",
 };

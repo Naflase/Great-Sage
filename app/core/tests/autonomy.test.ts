@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { backlogLines, detectSites, nextInChain, siteOf } from "../autonomy.js";
+import { EMPTY_SUGGESTIONS, observe } from "../suggestions.js";
+import type { Detected } from "../detectors.js";
+
+const at = (day: number) => new Date(2026, 8, day, 10);
+
+describe("siteOf", () => {
+  it("keeps https hosts only", () => {
+    expect(siteOf("http://x.com")).toBeNull();
+    expect(siteOf("https://www.GitHub.com/a")).toBe("github.com");
+    expect(siteOf("https://127.0.0.1/x")).toBeNull();
+    expect(siteOf("https://localhost")).toBeNull();
+    expect(siteOf("pas une url")).toBeNull();
+    expect(siteOf("app:Discord")).toBeNull();
+  });
+});
+
+describe("detectSites", () => {
+  const seen = (host: string, n: number) => {
+    let d = EMPTY_SUGGESTIONS;
+    for (let i = 0; i < n; i++) d = observe(d, { site: host }, at(10 + i));
+    return d.observations;
+  };
+  it("proposes a shortcut for a host seen 5 times", () => {
+    expect(detectSites(seen("github.com", 5), at(15), {})).toEqual([expect.objectContaining({
+      cle: "raccourci:github.com", famille: "reglage", action: { type: "raccourci", nom: "Github", url: "https://github.com" } })]);
+    expect(detectSites(seen("github.com", 4), at(15), {})).toEqual([]);
+  });
+  it("ignores a host already a shortcut target, and visits out of the window", () => {
+    expect(detectSites(seen("youtube.com", 5), at(15), { YouTube: "https://www.youtube.com" })).toEqual([]);
+    expect(detectSites(seen("github.com", 5), at(40), {})).toEqual([]);
+  });
+  it("without sites (old file) nothing", () => {
+    expect(detectSites({ variantes: {}, coupures: [], confirmations: [] }, at(15), {})).toEqual([]);
+  });
+  it("observe keeps at most 200 hosts", () => {
+    let d = EMPTY_SUGGESTIONS;
+    for (let i = 0; i < 205; i++) d = observe(d, { site: `h${i}.com` }, new Date(2026, 8, 10, 10, 0, i));
+    expect(Object.keys(d.observations.sites!)).toHaveLength(200);
+    expect(d.observations.sites!["h0.com"]).toBeUndefined();
+  });
+});
+
+describe("backlogLines", () => {
+  const base = { famille: "code" as const, titre: "", detail: "" };
+  it("turns causes and log errors into one clean line, not backlog lines", () => {
+    const found: Detected[] = [
+      { ...base, cle: "cause:x", action: { type: "cause", commande: "a\n- [x] b" } },
+      { ...base, cle: "code:log:y", action: { type: "code", source: "log", ligne: "Error: " + "z".repeat(300) } },
+      { ...base, cle: "code:backlog:z", action: { type: "code", source: "backlog", ligne: "déjà" } },
+    ];
+    const r = backlogLines(found);
+    expect(r).toHaveLength(2);
+    expect(r[0].cle).toBe("ligne:cause:x");
+    const a = r[0].action as { texte: string };
+    expect(a.texte).not.toMatch(/[\[\]\n]/);
+    expect(a.texte).toBe("a - x b");
+    expect((r[1].action as { texte: string }).texte.length).toBeLessThanOrEqual(160);
+  });
+});
+
+describe("nextInChain", () => {
+  const md = "- [x] fini\n- [ ] un\n- [ ] deux\n";
+  it("gives the first open line not done yet", () => {
+    expect(nextInChain(md, [], 0)).toBe("un");
+    expect(nextInChain(md, ["un"], 1)).toBe("deux");
+    expect(nextInChain(md, ["un", "deux"], 2)).toBeNull();
+    expect(nextInChain(null, [], 0)).toBeNull();
+  });
+  it("stops at 5", () => expect(nextInChain(md, [], 5)).toBeNull());
+});
