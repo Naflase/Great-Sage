@@ -70,6 +70,7 @@ import { MomentGate, type MomentKind } from "../core/moments.js";
 import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode } from "../core/outputMode.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
+import { appendBacklog as appendBacklogLine } from "./backlog.js";
 import { fakeFrontEntry, loadLatch, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -667,6 +668,8 @@ async function main(): Promise<void> {
     grants: () => loadBrainSettingsSafely(() => loadBrainSettings(settingsFile)).grants,
     setGrant: (key, on) => saveGrant(key, on, settingsFile), // atomic (temp file + rename); a failed write throws
     readBacklog: () => (FAKE ? null : readIf(join(ROOT, "docs", "ameliorations.md"))),
+    // Auto-évolution: the same file readBacklog reads (temp file + rename); the fake mode never touches the repository
+    appendBacklog: (texte) => { if (!FAKE) appendBacklogLine(join(ROOT, "docs", "ameliorations.md"), texte); },
     readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
   };
   const improve = makeImprover({ repo: ROOT, base: join(app.getPath("userData"), "ameliorations") });
@@ -747,6 +750,7 @@ async function main(): Promise<void> {
   powerMonitor.on("lock-screen", () => moments.sleep());
   const ritualTimer = setInterval(() => orch.tick(), TICK_MS);
   app.on("before-quit", () => clearInterval(ritualTimer));
+  if (FAKE) (globalThis as { __sageTick?: unknown }).__sageTick = (at: number) => orch.tick(at); // e2e only: a routine's minute without waiting for it
   if (FAKE) (globalThis as { __sageProject?: unknown }).__sageProject = (p: Parameters<Orchestrator["projectOpened"]>[0]) => orch.projectOpened(p); // e2e only
 
   // Activity context (spec §5.2): only a category leaves frontApp.ts; never in fake mode (no lsappinfo, osascript or permission).

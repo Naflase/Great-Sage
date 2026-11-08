@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backlogLines, detectSites, nextInChain, siteOf } from "../autonomy.js";
+import { backlogLines, backlogText, detectSites, nextInChain, siteOf, sitesIn, toolSite } from "../autonomy.js";
 import { EMPTY_SUGGESTIONS, observe } from "../suggestions.js";
 import type { Detected } from "../detectors.js";
 
@@ -69,4 +69,26 @@ describe("nextInChain", () => {
     expect(nextInChain(null, [], 0)).toBeNull();
   });
   it("stops at 5", () => expect(nextInChain(md, [], 5)).toBeNull());
+});
+
+describe("sites seen", () => {
+  it("reads the https links of a phrase, at most 3", () => {
+    expect(sitesIn("résume https://www.github.com/a/b, et https://docs.rs.")).toEqual(["github.com", "docs.rs"]);
+    expect(sitesIn("ouvre http://x.com et github.com")).toEqual([]);
+    expect(sitesIn("https://a.com https://b.com https://c.com https://d.com")).toHaveLength(3);
+  });
+  it("takes the host of a WebFetch only", () => {
+    expect(toolSite({ tool: "WebFetch", target: "developer.mozilla.org" })).toBe("developer.mozilla.org");
+    expect(toolSite({ tool: "WebFetch", target: "127.0.0.1:8080" })).toBeNull();
+    expect(toolSite({ tool: "Read", target: "src/a.ts" })).toBeNull();
+    expect(toolSite({ tool: "WebFetch" })).toBeNull();
+  });
+});
+
+describe("backlogText", () => {
+  it("keeps one bounded line without brackets", () => {
+    expect(backlogText("  corriger\n [la] voix ")).toBe("corriger la voix");
+    expect(backlogText("[]")).toBeNull();
+    expect(backlogText("a".repeat(400))!.length).toBeLessThanOrEqual(160);
+  });
 });

@@ -247,4 +247,7 @@ export const fr_skills = {
   "autonomy.shortcutDetail": "Tu as ouvert {host} {count} fois ces derniers jours.",
   "autonomy.lineTitle": "Noter dans les améliorations : {texte}",
   "autonomy.lineDetail": "Une ligne de plus dans docs/ameliorations.md.",
+  "autonomy.chainTitle": "Enchaîner avec l’amélioration : {line}",
+  "autonomy.lineAdded": "C’est noté dans les améliorations.",
+  "autonomy.lineEmpty": "Cette ligne est vide une fois nettoyée.",
 };

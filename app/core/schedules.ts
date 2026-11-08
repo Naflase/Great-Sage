@@ -1,3 +1,4 @@
+import { norm } from "./quick.js";
 import { cleanLine } from "./untrusted.js";
 
 /** One routine the user asked for (« chaque lundi à 9 h, ouvre mon mail »). `jours`: 0-6, Sunday = 0. */
@@ -18,7 +19,7 @@ const LIST = `${DAY}(?:\\s*,\\s*${DAY})*(?:\\s+(?:et|and)\\s+${DAY})?`;
 // Group 1: a day list; otherwise the recurrence word decides.
 const WHEN = new RegExp(`^\\s*(?:(?:chaque|every|each)\\s+(?:(${LIST})|(jour|day)|(weekday))|(tous\\s+les\\s+jours)|(en\\s+semaine)|(weekdays)|tous\\s+les\\s+(${LIST}))\\s*`, "i");
 const AT = "(?:(?:[\\u00e0a]|at)\\s+)?";
-const TIME = new RegExp(`^${AT}(?:(midi|noon)|(\\d{1,2})\\s*h(?:\\s*(\\d{2}))?|(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)|(\\d{1,2}):(\\d{2}))(?![\\p{L}\\p{N}:])`, "iu");
+const TIME = new RegExp(`^${AT}(?:(midi|noon)|(\\d{1,2})\\s*(?:heures?|h)(?:\\s*(\\d{2}))?|(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)|(\\d{1,2}):(\\d{2})|(\\d{1,2})\\s+o['\u2019]\\s?clock)(?![\\p{L}\\p{N}:])`, "iu");
 
 const dayList = (text: string): number[] =>
   [...new Set(text.toLowerCase().match(/[a-z]+/g)?.map(w => DAYS[w.replace(/s$/, "")]).filter(d => d !== undefined) ?? [])].sort();
@@ -39,7 +40,8 @@ export function parseSchedule(text: string): ParsedSchedule | null {
     const h = +m[4];
     if (h < 1 || h > 12) return null;
     heure = (h % 12) + (m[6].toLowerCase() === "pm" ? 12 : 0); minute = m[5] ? +m[5] : 0;
-  } else { heure = +m[7]; minute = +m[8]; }
+  } else if (m[7] !== undefined) { heure = +m[7]; minute = +m[8]; }
+  else { heure = +m[9]; minute = 0; }
   if (heure > 23 || minute > 59) return null;
   const body = rest.slice(m[0].length).replace(/^[\s,;:.\-–—]+/, "").replace(/^(?:et\s+|and\s+|alors\s+|then\s+)/i, "").trim();
   if (Array.from(body).length > SCHEDULE_TEXT_MAX) return null;
@@ -72,3 +74,17 @@ export function addSchedule(list: readonly Schedule[], s: ParsedSchedule & { exe
 }
 
 export const removeSchedule = (list: readonly Schedule[], id: string): Schedule[] => list.filter(s => s.id !== id);
+
+const RANKS: Record<string, number> = {
+  un: 1, une: 1, premier: 1, premiere: 1, one: 1, first: 1, deux: 2, deuxieme: 2, seconde: 2, two: 2, second: 2,
+  trois: 3, troisieme: 3, three: 3, third: 3, quatre: 4, quatrieme: 4, four: 4, fourth: 4, cinq: 5, cinquieme: 5, five: 5, fifth: 5,
+};
+
+/** The routine a phrase names: its rank in the list (« 2 », « la deuxième »), else its command (whole, or a part of 4+ letters). */
+export function findSchedule(list: readonly Schedule[], ref: string): Schedule | null {
+  const n = norm(ref).replace(/^(?:la|le|l|the)\s+/, "").replace(/^(?:numero|number|no|n)\s+/, "");
+  if (!n) return null;
+  const rank = /^\d{1,2}$/.test(n) ? +n : RANKS[n];
+  if (rank !== undefined) return list[rank - 1] ?? null;
+  return list.find(s => norm(s.commande) === n) ?? (n.length >= 4 ? list.find(s => norm(s.commande).includes(n)) ?? null : null);
+}

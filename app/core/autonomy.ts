@@ -42,6 +42,26 @@ export function detectSites(o: Observations, now: Date, shortcuts: Record<string
 
 const oneLine = (s: string): string | null => cleanShort(s.replace(/\s+/g, " ").replace(/[\[\]]/g, ""), LINE_MAX);
 
+/** A backlog line as it may be written to docs/ameliorations.md (one line, no brackets, bounded); null when nothing would survive. */
+export const backlogText = (texte: string): string | null => oneLine(texte);
+
+const SITES_PER_PHRASE = 3;
+
+/** Hosts of the https links in the user's phrase (at most 3). */
+export function sitesIn(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/https:\/\/[^\s<>"'«»]+/gi)) {
+    const host = siteOf(m[0].replace(/[.,;:!?)]+$/, ""));
+    if (host) out.add(host);
+    if (out.size >= SITES_PER_PHRASE) break;
+  }
+  return [...out];
+}
+
+/** The site a WebFetch read (the event's target is the page's host); null for any other tool. */
+export const toolSite = (e: { tool: string; target?: string }): string | null =>
+  e.tool === "WebFetch" && e.target ? siteOf(`https://${e.target}`) : null;
+
 export function backlogLines(found: Detected[]): Detected[] {
   const out: Detected[] = [];
   for (const d of found) {

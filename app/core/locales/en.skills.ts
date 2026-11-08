@@ -216,4 +216,7 @@ export const en_skills = {
   "autonomy.shortcutDetail": "You opened {host} {count} times in the last few days.",
   "autonomy.lineTitle": "Note in the improvements: {texte}",
   "autonomy.lineDetail": "One more line in docs/ameliorations.md.",
+  "autonomy.chainTitle": "Chain with the improvement: {line}",
+  "autonomy.lineAdded": "Noted in the improvements.",
+  "autonomy.lineEmpty": "This line is empty once cleaned.",
 };

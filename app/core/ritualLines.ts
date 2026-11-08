@@ -57,3 +57,21 @@ export function preferenceLine(kind: "saved" | "stopped", what?: "meteo" | "actu
 export const projectLine = (kind: "choose" | "noProject"): Line => ({
   jp: kind === "choose" ? "どのプロジェクトを始めますか。" : "最近のプロジェクトはまだありません。", fr: t(`ritual.${kind}`),
 });
+
+const WEEK = "1,2,3,4,5";
+/** « chaque lundi et jeudi à 9 h 30 », « tous les jours à 18 h 05 »: when a routine runs, in the language of the screen. */
+export function routineWhen(s: { jours: readonly number[]; heure: number; minute: number }): string {
+  const names = s.jours.map((d) => t(`ritual.routine.day.${d}` as MessageKey));
+  const days = s.jours.length === 7 ? t("ritual.routine.everyDay") : s.jours.join(",") === WEEK ? t("ritual.routine.weekdays")
+    : t("ritual.routine.each", { days: names.length > 1 ? t("ritual.routine.and", { a: names.slice(0, -1).join(", "), b: names.at(-1)! }) : names[0] ?? "" });
+  return t("ritual.routine.when", { days, time: t("ritual.routine.time", { h: String(s.heure), m: String(s.minute).padStart(2, "0") }) });
+}
+
+const ROUTINE_JP = {
+  confirm: "このルーティンを保存しますか。", saved: "ルーティンを保存しました。", notSaved: "保存しませんでした。",
+  unclear: "ルーティンが分かりませんでした。", full: "ルーティンの上限に達しました。", empty: "ルーティンはありません。",
+  list: "ルーティンをお伝えします。", removed: "ルーティンを削除しました。", unknown: "そのルーティンは見つかりません。",
+  execAsk: "ルーティン：実行モードで始めますか。", execOn: "このルーティンは変更できます。毎回確認します。", execOff: "このルーティンは分析のみです。",
+};
+export const routineLine = (kind: keyof typeof ROUTINE_JP, params: Params = {}): Line =>
+  ({ jp: ROUTINE_JP[kind], fr: t(`ritual.routine.${kind}`, params) });

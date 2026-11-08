@@ -1,3 +1,4 @@
+import type { Mode } from "../brain/policy.js";
 import type { MorningInfo, RitualInput } from "../brain/ritual.js";
 import type { ProjectSnapshot } from "../electron/projectState.js";
 import type { Category } from "./activity.js";
@@ -9,9 +10,10 @@ import type { Moment } from "./moments.js";
 import { norm } from "./quick.js";
 import { type HabitQuestion, type RitualKind, dayHabits, dayKey, eveningDue, greetingStillValid, nextQuestion, nightDue, onMoment,
   repriseDue } from "./rituals.js";
-import { askLine, greetingLine, preferenceLine, projectLine, repriseLine, taskLine } from "./ritualLines.js";
+import { askLine, greetingLine, preferenceLine, projectLine, repriseLine, routineLine, routineWhen, taskLine } from "./ritualLines.js";
 import { EMPTY_RITUALS, RECENT_GREETINGS, type ProjectTasks, type RitualData } from "./ritualStore.js";
-import type { RitualCommand } from "./ritualWords.js";
+import { type RitualCommand, type RoutineCommand, isRoutineCommand } from "./ritualWords.js";
+import { SCHEDULES_MAX, type ParsedSchedule, addSchedule, dueSchedules, findSchedule, removeSchedule } from "./schedules.js";
 import { TASKS_PER_SOURCE, type Task, nextTask, openTasks, strikesFrom } from "./tasks.js";
 import { TOPICS_MAX, cleanCity, cleanTaskText, cleanTitle, cleanTopic } from "./untrusted.js";
 
@@ -55,7 +57,14 @@ export interface RitualHost {
   /** Project summaries kept in memory (folder → summary, date) and folders of recent heartbeats, newest first. */
   summaries(): Record<string, { resume: string; maj: string }>;
   beatDirs(): string[];
+  /** Maître du temps: a yes/no question of the routines on the habit channel; the answer comes back through answerRoutine. */
+  ask(key: RoutineQuestion, line: Line): void;
+  /** Maître du temps: a scheduled routine starts as an ordinary task, in the mode given (never classified). */
+  run(r: { command: string; mode: Mode }): void;
 }
+
+/** The two questions of the routines: save the routine just dictated, run this one in Exécution. */
+export type RoutineQuestion = "routine-save" | "routine-exec";
 
 /** main.ts calls Orchestrator.tick() this often. */
 export const TICK_MS = 60_000;
@@ -99,6 +108,10 @@ export class RitualRunner {
   private reviewDay: string | null = null;
   /** A « oui » asked for the city or the topics: the next phrase answers, the learning review waits. */
   private freeAnswer: string | null = null;
+  /** Maître du temps: the routine reformulated and waiting for « oui », the due ones waiting for rest (id → since), the one asked for Exécution. */
+  private proposal: ParsedSchedule | null = null;
+  private routinesDue = new Map<string, number>();
+  private execAsked: string | null = null;
 
   constructor(private readonly ports: RitualPorts, private readonly host: RitualHost) {}
 
@@ -152,6 +165,10 @@ export class RitualRunner {
       && eveningDue(habits, lastActive, s, this.settings().soir && this.data.prefs.soir !== false, now)) this.trigger({ kind: "soir", since: now, day });
     if (this.has("reprise-projet") && this.host.category() === "code" && this.codeSince !== null && now - this.codeSince >= SIGNAL_GRACE_MS
       && this.signalDay !== day && this.chooseDay !== day) this.trigger({ kind: "choix", since: now, day });
+    if (this.has("routines")) {
+      for (const r of dueSchedules(this.data.planifiees, new Date(now))) if (!this.routinesDue.has(r.id)) this.routinesDue.set(r.id, now);
+      this.resumeRoutines();
+    }
   }
 
   /** The category changed: a ritual waiting for the end of a video (or for the editor) may start. */
@@ -199,6 +216,7 @@ export class RitualRunner {
 
   /** Runs what waits and can start now (end of a video, back to rest); cheap and idempotent. */
   resume(): void {
+    this.resumeRoutines();
     const now = this.host.now();
     for (const p of [...this.pending.values()]) {
       if (!this.valid(p, now)) this.pending.delete(p.kind);
@@ -281,6 +299,88 @@ export class RitualRunner {
     return { ...line, jp: `${n.reading ? `${n.reading}。` : ""}${line.jp.slice(n.name.length + 1)}` };
   }
 
+  // ── routines (Maître du temps) ───────────────────────────────────────────────────────────────
+
+  /** A due routine starts once the Sage is free, like a ritual: held by a video, dropped after PENDING_MS. */
+  private resumeRoutines(): void {
+    const now = this.host.now();
+    for (const [id, since] of [...this.routinesDue]) {
+      if (!this.has("routines") || now - since >= PENDING_MS) this.routinesDue.delete(id);
+      else if (this.host.free()) {
+        this.routinesDue.delete(id);
+        this.startRoutine(id, now);
+      }
+    }
+  }
+
+  /** Its run is saved at once (never twice in a minute); Analyse unless it may edit and the user says « oui » this time. */
+  private startRoutine(id: string, now: number): void {
+    const r = this.data.planifiees.find((x) => x.id === id);
+    if (!r) return;
+    const derniere = new Date(now).toISOString();
+    this.update((d) => ({ ...d, planifiees: d.planifiees.map((x) => (x.id === id ? { ...x, derniere } : x)) }));
+    if (!r.execution) return this.host.run({ command: r.commande, mode: "analyse" });
+    this.execAsked = r.commande;
+    this.host.ask("routine-exec", routineLine("execAsk"));
+  }
+
+  /** « oui » / « non » to a routine question (voice or click). */
+  answerRoutine(key: RoutineQuestion, ok: boolean): void {
+    if (key === "routine-exec") {
+      const command = this.execAsked;
+      this.execAsked = null;
+      if (command !== null) this.host.run({ command, mode: ok ? "execution" : "analyse" });
+      return;
+    }
+    const p = this.proposal;
+    this.proposal = null;
+    if (!p) return;
+    if (!ok) return this.host.answer(routineLine("notSaved"));
+    const list = addSchedule(this.data.planifiees, p, new Date(this.host.now()));
+    if (list === "plein") return this.host.answer(routineLine("full", { max: SCHEDULES_MAX }));
+    this.update((d) => ({ ...d, planifiees: list }));
+    this.host.answer(routineLine("saved"));
+  }
+
+  /** The question closed without an answer (Escape, timeout): nothing is saved; a routine asked for Exécution runs in Analyse. */
+  dropRoutine(key: RoutineQuestion): void {
+    if (key === "routine-save") this.proposal = null;
+    else this.answerRoutine("routine-exec", false);
+  }
+
+  /** The routine question still waiting for its answer. */
+  routineAsked(key: RoutineQuestion): boolean {
+    return key === "routine-save" ? this.proposal !== null : this.execAsked !== null;
+  }
+
+  private routineCommand(c: RoutineCommand): boolean {
+    const list = this.data.planifiees;
+    if (c.kind === "planifie") {
+      if (c.routine === null) this.host.answer(routineLine("unclear"));
+      else if (list.length >= SCHEDULES_MAX) this.host.answer(routineLine("full", { max: SCHEDULES_MAX }));
+      else {
+        this.proposal = c.routine;
+        this.host.ask("routine-save", routineLine("confirm", { when: routineWhen(c.routine), commande: c.routine.commande }));
+      }
+      return true;
+    }
+    if (c.kind === "listeRoutines") {
+      const items = list.map((r, i) => t(r.execution ? "ritual.routine.itemEdits" : "ritual.routine.item", { n: i + 1, when: routineWhen(r), commande: r.commande }));
+      this.host.answer(items.length ? routineLine("list", { count: items.length, items: items.join(" ; ") }) : routineLine("empty"));
+      return true;
+    }
+    const found = findSchedule(list, c.ref);
+    if (!found) this.host.answer(routineLine("unknown"));
+    else if (c.kind === "supprimeRoutine") {
+      this.update((d) => ({ ...d, planifiees: removeSchedule(d.planifiees, found.id) }));
+      this.host.answer(routineLine("removed", { commande: found.commande }));
+    } else {
+      this.update((d) => ({ ...d, planifiees: d.planifiees.map((x) => (x.id === found.id ? { ...x, execution: c.on } : x)) }));
+      this.host.answer(routineLine(c.on ? "execOn" : "execOff", { commande: found.commande }));
+    }
+    return true;
+  }
+
   // ── habit questions ─────────────────────────────────────────────────────────────────────────
 
   /** The question to ask now (after a greeting, never over a video or a game, one a day, only for an owned skill), stamped; or null. */
@@ -343,6 +443,8 @@ export class RitualRunner {
     this.reviewDay = null;
     this.freeAnswer = null;
     this.choices = [];
+    this.proposal = null;
+    this.routinesDue.clear();
     this.loaded = structuredClone(EMPTY_RITUALS);
     try {
       if (this.ports.store.forget) return this.ports.store.forget();
@@ -453,7 +555,7 @@ export class RitualRunner {
   /** A ritual phrase; false: not one after all (an unknown « X est fait »), the orchestrator sends it to Claude. */
   async command(c: RitualCommand): Promise<boolean> {
     if (c.kind === "ville" || c.kind === "actus") this.freeAnswer = null;
-    if (c.kind === "planifie" || c.kind === "listeRoutines" || c.kind === "supprimeRoutine") return false; // routines: wired in task 10
+    if (isRoutineCommand(c)) return this.has("routines") && this.routineCommand(c); // without Maître du temps: an ordinary request
     switch (c.kind) {
       case "ville": {
         const ville = cleanCity(c.texte);

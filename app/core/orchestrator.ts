@@ -41,6 +41,7 @@ import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, allowed, menuAbilities, spokenGrant } from "./menu.js";
 import { detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
+import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./autonomy.js";
 import type { Grants } from "../brain/policy.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
@@ -62,7 +63,7 @@ import { detectCode, detectFailures, detectSelf, variantFrom } from "./detectors
 import type { Summary } from "../brain/events.js";
 import type { OpenProject } from "./beats.js";
 import { habitsView } from "./habits.js";
-import { RitualRunner, type RitualPorts } from "./ritualRunner.js";
+import { RitualRunner, type RitualPorts, type RoutineQuestion } from "./ritualRunner.js";
 import type { HabitQuestion } from "./rituals.js";
 import { LearnRunner, type LearnHost, type LearnPorts } from "./learnRunner.js";
 import { matchLearnCommand } from "./learnWords.js";
@@ -190,6 +191,8 @@ export interface SelfPort {
   grants?(): Grants;
   setGrant?(key: keyof Grants, on: boolean): void;
   readBacklog(): string | null;
+  /** Auto-évolution: appends « - [ ] texte » to docs/ameliorations.md (atomic); absent in tests that do not use it. May throw. */
+  appendBacklog?(texte: string): void;
   readLog(): string | null;
 }
 
@@ -301,8 +304,8 @@ export interface OrchestratorOptions {
 
 const HABIT_QUESTIONS: readonly string[] = ["meteo", "actus", "soir"];
 const PROJECT_KANJI = ["一", "二", "三"];
-/** Ritual phrases that carry the user's own words (a task, a city, topics). */
-const PRIVATE_RITUALS: ReadonlySet<string> = new Set(["ajouteTache", "tacheFaite", "supprimeTache", "ville", "actus"]);
+/** Ritual phrases that carry the user's own words (a task, a city, topics, a routine). */
+const PRIVATE_RITUALS: ReadonlySet<string> = new Set(["ajouteTache", "tacheFaite", "supprimeTache", "ville", "actus", "planifie", "supprimeRoutine", "routineExecution"]);
 
 /** Phases where the reducer shows a task's question (state.ts ACTIVE). */
 const TASK_PHASES: ReadonlySet<Phase> = new Set<Phase>(["reflexion", "travail", "confirmation"]);
@@ -374,6 +377,8 @@ export class Orchestrator {
   /** « Publier » only right after a successful merge, and only once. */
   private publishable = false;
   private merged = false;
+  /** Autocréation: the lines merged in this chain, and the next one offered (its suggestion id). */
+  private chain: { done: string[]; offer: string | null } | null = null;
   /** Suggested « cause » tasks by command: the suggestion is done when its task ends. */
   private causeRuns = new Map<string, string>();
   private suggestTimer: ReturnType<typeof setTimeout> | undefined;
@@ -561,6 +566,17 @@ export class Orchestrator {
     safely(() => this.learnRunner?.answerRead("non"));
   }
 
+  /** A routine question closed without an answer (Escape, « stop », timeout): nothing saved, or the routine runs in Analyse. */
+  private settleRoutines(): void {
+    const r = this.rituals;
+    if (!r) return;
+    for (const key of ["routine-save", "routine-exec"] as RoutineQuestion[]) {
+      const id = `habit:${key}`;
+      if (this.state.confirms[0]?.id === id || this.hidden?.state.confirms[0]?.id === id) continue;
+      safely(() => { if (r.routineAsked(key)) r.dropRoutine(key); });
+    }
+  }
+
   /** A phrase heard in learn context (T8: never otherwise, bare words collide with quick.ts); true when it was one. */
   private learnCommand(command: string): boolean {
     const r = this.learnRunner;
@@ -613,6 +629,8 @@ export class Orchestrator {
       },
       summaries: () => this.memoryData?.projets ?? {},
       beatDirs: () => [...(this.opts.work?.data().battements ?? [])].sort((a, b) => b.time - a.time).map((b) => b.project),
+      ask: (key, line) => this.showLearnQuestion(this.state, `habit:${key}`, line),
+      run: (r) => this.startRun(r),
     };
   }
 
@@ -1037,12 +1055,16 @@ export class Orchestrator {
     const d = this.suggestionsData, self = this.opts.self;
     if (!d || !self) return;
     const now = new Date(this.now());
-    const found = [
+    const can = abilities(this.ownedNow);
+    const base = [
       ...detectSelf(d.observations, now, { ...self.readListen(), confirmation: self.confirmation(), seuilVariante: this.bonus.variantes }),
-      ...detectTrust(d.observations, now, { confirmation: self.confirmation() }, abilities(this.ownedNow)),
+      ...detectTrust(d.observations, now, { confirmation: self.confirmation() }, can),
       ...(this.journalData ? detectFailures(this.journalData, now) : []),
       ...detectCode(self.readBacklog(), self.readLog()),
     ];
+    const found = [...base, // Guide suprême and Auto-évolution: their own proposals
+      ...(can.has("raccourcis-proposes") ? detectSites(d.observations, now, { ...this.opts.shortcuts, ...this.growthData?.raccourcis }) : []),
+      ...(can.has("ameliorations-proposees") ? backlogLines(base) : [])];
     let next = syncBacklog(d, self.readBacklog(), now); // lines ticked or removed: their suggestions are done
     for (const s of found) next = addSuggestion(next, s, now);
     if (next !== d) this.saveSuggestions(next);
@@ -1055,7 +1077,14 @@ export class Orchestrator {
     this.dispatch({ type: "click", id: confirmId, ok: false });
   }
 
-  private startRun(r: { command: string; prompt?: string; workdir?: string }): void {
+  /** Guide suprême: the sites the user's tasks opened are counted (nothing is recorded without the skill). */
+  private observeSites(hosts: string[]): void {
+    if (!hosts.length || !this.suggestionsData || !abilities(this.ownedNow).has("raccourcis-proposes")) return;
+    const now = new Date(this.now());
+    this.saveSuggestions(hosts.reduce((d, site) => observe(d, { site }, now), this.suggestionsData));
+  }
+
+  private startRun(r: { command: string; prompt?: string; workdir?: string; mode?: Mode }): void {
     const s = this.state;
     // same rule as the reducer: at rest, or right after a « oui » that left the Sage thinking with nothing to do
     const free = !this.evolving && (s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode && !this.task));
@@ -1103,8 +1132,27 @@ export class Orchestrator {
         this.startRun({ command });
         return;
       }
+      if (a.type === "raccourci") { // Guide suprême: the usual shortcut path (counters, portal skill)
+        const g = this.opts.growth;
+        if (!g || !this.growthData) throw new Error(t("orchestrator.settingsUnavailable"));
+        if (this.isFixedShortcut(a.nom)) {
+          done("faite");
+          return this.reply(alreadyShortcutLine(a.nom));
+        }
+        this.growth.apply(addShortcut(this.growthData, a.nom, a.url, g.objectif, now.toISOString()));
+        done("faite");
+        return this.reply(siteAddedLine(a.nom));
+      }
+      if (a.type === "ligne") { // Auto-évolution: one more line in docs/ameliorations.md
+        if (!self?.appendBacklog) throw new Error(t("orchestrator.settingsUnavailable"));
+        self.appendBacklog(a.texte);
+        done("faite");
+        return this.reply({ jp: "了。改善項目に追加しました。", fr: t("autonomy.lineAdded") });
+      }
       if (!this.opts.improve || this.improving) throw new Error(this.improving ? t("orchestrator.alreadyImproving") : t("orchestrator.improvementUnavailable"));
-      if (a.type !== "code") throw new Error(t("orchestrator.improvementUnavailable")); // raccourci / ligne: handled by their own task
+      if (a.type !== "code") throw new Error(t("orchestrator.improvementUnavailable"));
+      if (this.chain?.offer !== id) this.chain = null; // an improvement outside the chain ends it
+      else this.chain = { ...this.chain, offer: null };
       done("acceptee");
       const ligne = a.source === "backlog" ? a.ligne : null;
       const improving = { id, dir: "", ligne, titre: s.titre, resume: "" };
@@ -1139,6 +1187,7 @@ export class Orchestrator {
   }
 
   refuseSuggestion(id: string): void {
+    if (this.chain?.offer === id) this.chain = null; // « non »: the chain stops
     const d = this.suggestionsData;
     if (d?.items.find((x) => x.id === id)?.etat === "nouvelle") this.saveSuggestions(setEtat(d, id, "refusee", new Date(this.now())));
   }
@@ -1149,6 +1198,7 @@ export class Orchestrator {
     if (!imp || !port) return;
     const fail = async (reason: string) => {
       this.improving = null;
+      this.chain = null;
       await port.discard(imp.dir).catch(() => {});
       this.saveSuggestions(setEtat(this.suggestionsData!, imp.id, "echouee", new Date(this.now())));
       this.announcements.push({ line: IMPROVE_FAILED(reason), celebration: null });
@@ -1171,6 +1221,7 @@ export class Orchestrator {
     const r = await port.accept(imp.dir, imp.ligne);
     this.improving = null;
     if (!r.ok) {
+      this.chain = null;
       await port.discard(imp.dir).catch(() => {});
       this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
       this.replyLater(IMPROVE_FAILED(r.reason));
@@ -1182,7 +1233,22 @@ export class Orchestrator {
     this.merged = true;
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
     this.replyLater(IMPROVE_DONE);
+    this.offerNextInChain(imp.ligne);
     return r;
+  }
+
+  /** Autocréation: after a merge, the next open backlog line is offered once at rest (each one validated in the window, CHAIN_MAX at most). */
+  private offerNextInChain(merged: string | null): void {
+    const self = this.opts.self, d = this.suggestionsData;
+    if (!self || !d || !abilities(this.ownedNow).has("enchainement")) return void (this.chain = null);
+    const done = [...(this.chain?.done ?? []), ...(merged === null ? [] : [merged])];
+    const line = nextInChain(self.readBacklog(), done, done.length);
+    if (line === null) return void (this.chain = null);
+    const r = requestSuggestion(d, { cle: `code:backlog:${norm(line)}`, famille: "code", titre: t("autonomy.chainTitle", { line }),
+      detail: t("orchestrator.voiceRequested"), action: { type: "code", source: "backlog", ligne: line } }, new Date(this.now()));
+    this.saveSuggestions(r.data);
+    this.chain = { done, offer: r.id };
+    this.offerId = r.id;
   }
 
   /** « Terminer et mettre à jour » (or closing the window) after a successful merge. */
@@ -1197,6 +1263,7 @@ export class Orchestrator {
     const imp = this.improving, port = this.opts.improve;
     if (!imp || imp.id !== id || !port) return;
     this.improving = null;
+    this.chain = null;
     await port.discard(imp.dir).catch(() => {});
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "refusee", new Date(this.now())));
     this.maybeReload();
@@ -1800,6 +1867,7 @@ export class Orchestrator {
     for (const e of effects) this.run(e);
     this.settleLearnGoal();
     this.settleLearnRead();
+    this.settleRoutines();
     // the one place where listening starts (wake word or hotkey): the greeting by name, when allowed
     if (state.phase === "ecoute" && before !== "ecoute" && (input.type === "heard" || input.type === "hotkey")) this.greet();
     // the ring menu closes by itself after a while without an answer
@@ -2015,6 +2083,7 @@ export class Orchestrator {
       if (event.type === "confirmed" && !event.ok) a.refused = true;
       if (event.type === "tool" && event.file) this.taskFiles.push(event.file);
       if (event.type === "tool") this.growth.tool({ tool: event.tool, detail: event.detail, ...(event.target ? { target: event.target } : {}) });
+      if (event.type === "tool" && e.workdir === undefined) { const site = toolSite(event); if (site) this.observeSites([site]); }
       if (event.type === "confirm" && event.kind === "continue") a.longue = true;
       if (event.type === "done" || event.type === "failed") {
         const network = { allowed: e.workdir !== undefined ? 0 : this.bonus.reprisesReseau, used: a.netRetries };
@@ -2085,6 +2154,7 @@ export class Orchestrator {
         this.continued = context !== undefined;
         const habit = e.workdir ? null : habitOfCommand(e.command);
         if (habit) this.observe(habit);
+        if (!e.workdir) this.observeSites(sitesIn(e.command));
         this.taskFiles = [];
         this.growth.startTask(!e.workdir, this.inputType === "heard", context !== undefined);
         this.taskStartedAt = this.now();
@@ -2097,7 +2167,7 @@ export class Orchestrator {
           longue: false, testsFailed: false, firstFailure: null, aide: e.workdir ? "direct" : this.aide,
           ...(provider !== undefined ? { provider } : {}), ...(aptitudes ? { aptitudes } : {}),
           ...(!e.workdir && offersUsualTask(this.journalData, e.command, new Date(this.now()), abilities(this.ownedNow)) ? { usual: "due" as const } : {}) };
-        this.launch(e.prompt ?? e.command, context, this.factors(e));
+        this.launch(e.prompt ?? e.command, context, e.mode ? { ...this.factors(e), mode: e.mode } : this.factors(e)); // a routine's mode
         return;
       }
       case "retryTask": {
@@ -2167,6 +2237,10 @@ export class Orchestrator {
             this.learnReadLine = null;
             safely(() => this.learnRunner?.answerRead(e.all ? "tout" : e.ok ? "oui" : "non"));
             this.reply({ jp: "了。", fr: t("orchestrator.understood") });
+            return;
+          }
+          if (q === "routine-save" || q === "routine-exec") {
+            safely(() => this.rituals?.answerRoutine(q, e.ok));
             return;
           }
           if (q === "learn-review") {

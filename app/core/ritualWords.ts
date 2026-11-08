@@ -6,9 +6,22 @@ export type RitualCommand =
   | { kind: "supprimeTache"; texte: string } | { kind: "ouJenEtais" } | { kind: "listeTaches" }
   | { kind: "ville"; texte: string } | { kind: "actus"; sujets: string[] }
   | { kind: "planifie"; texte: string; routine: ParsedSchedule | null } | { kind: "listeRoutines" } | { kind: "supprimeRoutine"; ref: string }
+  | { kind: "routineExecution"; ref: string; on: boolean }
   | { kind: "arrete"; quoi: "meteo" | "actus" | "soir" } | { kind: "active"; quoi: "meteo" | "actus" | "soir" };
 
 const TOPICS_MAX = 3;
+
+export type RoutineCommand = Extract<RitualCommand, { kind: "planifie" | "listeRoutines" | "supprimeRoutine" | "routineExecution" }>;
+const ROUTINE_KINDS: ReadonlySet<RitualCommand["kind"]> = new Set(["planifie", "listeRoutines", "supprimeRoutine", "routineExecution"]);
+/** A Maître du temps phrase: recognised only when « routines » is owned (otherwise an ordinary request). */
+export const isRoutineCommand = (c: RitualCommand): c is RoutineCommand => ROUTINE_KINDS.has(c.kind);
+
+const EXECUTION: [RegExp, boolean][] = [
+  [/^\s*la\s+routine\s+(.+?)\s+peut\s+modifier[\s.!]*$/i, true],
+  [/^\s*la\s+routine\s+(.+?)\s+(?:reste\s+en\s+analyse|ne\s+modifie\s+plus)[\s.!]*$/i, false],
+  [/^\s*(?:the\s+)?routine\s+(.+?)\s+may\s+edit[\s.!]*$/i, true],
+  [/^\s*(?:the\s+)?routine\s+(.+?)\s+(?:is\s+)?read[\s-]only[\s.!]*$/i, false],
+];
 
 // Free text keeps the user's wording, as in memory.ts.
 const TEXTE: [RegExp, "ajouteTache" | "tacheFaite" | "supprimeTache" | "ville" | "actus"][] = [
@@ -38,6 +51,10 @@ export function matchRitualCommand(command: string): RitualCommand | null {
   if (plan && norm(plan[1])) return { kind: "planifie", texte: plan[1].trim(), routine: parseSchedule(plan[1]) };
   const del = /^\s*(?:(?:supprime|supprimer|efface|effacer)\s+la\s+routine|delete\s+the\s+routine)\s+(.+?)[\s.!]*$/i.exec(command);
   if (del && norm(del[1])) return { kind: "supprimeRoutine", ref: del[1].trim() };
+  for (const [pattern, on] of EXECUTION) {
+    const m = pattern.exec(command);
+    if (m && norm(m[1])) return { kind: "routineExecution", ref: m[1].trim(), on };
+  }
   const n = norm(command);
   if (/^(?:liste mes routines|liste de mes routines|quelles sont mes routines|list my routines)$/.test(n)) return { kind: "listeRoutines" };
   if (/^(?:c est fait|j ai fini|tache faite)$/.test(n)) return { kind: "tacheFaite", texte: null };

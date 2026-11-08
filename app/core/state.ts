@@ -5,7 +5,7 @@ import { type ModeWord, modeOf } from "./modeWords.js";
 import type { AideCode } from "./outputMode.js";
 import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, GRANT_OF, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, PROJECT_KEY,
   TRUST_QUESTION, VOIX_QUESTION, allowed, languageQuestion, menuKey } from "./menu.js";
-import { matchRitualCommand } from "./ritualWords.js";
+import { isRoutineCommand, matchRitualCommand } from "./ritualWords.js";
 import { projectLine } from "./ritualLines.js";
 import type { BrainEvent } from "../brain/events.js";
 import { type Line, REPEAT, ackLine, confirmLine, outcomeLine } from "./lines.js";
@@ -69,7 +69,8 @@ function start(s: SageState, command: string, ctx: ReduceContext, before: Effect
   }
   // after shortcuts and routines, so a broad « X est fait » keeps their path; an unknown one goes to Claude from the app
   const ritual = matchRitualCommand(command);
-  if (ritual) return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "ritual", command: ritual }] };
+  // the routine phrases exist only with Maître du temps: without it, an ordinary request as before
+  if (ritual && (!isRoutineCommand(ritual) || ctx.abilities?.has("routines"))) return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "ritual", command: ritual }] };
   return { state: { ...rest(s), phase: "reflexion", command }, effects: [...before, { type: "startTask", command }] };
 }
 
@@ -401,7 +402,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (!free) return same;
       return { state: { ...rest(s), phase: "reflexion", command: input.command },
         effects: [{ type: "startTask", command: input.command, ...(input.prompt ? { prompt: input.prompt } : {}),
-          ...(input.workdir ? { workdir: input.workdir } : {}) }] };
+          ...(input.workdir ? { workdir: input.workdir } : {}), ...(input.mode ? { mode: input.mode } : {}) }] };
     }
     case "heard": {
       const h = input.heard;
