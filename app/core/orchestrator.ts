@@ -40,7 +40,7 @@ import type { Celebration, Effect, Input, Phase, SageState, View } from "./types
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, allowed, menuAbilities, spokenGrant } from "./menu.js";
-import { detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
+import { asksUsualTask, detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
 import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./autonomy.js";
 import type { Grants } from "../brain/policy.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
@@ -1832,7 +1832,7 @@ export class Orchestrator {
       else this.reply(line);
     };
     try { self.setGrant(key, on); }
-    catch { answer({ jp: "告。", fr: t("orchestrator.mode.saveFailed") }); return; }
+    catch { answer({ jp: "告。", fr: t("orchestrator.grant.saveFailed") }); return; }
     this.opts.onSettingsChanged?.();
     if (spoken) answer({ jp: "了。", fr: t(on ? "orchestrator.grantOn" : "orchestrator.grantOff", { name: t(`menu.grant.${key}`) }) });
   }
@@ -2166,9 +2166,8 @@ export class Orchestrator {
         ended = true;
         this.finishTask(a, event);
       }
-      // Lien de confiance: before the first ordinary question (asked again if a video put it aside unanswered)
-      if (event.type === "confirm" && event.auto && !a.acceptAll && (a.usual === "due"
-        || (a.usual === "asked" && !this.state.confirms.some((c) => c.kind === "confiance")))) {
+      // Lien de confiance (trust.ts asksUsualTask)
+      if (event.type === "confirm" && asksUsualTask(event, a, this.state.confirms.some((c) => c.kind === "confiance"))) {
         a.usual = "asked";
         this.dispatch({ type: "usualTask", id: `trust:${event.id}` });
       }

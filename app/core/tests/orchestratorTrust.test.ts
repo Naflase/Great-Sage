@@ -88,6 +88,19 @@ describe("the trust page (plan 20, lot C)", () => {
     expect(g.written).toEqual(["webSearch:true", "webSearch:false"]);
   });
 
+  it("by voice, a switch that cannot be saved says so, changes nothing and starts no task", async () => {
+    let grants: Grants = { webSearch: false, webFetch: false, subagents: false };
+    let changed = 0;
+    const self = selfPort({ grants: () => grants, setGrant: () => { throw new Error("EACCES"); } }, []);
+    const t = withSkills(["oeil-celeste"], { self, onSettingsChanged: () => { changed++; } });
+    t.hear({ wake: true, command: "active la recherche libre" });
+    await tick();
+    expect(t.views.at(-1)?.subtitle?.fr).toContain(tr("orchestrator.grant.saveFailed"));
+    expect(grants.webSearch).toBe(false);
+    expect(changed).toBe(0);
+    expect(t.task.runs).toBe(0);
+  });
+
   it("in the menu, « désactive … » sets the switch off (never a toggle that would turn it on)", () => {
     const g = grantsSelf();
     const t = withSkills(["oeil-celeste"], { self: g.self });

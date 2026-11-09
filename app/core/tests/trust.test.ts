@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectTrust, effectiveGrants, repeatedTask } from "../trust.js";
+import { asksUsualTask, detectTrust, effectiveGrants, repeatedTask } from "../trust.js";
 import { EMPTY_JOURNAL, MASKED_COMMAND, addEntry } from "../journal.js";
 import { EMPTY_SUGGESTIONS, observe } from "../suggestions.js";
 import type { Ability } from "../catalogue.js";
@@ -90,5 +90,23 @@ describe("repeatedTask", () => {
     for (const d of [20, 21, 22]) j = task(j, "mot de passe: hunter2 secret", d);
     expect(repeatedTask(j, MASKED_COMMAND, at(23))).toBe(false);
     expect(repeatedTask(j, "mot de passe: hunter2 secret", at(23))).toBe(false);
+  });
+});
+
+describe("asksUsualTask (Lien de confiance)", () => {
+  const ordinary = { auto: true };
+  it("asks before the first ordinary question of a usual task", () => {
+    expect(asksUsualTask(ordinary, { acceptAll: false, usual: "due" }, false)).toBe(true);
+  });
+  it("never for a dangerous question, after « tout accepter », for a task that is not usual, or once answered", () => {
+    expect(asksUsualTask({ auto: false }, { acceptAll: false, usual: "due" }, false)).toBe(false);
+    expect(asksUsualTask({}, { acceptAll: false, usual: "due" }, false)).toBe(false);
+    expect(asksUsualTask(ordinary, { acceptAll: true, usual: "due" }, false)).toBe(false);
+    expect(asksUsualTask(ordinary, { acceptAll: false }, false)).toBe(false);
+    expect(asksUsualTask(ordinary, { acceptAll: false, usual: "answered" }, false)).toBe(false);
+  });
+  it("asks again only when the earlier question is no longer shown (a video put it aside unanswered)", () => {
+    expect(asksUsualTask(ordinary, { acceptAll: false, usual: "asked" }, true)).toBe(false);
+    expect(asksUsualTask(ordinary, { acceptAll: false, usual: "asked" }, false)).toBe(true);
   });
 });

@@ -69,6 +69,14 @@ export function offersUsualTask(j: JournalData | null, command: string, now: Dat
   return can.has("tache-repetee") && j !== null && repeatedTask(j, command, now);
 }
 
+/**
+ * Lien de confiance: the « tâche habituelle » question comes before the first ordinary question (`auto`: « tout accepter »
+ * would answer it) of a usual task, and again when a video put it aside unanswered (`shown`: it is still on screen).
+ */
+export function asksUsualTask(q: { auto?: boolean }, task: { acceptAll: boolean; usual?: "due" | "asked" | "answered" }, shown: boolean): boolean {
+  return q.auto === true && !task.acceptAll && (task.usual === "due" || (task.usual === "asked" && !shown));
+}
+
 /** The level an accepted confirmation proposal sets; none (detectSelf's proposal, an older file) or an unknown one is « risque ». */
 export function proposedLevel(niveau: unknown): Confirmation {
   return niveau === "toujours" || niveau === "auto" ? niveau : "risque";
