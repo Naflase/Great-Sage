@@ -1,5 +1,5 @@
 import { t } from '../core/i18n.js';
-import { all, cancelWithin, hold, play, reduced } from './motion.js';
+import { all, cancelWithin, hold, loop, play, reduced } from './motion.js';
 import { MOTIONS, skillFrame, type Motion } from './skillFrames.js';
 type Frame = 'dial' | 'horizon' | 'capsule' | 'badge' | 'hex' | 'diamond';
 type SkillCardOptions = {
@@ -207,14 +207,10 @@ function frameEntrance(svg: Element): Array<Promise<void>> {
   return out;
 }
 /** Then the frame's own endless motion, started with the entrance (same delays as the mockup) and kept after it, until stop().
- * Outside the motion kit on purpose: the kit's end-of-entrance cancel must not stop it. Never started under reduced motion. */
+ * Owned by the motion kit (skip() and cancelWithin() stop it); never started under reduced motion. */
 function frameMotion(svg: Element): Animation[] {
   const out: Animation[] = [];
-  const run = (el: Element, kf: Keyframe[], o: KeyframeAnimationOptions) => {
-    const a = el.animate(kf, { iterations: Infinity, ...o });
-    a.finished?.catch(() => { /* cancelled by stop(): expected */ });
-    out.push(a);
-  };
+  const run = (el: Element, kf: Keyframe[], o: KeyframeAnimationOptions) => { const a = loop(el, kf, o); if (a) out.push(a); };
   for (const el of svg.querySelectorAll('.skill-frame .mo')) {
     const name = el.getAttribute('data-mo') as Motion;
     if (!Object.hasOwn(MOTIONS, name)) continue;
@@ -240,6 +236,13 @@ export function playCard(svg: Element, options: { loop?: boolean } = {}): CardPl
   if (reduced() || typeof svg.animate !== 'function') return noop;
   let motion: Animation[] = [];
   const still = (): void => { for (const a of motion) { try { a.cancel(); } catch { /* already gone */ } } motion = []; };
+  // Reduced motion turned on while the card shows: back to the final state at once.
+  let query: MediaQueryList | null = null;
+  const onQuery = (e: { matches: boolean }): void => { if (e.matches) { cancelWithin(svg); still(); } };
+  if (svg.querySelector('.skill-frame') && typeof matchMedia === 'function') {
+    try { query = matchMedia('(prefers-reduced-motion: reduce)'); query.addEventListener('change', onQuery); } catch { query = null; }
+  }
+  const forget = (): void => { query?.removeEventListener('change', onQuery); query = null; };
   const entrance = (): Promise<void> => all([...STEPS.flatMap(step =>
     [...svg.querySelectorAll(step.sel)].map(el => play(el, step.kf, { duration: step.ms, delay: step.at, easing: step.easing ?? 'ease-out' }))), ...frameEntrance(svg)]);
   const run = async (): Promise<void> => {
@@ -253,8 +256,8 @@ export function playCard(svg: Element, options: { loop?: boolean } = {}): CardPl
       if (stopped) break;
       await play(svg.querySelector('.whole'), [{ opacity: 1 }, { opacity: 0 }], { duration: LOOP_FADE, easing: 'ease-in-out' });
     } while (!stopped);
-    cancelWithin(svg);
+    cancelWithin(svg, new Set(motion)); // the entrance settles at its final frame; the frame's own motion goes on until stop()
   };
   const done = run();
-  return { done, stop: () => { stopped = true; cancelWithin(svg); still(); } };
+  return { done, stop: () => { stopped = true; cancelWithin(svg); still(); forget(); } };
 }

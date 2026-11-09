@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { playCard, skillCardSvg } from '../skillCard.js';
+import { cancelWithin, skip } from '../motion.js';
 import { SKILL_SCHEMAS } from '../assets/skills/index.js';
 const reference = resolve('..', 'docs/superpowers/specs/onboarding-mockups/schemas');
 const assets = resolve('ui/assets/skills');
@@ -231,7 +232,8 @@ describe('playCard with a skill frame', () => {
     (Element.prototype as unknown as { animate: unknown }).animate = function (this: Element, kf: Keyframe[], o: KeyframeAnimationOptions) {
       const call: Call = { el: this, kf, o, cancelled: false };
       calls.push(call);
-      return { finished: o.iterations === Infinity ? new Promise<void>(() => {}) : Promise.resolve(), finish() {}, cancel() { call.cancelled = true; } };
+      return { finished: o.iterations === Infinity ? new Promise<void>(() => {}) : Promise.resolve(),
+        finish() { if (o.iterations === Infinity) throw new Error('InvalidStateError'); }, cancel() { call.cancelled = true; } };
     };
   };
   afterEach(() => {
@@ -266,6 +268,41 @@ describe('playCard with a skill frame', () => {
     const cells = calls.filter(c => c.el.classList.contains('cell'));
     expect(cells).toHaveLength(7);
     expect(cells.every(c => c.o.iterations === Infinity && c.o.duration === 3400)).toBe(true);
+  });
+  const moOf = () => calls.filter(c => c.el.classList.contains('mo'));
+  it('the motion kit stops the frame motions: cancelWithin(card) and skip()', async () => {
+    stub();
+    const svg = mount('aurore');
+    const h = playCard(svg);
+    await h.done;
+    expect(moOf().every(c => !c.cancelled)).toBe(true);
+    cancelWithin(svg);
+    expect(moOf().length).toBeGreaterThan(0);
+    expect(moOf().every(c => c.cancelled)).toBe(true);
+    stub();
+    const again = mount('maitre-temps');
+    await playCard(again).done;
+    skip();
+    expect(moOf().length).toBeGreaterThan(0);
+    expect(moOf().every(c => c.cancelled)).toBe(true);
+  });
+  it('stops the frame motions when reduced motion turns on while the card shows, and forgets the listener on stop()', async () => {
+    stub();
+    let listener: ((e: { matches: boolean }) => void) | null = null;
+    const removed: unknown[] = [];
+    vi.spyOn(window, 'matchMedia').mockImplementation(() => ({
+      matches: false, addEventListener: (_: string, fn: (e: { matches: boolean }) => void) => { listener = fn; },
+      removeEventListener: (_: string, fn: unknown) => { removed.push(fn); },
+    }) as unknown as MediaQueryList);
+    const svg = mount('aurore');
+    const h = playCard(svg);
+    await h.done;
+    expect(listener).not.toBeNull();
+    listener!({ matches: true });
+    expect(moOf().every(c => c.cancelled)).toBe(true);
+    h.stop();
+    expect(removed).toContain(listener);
+    vi.restoreAllMocks();
   });
   it('plays nothing under reduced motion: the frame stays drawn', async () => {
     stub();

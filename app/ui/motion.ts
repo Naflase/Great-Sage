@@ -26,6 +26,13 @@ export function play(el: Element | null, kf: Keyframe[], options: number | Keyfr
   return a ? a.finished.then(() => undefined, () => undefined) : Promise.resolve();
 }
 
+/** Starts an endless animation on el, owned by the kit: skip() and cancelWithin() stop it. null when reduced or unsupported. */
+export function loop(el: Element | null, kf: Keyframe[], o: KeyframeAnimationOptions): Anim | null {
+  const a = start(el, kf, { ...o, iterations: Infinity });
+  a?.finished.catch(() => { /* cancelled: expected */ });
+  return a;
+}
+
 /** A pause on the same clock as the animations (pause, rate and skip() apply), never setTimeout. */
 export function hold(ms: number): Promise<void> {
   if (typeof document === "undefined") return Promise.resolve();
@@ -51,10 +58,10 @@ export function skip(): void {
   running.clear();
 }
 
-/** Cancels the running animations on root and its descendants: their effects are gone, the promises resolve. */
-export function cancelWithin(root: Element): void {
+/** Cancels the running animations on root and its descendants (except those in keep): their effects are gone, the promises resolve. */
+export function cancelWithin(root: Element, keep?: ReadonlySet<Anim>): void {
   for (const [a, el] of [...running]) {
-    if (el !== root && !root.contains(el)) continue;
+    if ((el !== root && !root.contains(el)) || keep?.has(a)) continue;
     running.delete(a);
     try { a.cancel(); } catch { /* already gone */ }
   }

@@ -52,8 +52,9 @@ describe('skillFrame', () => {
           expect(attr.value, id).not.toMatch(/javascript:|https?:|url\((?!#skill-test-)/i);
         }
       }
-      // exactly one turquoise fill group per frame (mockup: « one turquoise fill »)
-      expect(doc.querySelectorAll('.fillin').length + doc.querySelectorAll('.cell').length, id).toBeGreaterThan(0);
+      // exactly one turquoise fill per frame (mockup: « one turquoise fill »): one .fillin group, or the lattice of cells
+      const fills = doc.querySelectorAll('.fillin').length, cells = doc.querySelectorAll('.cell').length;
+      expect([fills, cells > 0], id).toEqual(id === 'calcul-parallele' ? [0, true] : [1, false]);
       // static look only: every rule is scoped to the card, no animation, no delay, no import
       expect(css, id).not.toMatch(/animation|@keyframes|@import|url\(/);
       for (const rule of css.split('\n').filter(Boolean)) expect(rule.startsWith('#skill-test .skill-frame'), rule).toBe(true);
@@ -80,5 +81,48 @@ describe('skillFrame', () => {
     expect(skillFrame('naissance-voix-choisie')!.svg).toContain('>SPEED<');
     setLanguage('fr');
     expect(skillFrame('naissance-voix-choisie')!.svg).toContain('>VITESSE<');
+  });
+});
+
+/** Opacity direction changes of a motion repeated over `seconds`, at the times they happen (the wrap of a cycle counts). */
+function opacityTurns(kf: Keyframe[], dur: number, seconds = 12): number[] {
+  const pts = kf.filter((k) => k.opacity !== undefined).map((k) => [Number(k.offset), Number(k.opacity)] as const);
+  if (pts.length < 2) return [];
+  const series: Array<[number, number]> = [];
+  for (let c = 0; c * dur < seconds; c++) for (const [o, v] of pts) series.push([(c + o) * dur, v]);
+  const turns: number[] = [];
+  let last = 0;
+  for (let i = 1; i < series.length; i++) {
+    const d = Math.sign(series[i][1] - series[i - 1][1]);
+    if (d === 0) continue;
+    if (last !== 0 && d !== last) turns.push(series[i - 1][0]);
+    last = d;
+  }
+  return turns;
+}
+const maxInOneSecond = (times: number[]) => Math.max(0, ...times.map((t) => times.filter((u) => u >= t && u < t + 1).length));
+
+describe('photosensitivity of the frame motions', () => {
+  const uses = SKILL_FRAME_IDS.flatMap((id) => [...parse(skillFrame(id)!.svg).querySelectorAll('.mo')].map((mo) => ({
+    id, name: mo.getAttribute('data-mo') as keyof typeof MOTIONS, dur: Number(mo.getAttribute('data-dur')),
+    fill: !!mo.querySelector('.fillin') || !!mo.closest('.fillin'),
+  })));
+  it('no motion turns its opacity more than 3 times in any second', () => {
+    expect(uses.length).toBeGreaterThan(30);
+    for (const u of uses) expect(maxInOneSecond(opacityTurns(MOTIONS[u.name], u.dur)), `${u.id} ${u.name}`).toBeLessThanOrEqual(3);
+  });
+  it('a turquoise fill never dims below 0.5', () => {
+    for (const u of uses.filter((x) => x.fill)) {
+      const floor = Math.min(...(MOTIONS[u.name] as Keyframe[]).filter((k) => k.opacity !== undefined).map((k) => Number(k.opacity)));
+      expect(floor, `${u.id} ${u.name}`).toBeGreaterThanOrEqual(0.5);
+    }
+  });
+  it('the lightning flash is one soft dip: two transitions per cycle, each at least 0.15 s', () => {
+    const flash = uses.find((u) => u.name === 'flash')!;
+    const pts = MOTIONS.flash.map((k) => [Number(k.offset) * flash.dur, Number(k.opacity)] as const);
+    const moves = pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]] as const).filter(([, dv]) => dv !== 0);
+    expect(moves).toHaveLength(2);
+    for (const [dt] of moves) expect(dt).toBeGreaterThanOrEqual(0.15);
+    expect(Math.min(...pts.map((p) => p[1]))).toBeGreaterThanOrEqual(0.5);
   });
 });

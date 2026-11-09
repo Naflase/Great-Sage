@@ -38,7 +38,8 @@ export const MOTIONS = {
   spin: [{ offset: 0, transform: 'rotate(0deg)' }, { offset: 1, transform: 'rotate(360deg)' }],
   spinr: [{ offset: 0, transform: 'rotate(0deg)' }, { offset: 1, transform: 'rotate(-360deg)' }],
   swing: [{ offset: 0, transform: 'rotate(-20deg)' }, { offset: .5, transform: 'rotate(20deg)' }, { offset: 1, transform: 'rotate(-20deg)' }],
-  flash: [{ offset: 0, opacity: 1 }, { offset: .08, opacity: .2 }, { offset: .12, opacity: 1 }, { offset: .16, opacity: .4 }, { offset: .2, opacity: 1 }, { offset: 1, opacity: 1 }],
+  // one soft dip (floor .5, .21 s down, .31 s up) where the mockup flickered twice: photosensitivity rule (e2e/flash)
+  flash: [{ offset: 0, opacity: 1 }, { offset: .08, opacity: .5 }, { offset: .2, opacity: 1 }, { offset: 1, opacity: 1 }],
   dash: [{ offset: 0, transform: 'translateX(0)', opacity: 1 }, { offset: .5, transform: 'translateX(8px)', opacity: .4 }, { offset: 1, transform: 'translateX(0)', opacity: 1 }],
   grow: [{ offset: 0, transform: 'scaleY(.3)' }, { offset: .9, transform: 'scaleY(1)' }, { offset: 1, transform: 'scaleY(1)' }],
   rise: [{ offset: 0, transform: 'translateY(16px)' }, { offset: .5, transform: 'translateY(0)' }, { offset: 1, transform: 'translateY(16px)' }],
@@ -53,7 +54,8 @@ export const MOTIONS = {
   extend: [{ offset: 0, transform: 'scaleX(.77)' }, { offset: .15, transform: 'scaleX(.77)' }, { offset: .6, transform: 'scaleX(1)' }, { offset: 1, transform: 'scaleX(1)' }],
   ping: [{ offset: 0, transform: 'scale(.6)', opacity: 1 }, { offset: 1, transform: 'scale(1.6)', opacity: 0 }],
   sway: [{ offset: 0, transform: 'rotate(-5deg)' }, { offset: .5, transform: 'rotate(5deg)' }, { offset: 1, transform: 'rotate(-5deg)' }],
-  rail: [{ offset: 0, transform: 'translateY(0)', opacity: 0 }, { offset: .1, opacity: 1 }, { offset: .9, opacity: 1 }, { offset: 1, transform: 'translateY(80px)', opacity: 0 }],
+  // the mockup faded each runner to 0; its middle runner is the turquoise fill, which never dims below .5
+  rail: [{ offset: 0, transform: 'translateY(0)', opacity: .5 }, { offset: .1, opacity: 1 }, { offset: .9, opacity: 1 }, { offset: 1, transform: 'translateY(80px)', opacity: .5 }],
   chev: [{ offset: 0, opacity: .25, transform: 'translateX(-4px)' }, { offset: .5, opacity: 1, transform: 'translateX(4px)' }, { offset: 1, opacity: .25, transform: 'translateX(-4px)' }],
   scan: [{ offset: 0, transform: 'translateY(0)' }, { offset: .5, transform: 'translateY(80px)' }, { offset: 1, transform: 'translateY(0)' }],
   beat: [{ offset: 0, transform: 'scale(1)' }, { offset: .15, transform: 'scale(1.2)' }, { offset: .3, transform: 'scale(1)' }, { offset: .45, transform: 'scale(1.12)' }, { offset: 1, transform: 'scale(1)' }],
