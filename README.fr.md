@@ -153,6 +153,15 @@ Dépannage :
 7. Menu : « Grand Sage, menu », puis « croissance », « confirmations », « mémoire », « amélioration », « recharge » ou « mets à jour ».
 8. Raccourcis nommés : `app.raccourcis` dans `settings.json` (nom vers `https://…` ou `app:<Nom>`).
 9. Mode de confirmation : Toujours demander, Seulement les actions risquées, Automatique ; choisi dans le menu de la barre.
+10. Page Confiance : « Grand Sage, menu », puis « confiance » (voir « Confiance et routines » ci-dessous).
+
+### Confiance et routines
+
+- **Page Confiance.** Trois interrupteurs : recherche web libre, lecture de pages sans confirmation et sous-agents. Chacun est désactivé par défaut, n'apparaît que si tu possèdes sa compétence, et se règle par le menu ou à la voix. Les commandes dangereuses, les fichiers sensibles, les chemins hors du projet et les fichiers privés de l'application restent toujours demandés ou refusés, quels que soient les interrupteurs. Un appel d'agent avec isolation est toujours demandé. Les interrupteurs ne valent que pour Claude : Codex et les tâches d'auto-amélioration les ignorent.
+- **Routines programmées** (compétence « Maître du temps »). Dicte par exemple « programme chaque lundi à 9 h, ouvre mon mail », dis « liste mes routines » pour les entendre, ou demande d'en supprimer une par son numéro ou sa commande. Chaque routine est reformulée et confirmée avant d'être enregistrée. Les routines sont stockées chiffrées dans `rituels.json` et tournent en Analyse par défaut ; tu peux en autoriser une à modifier (« la routine X peut modifier »), mais le Sage te le demande quand même à chaque exécution. Un créneau manqué n'est pas rattrapé, et les routines suivent les règles de la vidéo et du muet.
+- **Sites observés** (compétence « Guide suprême »). Pour proposer des raccourcis, le Sage compte les sites que tu ouvres : le nom d'hôte seulement, en https seulement, gardé 14 jours, sur ton Mac, 200 hôtes au plus. Rien n'est collecté si la compétence n'est pas possédée.
+- **Après une tâche**, selon les compétences possédées : une offre pour la suite, une ligne « Étape k/n », une relecture (« À vérifier : … »), des réponses plus courtes quand tu es pressé, et une autre approche proposée après un refus.
+- **Propositions d'amélioration.** Le Sage peut proposer une ligne pour la liste d'améliorations (`docs/ameliorations.md`) et enchaîner jusqu'à 5 améliorations, chacune validée dans la fenêtre Amélioration avant d'être lancée.
 
 ### Langue de l'interface
 

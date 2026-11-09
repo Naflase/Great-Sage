@@ -25,7 +25,7 @@ Règle du catalogue, inchangée : **[Aptitude]** = un nouveau comportement, acti
 | # | Compétence | Effet branché |
 |---|---|---|
 | 38 | Discernement | [Aptitude] Propose, au plus une fois par semaine, le niveau de confirmation qui correspond aux statistiques réelles (taux de « oui », refus). Ne change rien sans accord. |
-| 58 | Confiance totale | Débloque le niveau de confirmation « Automatique » dans le menu (`confirmation: "auto"`). |
+| 58 | Confiance totale | Le Sage *propose* le niveau « Automatique » quand les statistiques le justifient (« Automatique » reste disponible pour tous dans le menu, `confirmation: "auto"`) *(choix de conception)*. |
 | 74 | Lien de confiance | Pour une tâche **répétée** (même demande normalisée déjà acceptée 3 fois), propose « tout accepter » d'emblée. |
 | 69 | Œil céleste | Interrupteur : `WebSearch` sans confirmation. |
 | 83 | Filet céleste | Interrupteur : `WebFetch` sans confirmation. |
