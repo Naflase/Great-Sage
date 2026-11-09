@@ -111,8 +111,13 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] offre de suite : effacée seulement au démarrage d'une tâche (elle pourrait apparaître plus tard, hors contexte) ; les tâches d'amélioration comptent dans le rythme d'Empathie ; l'offre se lit « Suggestion : Je peux enchaîner : … ? »
 - [ ] sous-agents : leurs actions ne sont pas montrées dans le panneau ni comptées dans les totaux de la croissance ; à confirmer avec le vrai CLI qu'un sous-agent ne peut pas utiliser d'outils hors de la liste de la session
 - [ ] WebFetch : le refus de `file://` et de localhost repose sur le CLI
-- [ ] confiance : la condition de nouvelle question pour une tâche habituelle vit dans l'orchestrateur (à déplacer dans `trust.ts`) ; la branche « enregistrement échoué » d'un interrupteur dit à la voix n'est pas testée
-- [ ] sites : le chargeur du magasin de suggestions utilise `Date.now()` pour la fenêtre des sites ; un hôte `xn--` à une seule étiquette est accepté ; le raccourci proposé pour bbc.co.uk s'appelle « Co » ; un WebFetch en http est compté comme un site https
-- [ ] `appendBacklog` : un fichier temporaire resté en place fait échouer un ajout ; le renommage remplace un `ameliorations.md` qui serait un lien symbolique
-- [ ] routines : une routine peut continuer la conversation précédente (15 min)
-- [ ] code : l'aide `within` est dupliquée entre `detectors.ts` et `trust.ts` ; l'union `Ability` tient sur une seule longue ligne dans `catalogue.ts`
+- [x] confiance : la condition de nouvelle question pour une tâche habituelle vit dans l'orchestrateur (à déplacer dans `trust.ts`) ; la branche « enregistrement échoué » d'un interrupteur dit à la voix n'est pas testée
+- [x] sites : le chargeur du magasin de suggestions utilise `Date.now()` pour la fenêtre des sites ; un hôte `xn--` à une seule étiquette est accepté ; le raccourci proposé pour bbc.co.uk s'appelle « Co » ; un WebFetch en http est compté comme un site https
+- [x] `appendBacklog` : un fichier temporaire resté en place fait échouer un ajout ; le renommage remplace un `ameliorations.md` qui serait un lien symbolique
+- [x] routines : une routine peut continuer la conversation précédente (15 min)
+- [x] code : l'aide `within` est dupliquée entre `detectors.ts` et `trust.ts` ; l'union `Ability` tient sur une seule longue ligne dans `catalogue.ts`
+- [x] `appendBacklog` : deux ajouts en même temps pouvaient perdre une ligne (ils passent maintenant l'un après l'autre)
+- [x] amélioration : les appels git suivaient les hooks et les `GIT_*` hérités, et un nom de branche venu des données n'était pas vérifié
+- [x] amélioration : refusée (permission refusée, ou arrêtée) pendant son travail, la suggestion était marquée « echouee » au lieu de « refusee »
+- [x] lecture de pages sans demander : un nom `.local`, `.lan`, `.home.arpa`… passait pour un hôte public
+- [ ] Claude/Codex dit à la voix : si l'enregistrement échoue, la réponse dit « Mode changé pour cette session seulement » alors que rien n'a changé
