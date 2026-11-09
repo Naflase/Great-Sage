@@ -88,7 +88,7 @@ export type Input =
   | { type: "announce"; line: Line; celebration: Celebration | null }
   | { type: "siteFound"; name: string; url: string }
   | { type: "suggest"; id: string; titre: string }
-  | { type: "run"; command: string; prompt?: string; workdir?: string; /** a scheduled routine: never classified */ mode?: Mode }
+  | { type: "run"; command: string; prompt?: string; workdir?: string; /** a scheduled routine: never classified */ mode?: Mode; routine?: true }
   | { type: "attemptFailed"; attempt: number; max: number }
   | { type: "evolutionAsk" }
   | { type: "menuOpen" }
@@ -103,7 +103,7 @@ export type Input =
   | { type: "evolutionStep"; step: EvoStepName; line: Line | null; voice: "sage" | "world" | null; last: boolean };
 
 export type Effect =
-  | { type: "startTask"; command: string; prompt?: string; workdir?: string; mode?: Mode }
+  | { type: "startTask"; command: string; prompt?: string; workdir?: string; mode?: Mode; /** a scheduled routine, not a heard phrase */ routine?: true }
   | { type: "stopTask" }
   | { type: "answer"; id: string; ok: boolean; all?: boolean }
   | { type: "say"; id: string; jp: string; fr: string; voice?: "world" }

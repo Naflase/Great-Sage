@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { EMPTY_MEMORY, type MemoryData } from "../memoryStore.js";
+import { PENDING_MS, type RitualHost } from "../ritualRunner.js";
 import { EMPTY_RITUALS, type RitualData } from "../ritualStore.js";
 import { EMPTY_SUGGESTIONS, type SuggestionsData } from "../suggestions.js";
 import type { ImprovePort, OrchestratorOptions, SelfPort, SuggestionsPort } from "../orchestrator.js";
@@ -8,6 +10,8 @@ const MONDAY_9 = new Date(2026, 10, 9, 9, 0).getTime(); // Monday 9 November 202
 type Ports = NonNullable<OrchestratorOptions["rituals"]>;
 
 function sage(skills: string[], over: { self?: Partial<SelfPort>; improve?: Partial<ImprovePort>; clock?: { now: number } } = {}) {
+  const counts = { updates: 0 };
+  const memory = { data: structuredClone(EMPTY_MEMORY) as MemoryData };
   const store = { data: structuredClone(EMPTY_SUGGESTIONS) as SuggestionsData };
   const suggestions: SuggestionsPort = { load: () => store.data, save: (d) => { store.data = d; }, warning: null };
   const growth = growthPort({ competences: skills.map((id) => ({ id, date: "2026-09-01T00:00:00.000Z" })) }, { objectif: 1e9 });
@@ -22,8 +26,10 @@ function sage(skills: string[], over: { self?: Partial<SelfPort>; improve?: Part
     settings: () => ({ soir: true, exclus: [] }), openProject: () => {},
   };
   const clock = over.clock ?? { now: MONDAY_9 - 3_600_000 };
-  const t = setup({ suggestions, self, improve, growth, journal: journalPort({}, { save: () => {} }), rituals: ports, now: () => clock.now });
-  return { ...t, store, growth, appended, prepared, rituals, clock };
+  const t = setup({ suggestions, self, improve, growth, journal: journalPort({}, { save: () => {} }), rituals: ports, now: () => clock.now,
+    onUpdateRequested: () => { counts.updates++; },
+    memory: { load: () => memory.data, save: (m) => { memory.data = m; }, warning: null, projectDir: "/p" } });
+  return { ...t, store, growth, appended, prepared, rituals, clock, counts, memory };
 }
 
 /** A task that reads a page of `host` with WebFetch, then ends. */
@@ -33,6 +39,9 @@ async function readsPage(t: T, host: string, command = "cherche la doc") {
   await finishTask(t);
   await endSpeech(t);
 }
+
+/** What the orchestrator lends the rituals (private): a routine started by the runner at a chosen moment. */
+const routineHost = (t: ReturnType<typeof sage>): RitualHost => (t.orch as unknown as { ritualHost(): RitualHost }).ritualHost();
 
 const keys = (t: ReturnType<typeof sage>) => t.orch.suggestionsSnapshot().map((s) => s.cle);
 
@@ -136,6 +145,60 @@ describe("Autocréation: chained improvements", () => {
     expect(offered(t)).toBeNull(); // never a sixth
   });
 
+  it("CHAIN_MAX counts every improvement of the chain, even a first one without a backlog line", async () => {
+    const LOG = "Error: boom\nError: boom\nError: boom\n";
+    const t = sage(["autocreation"], { self: { readBacklog: () => BACKLOG, readLog: () => LOG } });
+    t.orch.detectAll();
+    t.orch.acceptSuggestion(t.orch.suggestionsSnapshot().find((x) => x.cle.startsWith("code:log:"))!.id);
+    for (let n = 1; n <= 5; n++) {
+      await mergeCurrent(t);
+      if (n === 5) break;
+      expect(offered(t)).toMatchObject({ kind: "suggestion", detail: expect.stringMatching(/^Enchaîner avec l’amélioration : ligne/) });
+      t.orch.speechDone(t.plays.at(-1)!.id);
+      t.hear({ text: "oui", confirm: "yes" });
+      await tick();
+    }
+    expect(t.prepared).toHaveLength(5);
+    expect(offered(t)?.detail ?? "").not.toMatch(/^Enchaîner/); // no sixth in the chain (the weekly code proposal may come)
+  });
+
+  it("a chained improvement that fails keeps the update and « Publier » of the earlier merge", async () => {
+    let verify = { ok: true, reason: "" };
+    const t = sage(["autocreation"], { self: { readBacklog: () => BACKLOG }, improve: { verify: async () => verify } });
+    t.orch.improveNext();
+    await mergeCurrent(t);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ text: "oui", confirm: "yes" }); // chained 2 starts
+    await tick(); await tick();
+    expect(t.prepared).toHaveLength(2);
+    t.orch.updateAfterImprovement(); // the window closed meanwhile: waits for the chained one
+    expect(t.counts.updates).toBe(0);
+    verify = { ok: false, reason: "tests rouges" };
+    t.task.emit({ type: "mode", mode: "execution" });
+    await finishTask(t, "execution", undefined, false);
+    await tick(); await tick();
+    expect(t.counts.updates).toBe(1); // merge 1 is applied
+    expect((await t.orch.publishImprovement()).ok).toBe(false); // the update took « Publier » with it, as after any update
+  });
+
+  it("…and « Terminer » after the failure still applies merge 1; « Publier » is still reachable before it", async () => {
+    let verify = { ok: true, reason: "" };
+    const t = sage(["autocreation"], { self: { readBacklog: () => BACKLOG }, improve: { verify: async () => verify } });
+    t.orch.improveNext();
+    await mergeCurrent(t);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    t.hear({ text: "oui", confirm: "yes" });
+    await tick(); await tick();
+    verify = { ok: false, reason: "tests rouges" };
+    t.task.emit({ type: "mode", mode: "execution" });
+    await finishTask(t, "execution", undefined, false);
+    await tick(); await tick();
+    expect(t.counts.updates).toBe(0);
+    expect((await t.orch.publishImprovement()).ok).toBe(true);
+    t.orch.updateAfterImprovement();
+    expect(t.counts.updates).toBe(1);
+  });
+
   it("« non » stops the chain", async () => {
     const t = sage(["autocreation"], { self: { readBacklog: () => BACKLOG } });
     t.orch.improveNext();
@@ -200,6 +263,73 @@ describe("Maître du temps: routines", () => {
     t.orch.dispatch({ type: "click", id: "habit:routine-save", ok: true }); // a late click finds nothing to save
     await tick();
     expect(t.rituals.data.planifiees).toEqual([]);
+  });
+
+  it("a routine queued behind a busy Sage keeps Analyse", async () => {
+    const t = sage(["maitre-temps"]);
+    await say(t, "explique le code");
+    routineHost(t).run({ command: "ouvre mon mail", mode: "analyse" });
+    expect(t.task.command).toBe("explique le code");
+    await finishTask(t);
+    await endSpeech(t);
+    expect(t.task.command).toBe("ouvre mon mail");
+    expect(t.task.extra?.mode).toBe("analyse");
+  });
+
+  it("a routine asked for Exécution and left unanswered (Escape) runs in Analyse", async () => {
+    const t = sage(["maitre-temps"]);
+    t.rituals.data.planifiees = [{ id: "r1", jours: [1], heure: 9, minute: 0, commande: "range le dossier", execution: true, derniere: null }];
+    t.clock.now = MONDAY_9;
+    t.orch.tick(MONDAY_9);
+    await tick();
+    t.orch.dispatch({ type: "escape" });
+    await tick();
+    expect(t.task.command).toBe("range le dossier");
+    expect(t.task.extra?.mode).toBe("analyse");
+  });
+
+  it("a queued routine never starts during a video: it waits for its end", async () => {
+    const t = sage(["maitre-temps"]);
+    await say(t, "explique le code");
+    routineHost(t).run({ command: "ouvre mon mail", mode: "analyse" });
+    t.orch.setCategory("video");
+    await finishTask(t);
+    await tick();
+    for (let i = 0; i < 3; i++) { if (t.plays.length) t.orch.speechDone(t.plays.at(-1)!.id); t.orch.flushAnnouncements(); await tick(); }
+    expect(t.task.command).toBe("explique le code"); // a user's queued request would start here, a routine does not
+    t.clock.now += 5 * 60_000;
+    t.orch.setCategory("autre");
+    for (let i = 0; i < 3 && t.task.command !== "ouvre mon mail"; i++) await endSpeech(t);
+    expect(t.task.command).toBe("ouvre mon mail");
+    expect(t.task.extra?.mode).toBe("analyse");
+  });
+
+  it("…and is dropped like a ritual when the video lasts too long", async () => {
+    const t = sage(["maitre-temps"]);
+    await say(t, "explique le code");
+    routineHost(t).run({ command: "ouvre mon mail", mode: "analyse" });
+    t.orch.setCategory("video");
+    await finishTask(t);
+    await tick();
+    t.clock.now += PENDING_MS + 60_000;
+    t.orch.setCategory("autre");
+    for (let i = 0; i < 3; i++) if (t.plays.length) await endSpeech(t);
+    expect(t.task.command).toBe("explique le code");
+  });
+
+  it("a routine is never a heard phrase: no habit is counted for it", async () => {
+    const t = sage(["maitre-temps"]);
+    t.rituals.data.planifiees = [{ id: "r1", jours: [1], heure: 9, minute: 0, commande: "ouvre mon mail", execution: false, derniere: null }];
+    t.hear({ text: "oui", confirm: "yes" }); // the last input was heard
+    t.clock.now = MONDAY_9;
+    t.orch.tick(MONDAY_9);
+    await tick();
+    expect(t.task.command).toBe("ouvre mon mail");
+    expect(Object.keys(t.memory.data.habitudes)).toEqual([]);
+    await finishTask(t);
+    await endSpeech(t);
+    await say(t, "ouvre mon mail"); // the same phrase asked by the user is a habit
+    expect(Object.keys(t.memory.data.habitudes)).toEqual(["tache:ouvre mon mail"]);
   });
 
   it("« non » saves nothing", async () => {

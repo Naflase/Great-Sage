@@ -444,6 +444,7 @@ export class RitualRunner {
     this.freeAnswer = null;
     this.choices = [];
     this.proposal = null;
+    this.execAsked = null;
     this.routinesDue.clear();
     this.loaded = structuredClone(EMPTY_RITUALS);
     try {

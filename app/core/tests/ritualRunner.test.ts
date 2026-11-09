@@ -140,6 +140,16 @@ describe("routines in the ritual runner", () => {
     expect(z.runs).toEqual([{ command: "ouvre mon mail", mode: "execution" }]);
   });
 
+  it("« tout oublier » forgets the routine asked for Exécution: a late « oui » runs nothing", () => {
+    const x = runner(["routines"], { planifiees: [routine({ execution: true })] });
+    x.r.tick(MONDAY_9);
+    expect(x.asked).toHaveLength(1);
+    x.r.forgetAll();
+    x.r.answerRoutine("routine-exec", true);
+    expect(x.runs).toEqual([]);
+    expect(x.r.routineAsked("routine-exec")).toBe(false);
+  });
+
   it("a full list refuses a new routine", async () => {
     const x = runner(["routines"], { planifiees: Array.from({ length: 10 }, (_, i) => routine({ id: `r${i}` })) });
     await x.r.command(cmd("planifie chaque lundi à 9 h, ouvre mon mail"));

@@ -402,7 +402,7 @@ export function reduce(s: SageState, input: Input, ctx: ReduceContext = {}): Res
       if (!free) return same;
       return { state: { ...rest(s), phase: "reflexion", command: input.command },
         effects: [{ type: "startTask", command: input.command, ...(input.prompt ? { prompt: input.prompt } : {}),
-          ...(input.workdir ? { workdir: input.workdir } : {}), ...(input.mode ? { mode: input.mode } : {}) }] };
+          ...(input.workdir ? { workdir: input.workdir } : {}), ...(input.mode ? { mode: input.mode } : {}), ...(input.routine ? { routine: true as const } : {}) }] };
     }
     case "heard": {
       const h = input.heard;

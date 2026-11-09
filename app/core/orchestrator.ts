@@ -63,7 +63,7 @@ import { detectCode, detectFailures, detectSelf, variantFrom } from "./detectors
 import type { Summary } from "../brain/events.js";
 import type { OpenProject } from "./beats.js";
 import { habitsView } from "./habits.js";
-import { RitualRunner, type RitualPorts, type RoutineQuestion } from "./ritualRunner.js";
+import { PENDING_MS, RitualRunner, type RitualPorts, type RoutineQuestion } from "./ritualRunner.js";
 import type { HabitQuestion } from "./rituals.js";
 import { LearnRunner, type LearnHost, type LearnPorts } from "./learnRunner.js";
 import { matchLearnCommand } from "./learnWords.js";
@@ -302,6 +302,10 @@ export interface OrchestratorOptions {
   learn?: LearnPorts;
 }
 
+/** A run waiting for rest; a routine's keeps its mode, never starts during a video and is dropped after PENDING_MS, like a ritual. */
+type RunRequest = { command: string; prompt?: string; workdir?: string; mode?: Mode; routine?: true };
+type PendingRun = RunRequest & { since: number };
+
 const HABIT_QUESTIONS: readonly string[] = ["meteo", "actus", "soir"];
 const PROJECT_KANJI = ["一", "二", "三"];
 /** Ritual phrases that carry the user's own words (a task, a city, topics, a routine). */
@@ -356,7 +360,7 @@ export class Orchestrator {
   /** Reason of each confirmation asked, read when it is answered (the reducer has already removed it). */
   private confirmReasons = new Map<string, string>();
   /** Suggested tasks wait for rest when accepted during another task. */
-  private pendingRuns: Array<{ command: string; prompt?: string; workdir?: string }> = [];
+  private pendingRuns: PendingRun[] = [];
   /** The task being attempted (spec réessai §3): what a new attempt needs. */
   private attempt: { e: Extract<Effect, { type: "startTask" }>; n: number; mode: Mode | null; sessionId: string | null;
     refused: boolean; acceptAll: boolean; reason: string; max: number; netRetries: number; coupure: boolean;
@@ -378,7 +382,9 @@ export class Orchestrator {
   private publishable = false;
   private merged = false;
   /** Autocréation: the lines merged in this chain, and the next one offered (its suggestion id). */
-  private chain: { done: string[]; offer: string | null } | null = null;
+  private chain: { done: string[]; count: number; offer: string | null } | null = null;
+  /** « Terminer et mettre à jour » asked while a chained improvement was worked: done once it ends without a merge. */
+  private updateWanted = false;
   /** Suggested « cause » tasks by command: the suggestion is done when its task ends. */
   private causeRuns = new Map<string, string>();
   private suggestTimer: ReturnType<typeof setTimeout> | undefined;
@@ -630,7 +636,7 @@ export class Orchestrator {
       summaries: () => this.memoryData?.projets ?? {},
       beatDirs: () => [...(this.opts.work?.data().battements ?? [])].sort((a, b) => b.time - a.time).map((b) => b.project),
       ask: (key, line) => this.showLearnQuestion(this.state, `habit:${key}`, line),
-      run: (r) => this.startRun(r),
+      run: (r) => this.startRun({ ...r, routine: true }),
     };
   }
 
@@ -979,14 +985,14 @@ export class Orchestrator {
   }
 
   private flushOnce(): void {
-    if (this.silent) { // a video in front: announcements wait, the user's own queued requests do not
-      const waiting = this.pendingRuns.shift();
+    if (this.silent) { // a video in front: announcements wait, the user's own queued requests do not (a routine does)
+      const waiting = this.nextRun();
       if (waiting) this.dispatch({ type: "run", ...waiting });
       return;
     }
     const next = this.announcements.shift();
     if (!next) {
-      const waiting = this.pendingRuns.shift();
+      const waiting = this.nextRun();
       if (waiting) return this.dispatch({ type: "run", ...waiting });
       let question: HabitQuestion | null = null;
       safely(() => { question = this.rituals?.dueQuestion() ?? null; });
@@ -1084,12 +1090,22 @@ export class Orchestrator {
     this.saveSuggestions(hosts.reduce((d, site) => observe(d, { site }, now), this.suggestionsData));
   }
 
-  private startRun(r: { command: string; prompt?: string; workdir?: string; mode?: Mode }): void {
+  private startRun(r: RunRequest): void {
     const s = this.state;
     // same rule as the reducer: at rest, or right after a « oui » that left the Sage thinking with nothing to do
     const free = !this.evolving && (s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode && !this.task));
-    if (free) this.dispatch({ type: "run", ...r });
-    else this.pendingRuns.push(r);
+    if (free && !(r.routine && this.silent)) this.dispatch({ type: "run", ...r });
+    else this.pendingRuns.push({ ...r, since: this.now() });
+  }
+
+  /** The next queued run that may start now: a routine waits for the end of a video, and is dropped after PENDING_MS. */
+  private nextRun(): RunRequest | undefined {
+    const now = this.now();
+    this.pendingRuns = this.pendingRuns.filter((r) => !r.routine || now - r.since < PENDING_MS);
+    const i = this.pendingRuns.findIndex((r) => !r.routine || !this.silent);
+    if (i < 0) return undefined;
+    const { since: _since, ...run } = this.pendingRuns.splice(i, 1)[0];
+    return run;
   }
 
   private maybeReload(): void {
@@ -1151,14 +1167,17 @@ export class Orchestrator {
       }
       if (!this.opts.improve || this.improving) throw new Error(this.improving ? t("orchestrator.alreadyImproving") : t("orchestrator.improvementUnavailable"));
       if (a.type !== "code") throw new Error(t("orchestrator.improvementUnavailable"));
-      if (this.chain?.offer !== id) this.chain = null; // an improvement outside the chain ends it
-      else this.chain = { ...this.chain, offer: null };
+      const chained = this.chain !== null && this.chain.offer === id;
+      this.chain = chained ? { ...this.chain!, offer: null } : null; // an improvement outside the chain ends it
       done("acceptee");
       const ligne = a.source === "backlog" ? a.ligne : null;
       const improving = { id, dir: "", ligne, titre: s.titre, resume: "" };
       this.improving = improving; // taken at once: a second acceptance meanwhile is refused
-      this.publishable = false;
-      this.merged = false;
+      if (!chained) { // a chained step keeps the earlier merges to update and publish
+        this.publishable = false;
+        this.merged = false;
+      }
+      this.updateWanted = false;
       this.reply(IMPROVE_STARTED);
       void this.opts.improve.prepare(id).then((dir) => {
         if (this.improving !== improving) return;
@@ -1168,6 +1187,7 @@ export class Orchestrator {
         if (this.improving === improving) this.improving = null;
         this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
         this.replyLater(IMPROVE_FAILED(e instanceof Error ? e.message : String(e)));
+        this.endedWithoutMerge();
       });
     } catch (e) {
       done("echouee");
@@ -1203,6 +1223,7 @@ export class Orchestrator {
       this.saveSuggestions(setEtat(this.suggestionsData!, imp.id, "echouee", new Date(this.now())));
       this.announcements.push({ line: IMPROVE_FAILED(reason), celebration: null });
       this.flushAnnouncements();
+      this.endedWithoutMerge();
     };
     if (!success) return fail(t("orchestrator.taskUnfinished"));
     const v = await port.verify(imp.dir);
@@ -1225,12 +1246,14 @@ export class Orchestrator {
       await port.discard(imp.dir).catch(() => {});
       this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
       this.replyLater(IMPROVE_FAILED(r.reason));
+      this.endedWithoutMerge();
       this.maybeReload();
       return r;
     }
     this.growth.bump("ameliorations");
     this.publishable = true;
     this.merged = true;
+    this.updateWanted = false;
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
     this.replyLater(IMPROVE_DONE);
     this.offerNextInChain(imp.ligne);
@@ -1242,18 +1265,24 @@ export class Orchestrator {
     const self = this.opts.self, d = this.suggestionsData;
     if (!self || !d || !abilities(this.ownedNow).has("enchainement")) return void (this.chain = null);
     const done = [...(this.chain?.done ?? []), ...(merged === null ? [] : [merged])];
-    const line = nextInChain(self.readBacklog(), done, done.length);
+    const count = (this.chain?.count ?? 0) + 1; // every improvement of the chain, the first included (CHAIN_MAX in a row)
+    const line = nextInChain(self.readBacklog(), done, count);
     if (line === null) return void (this.chain = null);
-    const r = requestSuggestion(d, { cle: `code:backlog:${norm(line)}`, famille: "code", titre: t("autonomy.chainTitle", { line }),
-      detail: t("orchestrator.voiceRequested"), action: { type: "code", source: "backlog", ligne: line } }, new Date(this.now()));
+    const r = requestSuggestion(d, { cle: `chaine:${norm(line)}`, famille: "code", titre: t("autonomy.chainTitle", { line }),
+      detail: t("autonomy.chainDetail"), action: { type: "code", source: "backlog", ligne: line } }, new Date(this.now()));
     this.saveSuggestions(r.data);
-    this.chain = { done, offer: r.id };
+    this.chain = { done, count, offer: r.id };
     this.offerId = r.id;
   }
 
   /** « Terminer et mettre à jour » (or closing the window) after a successful merge. */
   updateAfterImprovement(): void {
     if (!this.merged) return;
+    if (this.improving) { // a chained improvement is being worked: the update comes when it ends without a merge
+      this.updateWanted = true;
+      return;
+    }
+    this.updateWanted = false;
     this.merged = false;
     this.publishable = false;
     this.opts.onUpdateRequested?.();
@@ -1266,7 +1295,13 @@ export class Orchestrator {
     this.chain = null;
     await port.discard(imp.dir).catch(() => {});
     this.saveSuggestions(setEtat(this.suggestionsData!, id, "refusee", new Date(this.now())));
+    this.endedWithoutMerge();
     this.maybeReload();
+  }
+
+  /** A chained improvement ended without a merge: the update asked meanwhile for the earlier merges is done now. */
+  private endedWithoutMerge(): void {
+    if (this.updateWanted && !this.improving) this.updateAfterImprovement();
   }
 
   /** git push of main: only on a click, right after this improvement was merged. */
@@ -2144,7 +2179,7 @@ export class Orchestrator {
     switch (e.type) {
       case "startTask": {
         // a heard phrase only, after shortcuts, routines and rituals (the reducer's order): never a suggestion or a question
-        if (this.inputType === "heard" && e.workdir === undefined && e.prompt === undefined
+        if (this.inputType === "heard" && !e.routine && e.workdir === undefined && e.prompt === undefined
           && (this.learnGoal(e.command) || this.learnCommand(e.command))) return;
         // an improvement edits the Sage's own code: always Claude (Codex is read-only)
         const provider = e.workdir !== undefined && this.brain.provider ? "claude" : this.brain.provider?.();
@@ -2152,11 +2187,12 @@ export class Orchestrator {
         const context = c && c.provider === provider // a session of another provider is never resumed (Claude ≠ Codex)
           && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
-        const habit = e.workdir ? null : habitOfCommand(e.command);
+        // a routine was dictated once, not asked now: no habit, no site, never a heard phrase
+        const habit = e.workdir || e.routine ? null : habitOfCommand(e.command);
         if (habit) this.observe(habit);
-        if (!e.workdir) this.observeSites(sitesIn(e.command));
+        if (!e.workdir && !e.routine) this.observeSites(sitesIn(e.command));
         this.taskFiles = [];
-        this.growth.startTask(!e.workdir, this.inputType === "heard", context !== undefined);
+        this.growth.startTask(!e.workdir, this.inputType === "heard" && !e.routine, context !== undefined);
         this.taskStartedAt = this.now();
         this.taskStarts = recentStarts(this.taskStarts, this.now());
         this.offerId = null; // a new request: an earlier offer is stale

@@ -219,4 +219,5 @@ export const en_skills = {
   "autonomy.chainTitle": "Chain with the improvement: {line}",
   "autonomy.lineAdded": "Noted in the improvements.",
   "autonomy.lineEmpty": "This line is empty once cleaned.",
+  "autonomy.chainDetail": "Offered right after the merged improvement.",
 };

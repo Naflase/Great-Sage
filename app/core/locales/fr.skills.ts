@@ -250,4 +250,5 @@ export const fr_skills = {
   "autonomy.chainTitle": "Enchaîner avec l’amélioration : {line}",
   "autonomy.lineAdded": "C’est noté dans les améliorations.",
   "autonomy.lineEmpty": "Cette ligne est vide une fois nettoyée.",
+  "autonomy.chainDetail": "Proposée juste après l’amélioration fusionnée.",
 };
