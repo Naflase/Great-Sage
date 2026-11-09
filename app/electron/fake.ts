@@ -55,7 +55,7 @@ export const fakeBrain: BrainPort = {
         ["Grep", 'Grep "formatDate"'],
         ["Read", "Read src/utils/date.ts", "src/utils/date.ts"],
         ["Read", "Read src/utils/log.ts", "src/utils/log.ts"],
-        ["WebFetch", "WebFetch developer.mozilla.org", "developer.mozilla.org"],
+        ["WebFetch", "WebFetch https://developer.mozilla.org/fr/docs/Web/JavaScript", "developer.mozilla.org"], // as describeTool writes it
         ["Read", "Read tests/date.test.ts", "tests/date.test.ts"],
       ];
       for (const [tool, detail, target] of retry ? steps.slice(0, 2) : steps) {
