@@ -5,6 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { FIN_CSS } from '../onboardingFinCss.js';
 import { skillCardSvg } from '../skillCard.js';
+import { SKILL_FRAME_IDS } from '../skillFrames.js';
 import { scanCss, type Finding } from '../../e2e/flash/cssRules.js';
 import { analyseFrames, changes, lumaGrid, maxInWindow, regionSeries, THRESHOLDS, verdict, type Frame } from '../../e2e/flash/analysis.js';
 import { decodePng } from '../../e2e/flash/png.js';
@@ -60,6 +61,11 @@ function sources(): Array<{ name: string; css: string }> {
   out.push({ name: 'onboardingFinCss.ts', css: FIN_CSS });
   const card = skillCardSvg({ id: 'card', kanji: '時', nom: 'CARD', code: 'ID 000', micro: ['A'], schema: '<svg viewBox="0 0 400 400"><path class="ln" pathLength="1" d="M0 0L10 10"/></svg>' });
   out.push({ name: 'skillCard.ts', css: [...card.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n') });
+  // every per-skill frame (skillFrames.ts): its motion is played by playCard(), its CSS must stay animation- and delay-free
+  for (const skill of SKILL_FRAME_IDS) {
+    const framed = skillCardSvg({ id: 'card', kanji: '時', nom: 'CARD', code: 'ID 000', micro: ['A'], skill });
+    out.push({ name: 'skillCard.ts', css: [...framed.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n') });
+  }
   return out;
 }
 const all = (): Array<Finding & { source: string }> => sources().flatMap((s) => scanCss(s.css).map((f) => ({ ...f, source: s.name })));

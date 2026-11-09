@@ -57,6 +57,12 @@ describe('skillCardSvg', () => {
     for (const frame of frames.slice(1)) expect(parse(skillCardSvg({ ...opts, frame })).querySelector('.radial-tick')).toBeNull();
   });
 
+  it('is byte-identical to the card made before per-skill frames, without a skill', async () => {
+    await expect(skillCardSvg({ ...opts, schema: SKILL_SCHEMAS.aube, frame: 'hex' })).toMatchFileSnapshot('./__snapshots__/skillCard.horloge-hex.svg');
+    await expect(skillCardSvg(opts)).toMatchFileSnapshot('./__snapshots__/skillCard.horloge.svg');
+    // a skill without its own frame changes nothing either
+    await expect(skillCardSvg({ ...opts, skill: 'analyste' })).toMatchFileSnapshot('./__snapshots__/skillCard.horloge.svg');
+  });
   it('keeps definitions, selectors and keyframes local to each card', () => {
     const schema = SKILL_SCHEMAS.aube;
     const first = parse(skillCardSvg({ ...opts, id: 'first', schema }));
@@ -169,5 +175,103 @@ describe('playCard', () => {
     expect(n).toBeGreaterThan(30);
     await new Promise(r => setTimeout(r, 20));
     expect(calls.length).toBe(n);
+  });
+});
+
+describe('skill card with its own frame (cadres par compétence)', () => {
+  const framed = { id: 'aurore', kanji: '暁', nom: 'AURORE', code: 'ID 048 · ACQUISITION', micro: ['UN BONJOUR DU MATIN'], skill: 'aurore', accent: '#7ff0e4' };
+  it('replaces the family frame and the schema by the skill frame, in the same slot', () => {
+    const doc = parse(skillCardSvg(framed));
+    expect(doc.querySelector('parsererror')).toBeNull();
+    const frame = doc.querySelector('.skill-frame')!;
+    expect(frame.getAttribute('data-frame')).toBe('aurore');
+    expect(frame.getAttribute('transform')).toBe('translate(300 206) scale(0.808)');
+    expect(doc.querySelector('.family-frame')).toBeNull();
+    expect(doc.querySelector('.ring, .radial-tick, svg.schema')).toBeNull();
+    // a schema given anyway is not drawn over the frame
+    expect(parse(skillCardSvg({ ...framed, schema: SKILL_SCHEMAS.aube })).querySelector('svg.schema')).toBeNull();
+    xmlCheck(skillCardSvg(framed));
+  });
+  it('scopes the frame CSS to the card and keeps it animation-free and delay-free', () => {
+    const doc = parse(skillCardSvg(framed));
+    const rootId = doc.documentElement.id;
+    const styles = css(doc);
+    expect(styles).toContain(`#${rootId} .skill-frame .fillin { fill: var(--acc)`);
+    expect(styles).not.toMatch(/animation-delay|@keyframes/);
+    expect(styles).not.toMatch(/(?:^|\n)\s*\.skill-frame/);
+    expect(styles).toContain('prefers-reduced-motion: reduce');
+  });
+  it('namespaces the frame clip paths per card', () => {
+    const a = parse(skillCardSvg({ ...framed, id: 'a', skill: 'naissance-aube' }));
+    const b = parse(skillCardSvg({ ...framed, id: 'b', skill: 'naissance-aube' }));
+    const ids = new Set([...a.querySelectorAll('[id]')].map(e => e.id));
+    for (const e of b.querySelectorAll('[id]')) expect(ids.has(e.id)).toBe(false);
+  });
+  it('sizes a long kanji to end before the vertical tag, as in the mockup', () => {
+    const size = (kanji: string) => parse(skillCardSvg({ ...framed, kanji })).querySelector('.k-main')!.getAttribute('font-size');
+    expect([size('暁'), size('電光覚醒'), size('夜の支配者')]).toEqual(['84', '76', '62']);
+  });
+  it('needs a schema when there is no frame', () => {
+    expect(() => skillCardSvg({ ...framed, skill: 'analyste' })).toThrow();
+  });
+});
+
+describe('playCard with a skill frame', () => {
+  type Call = { el: Element; kf: Keyframe[]; o: KeyframeAnimationOptions; cancelled: boolean };
+  const calls: Call[] = [];
+  const original = (Element.prototype as unknown as { animate?: unknown }).animate;
+  const mount = (skill: string) => {
+    document.body.innerHTML = '<div id="sage"></div>';
+    const svg = document.importNode(parse(skillCardSvg({ ...opts, skill })).documentElement, true);
+    document.getElementById('sage')!.append(svg);
+    return svg;
+  };
+  const stub = () => {
+    calls.length = 0;
+    (Element.prototype as unknown as { animate: unknown }).animate = function (this: Element, kf: Keyframe[], o: KeyframeAnimationOptions) {
+      const call: Call = { el: this, kf, o, cancelled: false };
+      calls.push(call);
+      return { finished: o.iterations === Infinity ? new Promise<void>(() => {}) : Promise.resolve(), finish() {}, cancel() { call.cancelled = true; } };
+    };
+  };
+  afterEach(() => {
+    (Element.prototype as unknown as { animate?: unknown }).animate = original;
+    document.body.innerHTML = '';
+  });
+  it('draws every stroke in its order, fades the fill in, then starts the frame motions until stop()', async () => {
+    stub();
+    const svg = mount('aurore');
+    const h = playCard(svg);
+    await h.done;
+    const draws = calls.filter(c => c.el.closest('.skill-frame') && 'strokeDashoffset' in c.kf[0]);
+    expect(draws.length).toBe(svg.querySelectorAll('.skill-frame .draw').length);
+    const k = Number(svg.querySelector('.skill-frame .draw[data-k="1.4"]') ? 1.4 : 0);
+    const arrow = draws.find(c => c.el.getAttribute('data-k') === String(k))!;
+    expect([arrow.o.delay, arrow.o.duration]).toEqual([900 + k * 180, 1200]);
+    const fill = calls.find(c => c.el.classList.contains('fillin'))!;
+    expect([fill.o.delay, fill.o.duration]).toEqual([1900, 500]);
+    const mo = calls.find(c => c.el.classList.contains('mo'))!;
+    expect(mo.o.iterations).toBe(Infinity);
+    expect([mo.o.delay, mo.o.duration]).toEqual([2600, 5000]);
+    expect(mo.cancelled).toBe(false); // the entrance is over, the frame keeps its own motion
+    h.stop();
+    expect(mo.cancelled).toBe(true);
+  });
+  it('keeps the phases of the mockup (delays of the rails and the cells)', async () => {
+    stub();
+    await playCard(mount('pensee-parallele')).done;
+    expect(calls.filter(c => c.el.classList.contains('mo')).map(c => c.o.delay)).toEqual([2600, 3300, 3900]);
+    stub();
+    await playCard(mount('calcul-parallele')).done;
+    const cells = calls.filter(c => c.el.classList.contains('cell'));
+    expect(cells).toHaveLength(7);
+    expect(cells.every(c => c.o.iterations === Infinity && c.o.duration === 3400)).toBe(true);
+  });
+  it('plays nothing under reduced motion: the frame stays drawn', async () => {
+    stub();
+    const svg = mount('maitre-temps');
+    document.getElementById('sage')!.dataset.still = 'on';
+    await playCard(svg).done;
+    expect(calls).toHaveLength(0);
   });
 });

@@ -766,6 +766,8 @@ button { pointer-events: auto; }
   text-shadow: 0 0 12px color-mix(in srgb, var(--r) 70%, transparent); }
 #growth .g-fn { font-size: 15px; font-weight: 700; color: var(--hi); line-height: 1.25; overflow-wrap: anywhere; }
 #growth .g-rkc { color: var(--r); font-weight: 700; }
+#growth .g-fcard { margin: 30px 0 8px; } /* below the sheet close button */
+#growth .g-fcard svg { display: block; width: 100%; height: auto; }
 #growth .g-fdemo { margin: 8px 0 2px; padding: 6px 8px; border: 1px dashed color-mix(in srgb, var(--r) 45%, transparent); border-radius: 6px; }
 #growth #growth-sheet h4 { margin: 10px 0 2px; font: 700 13px Menlo, monospace; letter-spacing: 1px; color: var(--acc); text-transform: uppercase; }
 #growth .g-eff { color: var(--hi); font-size: 14px; }

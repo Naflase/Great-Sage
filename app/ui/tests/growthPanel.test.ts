@@ -131,6 +131,58 @@ describe("Croissance panel", () => {
     expect(document.activeElement).toBe(sheet.querySelector(".g-dclose"));
   });
 
+  describe("the skill's own card at the top of its sheet", () => {
+    const original = (Element.prototype as unknown as { animate?: unknown }).animate;
+    const calls: Element[] = [];
+    beforeEach(() => {
+      calls.length = 0;
+      (Element.prototype as unknown as { animate: unknown }).animate = function (this: Element) {
+        calls.push(this);
+        return { finished: new Promise<void>(() => {}), finish() {}, cancel() {} };
+      };
+    });
+    afterEach(() => { (Element.prototype as unknown as { animate?: unknown }).animate = original; });
+    const openStar = (id: string, extra: Partial<View> = {}) => {
+      render(document, open(growthView(owning([id]), 1000), extra));
+      (document.querySelector(`#growth-sky .g-node[data-skill="${id}"]`) as SVGElement).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      return $("growth-sheet");
+    };
+    it("an owned skill with a frame shows its card first, full width, and plays its entrance once", () => {
+      const sheet = openStar("aurore");
+      const body = $("growth-sheet-body");
+      const wrap = body.firstElementChild as HTMLElement;
+      expect(wrap.classList.contains("g-fcard")).toBe(true);
+      expect(wrap.getAttribute("aria-hidden")).toBe("true");
+      const card = wrap.querySelector("svg[data-skill-id]")!;
+      expect(card.querySelector(".skill-frame")!.getAttribute("data-frame")).toBe("aurore");
+      expect(card.getAttribute("viewBox")).toBe("0 0 960 360");
+      expect(card.textContent).toContain("暁");
+      expect(card.textContent).toContain("AURORE");
+      expect(card.textContent).toContain("ID 048 · ACQUISITION");
+      expect(card.querySelector(".micro")!.textContent).toContain("BONJOUR DU MATIN");
+      expect(CSS).toMatch(/#growth \.g-fcard svg \{[^}]*width: 100%;[^}]*height: auto/);
+      expect(calls.some((el) => card.contains(el))).toBe(true);
+      expect(sheet.querySelector(".g-fh")).not.toBeNull(); // the rest of the sheet is unchanged
+    });
+    it("a skill without its own frame keeps the sheet as it was", () => {
+      openStar("analyste");
+      expect(document.querySelector("#growth-sheet .g-fcard, #growth-sheet svg[data-skill-id]")).toBeNull();
+      expect($("growth-sheet-body").firstElementChild!.classList.contains("g-fh")).toBe(true);
+    });
+    it("reduced motion: the card is shown in its final state, nothing runs", () => {
+      openStar("maitre-nuit", { animations: "reduit" });
+      const card = document.querySelector("#growth-sheet .g-fcard svg[data-skill-id]")!;
+      expect(card.querySelector(".skill-frame")).not.toBeNull();
+      expect(calls.filter((el) => card.contains(el))).toHaveLength(0);
+    });
+    it("English: the card speaks English", () => {
+      setLanguage("en");
+      const card = openStar("naissance-voix-choisie").querySelector("svg[data-skill-id]")!;
+      expect(card.textContent).toContain("SKILL ACQUIRED");
+      expect(card.textContent).toContain("SPEED");
+    });
+  });
+
   it("a measurable bonus shows its real effect and a demo with the catalogue's values", () => {
     const d = owning(["naissance-eveil-eclair", "memoire", "memoire-etendue", "naissance-aube", "naissance-perseverance"]);
     render(document, open(growthView(d, 1000)));

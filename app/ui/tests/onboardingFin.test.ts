@@ -61,6 +61,18 @@ describe('playFin', () => {
     expect(host.textContent).toContain('Une tentative de plus');
   });
 
+  it('every birth card carries its own frame (naissance-<id>) instead of the family frame', async () => {
+    const ids = ['eveil-eclair', 'eveil-mesure', 'eveil-patient', 'aube', 'plein-jour', 'crepuscule', 'nuit', 'voix-choisie', 'nom-recu', 'perseverance', 'contemplation'];
+    for (const id of ids) {
+      const m = manual();
+      playFin(host, { skills: [id], reduced: true, onDone: () => {}, waitMs: m.waitMs });
+      await m.release(); // -> card
+      const card = host.querySelector(`svg[data-skill-id="${id}"]`)!;
+      expect(card.querySelector('.skill-frame')?.getAttribute('data-frame'), id).toBe(`naissance-${id}`);
+      expect(card.querySelector('.family-frame, svg.schema'), id).toBeNull();
+    }
+  });
+
   it('Voix choisie is announced as an unlocked, real effect (the « Voix » menu entry), never « À VENIR »', async () => {
     for (const id of ['voix-choisie']) {
       document.body.innerHTML = '<div id="h"></div>'; host = document.getElementById('h')!;

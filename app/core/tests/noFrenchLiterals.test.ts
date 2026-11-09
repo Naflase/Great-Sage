@@ -24,6 +24,7 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
       "core/onboardingStore.ts": ["croissance.json"],
       "core/outputMode.ts": ["voix"],
       "core/skillText.ts": ["naissance-voix-choisie"],
+      "ui/skillFrames.ts": ["naissance-voix-choisie"],
       "core/catalogue.ts": ["reglages-voix", "voix-choisie", "voix-familiere"],
       "ui/onboardingFinText.ts": ["voix-choisie"],
       "ui/render.ts": ["croissance"],

@@ -1,9 +1,14 @@
 import { t } from '../core/i18n.js';
 import { all, cancelWithin, hold, play, reduced } from './motion.js';
+import { MOTIONS, skillFrame, type Motion } from './skillFrames.js';
 type Frame = 'dial' | 'horizon' | 'capsule' | 'badge' | 'hex' | 'diamond';
 type SkillCardOptions = {
   id: string; kanji: string; nom: string; code: string; micro: string[];
-  accent?: string; frame?: Frame; schema: string;
+  accent?: string; frame?: Frame;
+  /** Catalogue id: a skill with its own frame (skillFrames.ts) shows it instead of the family frame and the schema. */
+  skill?: string;
+  /** Trusted schema asset drawn inside the family frame; not needed (and not drawn) when the skill has its own frame. */
+  schema?: string;
 };
 
 const escape = (value: string): string => value.replace(/[&<>"']/g, c => ({
@@ -111,7 +116,13 @@ export function skillCardSvg(opts: SkillCardOptions): string {
   const prefix = `skill-${Array.from(opts.id, c => c.codePointAt(0)!.toString(16)).join('-') || 'card'}`;
   const scope = `#${prefix}`;
   const acc = /^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(opts.accent ?? '') ? opts.accent! : '#6dffa0';
-  const schema = embedSchema(opts.schema, prefix);
+  const own = opts.skill === undefined ? null : skillFrame(opts.skill, prefix);
+  if (!own && typeof opts.schema !== 'string') throw new Error('Expected an SVG schema');
+  const schema = own ? { svg: '', css: own.css } : embedSchema(opts.schema!, prefix);
+  // A card with its own frame takes the mockup's text column: the kanji ends before the vertical tag, a tighter caption.
+  const kanjiSize = !own ? 84 : [...opts.kanji].length >= 5 ? 62 : [...opts.kanji].length === 4 ? 76 : 84;
+  const nameAt = own ? { size: 15, microY: 285, micro: 8.5, ls: 0.8, dy: 9.5 } : { size: 14, microY: 292, micro: 8, ls: 1.2, dy: 14 };
+  const frame = own ? own.svg : `<g class="family-frame" transform="translate(300 206)" stroke="var(--acc)" stroke-width="1.25">${familyFrame(opts.frame ?? 'dial')}</g>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" id="${prefix}" data-skill-id="${escape(opts.id)}" viewBox="0 0 960 360" role="img" aria-labelledby="${prefix}-title">
 <title id="${prefix}-title">${escape(opts.nom)}</title>
 <style>
@@ -145,12 +156,12 @@ ${scope} .schema .m { animation: none !important; opacity: 1 !important; transfo
 </g>
 <g class="lab" text-anchor="middle" fill="#fff"><text class="sans" x="480" y="84" font-size="15" font-weight="700" letter-spacing="1.5">${escape(t('ui.skillCard.acquired'))}</text><text x="480" y="108" font-size="15" letter-spacing="5">- 獲得 -</text></g>
 <g class="vtag sans" fill="var(--acc)" font-size="9" letter-spacing="3"><text transform="translate(163 200) rotate(90)" text-anchor="middle">獲得スキル</text><text transform="translate(797 200) rotate(90)" text-anchor="middle">SKILL ACQUIRED</text></g>
-<g class="family-frame" transform="translate(300 206)" stroke="var(--acc)" stroke-width="1.25">${familyFrame(opts.frame ?? 'dial')}</g>
+${frame}
 ${schema.svg}
 <text class="mono cap" x="440" y="156" font-size="11" fill="var(--acc)">${escape(opts.code)}</text>
-<g clip-path="url(#${prefix}-name)">${['r', 'c', 'main'].map((layer, i) => `<text class="k-${layer}" x="440" y="238" font-size="84" font-weight="900" fill="${['#ff5a78', '#4dd8ff', '#f4f4f2'][i]}">${escape(opts.kanji)}</text>`).join('')}</g>
-<text class="sans cap" x="442" y="270" font-size="14" font-weight="600" fill="#d6e6f1">${escape(opts.nom)}</text>
-<text class="mono micro" x="442" y="292" font-size="8" fill="var(--acc)" letter-spacing="1.2">${opts.micro.map((line, i) => `<tspan x="442" dy="${i === 0 ? 0 : 14}">${escape(line)}</tspan>`).join('')}</text>
+<g clip-path="url(#${prefix}-name)">${['r', 'c', 'main'].map((layer, i) => `<text class="k-${layer}" x="440" y="238" font-size="${kanjiSize}" font-weight="900" fill="${['#ff5a78', '#4dd8ff', '#f4f4f2'][i]}">${escape(opts.kanji)}</text>`).join('')}</g>
+<text class="sans cap" x="442" y="270" font-size="${nameAt.size}" font-weight="600" fill="#d6e6f1">${escape(opts.nom)}</text>
+<text class="mono micro" x="442" y="${nameAt.microY}" font-size="${nameAt.micro}" fill="var(--acc)" letter-spacing="${nameAt.ls}">${opts.micro.map((line, i) => `<tspan x="442" dy="${i === 0 ? 0 : nameAt.dy}">${escape(line)}</tspan>`).join('')}</text>
 <g clip-path="url(#${prefix}-band)"><rect class="sweep" x="-80" y="40" width="160" height="280" fill="url(#${prefix}-light)"/></g>
 </g></svg>`;
 }
@@ -177,6 +188,48 @@ const STEPS: Step[] = [
 ];
 const LOOP_HOLD = 4650, LOOP_FADE = 600; // 2.75 s entrance + hold + fade = the 8 s cycle
 
+/** The skill frame's drawing, as the validated mockup: every stroke draws itself in its order (data-k), the dotted / dashed
+ * ones and the few words fade in, the fill arrives last. Finite, so the card's single entrance still ends at ~2.75 s. */
+const DRAW_EASE = 'cubic-bezier(.45,0,.2,1)';
+const FADE: Keyframe[] = [{ opacity: 0 }, { opacity: 1 }];
+const SOFT = ['dotted', 'dashed', 'ley', 'grain'];
+function frameEntrance(svg: Element): Array<Promise<void>> {
+  const out: Array<Promise<void>> = [];
+  for (const el of svg.querySelectorAll('.skill-frame .draw')) {
+    const at = 900 + Number(el.getAttribute('data-k') ?? 0) * 180;
+    const c = el.classList;
+    if (c.contains('grain')) out.push(play(el, FADE, { duration: 500, delay: 1600, easing: 'ease' }));
+    else if (SOFT.some(x => c.contains(x))) out.push(play(el, FADE, { duration: 600, delay: at }));
+    else if (!c.contains('travel') && !c.contains('pulse-trail')) out.push(play(el, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1200, delay: at, easing: DRAW_EASE }));
+  }
+  for (const el of svg.querySelectorAll('.skill-frame .fillin')) out.push(play(el, FADE, { duration: 500, delay: 1900 }));
+  for (const el of svg.querySelectorAll('.skill-frame :is(.gap, .tiny, .seal)')) out.push(play(el, FADE, { duration: 500, delay: 1800 }));
+  return out;
+}
+/** Then the frame's own endless motion, started with the entrance (same delays as the mockup) and kept after it, until stop().
+ * Outside the motion kit on purpose: the kit's end-of-entrance cancel must not stop it. Never started under reduced motion. */
+function frameMotion(svg: Element): Animation[] {
+  const out: Animation[] = [];
+  const run = (el: Element, kf: Keyframe[], o: KeyframeAnimationOptions) => {
+    const a = el.animate(kf, { iterations: Infinity, ...o });
+    a.finished?.catch(() => { /* cancelled by stop(): expected */ });
+    out.push(a);
+  };
+  for (const el of svg.querySelectorAll('.skill-frame .mo')) {
+    const name = el.getAttribute('data-mo') as Motion;
+    if (!Object.hasOwn(MOTIONS, name)) continue;
+    // ease-in-out on every segment, as a CSS animation-timing-function
+    run(el, MOTIONS[name].map(k => ({ ...k, easing: 'ease-in-out' })), { duration: Number(el.getAttribute('data-dur')) * 1000, delay: Number(el.getAttribute('data-delay') ?? 2.6) * 1000, easing: 'linear' });
+  }
+  for (const el of svg.querySelectorAll('.skill-frame :is(.travel, .pulse-trail)')) run(el, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 3000, delay: 2600, easing: 'linear', fill: 'both' });
+  for (const el of svg.querySelectorAll('.skill-frame .grain')) run(el, [{ strokeDashoffset: 9 }, { strokeDashoffset: 0 }], { duration: 1000, delay: 2200, easing: 'linear' });
+  for (const el of svg.querySelectorAll('.skill-frame .cell')) {
+    run(el, [{ offset: 0, opacity: 0 }, { offset: .3, opacity: .9 }, { offset: .55, opacity: .9 }, { offset: 1, opacity: 0 }].map(k => ({ ...k, easing: 'ease-in-out' })),
+      { duration: 3400, delay: Number(el.getAttribute('data-delay') ?? 0) * 1000, easing: 'linear', fill: 'both' });
+  }
+  return out;
+}
+
 export type CardPlayback = { done: Promise<void>; stop: () => void };
 
 /** Plays the entrance of a card made by skillCardSvg. The caller chooses: once (default) or loop
@@ -185,11 +238,15 @@ export function playCard(svg: Element, options: { loop?: boolean } = {}): CardPl
   let stopped = false;
   const noop: CardPlayback = { done: Promise.resolve(), stop: () => { stopped = true; } };
   if (reduced() || typeof svg.animate !== 'function') return noop;
-  const entrance = (): Promise<void> => all(STEPS.flatMap(step =>
-    [...svg.querySelectorAll(step.sel)].map(el => play(el, step.kf, { duration: step.ms, delay: step.at, easing: step.easing ?? 'ease-out' }))));
+  let motion: Animation[] = [];
+  const still = (): void => { for (const a of motion) { try { a.cancel(); } catch { /* already gone */ } } motion = []; };
+  const entrance = (): Promise<void> => all([...STEPS.flatMap(step =>
+    [...svg.querySelectorAll(step.sel)].map(el => play(el, step.kf, { duration: step.ms, delay: step.at, easing: step.easing ?? 'ease-out' }))), ...frameEntrance(svg)]);
   const run = async (): Promise<void> => {
     do {
       cancelWithin(svg); // back to the base (final) state, then every piece goes to its start frame at once
+      still();
+      motion = frameMotion(svg);
       await entrance();
       if (stopped || !options.loop) break;
       await hold(LOOP_HOLD);
@@ -199,5 +256,5 @@ export function playCard(svg: Element, options: { loop?: boolean } = {}): CardPl
     cancelWithin(svg);
   };
   const done = run();
-  return { done, stop: () => { stopped = true; cancelWithin(svg); } };
+  return { done, stop: () => { stopped = true; cancelWithin(svg); still(); } };
 }

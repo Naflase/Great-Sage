@@ -66,6 +66,7 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.growth.rank.ultime": "Ultimate",
   "ui.growth.rank.origine": "Origin",
   "ui.growth.rank.resistance": "Resistance",
+  "ui.growth.sheet.cardCode": "ID {id} · ACQUIRED",
   "ui.growth.sheet.dialog": "Sheet: {name}",
   "ui.growth.sheet.close": "Close the sheet",
   "ui.growth.sheet.gives": "What it gives you",
@@ -259,6 +260,9 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.fin.contemplation.description": "Subtitles stay on screen 30% longer, so they are easier to read.",
   "ui.fin.contemplation.moment": "INTRO · WATCHED IN FULL",
   "ui.skillCard.acquired": "SKILL ACQUIRED",
+  "ui.skillFrame.speed": "SPEED",
+  "ui.skillFrame.intonation": "INTONATION",
+  "ui.skillFrame.auto": "AUTO",
 
   // Windows
   "ui.memoire.title": "Memory — {name}",

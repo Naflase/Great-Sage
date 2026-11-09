@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="skill-68-6f-72-6c-6f-67-65" data-skill-id="horloge" viewBox="0 0 960 360" role="img" aria-labelledby="skill-68-6f-72-6c-6f-67-65-title">
+<title id="skill-68-6f-72-6c-6f-67-65-title">HORLOGE</title>
+<style>
+#skill-68-6f-72-6c-6f-67-65 { --d: 8s; --acc: #6dffa0; --ice: #bff7f0; }
+#skill-68-6f-72-6c-6f-67-65 text { font-family: "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; }
+#skill-68-6f-72-6c-6f-67-65 .mono { font-family: Menlo, "SF Mono", monospace; }
+#skill-68-6f-72-6c-6f-67-65 .sans { font-family: -apple-system, Helvetica, Arial, sans-serif; }
+#skill-68-6f-72-6c-6f-67-65 .stroke { fill: none; stroke-linejoin: round; stroke-linecap: butt; }
+#skill-68-6f-72-6c-6f-67-65 .schema .ln { stroke-linecap: butt; }
+#skill-68-6f-72-6c-6f-67-65 :is(.band, .edge, .corner, .ring, .k-main, .k-r, .k-c) { transform-box: fill-box; transform-origin: center; }
+#skill-68-6f-72-6c-6f-67-65 .k-r { opacity: .75; transform: translateX(-3px); }
+#skill-68-6f-72-6c-6f-67-65 .k-c { opacity: .75; transform: translateX(3px); }
+#skill-68-6f-72-6c-6f-67-65 .micro { opacity: .75; }
+#skill-68-6f-72-6c-6f-67-65 .sweep { opacity: 0; }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-0"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-0 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-0 { 0%,49.99% { opacity: 0; transform: none } 50% { opacity: 1 } 50%{transform:translateY(0)}50.046%{transform:translateY(74px)}68.4%,86.8%{transform:translateY(0)}96%{transform:translateY(74px)} }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-1"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-1 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-1 { 0%,50.690000000000005% { opacity: 0; transform: none } 50.7% { opacity: 1 } 50.7%{opacity:1}50.745%{opacity:0}62.025%{opacity:0}71.085%,89.205%{opacity:1}96%{opacity:0} }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-2"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-2 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-2 { 0%,51.39% { opacity: 0; transform: none } 51.4% { opacity: 1 } 51.4%{opacity:1}51.445%{opacity:0}62.55%{opacity:0}71.47%,89.31%{opacity:1}96%{opacity:0} }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-3"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-3 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-3 { 0%,52.09% { opacity: 0; transform: none } 52.1% { opacity: 1 } 52.1%{opacity:1}52.144%{opacity:0}63.075%{opacity:0}71.855%,89.415%{opacity:1}96%{opacity:0} }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-4"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-4 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-4 { 0%,52.79% { opacity: 0; transform: none } 52.8% { opacity: 1 } 52.8%{opacity:1}52.843%{opacity:0}63.6%{opacity:0}72.24%,89.52%{opacity:1}96%{opacity:0} }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-5"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-5 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-5 { 0%,53.49% { opacity: 0; transform: none } 53.5% { opacity: 1 } 53.5%{opacity:1}53.542%{opacity:0}64.125%{opacity:0}72.625%,89.625%{opacity:1}96%{opacity:0} }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-6"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-6 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-6 { 0%,54.190000000000005% { opacity: 0; transform: none } 54.2% { opacity: 1 } 54.2%{opacity:1}54.242%{opacity:0}64.65%{opacity:0}73.01%,89.73%{opacity:1}96%{opacity:0} }
+#skill-68-6f-72-6c-6f-67-65 [data-timeline="skill-68-6f-72-6c-6f-67-65-motion-7"] { opacity: 0; transform-box: view-box; transform-origin: 200px 200px; animation: skill-68-6f-72-6c-6f-67-65-motion-7 var(--d) ease-in-out infinite both; }
+@keyframes skill-68-6f-72-6c-6f-67-65-motion-7 { 0%,54.89% { opacity: 0; transform: none } 54.9% { opacity: 1 } 54.9%{opacity:1}54.941%{opacity:0}65.175%{opacity:0}73.395%,89.835%{opacity:1}96%{opacity:0} }
+
+@media (prefers-reduced-motion: reduce) {
+#skill-68-6f-72-6c-6f-67-65 .schema .m { animation: none !important; opacity: 1 !important; transform: none !important; }
+}
+[data-still="on"] #skill-68-6f-72-6c-6f-67-65 .schema .m { animation: none !important; opacity: 1 !important; transform: none !important; }
+</style>
+<defs>
+<clipPath id="skill-68-6f-72-6c-6f-67-65-name"><rect x="430" y="150" width="470" height="110"/></clipPath>
+<clipPath id="skill-68-6f-72-6c-6f-67-65-band"><rect x="0" y="40" width="960" height="280"/></clipPath>
+<linearGradient id="skill-68-6f-72-6c-6f-67-65-light" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<g class="whole">
+<rect class="band" x="0" y="40" width="960" height="280" fill="#000"/>
+<g class="stroke" stroke="var(--acc)" stroke-width="2">
+<path class="edge draw" pathLength="1" d="M0 40 H960"/><path class="edge draw" pathLength="1" d="M0 320 H960"/>
+<path class="corner draw" pathLength="1" d="M130 136 V120 H146 M830 136 V120 H814 M130 284 V300 H146 M830 284 V300 H814"/>
+</g>
+<g class="lab" text-anchor="middle" fill="#fff"><text class="sans" x="480" y="84" font-size="15" font-weight="700" letter-spacing="1.5">COMPÉTENCE ACQUISE</text><text x="480" y="108" font-size="15" letter-spacing="5">- 獲得 -</text></g>
+<g class="vtag sans" fill="var(--acc)" font-size="9" letter-spacing="3"><text transform="translate(163 200) rotate(90)" text-anchor="middle">獲得スキル</text><text transform="translate(797 200) rotate(90)" text-anchor="middle">SKILL ACQUIRED</text></g>
+<g class="family-frame" transform="translate(300 206)" stroke="var(--acc)" stroke-width="1.25"><path class="ring stroke draw" pathLength="1" d="M0 -92 L80 -46 V46 L0 92 L-80 46 V-46 Z M0 -83 L72 -41 V41 L0 83 L-72 41 V-41 Z"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" class="schema" x="196" y="102" width="208" height="208">
+<title>Né de l'aube</title>
+<desc>Schéma technique : demi-soleil qui se lève sur l'horizon, sept rayons hachurés qui s'allument tour à tour et reflets sous la ligne.</desc>
+<defs><clipPath id="skill-68-6f-72-6c-6f-67-65-schema-0"><rect x="0" y="0" width="400" height="215"/></clipPath></defs>
+
+<g fill="none" stroke="#bff7f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#ffffff"><line class="ln" pathLength="1" x1="70" y1="215" x2="330" y2="215"/></g>
+<g clip-path="url(#skill-68-6f-72-6c-6f-67-65-schema-0)">
+<g class="m m-aube-sun" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-0">
+<path class="ln" pathLength="1" d="M130 215 A70 70 0 0 1 270 215"/>
+<circle class="ln" pathLength="1" cx="200" cy="190" r="6" fill="#7ff0e4" stroke="#7ff0e4"/>
+</g>
+</g>
+<g stroke-opacity=".55">
+<g class="m m-aube-ray" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-1"><line class="ln" pathLength="1" x1="115" y1="192" x2="92" y2="186"/></g>
+<g class="m m-aube-ray" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-2"><line class="ln" pathLength="1" x1="133" y1="158" x2="114" y2="143"/></g>
+<g class="m m-aube-ray" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-3"><line class="ln" pathLength="1" x1="163" y1="135" x2="153" y2="114"/></g>
+<g class="m m-aube-ray" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-4"><line class="ln" pathLength="1" x1="200" y1="127" x2="200" y2="91"/></g>
+<g class="m m-aube-ray" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-5"><line class="ln" pathLength="1" x1="237" y1="135" x2="247" y2="114"/></g>
+<g class="m m-aube-ray" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-6"><line class="ln" pathLength="1" x1="267" y1="158" x2="286" y2="143"/></g>
+<g class="m m-aube-ray" data-timeline="skill-68-6f-72-6c-6f-67-65-motion-7"><line class="ln" pathLength="1" x1="285" y1="192" x2="308" y2="186"/></g>
+</g>
+<g stroke-width="1.25" stroke-opacity=".55">
+<line class="ln ann" pathLength="1" x1="150" y1="240" x2="250" y2="240"/>
+<line class="ln ann" pathLength="1" x1="165" y1="258" x2="235" y2="258"/>
+<line class="ln ann" pathLength="1" x1="180" y1="276" x2="220" y2="276"/>
+</g>
+</g>
+</svg>
+<text class="mono cap" x="440" y="156" font-size="11" fill="var(--acc)">ID 034</text>
+<g clip-path="url(#skill-68-6f-72-6c-6f-67-65-name)"><text class="k-r" x="440" y="238" font-size="84" font-weight="900" fill="#ff5a78">時計</text><text class="k-c" x="440" y="238" font-size="84" font-weight="900" fill="#4dd8ff">時計</text><text class="k-main" x="440" y="238" font-size="84" font-weight="900" fill="#f4f4f2">時計</text></g>
+<text class="sans cap" x="442" y="270" font-size="14" font-weight="600" fill="#d6e6f1">HORLOGE</text>
+<text class="mono micro" x="442" y="292" font-size="8" fill="var(--acc)" letter-spacing="1.2"><tspan x="442" dy="0">ACQUISITION</tspan></text>
+<g clip-path="url(#skill-68-6f-72-6c-6f-67-65-band)"><rect class="sweep" x="-80" y="40" width="160" height="280" fill="url(#skill-68-6f-72-6c-6f-67-65-light)"/></g>
+</g></svg>

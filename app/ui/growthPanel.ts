@@ -6,6 +6,8 @@ import type { Rank } from "../core/ranks.js";
 import type { SkillDemo } from "../core/skillSheet.js";
 import type { View } from "../core/types.js";
 import { SKY, layoutSky } from "./constellation.js";
+import { playCard, skillCardSvg, type CardPlayback } from "./skillCard.js";
+import { skillFrame } from "./skillFrames.js";
 
 /**
  * The Croissance panel (spec 2026-10-12, direction E « fusion »): tabs Vue (constellation, gauge ring, stages, list by rank),
@@ -49,6 +51,8 @@ interface PanelState {
   sheetTimer?: ReturnType<typeof setTimeout>;
   still: boolean;
   hooks: GrowthPanelHooks | null;
+  /** the entrance of the card at the top of the open sheet, if any */
+  card?: CardPlayback | null;
 }
 /** One state per panel element (a new page, or a test's fresh markup, starts closed). */
 const STATES = new WeakMap<object, PanelState>();
@@ -483,6 +487,34 @@ function sheetBody(doc: Document, e: Entry): HTMLElement[] {
   return out;
 }
 
+/** Up to three caption lines of at most 55 characters (the card's text column), the last one cut with « … ». */
+function captionLines(text: string): string[] {
+  const out = [""];
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    if ((out[out.length - 1] + " " + w).trim().length > 55) out.push(w); else out[out.length - 1] = (out[out.length - 1] + " " + w).trim();
+  }
+  if (out.length > 3) { out.length = 3; out[2] = out[2].slice(0, 54) + "…"; }
+  return out;
+}
+
+/** The card of an owned skill that has its own frame (skillFrames.ts), at the top of its sheet; null for every other skill.
+ * Same card as the end of the onboarding: trusted markup from skillCardSvg (texts escaped there), parsed as SVG, never as HTML. */
+function frameCard(doc: Document, e: Entry): HTMLElement | null {
+  const { card } = e;
+  if (!skillFrame(card.id) || card.fiche.n === null) return null;
+  const markup = skillCardSvg({
+    id: card.id, skill: card.id, kanji: card.kanji, nom: card.nom.toUpperCase(), accent: "#7ff0e4",
+    code: t("ui.growth.sheet.cardCode", { id: String(card.fiche.n).padStart(3, "0") }), micro: captionLines(card.effet.toUpperCase()),
+  });
+  const svgEl = new DOMParser().parseFromString(markup, "image/svg+xml").documentElement;
+  const wrap = el(doc, "div", "g-fcard");
+  wrap.setAttribute("aria-hidden", "true"); // the sheet's own head already names the skill
+  wrap.append(doc.importNode(svgEl, true));
+  return wrap;
+}
+
+function stopCard(st: PanelState): void { st.card?.stop(); st.card = null; }
+
 function mark(doc: Document, id: string | null): void {
   for (const e of doc.querySelectorAll<HTMLElement | SVGElement>("#growth [data-skill]")) e.classList.toggle("sel", id !== null && e.dataset.skill === id);
 }
@@ -494,7 +526,9 @@ function fillSheet(doc: Document, st: PanelState): boolean {
   if (!e || !sheet || !body) return false;
   sheet.dataset.rank = e.rang;
   sheet.setAttribute("aria-label", t("ui.growth.sheet.dialog", { name: e.card.nom }));
-  body.replaceChildren(...sheetBody(doc, e));
+  stopCard(st);
+  const card = frameCard(doc, e);
+  body.replaceChildren(...(card ? [card] : []), ...sheetBody(doc, e));
   body.scrollTop = 0;
   mark(doc, st.selected);
   return true;
@@ -511,6 +545,9 @@ function openSheet(doc: Document, id: string, from: HTMLElement | SVGElement | n
   sheet.hidden = false;
   sheet.classList.remove("leaving");
   replay(sheet, "in");
+  // its card plays its entrance once as the sheet opens; reduced motion keeps the final state (playCard checks it too)
+  const card = st.still ? null : sheet.querySelector("#growth-sheet-body > .g-fcard svg[data-skill-id]");
+  if (card) st.card = playCard(card);
   $(doc, "growth-stage")?.classList.add("open");
   (sheet.querySelector(".g-dclose") as HTMLElement | null)?.focus();
 }
@@ -526,6 +563,7 @@ export function closeSheet(doc: Document, focusBack = true): boolean {
     return false;
   }
   st.selected = null;
+  stopCard(st);
   mark(doc, null);
   stage.classList.remove("open");
   sheet.classList.remove("in");

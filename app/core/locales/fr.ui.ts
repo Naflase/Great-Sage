@@ -64,6 +64,7 @@ export const fr_ui = {
   "ui.growth.rank.ultime": "Ultime",
   "ui.growth.rank.origine": "Origine",
   "ui.growth.rank.resistance": "Résistance",
+  "ui.growth.sheet.cardCode": "ID {id} · ACQUISITION",
   "ui.growth.sheet.dialog": "Fiche : {name}",
   "ui.growth.sheet.close": "Fermer la fiche",
   "ui.growth.sheet.gives": "Ce que ça te donne",
@@ -257,6 +258,9 @@ export const fr_ui = {
   "ui.fin.contemplation.description": "Les sous-titres restent 30 % plus longtemps à l'écran, pour mieux les lire.",
   "ui.fin.contemplation.moment": "INTRO · VUE EN ENTIER",
   "ui.skillCard.acquired": "COMPÉTENCE ACQUISE",
+  "ui.skillFrame.speed": "VITESSE",
+  "ui.skillFrame.intonation": "INTONATION",
+  "ui.skillFrame.auto": "AUTO",
 
   // Windows: memory, suggestions, improvement, voice log, recovery
   "ui.memoire.title": "Mémoire — {name}",
