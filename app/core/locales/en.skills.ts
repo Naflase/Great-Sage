@@ -223,7 +223,7 @@ export const en_skills = {
   "autonomy.backlog.notRepo": "the Great Sage folder is not a git repository.",
   "autonomy.backlog.notOnBranch": "the repository is not on {branch}.",
   "autonomy.backlog.dirty": "docs/ameliorations.md already has unsaved changes.",
-  "autonomy.backlog.link": "docs/ameliorations.md is a symbolic link: nothing is written through it.",
+  "autonomy.backlog.link": "docs/ameliorations.md is not a regular file of the repository (symbolic link or other): nothing is written.",
   "autonomy.backlog.commitFailed": "committing the line failed.",
   "autonomy.backlog.commitMessage": "docs: new improvement — {line}",
   "autonomy.chainDetail": "Offered right after the merged improvement.",

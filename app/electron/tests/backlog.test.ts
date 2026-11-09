@@ -129,6 +129,18 @@ describe("appendBacklog (I-1: the line is committed on main, alone)", () => {
     expect(git(r, "rev-parse", "HEAD")).toBe(before);
   });
 
+  it("never throws when docs/ameliorations.md is a directory", async () => {
+    const { r } = repo();
+    rmSync(join(r, "docs", "ameliorations.md"));
+    mkdirSync(join(r, "docs", "ameliorations.md"));
+    writeFileSync(join(r, "docs", "ameliorations.md", "x"), "x\n");
+    git(r, ...ID, "add", "-A");
+    git(r, ...ID, "commit", "-q", "-m", "dir");
+    const res = await appendBacklog(r, "corriger la voix");
+    expect(res.ok).toBe(false);
+    expect(res.reason).not.toBe("");
+  });
+
   it("refuses when docs/ is a symbolic link out of the repository", async () => {
     const { r } = repo();
     const outside = join(r, "..", "docs-dehors");

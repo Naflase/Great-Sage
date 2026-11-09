@@ -120,4 +120,4 @@ chaque ligne cochée `- [x]` est faite.
 - [x] amélioration : les appels git suivaient les hooks et les `GIT_*` hérités, et un nom de branche venu des données n'était pas vérifié
 - [x] amélioration : refusée (permission refusée, ou arrêtée) pendant son travail, la suggestion était marquée « echouee » au lieu de « refusee »
 - [x] lecture de pages sans demander : un nom `.local`, `.lan`, `.home.arpa`… passait pour un hôte public
-- [ ] Claude/Codex dit à la voix : si l'enregistrement échoue, la réponse dit « Mode changé pour cette session seulement » alors que rien n'a changé
+- [x] Claude/Codex dit à la voix : si l'enregistrement échoue, la réponse dit « Mode changé pour cette session seulement » alors que rien n'a changé (la réponse dit maintenant « rien n'a changé »)

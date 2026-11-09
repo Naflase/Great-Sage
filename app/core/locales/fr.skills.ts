@@ -254,7 +254,7 @@ export const fr_skills = {
   "autonomy.backlog.notRepo": "le dossier du Grand Sage n'est pas un dépôt git.",
   "autonomy.backlog.notOnBranch": "le dépôt n'est pas sur {branch}.",
   "autonomy.backlog.dirty": "docs/ameliorations.md a déjà des modifications non enregistrées.",
-  "autonomy.backlog.link": "docs/ameliorations.md est un lien symbolique : rien n'est écrit à travers.",
+  "autonomy.backlog.link": "docs/ameliorations.md n'est pas un fichier ordinaire du dépôt (lien symbolique ou autre) : rien n'est écrit.",
   "autonomy.backlog.commitFailed": "le commit de la ligne a échoué.",
   "autonomy.backlog.commitMessage": "docs: nouvelle amélioration — {line}",
   "autonomy.chainDetail": "Proposée juste après l’amélioration fusionnée.",

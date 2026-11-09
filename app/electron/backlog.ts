@@ -51,7 +51,8 @@ function git(cwd: string, args: string[]): Promise<{ code: number; out: string }
  * Never throws.
  */
 export function appendBacklog(repo: string, texte: string): Promise<{ ok: boolean; reason: string }> {
-  const run = queue.then(() => appendNow(repo, texte));
+  const run = queue.then(() => appendNow(repo, texte))
+    .catch((e) => ({ ok: false, reason: e instanceof Error ? e.message : String(e) }));
   queue = run.catch(() => {});
   return run;
 }
