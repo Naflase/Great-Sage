@@ -4,7 +4,7 @@ import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, type PauseGate, withTimeout } from "./confirm.js";
 import { describeTool, toolTarget } from "./describe.js";
 import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
-import { EXECUTION_TOOLS, type Grants, type Mode, NO_GRANTS, READ_ONLY_TOOLS, decide } from "./policy.js";
+import { EXECUTION_TOOLS, type Grants, type Mode, NO_GRANTS, READ_ONLY_TOOLS, SUBAGENT_TOOLS, decide } from "./policy.js";
 import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings } from "./settings.js";
 import { type MessageKey, t } from "../core/i18n.js";
@@ -173,6 +173,10 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       if (stopped) return finish({ type: "stopped" });
       emit({ type: "mode", mode });
 
+      // A subagent let through runs in the foreground (the SDK default is the background): it ends inside its task, so its
+      // work is in the report and in the review, and none of its calls can arrive after « done ».
+      const allow = (toolName: string, input: Record<string, unknown>) => ({ behavior: "allow" as const,
+        updatedInput: SUBAGENT_TOOLS.has(toolName) ? { ...input, run_in_background: false } : input });
       const canUseTool: CanUseTool = async (toolName, input) => {
         const detail = describeTool(toolName, input, o.settings.projectDir);
         if (o.restricted && toolName === "Bash" && RESTRICTED_BASH.test(String(input.command ?? ""))) {
@@ -183,19 +187,19 @@ export function runTask(o: RunTaskOptions): TaskHandle {
         const level = o.restricted ? "toujours" : acceptAll ? "auto" : o.settings.confirmation;
         // Subagent calls arrive here too (the SDK forwards them with options.agentID): same rules, same grants.
         const d = decide(toolName, input, mode, level, o.settings.projectDir, grants);
-        if (d.action === "allow") return { behavior: "allow", updatedInput: input };
+        if (d.action === "allow") return allow(toolName, input);
         if (d.action === "deny") {
           emit({ type: "denied", tool: toolName, detail, reason: d.reason });
           return { behavior: "deny", message: d.reason };
         }
         // re-checked now: « tout accepter » may have been answered while this call waited
         if (acceptAll && !o.restricted && decide(toolName, input, mode, "auto", o.settings.projectDir, grants).action === "allow") {
-          return { behavior: "allow", updatedInput: input };
+          return allow(toolName, input);
         }
         const ok = await ask("action", toolName, detail, d.reason,
           decide(toolName, input, mode, "auto", o.settings.projectDir, grants).action === "allow");
         return ok
-          ? { behavior: "allow", updatedInput: input }
+          ? allow(toolName, input)
           : { behavior: "deny", message: t(o.aptitudes?.autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") };
       };
 

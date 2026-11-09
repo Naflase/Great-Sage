@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Grants, NO_GRANTS, decide, isInside, isSafeBash, riskyBash } from "../policy.js";
+import { t } from "../../core/i18n.js";
 
 const P = "/Users/me/projet";
 
@@ -240,7 +241,7 @@ describe("grants (lot C: Œil céleste, Filet céleste, Calcul parallèle)", () 
     const dir = project();
     const d = (tool: string, input: Record<string, unknown>) => decide(tool, input, "execution", "toujours", dir, ALL);
     expect(d("WebSearch", { query: "x" })).toEqual({ action: "allow" });
-    expect(d("WebFetch", { url: "https://x" })).toEqual({ action: "allow" });
+    expect(d("WebFetch", { url: "https://example.com/doc" })).toEqual({ action: "allow" });
     expect(d("Agent", { description: "d", prompt: "p" })).toEqual({ action: "allow" });
     expect(d("Task", { description: "d", prompt: "p" })).toEqual({ action: "allow" });
     expect(d("Bash", { command: "rm -rf x" }).action).toBe("ask");
@@ -259,7 +260,9 @@ describe("grants (lot C: Œil céleste, Filet céleste, Calcul parallèle)", () 
   });
 
   it("each grant opens only its own tool", () => {
-    const d = (tool: string, g: Partial<Grants>) => decide(tool, {}, "execution", "toujours", P, { ...NO_GRANTS, ...g }).action;
+    const inputs: Record<string, Record<string, unknown>> = { WebSearch: { query: "x" }, WebFetch: { url: "https://example.com" },
+      Agent: { description: "d", prompt: "p" } };
+    const d = (tool: string, g: Partial<Grants>) => decide(tool, inputs[tool], "execution", "toujours", P, { ...NO_GRANTS, ...g }).action;
     expect([d("WebSearch", { webSearch: true }), d("WebFetch", { webSearch: true }), d("Agent", { webSearch: true })])
       .toEqual(["allow", "ask", "ask"]);
     expect([d("WebSearch", { webFetch: true }), d("WebFetch", { webFetch: true }), d("Agent", { webFetch: true })])
@@ -271,6 +274,26 @@ describe("grants (lot C: Œil céleste, Filet céleste, Calcul parallèle)", () 
   it("a subagent in a git worktree or a remote environment is still asked", () => {
     for (const isolation of ["worktree", "remote", "anything"]) {
       expect(decide("Agent", { description: "d", prompt: "p", isolation }, "execution", "auto", P, ALL).action).toBe("ask");
+    }
+  });
+
+  it("a subagent call is allowed only with the known Agent keys; any other key keeps the question (I-3)", () => {
+    const full = { description: "d", prompt: "p", subagent_type: "general-purpose", model: "sonnet", run_in_background: false };
+    for (const tool of ["Agent", "Task"]) {
+      expect(decide(tool, full, "execution", "toujours", P, ALL)).toEqual({ action: "allow" });
+      for (const extra of [{ name: "n" }, { team_name: "t" }, { mode: "bypassPermissions" }, { isolation: "worktree" }, { cwd: "/" }]) {
+        expect(decide(tool, { ...full, ...extra }, "execution", "toujours", P, ALL))
+          .toEqual({ action: "ask", reason: t("policy.reason.tool", { tool }) });
+      }
+    }
+  });
+
+  it("the page-reading grant opens only an https page of a public host (Minor 4)", () => {
+    const fetch = (url: unknown) => decide("WebFetch", { url }, "execution", "toujours", P, ALL);
+    expect(fetch("https://docs.example.com/a?b=1")).toEqual({ action: "allow" });
+    for (const url of ["http://example.com", "https://localhost/x", "https://127.0.0.1/", "https://[::1]/", "file:///etc/passwd",
+      "https://intranet/", "pas une url", "", undefined, 42]) {
+      expect(fetch(url)).toEqual({ action: "ask", reason: t("policy.reason.internet") });
     }
   });
 

@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { siteOf } from "../core/autonomy.js";
 import { privateAccessReason } from "../core/privateFiles.js";
 import { type MessageKey, t } from "../core/i18n.js";
 import type { Confirmation } from "./settings.js";
@@ -26,12 +27,18 @@ export const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
 export interface Grants { webSearch: boolean; webFetch: boolean; subagents: boolean }
 export const NO_GRANTS: Grants = Object.freeze({ webSearch: false, webFetch: false, subagents: false });
 
+/**
+ * The Agent input keys a grant may let through (SDK AgentInput). Any other one is asked: `isolation` (a git worktree
+ * writes to .git, a remote environment is out of this policy's reach), `mode`, `name`, `team_name` and any future key.
+ */
+const AGENT_KEYS = new Set(["description", "prompt", "subagent_type", "model", "run_in_background"]);
+
 /** The grant that would open `tool`, if any; only a strict `true` counts. */
 function granted(tool: string, input: Record<string, unknown>, grants: Grants): boolean {
   if (tool === "WebSearch") return grants.webSearch === true;
-  if (tool === "WebFetch") return grants.webFetch === true;
-  // A git worktree (writes to .git) or a remote environment (out of this policy's reach) is still asked.
-  if (SUBAGENT_TOOLS.has(tool)) return grants.subagents === true && input.isolation === undefined;
+  // Only an https page of a public host: http, localhost, an IP, file:// or a one-label name keep the question.
+  if (tool === "WebFetch") return grants.webFetch === true && typeof input.url === "string" && siteOf(input.url) !== null;
+  if (SUBAGENT_TOOLS.has(tool)) return grants.subagents === true && Object.keys(input).every((k) => AGENT_KEYS.has(k));
   return false;
 }
 

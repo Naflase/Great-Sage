@@ -525,15 +525,43 @@ describe("grants (lot C)", () => {
     const asked: string[] = [];
     let decisions: string[] = [];
     const { handle } = setup({ mode: "execution", over: { grants: ALL }, confirmer: async (c) => { asked.push(c.tool); return false; },
-      script: async function* (o) { decisions = await decide(o, [["WebSearch", { query: "x" }], ["WebFetch", { url: "https://x" }], ["Agent", { description: "d", prompt: "p" }], bash("rm -rf build")]); yield resultSuccess(SUMMARY); } });
+      script: async function* (o) { decisions = await decide(o, [["WebSearch", { query: "x" }], ["WebFetch", { url: "https://example.com/x" }], ["Agent", { description: "d", prompt: "p" }], bash("rm -rf build")]); yield resultSuccess(SUMMARY); } });
     await handle.done;
     expect(decisions).toEqual(["allow", "allow", "allow", "deny"]);
     expect(asked).toEqual(["Bash"]);
   });
 
-  it("a subagent tool call goes through decide", async () => {
-    // The SDK forwards a subagent's permission request to the same canUseTool, with options.agentID set
-    // (sdk.mjs processControlRequest: agentID: e.request.agent_id). It must meet the same refusals.
+  it("an allowed subagent call is pinned to the foreground, so it ends inside its task (I-3)", async () => {
+    const inputs: unknown[] = [];
+    const { handle } = setup({ mode: "execution", over: { grants: ALL }, confirmer: async () => true,
+      script: async function* (o) {
+        for (const input of [{ description: "d", prompt: "p" }, { description: "d", prompt: "p", run_in_background: true }]) {
+          const r = await tryTool(o, "Agent", input);
+          inputs.push(r?.behavior === "allow" ? r.updatedInput : r?.behavior);
+        }
+        yield resultSuccess(SUMMARY);
+      } });
+    await handle.done;
+    expect(inputs).toEqual([{ description: "d", prompt: "p", run_in_background: false }, { description: "d", prompt: "p", run_in_background: false }]);
+  });
+
+  it("a subagent call answered « oui » is pinned to the foreground too; other tools keep their input", async () => {
+    const out: unknown[] = [];
+    const { handle } = setup({ mode: "execution", confirmer: async () => true,
+      script: async function* (o) {
+        for (const [tool, input] of [["Agent", { description: "d", prompt: "p", run_in_background: true }], ["WebSearch", { query: "x" }]] as const) {
+          const r = await tryTool(o, tool, { ...input });
+          out.push(r?.behavior === "allow" ? r.updatedInput : r?.behavior);
+        }
+        yield resultSuccess(SUMMARY);
+      } });
+    await handle.done;
+    expect(out).toEqual([{ description: "d", prompt: "p", run_in_background: false }, { query: "x" }]);
+  });
+
+  it("a call carrying a subagent's agentID meets the same refusals in canUseTool", async () => {
+    // Only canUseTool is exercised here: that the SDK routes a subagent's permission request to it (with options.agentID)
+    // is proven by the SDK source (sdk.mjs processControlRequest: agentID: e.request.agent_id), not by this test.
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "proj-")));
     mkdirSync(join(dir, "data"));
     writeFileSync(join(dir, "data", "onboarding.json"), "{}");
