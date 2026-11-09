@@ -876,6 +876,25 @@ describe("suggestions", () => {
     expect(t.ready()).toBeNull();
   });
 
+  it.each([
+    ["a refused permission", (t: S) => {
+      t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
+      t.task.emit({ type: "confirmed", id: "c1", ok: false });
+      t.task.emit({ type: "done", mode: "execution", summary: { ...SUMMARY, status: "failure" as const }, estimatedCostUsd: 0 });
+    }],
+    ["a stop by the user", (t: S) => { t.task.emit({ type: "stopped" }); }],
+  ])("an improvement ended by %s is marked refused, not failed, and its copy is discarded", async (_l, end) => {
+    let discarded = "";
+    const t = withSuggestions({ improve: { discard: async (d) => { discarded = d; } }, seed: { items: [codeItem("k7")] } });
+    t.orch.acceptSuggestion("k7");
+    await tick(); await tick();
+    t.task.emit({ type: "mode", mode: "execution" });
+    end(t);
+    await tick(); await tick();
+    expect(discarded).toBe("/copies/k7");
+    expect(states(t)).toEqual(["refusee"]);
+  });
+
   it("C1: « oui » by voice to a « cause » suggestion starts the task at once; it is done when the task ends", async () => {
     const t = withSuggestions({ seed: { items: [causeItem("c2")] } });
     await proposeByVoice(t);

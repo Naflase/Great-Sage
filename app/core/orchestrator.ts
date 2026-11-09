@@ -1225,15 +1225,18 @@ export class Orchestrator {
     if (d?.items.find((x) => x.id === id)?.etat === "nouvelle") this.saveSuggestions(setEtat(d, id, "refusee", new Date(this.now())));
   }
 
-  /** After the improvement task: the app runs the checks itself, then shows the result — nothing is merged yet. */
-  private async finishImprovement(success: boolean, resume: string): Promise<void> {
+  /**
+   * After the improvement task: the app runs the checks itself, then shows the result — nothing is merged yet. `refused`:
+   * the user said no to a permission or stopped the task; the suggestion is then « refusee », as when « Refuser » is clicked.
+   */
+  private async finishImprovement(success: boolean, resume: string, refused: boolean): Promise<void> {
     const imp = this.improving, port = this.opts.improve;
     if (!imp || !port) return;
     const fail = async (reason: string) => {
       this.improving = null;
       this.chain = null;
       await port.discard(imp.dir).catch(() => {});
-      this.saveSuggestions(setEtat(this.suggestionsData!, imp.id, "echouee", new Date(this.now())));
+      this.saveSuggestions(setEtat(this.suggestionsData!, imp.id, refused ? "refusee" : "echouee", new Date(this.now())));
       this.announcements.push({ line: IMPROVE_FAILED(reason), celebration: null });
       this.flushAnnouncements();
       this.endedWithoutMerge();
@@ -2086,7 +2089,7 @@ export class Orchestrator {
     }
     if (e.workdir && this.improving?.dir === e.workdir) {
       const ok = event.type === "done" && event.summary.status === "success";
-      void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "");
+      void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "", !ok && (a.refused || event.type === "stopped"));
     } else {
       safely(() => this.detectAll());
     }
