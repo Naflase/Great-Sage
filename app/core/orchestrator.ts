@@ -2056,6 +2056,8 @@ export class Orchestrator {
     if (!mine) {
       this.growth.endTask();
       // no conversation to continue, no points, no journal entry: only its own result
+    } else if (e.routine) {
+      // a routine started fresh and is not the user's conversation: the one the user may continue is left as it was
     } else if (event.type === "done" || event.type === "stopped") {
       this.conversation = a.sessionId ? { sessionId: a.sessionId, previous: e.command, at: this.now(), provider: a.provider } : null;
     } else {
@@ -2199,7 +2201,7 @@ export class Orchestrator {
           && (this.learnGoal(e.command) || this.learnCommand(e.command))) return;
         // an improvement edits the Sage's own code: always Claude (Codex is read-only)
         const provider = e.workdir !== undefined && this.brain.provider ? "claude" : this.brain.provider?.();
-        const c = e.workdir ? null : this.conversation; // an improvement never resumes a conversation
+        const c = e.workdir || e.routine ? null : this.conversation; // an improvement or a routine never resumes a conversation
         const context = c && c.provider === provider // a session of another provider is never resumed (Claude ≠ Codex)
           && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;

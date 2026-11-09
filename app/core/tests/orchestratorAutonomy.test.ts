@@ -379,6 +379,25 @@ describe("Maître du temps: routines", () => {
     expect(t.task.command).toBe("explique le code");
   });
 
+  it("a routine always starts a fresh session, even right after a conversation it could continue", async () => {
+    const t = sage(["maitre-temps"]);
+    t.rituals.data.planifiees = [{ id: "r1", jours: [1], heure: 9, minute: 0, commande: "ouvre mon mail", execution: false, derniere: null }];
+    t.clock.now = MONDAY_9 - 60_000;
+    await say(t, "explique le code");
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
+    await finishTask(t);
+    await endSpeech(t);
+    t.clock.now = MONDAY_9;
+    t.orch.tick(MONDAY_9);
+    await tick();
+    expect(t.task.command).toBe("ouvre mon mail");
+    expect(t.task.context).toBeUndefined();
+    await finishTask(t);
+    await endSpeech(t);
+    await say(t, "et ensuite ?"); // the user's own next request still continues the user's conversation
+    expect(t.task.context?.sessionId).toBe("s1");
+  });
+
   it("a routine is never a heard phrase: no habit is counted for it", async () => {
     const t = sage(["maitre-temps"]);
     t.rituals.data.planifiees = [{ id: "r1", jours: [1], heure: 9, minute: 0, commande: "ouvre mon mail", execution: false, derniere: null }];
