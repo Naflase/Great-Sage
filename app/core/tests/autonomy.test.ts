@@ -37,6 +37,15 @@ describe("detectSites", () => {
       cle: "raccourci:github.com", famille: "reglage", action: { type: "raccourci", nom: "Github", url: "https://github.com" } })]);
     expect(detectSites(seen("github.com", 4), at(15), {})).toEqual([]);
   });
+  it("names the shortcut from the registrable label, past a two-level public suffix", () => {
+    const nom = (host: string) => (detectSites(seen(host, 5), at(15), {})[0]?.action as { nom?: string } | undefined)?.nom;
+    expect(nom("bbc.co.uk")).toBe("Bbc");
+    expect(nom("news.bbc.co.uk")).toBe("Bbc");
+    expect(nom("abc.net.au")).toBe("Abc");
+    expect(nom("nhk.co.jp")).toBe("Nhk");
+    expect(nom("gov.uk")).toBe("Gov");
+    expect(nom("developer.mozilla.org")).toBe("Mozilla");
+  });
   it("ignores a host already a shortcut target, and visits out of the window", () => {
     expect(detectSites(seen("youtube.com", 5), at(15), { YouTube: "https://www.youtube.com" })).toEqual([]);
     expect(detectSites(seen("github.com", 5), at(40), {})).toEqual([]);

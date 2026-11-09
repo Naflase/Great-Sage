@@ -58,6 +58,13 @@ describe("suggestions.json", () => {
     writeFileSync(p, "{ cassé");
     expect(loadSuggestions(p).warning).toContain("suggestions.json.corrompu-");
   });
+  it("keeps the sites of the window by the clock it is given, not the machine's", () => {
+    const p = join(mkdtempSync(join(tmpdir(), "sage-sugg-")), "suggestions.json");
+    const d = observe(observe(EMPTY_SUGGESTIONS, { site: "old.com" }, at(1)), { site: "github.com" }, at(10));
+    saveSuggestions(p, d);
+    expect(Object.keys(loadSuggestions(p, at(11)).data.observations.sites ?? {})).toEqual(["old.com", "github.com"]);
+    expect(Object.keys(loadSuggestions(p, at(20)).data.observations.sites ?? {})).toEqual(["github.com"]);
+  });
 });
 
 describe("failed suggestions", () => {

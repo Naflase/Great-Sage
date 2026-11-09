@@ -27,9 +27,16 @@ export function siteOf(url: string): string | null {
   return host;
 }
 
+// ponytail: only the common two-level public suffixes; an unlisted one (ltd.uk, edu.au…) names the shortcut after its
+// suffix's first label. Upgrade path: the Public Suffix List (publicsuffix.org), if a wrong name is ever reported.
+const TWO_LEVEL_SUFFIXES = new Set(["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "co.nz", "com.br",
+  "com.mx", "co.za", "com.tr", "co.kr", "com.cn"]);
+
+/** The registrable label, capitalized: developer.mozilla.org → Mozilla, news.bbc.co.uk → Bbc. */
 const siteName = (host: string) => {
   const parts = host.split(".");
-  const base = parts.length > 1 ? parts[parts.length - 2] : parts[0];
+  const n = parts.length > 2 && TWO_LEVEL_SUFFIXES.has(parts.slice(-2).join(".")) ? 3 : 2;
+  const base = parts[Math.max(0, parts.length - n)];
   return base.charAt(0).toUpperCase() + base.slice(1);
 };
 
