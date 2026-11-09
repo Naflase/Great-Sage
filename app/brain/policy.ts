@@ -36,7 +36,7 @@ const AGENT_KEYS = new Set(["description", "prompt", "subagent_type", "model", "
 /** The grant that would open `tool`, if any; only a strict `true` counts. */
 function granted(tool: string, input: Record<string, unknown>, grants: Grants): boolean {
   if (tool === "WebSearch") return grants.webSearch === true;
-  // Only an https page of a public host: http, localhost, an IP, file:// or a one-label name keep the question.
+  // Only an https page of a public name: http, localhost, an IP, file://, a one-label or a local-network name (.local, .lan…) keep the question.
   if (tool === "WebFetch") return grants.webFetch === true && typeof input.url === "string" && siteOf(input.url) !== null;
   if (SUBAGENT_TOOLS.has(tool)) return grants.subagents === true && Object.keys(input).every((k) => AGENT_KEYS.has(k));
   return false;

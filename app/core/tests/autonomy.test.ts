@@ -14,6 +14,16 @@ describe("siteOf", () => {
     expect(siteOf("pas une url")).toBeNull();
     expect(siteOf("app:Discord")).toBeNull();
   });
+  it("keeps public names only: no single label, IP literal, localhost or private-use suffix", () => {
+    for (const url of ["https://intranet", "https://xn--bcher-kva", "https://www.xn--bcher-kva", "https://[::1]/", "https://[2001:db8::1]",
+      "https://10.0.0.1", "https://0x7f.1", "https://1.2.3.4.", "https://localhost.", "https://a.localhost", "https://nas.local",
+      "https://box.lan", "https://router.home", "https://db.internal", "https://wiki.intranet", "https://mail.corp",
+      "https://printer.home.arpa", "https://home.arpa", "https://site.test", "https://x.invalid", "https://doc.example", "https://NAS.LOCAL."])
+      expect(siteOf(url), url).toBeNull();
+    for (const [url, host] of [["https://xn--bcher-kva.de/x", "xn--bcher-kva.de"], ["https://bbc.co.uk", "bbc.co.uk"],
+      ["https://example.com", "example.com"], ["https://localnews.com", "localnews.com"], ["https://my.lan.example.org", "my.lan.example.org"]])
+      expect(siteOf(url), url).toBe(host);
+  });
 });
 
 describe("detectSites", () => {
@@ -77,11 +87,13 @@ describe("sites seen", () => {
     expect(sitesIn("ouvre http://x.com et github.com")).toEqual([]);
     expect(sitesIn("https://a.com https://b.com https://c.com https://d.com")).toHaveLength(3);
   });
-  it("takes the host of a WebFetch only", () => {
-    expect(toolSite({ tool: "WebFetch", target: "developer.mozilla.org" })).toBe("developer.mozilla.org");
-    expect(toolSite({ tool: "WebFetch", target: "127.0.0.1:8080" })).toBeNull();
-    expect(toolSite({ tool: "Read", target: "src/a.ts" })).toBeNull();
-    expect(toolSite({ tool: "WebFetch" })).toBeNull();
+  it("takes the host of an https WebFetch only", () => {
+    expect(toolSite({ tool: "WebFetch", detail: "WebFetch https://developer.mozilla.org/fr/", target: "developer.mozilla.org" })).toBe("developer.mozilla.org");
+    expect(toolSite({ tool: "WebFetch", detail: "WebFetch https://127.0.0.1:8080/", target: "127.0.0.1:8080" })).toBeNull();
+    expect(toolSite({ tool: "WebFetch", detail: "WebFetch http://example.com/", target: "example.com" })).toBeNull();
+    expect(toolSite({ tool: "WebFetch", detail: "WebFetch https://nas.local/", target: "nas.local" })).toBeNull();
+    expect(toolSite({ tool: "Read", detail: "Read src/a.ts", target: "src/a.ts" })).toBeNull();
+    expect(toolSite({ tool: "WebFetch", detail: "WebFetch https://example.com/" })).toBeNull();
   });
 });
 

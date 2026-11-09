@@ -242,6 +242,9 @@ describe("grants (lot C: Œil céleste, Filet céleste, Calcul parallèle)", () 
     const d = (tool: string, input: Record<string, unknown>) => decide(tool, input, "execution", "toujours", dir, ALL);
     expect(d("WebSearch", { query: "x" })).toEqual({ action: "allow" });
     expect(d("WebFetch", { url: "https://example.com/doc" })).toEqual({ action: "allow" });
+    for (const url of ["http://example.com/doc", "https://nas.local/a", "https://box.lan", "https://intranet/", "https://xn--bcher-kva",
+      "https://[::1]/", "https://192.168.1.1", "https://a.localhost", "https://printer.home.arpa", "file:///etc/hosts"])
+      expect(d("WebFetch", { url }).action, url).toBe("ask");
     expect(d("Agent", { description: "d", prompt: "p" })).toEqual({ action: "allow" });
     expect(d("Task", { description: "d", prompt: "p" })).toEqual({ action: "allow" });
     expect(d("Bash", { command: "rm -rf x" }).action).toBe("ask");

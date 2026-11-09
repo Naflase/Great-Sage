@@ -9,14 +9,21 @@ export const CHAIN_MAX = 5;
 const LINE_MAX = 160;
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Host of an https URL, lowercase, without « www. »; null for http, an IP, localhost or an invalid URL. */
+// Names that never reach a public host: mDNS, home routers, company networks, and the names RFC 2606 / 6761 / 8375 keep.
+const PRIVATE_SUFFIXES = ["local", "lan", "home", "internal", "intranet", "corp", "home.arpa", "test", "invalid", "example", "localhost"];
+
+/**
+ * Host of an https URL on a public name, lowercase, without « www. »; null for http, an IP literal (v4 or v6), a
+ * single-label name (`xn--` included), localhost, a private-use suffix (.local, .lan, .home.arpa…) or an invalid URL.
+ */
 export function siteOf(url: string): string | null {
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== "https:") return null;
-  const host = u.hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
-  if (!host || host === "localhost" || host.endsWith(".localhost") || host.includes(":") || /^\d+(\.\d+){3}$/.test(host)) return null;
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) && !/^xn--/.test(host)) return null;
+  const host = u.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  if (host.includes(":") || /^\d+(\.\d+){3}$/.test(host)) return null; // [v6] keeps its brackets; v4 comes out normalized
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null; // two labels at least
+  if (PRIVATE_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) return null;
   return host;
 }
 
@@ -58,9 +65,12 @@ export function sitesIn(text: string): string[] {
   return [...out];
 }
 
-/** The site a WebFetch read (the event's target is the page's host); null for any other tool. */
-export const toolSite = (e: { tool: string; target?: string }): string | null =>
-  e.tool === "WebFetch" && e.target ? siteOf(`https://${e.target}`) : null;
+/**
+ * The site an https WebFetch read: the event's target is the page's host, its detail « WebFetch <url> » says the scheme
+ * (an http page is not an https site). Null for any other tool.
+ */
+export const toolSite = (e: { tool: string; detail: string; target?: string }): string | null =>
+  e.tool === "WebFetch" && e.target && /^WebFetch https:\/\//i.test(e.detail) ? siteOf(`https://${e.target}`) : null;
 
 /**
  * Only the Sage's own logged errors become backlog lines. A `cause` is the user's own repeated task command, about their

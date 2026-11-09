@@ -33,9 +33,9 @@ function sage(skills: string[], over: { self?: Partial<SelfPort>; improve?: Part
 }
 
 /** A task that reads a page of `host` with WebFetch, then ends. */
-async function readsPage(t: T, host: string, command = "cherche la doc") {
+async function readsPage(t: T, host: string, command = "cherche la doc", scheme = "https") {
   await say(t, command);
-  t.task.emit({ type: "tool", tool: "WebFetch", detail: `WebFetch https://${host}/x`, target: host });
+  t.task.emit({ type: "tool", tool: "WebFetch", detail: `WebFetch ${scheme}://${host}/x`, target: host });
   await finishTask(t);
   await endSpeech(t);
 }
@@ -65,6 +65,14 @@ describe("Guide suprême: shortcut proposals", () => {
     expect(t.growth.data.compteurs.raccourcisAjoutes).toBe(1);
     expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("faite");
     expect(t.views.at(-1)?.subtitle?.fr).toContain("Mozilla");
+  });
+
+  it("a page read over http, or on a local-network name, is not an observed https site", async () => {
+    const t = sage(["guide-supreme"]);
+    for (let i = 0; i < 5; i++) await readsPage(t, "example.org", "cherche la doc", "http");
+    for (let i = 0; i < 5; i++) await readsPage(t, "nas.local");
+    expect(Object.keys(t.store.data.observations.sites ?? {})).toEqual([]);
+    expect(keys(t).filter((k) => k.startsWith("raccourci:"))).toEqual([]);
   });
 
   it("the https links of the user's phrase count too", async () => {
