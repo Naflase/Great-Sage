@@ -1857,7 +1857,7 @@ export class Orchestrator {
       return;
     }
     try { self.setProvider(next); }
-    catch { this.reply({ jp: "告。", fr: t("orchestrator.mode.saveFailed") }); return; }
+    catch { this.reply({ jp: "告。", fr: t("orchestrator.grant.saveFailed") }); return; } // nothing was switched
     this.opts.onSettingsChanged?.();
     this.reply({ jp: "了。", fr: t("orchestrator.provider.changed", { provider: next === "codex" ? "Codex" : "Claude" }) });
   }
@@ -2091,7 +2091,7 @@ export class Orchestrator {
     }
     if (e.workdir && this.improving?.dir === e.workdir) {
       const ok = event.type === "done" && event.summary.status === "success";
-      void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "", !ok && (a.refused || event.type === "stopped"));
+      void this.finishImprovement(ok, event.type === "done" ? event.summary.fr : "", !ok && (event.type === "stopped" || (a.refused && event.type === "done")));
     } else {
       safely(() => this.detectAll());
     }

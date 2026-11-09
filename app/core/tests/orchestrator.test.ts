@@ -867,6 +867,18 @@ describe("suggestions", () => {
     expect(states(t)).toEqual(["faite"]);
   });
 
+  it("a permission refused, then an unrelated failure, marks the improvement failed, not refused", async () => {
+    const t = withSuggestions({ improve: { discard: async () => {} }, seed: { items: [codeItem("k8")] } });
+    t.orch.acceptSuggestion("k8");
+    await tick(); await tick();
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.task.emit({ type: "confirm", id: "c1", kind: "action", tool: "Edit", detail: "Edit a.ts", reason: "modification de fichier" });
+    t.task.emit({ type: "confirmed", id: "c1", ok: false });
+    t.task.emit({ type: "failed", reason: "Erreur : réseau", retryable: false });
+    await tick(); await tick();
+    expect(states(t)).toEqual(["echouee"]);
+  });
+
   it("failing checks discard the copy and mark it failed", async () => {
     let discarded = "";
     const t = await readyImprovement({ verify: async () => ({ ok: false, reason: "tests rouges" }), discard: async (d) => { discarded = d; } },
