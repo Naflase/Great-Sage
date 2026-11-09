@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,6 +42,26 @@ describe("writeBacklogLine", () => {
     const file = join(dir, "ameliorations.md");
     writeBacklogLine(file, "  une\n[ligne]\u0007  ");
     expect(readFileSync(file, "utf8")).toBe("- [ ] une ligne\n");
+  });
+  it("a temp file left by a crashed earlier write does not block the next one, and is never followed", () => {
+    const dir = fresh();
+    const file = join(dir, "ameliorations.md");
+    writeFileSync(file, "# A\n");
+    writeFileSync(`${file}.${process.pid}.tmp`, "reste d'un plantage");
+    writeBacklogLine(file, "corriger la voix");
+    expect(readFileSync(file, "utf8")).toBe("# A\n- [ ] corriger la voix\n");
+    expect(readFileSync(`${file}.${process.pid}.tmp`, "utf8")).toBe("reste d'un plantage");
+  });
+  it("refuses a file that is a symbolic link: the link and its target are left as they are", () => {
+    const dir = fresh();
+    const target = join(dir, "ailleurs.md");
+    writeFileSync(target, "# ailleurs\n");
+    const file = join(dir, "ameliorations.md");
+    symlinkSync(target, file);
+    expect(() => writeBacklogLine(file, "corriger la voix")).toThrow();
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe("# ailleurs\n");
+    expect(readdirSync(dir).sort()).toEqual(["ailleurs.md", "ameliorations.md"]);
   });
   it("refuses a text that would not survive the cleaning", () => {
     const dir = fresh();
@@ -90,6 +110,47 @@ describe("appendBacklog (I-1: the line is committed on main, alone)", () => {
     git(r, "checkout", "-q", "--detach");
     expect((await appendBacklog(r, "corriger la voix")).ok).toBe(false);
     expect(md(r)).toBe("# Améliorations\n- [ ] corriger x\n");
+  });
+
+  it("refuses a committed docs/ameliorations.md that is a symbolic link, without writing through it", async () => {
+    const { r } = repo();
+    const outside = join(r, "..", "dehors.md");
+    writeFileSync(outside, "# dehors\n");
+    rmSync(join(r, "docs", "ameliorations.md"));
+    symlinkSync(outside, join(r, "docs", "ameliorations.md"));
+    git(r, ...ID, "add", "-A");
+    git(r, ...ID, "commit", "-q", "-m", "link");
+    const before = git(r, "rev-parse", "HEAD");
+    const res = await appendBacklog(r, "corriger la voix");
+    expect(res.ok).toBe(false);
+    expect(res.reason).not.toBe("");
+    expect(readFileSync(outside, "utf8")).toBe("# dehors\n");
+    expect(lstatSync(join(r, "docs", "ameliorations.md")).isSymbolicLink()).toBe(true);
+    expect(git(r, "rev-parse", "HEAD")).toBe(before);
+  });
+
+  it("refuses when docs/ is a symbolic link out of the repository", async () => {
+    const { r } = repo();
+    const outside = join(r, "..", "docs-dehors");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "ameliorations.md"), "# dehors\n");
+    rmSync(join(r, "docs"), { recursive: true });
+    symlinkSync(outside, join(r, "docs"));
+    git(r, ...ID, "add", "-A");
+    git(r, ...ID, "commit", "-q", "-m", "link");
+    expect((await appendBacklog(r, "corriger la voix")).ok).toBe(false);
+    expect(readFileSync(join(outside, "ameliorations.md"), "utf8")).toBe("# dehors\n");
+  });
+
+  it("two appends fired at once both land, each in its own commit", async () => {
+    const { r } = repo();
+    const before = Number(git(r, "rev-list", "--count", "HEAD"));
+    const [a, b] = await Promise.all([appendBacklog(r, "ligne a"), appendBacklog(r, "ligne b")]);
+    expect(a).toEqual({ ok: true, reason: "" });
+    expect(b).toEqual({ ok: true, reason: "" });
+    expect(md(r)).toBe("# Améliorations\n- [ ] corriger x\n- [ ] ligne a\n- [ ] ligne b\n");
+    expect(Number(git(r, "rev-list", "--count", "HEAD"))).toBe(before + 2);
+    expect(git(r, "status", "--porcelain", "--", "docs/ameliorations.md")).toBe("");
   });
 
   it("refuses an empty line without touching anything", async () => {
