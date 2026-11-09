@@ -34,7 +34,29 @@ export interface Bonus {
 /** The colour themes a birth skill unlocks (spec onboarding §5); the default look is always allowed. */
 export type ThemeId = "aube" | "plein-jour" | "crepuscule" | "nuit";
 /** What an aptitude or an activation switches on (read by themes.ts abilities()). */
-export type Ability = "reglages-voix" | "nom-dit" | "bonjour-matin" | "pause-nuit" | "matin-soir" | "reprise-projet" | "etapes" | "suite" | "relecture" | "rythme" | "prediction" | "autre-approche" | "discernement" | "proposer-auto" | "tache-repetee" | "recherche-libre" | "lecture-web-libre" | "sous-agents" | "raccourcis-proposes" | "ameliorations-proposees" | "routines" | "enchainement";
+export type Ability =
+  | "reglages-voix"
+  | "nom-dit"
+  | "bonjour-matin"
+  | "pause-nuit"
+  | "matin-soir"
+  | "reprise-projet"
+  | "etapes"
+  | "suite"
+  | "relecture"
+  | "rythme"
+  | "prediction"
+  | "autre-approche"
+  | "discernement"
+  | "proposer-auto"
+  | "tache-repetee"
+  | "recherche-libre"
+  | "lecture-web-libre"
+  | "sous-agents"
+  | "raccourcis-proposes"
+  | "ameliorations-proposees"
+  | "routines"
+  | "enchainement";
 
 export type EffectType = "titre" | "bonus" | "aptitude" | "activation" | "theme";
 export interface Effet {

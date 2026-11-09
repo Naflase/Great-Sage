@@ -5,7 +5,7 @@ import { type Grants, NO_GRANTS } from "../brain/policy.js";
 import { MASKED_COMMAND, commandText, type JournalData } from "./journal.js";
 import { formatCount, t } from "./i18n.js";
 import { norm } from "./quick.js";
-import type { Detected } from "./detectors.js";
+import { type Detected, within } from "./detectors.js";
 import type { Observations } from "./suggestions.js";
 
 export const REFUSALS_FOR_SAFER = 5;
@@ -13,7 +13,6 @@ export const OKS_FOR_AUTO = 50;
 export const TRUST_WINDOW_DAYS = 14;
 export const REPEAT_ACCEPT_ALL = 3;
 const DAY = 24 * 60 * 60 * 1000;
-const within = (iso: string, now: Date, days: number) => now.getTime() - new Date(iso).getTime() <= days * DAY;
 
 /** ISO 8601 week key, e.g. 2026-W37 (local time). */
 function isoWeek(d: Date): string {

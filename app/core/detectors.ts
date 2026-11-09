@@ -5,7 +5,8 @@ import type { Observations, Suggestion } from "./suggestions.js";
 
 export type Detected = Omit<Suggestion, "id" | "etat" | "date" | "maj">;
 const DAY = 24 * 60 * 60 * 1000;
-const within = (iso: string, now: Date, days: number) => now.getTime() - new Date(iso).getTime() <= days * DAY;
+/** `iso` is at most `days` days before `now`. */
+export const within = (iso: string, now: Date, days: number): boolean => now.getTime() - new Date(iso).getTime() <= days * DAY;
 
 /** « de vansage lance YouTube » then « Grand Sage, lance YouTube » → « de vansage ». */
 const FILLERS = new Set(["bon", "alors", "donc", "voila", "voilà", "merci", "euh", "bah", "ben", "hein", "okay", "ouais",
