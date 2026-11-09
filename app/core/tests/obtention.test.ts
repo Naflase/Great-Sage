@@ -56,7 +56,7 @@ describe("obtention", () => {
 
   it("a fusion absorbs its sources, which still count as owned", () => {
     const g = settleNow(seed({ competences: has("analyse-rapide", "execution-precise") }), OBJ, NOW);
-    expect(g.unlocked.map((u) => [u.id, u.motif, u.rang, u.aVenir])).toEqual([["pensee-parallele", "fusion", "unique", true]]);
+    expect(g.unlocked.map((u) => [u.id, u.motif, u.rang, u.aVenir])).toEqual([["pensee-parallele", "fusion", "unique", false]]);
     expect(g.data.competences.filter((c) => c.remplacee).map((c) => [c.id, c.remplacee]))
       .toEqual([["analyse-rapide", "pensee-parallele"], ["execution-precise", "pensee-parallele"]]);
     const later = settleNow({ ...g.data, competences: [...g.data.competences, { id: "scribe", date: NOW }] }, OBJ, NOW);
@@ -99,7 +99,7 @@ describe("obtention", () => {
     const seven = has("calcul-parallele", "roi-memoire", "inalterable", "filet-celeste", "maitre-temps", "autocreation", "empathie");
     expect(ids(seed({ competences: seven }))).toEqual([]); // no Raphael yet
     expect(settleNow(seed({ competences: seven, evolution: NOW }), OBJ, NOW).unlocked).toEqual([
-      { id: "origine", nom: "起源 · Origine", rang: "origine", motif: "fusion", aVenir: true }]);
+      { id: "origine", nom: "起源 · Origine", rang: "origine", motif: "fusion", aVenir: false }]);
   });
 
   it("the Intrinsèques and the Grand Sage are there from the start, never stored nor announced", () => {

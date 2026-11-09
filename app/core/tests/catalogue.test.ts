@@ -79,12 +79,20 @@ describe("catalogue", () => {
     expect(effectToCome(get("analyste").effet)).toBe(false); // title
     expect(effectToCome(get("indomptable").effet)).toBe(false); // 4 attempts
     expect(effectToCome(get("analyse-rapide").effet)).toBe(true); // not a number
-    expect(effectToCome(get("pensee-parallele").effet)).toBe(true); // aptitude
     expect(effectToCome(get("raphael").effet)).toBe(false); // gold theme, already there
-    for (const s of CATALOGUE.filter((x) => x.effet.type === "activation")) {
-      expect(s.effet.bonus, s.id).toBeUndefined();
-      expect(effectToCome(s.effet), s.id).toBe(true);
-    }
+    for (const s of CATALOGUE.filter((x) => x.effet.type === "activation")) expect(s.effet.bonus, s.id).toBeUndefined();
+  });
+
+  it("an aptitude or activation wired through a capacité is live, never « effet à venir »", () => {
+    const wired = CATALOGUE.filter((s) => s.effet.capacite);
+    expect(wired.length).toBeGreaterThanOrEqual(20);
+    for (const s of wired) expect(effectToCome(s.effet), s.id).toBe(false);
+    for (const id of ["aurore", "pensee-parallele", "naissance-voix-choisie", "calcul-parallele", "maitre-temps"]) expect(effectToCome(get(id).effet), id).toBe(false);
+    // without a capacité (nor « deja ») it still comes later
+    const unwired = CATALOGUE.filter((s) => (s.effet.type === "aptitude" || s.effet.type === "activation") && !s.effet.capacite && !s.effet.deja);
+    for (const s of unwired) expect(effectToCome(s.effet), s.id).toBe(true);
+    expect(effectToCome({ type: "aptitude", texte: "x" })).toBe(true);
+    expect(effectToCome({ type: "activation", texte: "x" })).toBe(true);
   });
 
   it("gives at most 8 Uniques an easier condition under Raphael: one of their sources and less of the other's measure", () => {

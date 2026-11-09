@@ -33,10 +33,10 @@ describe("skill sheet (the Croissance fiche)", () => {
       demo: { kind: "nom" }, aVenir: false });
   });
 
-  it("an effect still to come says so and has no demo; fusions count their sources", () => {
+  it("an effect still to come says so and has no demo; a wired one is live; fusions count their sources", () => {
     const d = owning("analyste", "executant", "analyse-rapide", "execution-precise", "pensee-parallele");
     expect(card(d, "analyse-rapide").fiche).toMatchObject({ effet: "Bonus permanent : rapports d'analyse plus directs.", aVenir: true, demo: null });
-    expect(card(d, "pensee-parallele").fiche).toMatchObject({ obtention: "Analyse rapide + Exécution précise", progression: { count: 2, target: 2 }, aVenir: true });
+    expect(card(d, "pensee-parallele").fiche).toMatchObject({ obtention: "Analyse rapide + Exécution précise", progression: { count: 2, target: 2 }, aVenir: false }); // wired through its capacité: live
     expect(card(d, "execution-precise").fiche.demo).toEqual({ kind: "barres", mesure: "etapes", base: 1, avec: 1.25 });
   });
 

@@ -267,6 +267,7 @@ export function obtentionText(o: Obtention): string {
 /** The usual condition, in French (the Raphael one is said only by skillKnowledge.ts, and only to Raphael). */
 export const conditionText = (s: SkillDef): string => obtentionText(s.obtention);
 
-/** Phase 1 runs titles and numeric bonuses; aptitudes, activations and bonuses without a number come later. */
+/** Titles, numeric bonuses and aptitudes / activations wired through a capacité (or already part of the app) are live;
+ * the other aptitudes, activations and bonuses without a number come later. */
 export const effectToCome = (e: Effet): boolean =>
-  e.type === "aptitude" || e.type === "activation" ? !e.deja : e.type === "bonus" && !e.bonus;
+  e.type === "aptitude" || e.type === "activation" ? !e.deja && !e.capacite : e.type === "bonus" && !e.bonus;
