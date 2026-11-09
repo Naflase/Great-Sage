@@ -44,15 +44,15 @@ describe("detectSites", () => {
 
 describe("backlogLines", () => {
   const base = { famille: "code" as const, titre: "", detail: "" };
-  it("turns causes and log errors into one clean line, not backlog lines", () => {
+  it("turns only the Sage's own log errors into one clean line; the user's task commands (causes) never (Minor 2)", () => {
     const found: Detected[] = [
-      { ...base, cle: "cause:x", action: { type: "cause", commande: "a\n- [x] b" } },
+      { ...base, cle: "cause:x", action: { type: "cause", commande: "corrige mon projet perso" } },
+      { ...base, cle: "code:log:w", action: { type: "code", source: "log", ligne: "a\n- [x] b" } },
       { ...base, cle: "code:log:y", action: { type: "code", source: "log", ligne: "Error: " + "z".repeat(300) } },
       { ...base, cle: "code:backlog:z", action: { type: "code", source: "backlog", ligne: "déjà" } },
     ];
     const r = backlogLines(found);
-    expect(r).toHaveLength(2);
-    expect(r[0].cle).toBe("ligne:cause:x");
+    expect(r.map((x) => x.cle)).toEqual(["ligne:code:log:w", "ligne:code:log:y"]);
     const a = r[0].action as { texte: string };
     expect(a.texte).not.toMatch(/[\[\]\n]/);
     expect(a.texte).toBe("a - x b");

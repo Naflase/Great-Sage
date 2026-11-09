@@ -669,7 +669,7 @@ async function main(): Promise<void> {
     setGrant: (key, on) => saveGrant(key, on, settingsFile), // atomic (temp file + rename); a failed write throws
     readBacklog: () => (FAKE ? null : readIf(join(ROOT, "docs", "ameliorations.md"))),
     // Auto-évolution: the same file readBacklog reads (temp file + rename); the fake mode never touches the repository
-    appendBacklog: (texte) => { if (!FAKE) appendBacklogLine(join(ROOT, "docs", "ameliorations.md"), texte); },
+    appendBacklog: (texte) => (FAKE ? Promise.resolve({ ok: true, reason: "" }) : appendBacklogLine(ROOT, texte)),
     readLog: () => (FAKE ? null : readIf(join(LOG_DIR, "sage.log"))),
   };
   const improve = makeImprover({ repo: ROOT, base: join(app.getPath("userData"), "ameliorations") });

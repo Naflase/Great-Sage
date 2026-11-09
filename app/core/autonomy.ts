@@ -62,11 +62,14 @@ export function sitesIn(text: string): string[] {
 export const toolSite = (e: { tool: string; target?: string }): string | null =>
   e.tool === "WebFetch" && e.target ? siteOf(`https://${e.target}`) : null;
 
+/**
+ * Only the Sage's own logged errors become backlog lines. A `cause` is the user's own repeated task command, about their
+ * project: it is neither an improvement of the Sage nor text for its (public) repository.
+ */
 export function backlogLines(found: Detected[]): Detected[] {
   const out: Detected[] = [];
   for (const d of found) {
-    const raw = d.action.type === "cause" ? d.action.commande
-      : d.action.type === "code" && d.action.source === "log" ? d.action.ligne : null;
+    const raw = d.action.type === "code" && d.action.source === "log" ? d.action.ligne : null;
     const texte = raw === null ? null : oneLine(raw);
     if (!texte) continue;
     out.push({ cle: `ligne:${d.cle}`, famille: "code", titre: t("autonomy.lineTitle", { texte }),

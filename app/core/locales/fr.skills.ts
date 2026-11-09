@@ -250,5 +250,11 @@ export const fr_skills = {
   "autonomy.chainTitle": "Enchaîner avec l’amélioration : {line}",
   "autonomy.lineAdded": "C’est noté dans les améliorations.",
   "autonomy.lineEmpty": "Cette ligne est vide une fois nettoyée.",
+  "autonomy.lineImpossible": "Ajout impossible : {reason}",
+  "autonomy.backlog.notRepo": "le dossier du Grand Sage n'est pas un dépôt git.",
+  "autonomy.backlog.notOnBranch": "le dépôt n'est pas sur {branch}.",
+  "autonomy.backlog.dirty": "docs/ameliorations.md a déjà des modifications non enregistrées.",
+  "autonomy.backlog.commitFailed": "le commit de la ligne a échoué.",
+  "autonomy.backlog.commitMessage": "docs: nouvelle amélioration — {line}",
   "autonomy.chainDetail": "Proposée juste après l’amélioration fusionnée.",
 };

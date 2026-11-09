@@ -2,7 +2,7 @@
 import type { Ability } from "./catalogue.js";
 import type { Aptitudes } from "../brain/task.js";
 import type { Summary } from "../brain/events.js";
-import { SUITE_MAX, cleanLine } from "./untrusted.js";
+import { RELECTURE_ITEM_MAX, SUITE_MAX, cleanLine } from "./untrusted.js";
 import { t } from "./i18n.js";
 
 export { SUITE_MAX };
@@ -74,6 +74,6 @@ export function stepText(can: ReadonlySet<Ability>, step: { k: number; n: number
 /** The report's chips with the self-review findings (Œil d'expert) after them. */
 export function withReview(summary: Summary, can: ReadonlySet<Ability>): Summary {
   if (!can.has("relecture") || !summary.relecture?.length) return summary;
-  const items = summary.relecture.map((r) => plain(r, SUITE_MAX)).filter((r): r is string => r !== null);
+  const items = summary.relecture.map((r) => plain(r, RELECTURE_ITEM_MAX)).filter((r): r is string => r !== null);
   return items.length ? { ...summary, chips: [...summary.chips, ...items.map((item) => t("afterTask.review", { item }))] } : summary;
 }

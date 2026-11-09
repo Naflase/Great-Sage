@@ -3,6 +3,7 @@ import type { Ability } from "../catalogue.js";
 import type { Summary } from "../../brain/events.js";
 import { BRIEF_WINDOW_MS, aptitudesFor, nextStepOffer, recentStarts, rhythm, stepLine, stepText, taskAptitudes, withReview } from "../afterTask.js";
 import { t } from "../i18n.js";
+import { RELECTURE_ITEM_MAX } from "../untrusted.js";
 
 const set = (...a: Ability[]) => new Set<Ability>(a);
 const ok = (suite?: string): Summary => ({ status: "success", jp: "解。", fr: "ok", chips: [], suite });
@@ -85,5 +86,11 @@ describe("wiring helpers", () => {
     const s: Summary = { ...ok(), chips: ["x"], relecture: ["cas vide"] };
     expect(withReview(s, set())).toBe(s);
     expect(withReview(s, set("relecture")).chips).toEqual(["x", t("afterTask.review", { item: "cas vide" })]);
+  });
+  it("withReview keeps a finding up to RELECTURE_ITEM_MAX characters, not SUITE_MAX (Minor 1)", () => {
+    const item = "é".repeat(RELECTURE_ITEM_MAX);
+    const s: Summary = { ...ok(), chips: [], relecture: [item, "x".repeat(RELECTURE_ITEM_MAX + 20)] };
+    expect(withReview(s, set("relecture")).chips).toEqual([t("afterTask.review", { item }),
+      t("afterTask.review", { item: "x".repeat(RELECTURE_ITEM_MAX) })]);
   });
 });

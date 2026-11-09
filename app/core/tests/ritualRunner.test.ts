@@ -1,3 +1,4 @@
+import { setLanguage } from "../i18n.js";
 import { describe, expect, it } from "vitest";
 import type { Ability } from "../catalogue.js";
 import type { Line } from "../lines.js";
@@ -126,7 +127,7 @@ describe("routines in the ritual runner", () => {
   it("a routine allowed to edit asks at each run; « non » or no answer runs it in Analyse", () => {
     const x = runner(["routines"], { planifiees: [routine({ execution: true })] });
     x.r.tick(MONDAY_9);
-    expect(x.asked.map((a) => [a.key, a.line.fr])).toEqual([["routine-exec", "Routine : lancer en exécution ?"]]);
+    expect(x.asked.map((a) => [a.key, a.line.fr])).toEqual([["routine-exec", "Routine « ouvre mon mail » : lancer en exécution ?"]]);
     expect(x.runs).toEqual([]);
     x.r.answerRoutine("routine-exec", false);
     expect(x.runs).toEqual([{ command: "ouvre mon mail", mode: "analyse" }]);
@@ -138,6 +139,19 @@ describe("routines in the ritual runner", () => {
     z.r.tick(MONDAY_9);
     z.r.answerRoutine("routine-exec", true);
     expect(z.runs).toEqual([{ command: "ouvre mon mail", mode: "execution" }]);
+  });
+
+  it("the Exécution question names the routine, with no angle bracket on screen, in English too (I-2)", () => {
+    const x = runner(["routines"], { planifiees: [routine({ execution: true, commande: "ouvre <b>mon mail" })] });
+    x.r.tick(MONDAY_9);
+    expect(x.asked[0].line.fr).toBe("Routine « ouvre bmon mail » : lancer en exécution ?");
+    expect(x.asked[0].line.jp).toBe("ルーティン：実行モードで始めますか。");
+    setLanguage("en");
+    try {
+      const y = runner(["routines"], { planifiees: [routine({ execution: true, commande: "lance Spotify" })] });
+      y.r.tick(MONDAY_9);
+      expect(y.asked[0].line.fr).toBe("Routine “lance Spotify”: run in Execution mode?");
+    } finally { setLanguage("fr"); }
   });
 
   it("« tout oublier » forgets the routine asked for Exécution: a late « oui » runs nothing", () => {

@@ -19,7 +19,9 @@ const FORBIDDEN = (f: string) => f === "settings.json" || f.startsWith("data/") 
   || /(^|\/)(\.git[^/]*|\.claude|\.husky)(\/|$)|(^|\/)\.mcp\.json$|(^|\/)\.env(\.[^/]*)?$/.test(f);
 const SANDBOX = "/usr/bin/sandbox-exec";
 const quote = (p: string) => `"${p.replace(/["\\]/g, "\\$&")}"`;
-const IDENT = ["-c", "user.name=Grand Sage", "-c", "user.email=grand-sage@localhost"];
+export const IDENT = ["-c", "user.name=Grand Sage", "-c", "user.email=grand-sage@localhost"];
+/** The branch every improvement starts from and fast-forwards into (Auto-évolution commits its lines there too). */
+export const IMPROVE_BRANCH = "main";
 
 export interface ImprovePort {
   prepare(id: string): Promise<string>;
@@ -61,7 +63,7 @@ export function makeImprover(o: {
     async prepare(id) {
       mkdirSync(o.base, { recursive: true });
       const dir = join(o.base, id);
-      const r = await git(o.repo, "worktree", "add", "-b", `sage/amelioration-${id}`, dir, "main");
+      const r = await git(o.repo, "worktree", "add", "-b", `sage/amelioration-${id}`, dir, IMPROVE_BRANCH);
       if (r.code !== 0) throw new Error(`copie impossible : ${r.out.trim().slice(0, 200)}`);
       if (existsSync(modules) && existsSync(join(dir, "app")) && !existsSync(join(dir, "app", "node_modules"))) {
         try { symlinkSync(modules, join(dir, "app", "node_modules"), "dir"); } catch { /* the checks will say what is missing */ }
@@ -99,7 +101,7 @@ export function makeImprover(o: {
     },
 
     async accept(dir, ligne) {
-      if ((await git(o.repo, "rev-parse", "--abbrev-ref", "HEAD")).out.trim() !== "main") {
+      if ((await git(o.repo, "rev-parse", "--abbrev-ref", "HEAD")).out.trim() !== IMPROVE_BRANCH) {
         return { ok: false, reason: t("improve.reason.notOnMain") };
       }
       // Only what passed the checks is merged: nothing edited or committed afterwards.

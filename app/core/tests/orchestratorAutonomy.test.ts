@@ -16,7 +16,7 @@ function sage(skills: string[], over: { self?: Partial<SelfPort>; improve?: Part
   const suggestions: SuggestionsPort = { load: () => store.data, save: (d) => { store.data = d; }, warning: null };
   const growth = growthPort({ competences: skills.map((id) => ({ id, date: "2026-09-01T00:00:00.000Z" })) }, { objectif: 1e9 });
   const appended: string[] = [];
-  const self = selfPort({ appendBacklog: (texte) => { appended.push(texte); }, ...over.self });
+  const self = selfPort({ appendBacklog: async (texte) => { appended.push(texte); return { ok: true, reason: "" }; }, ...over.self });
   const prepared: string[] = [];
   const improve = improvePort({ prepare: async (id) => { prepared.push(id); return `/copies/${id}`; }, ...over.improve });
   const rituals = { data: structuredClone(EMPTY_RITUALS) as RitualData };
@@ -87,22 +87,38 @@ describe("Auto-évolution: backlog lines", () => {
     expect(keys(t).filter((k) => k.startsWith("ligne:"))).toEqual([]);
   });
 
-  it("a repeated error is proposed as a backlog line; « oui » appends it", () => {
+  it("a repeated error is proposed as a backlog line; « oui » appends it", async () => {
     const t = sage(["auto-evolution"], { self: { readLog: () => LOG } });
     t.orch.detectAll();
     const s = t.orch.suggestionsSnapshot().find((x) => x.cle.startsWith("ligne:"))!;
     expect(s.action).toEqual({ type: "ligne", texte: "Error: la voix coupe" });
     t.orch.acceptSuggestion(s.id);
+    expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("acceptee"); // no second « oui » meanwhile
+    await tick();
     expect(t.appended).toEqual(["Error: la voix coupe"]);
     expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("faite");
+    expect(t.views.at(-1)?.subtitle?.fr).toBe("C’est noté dans les améliorations.");
   });
 
-  it("a failed write marks the line failed", () => {
-    const t = sage(["auto-evolution"], { self: { readLog: () => LOG, appendBacklog: () => { throw new Error("disque plein"); } } });
+  it("a refused commit (dirty file, wrong branch…) marks the line failed and says « impossible »", async () => {
+    const t = sage(["auto-evolution"], { self: { readLog: () => LOG,
+      appendBacklog: async () => ({ ok: false, reason: "docs/ameliorations.md a déjà des modifications non enregistrées." }) } });
     t.orch.detectAll();
     const s = t.orch.suggestionsSnapshot().find((x) => x.cle.startsWith("ligne:"))!;
     t.orch.acceptSuggestion(s.id);
+    await tick();
     expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("echouee");
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Ajout impossible : docs/ameliorations.md a déjà des modifications non enregistrées.");
+  });
+
+  it("a failed write marks the line failed", async () => {
+    const t = sage(["auto-evolution"], { self: { readLog: () => LOG, appendBacklog: async () => { throw new Error("disque plein"); } } });
+    t.orch.detectAll();
+    const s = t.orch.suggestionsSnapshot().find((x) => x.cle.startsWith("ligne:"))!;
+    t.orch.acceptSuggestion(s.id);
+    await tick();
+    expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("echouee");
+    expect(t.views.at(-1)?.subtitle?.fr).toContain("Ajout impossible : disque plein");
   });
 });
 
@@ -349,7 +365,7 @@ describe("Maître du temps: routines", () => {
     t.orch.tick(MONDAY_9);
     await tick();
     expect(t.task.runs).toBe(0);
-    expect(t.views.at(-1)?.confirm).toMatchObject({ kind: "habitude", detail: "Routine : lancer en exécution ?" });
+    expect(t.views.at(-1)?.confirm).toMatchObject({ kind: "habitude", detail: "Routine « range le dossier » : lancer en exécution ?" });
     t.orch.speechDone(t.plays.at(-1)!.id);
     t.hear({ text: "non", confirm: "no" });
     await tick();

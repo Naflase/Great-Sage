@@ -22,7 +22,7 @@ import {
   ALREADY_KNOWN, MEMORISED, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, alreadyShortcutLine,
   appAddedLine, appNotFoundLine, corruptLine, forgotLine, knowledgeLine, progressLine, siteAddedLine, siteNotFoundLine,
   acquisitionLine,
-  FORGOT_LAST, IMPROVE_DONE, IMPROVE_FAILED, IMPROVE_READY, IMPROVE_STARTED, MEMORY_SAVE_FAILED, SUGGESTION_APPLIED,
+  FORGOT_LAST, IMPROVE_DONE, IMPROVE_FAILED, IMPROVE_READY, IMPROVE_STARTED, LINE_ADDED, LINE_IMPOSSIBLE, MEMORY_SAVE_FAILED, SUGGESTION_APPLIED,
   SUGGESTION_FAILED, NARRATION_CANCELLED, NOTHING_RECENT, journalCorruptLine, learnedLine, memoryCorruptLine,
   PROGRESSION_SAVE_FAILED, progressionCorruptLine,
   projectLine, conseilLine,
@@ -191,8 +191,11 @@ export interface SelfPort {
   grants?(): Grants;
   setGrant?(key: keyof Grants, on: boolean): void;
   readBacklog(): string | null;
-  /** Auto-évolution: appends « - [ ] texte » to docs/ameliorations.md (atomic); absent in tests that do not use it. May throw. */
-  appendBacklog?(texte: string): void;
+  /**
+   * Auto-évolution: appends « - [ ] texte » to docs/ameliorations.md and commits it alone on main (so improvements still
+   * merge); refused with a reason when the repository is not on main or the file has uncommitted changes. Absent in tests that do not use it.
+   */
+  appendBacklog?(texte: string): Promise<{ ok: boolean; reason: string }>;
   readLog(): string | null;
 }
 
@@ -1161,9 +1164,17 @@ export class Orchestrator {
       }
       if (a.type === "ligne") { // Auto-évolution: one more line in docs/ameliorations.md
         if (!self?.appendBacklog) throw new Error(t("orchestrator.settingsUnavailable"));
-        self.appendBacklog(a.texte);
-        done("faite");
-        return this.reply({ jp: "了。改善項目に追加しました。", fr: t("autonomy.lineAdded") });
+        done("acceptee"); // taken at once: a second « oui » meanwhile does nothing
+        const failed = (reason: string) => {
+          this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));
+          this.replyLater(LINE_IMPOSSIBLE(reason));
+        };
+        void self.appendBacklog(a.texte).then((r) => {
+          if (!r.ok) return failed(r.reason);
+          this.saveSuggestions(setEtat(this.suggestionsData!, id, "faite", new Date(this.now())));
+          this.replyLater(LINE_ADDED);
+        }, (e: unknown) => failed(e instanceof Error ? e.message : String(e)));
+        return;
       }
       if (!this.opts.improve || this.improving) throw new Error(this.improving ? t("orchestrator.alreadyImproving") : t("orchestrator.improvementUnavailable"));
       if (a.type !== "code") throw new Error(t("orchestrator.improvementUnavailable"));

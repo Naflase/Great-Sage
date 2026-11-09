@@ -114,5 +114,5 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] confiance : la condition de nouvelle question pour une tâche habituelle vit dans l'orchestrateur (à déplacer dans `trust.ts`) ; la branche « enregistrement échoué » d'un interrupteur dit à la voix n'est pas testée
 - [ ] sites : le chargeur du magasin de suggestions utilise `Date.now()` pour la fenêtre des sites ; un hôte `xn--` à une seule étiquette est accepté ; le raccourci proposé pour bbc.co.uk s'appelle « Co » ; un WebFetch en http est compté comme un site https
 - [ ] `appendBacklog` : un fichier temporaire resté en place fait échouer un ajout ; le renommage remplace un `ameliorations.md` qui serait un lien symbolique
-- [ ] routines : la question « Routine : lancer en exécution ? » ne nomme pas la routine ; une routine peut continuer la conversation précédente (15 min)
+- [ ] routines : une routine peut continuer la conversation précédente (15 min)
 - [ ] code : l'aide `within` est dupliquée entre `detectors.ts` et `trust.ts` ; l'union `Ability` tient sur une seule longue ligne dans `catalogue.ts`

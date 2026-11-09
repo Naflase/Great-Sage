@@ -54,6 +54,8 @@ export const SUGGESTION_APPLIED: Line = { jp: "了。設定を変更しました
 export const SUGGESTION_FAILED = (reason: string): Line => ({ jp: "告。提案を適用できませんでした。", fr: t("growth.line.suggestionFailed", { reason: reason }) });
 export const IMPROVE_STARTED: Line = { jp: "了。改善を開始します。", get fr() { return t("growth.line.improveStarted"); } };
 export const IMPROVE_READY: Line = { jp: "告。改善の準備ができました。", get fr() { return t("growth.line.improveReady"); } };
+export const LINE_ADDED: Line = { jp: "了。改善項目に追加しました。", get fr() { return t("autonomy.lineAdded"); } };
+export const LINE_IMPOSSIBLE = (reason: string): Line => ({ jp: "告。改善項目を追加できませんでした。", fr: t("autonomy.lineImpossible", { reason: reason }) });
 export const IMPROVE_FAILED = (reason: string): Line => ({ jp: "告。改善は失敗しました。", fr: t("growth.line.improveFailed", { reason: reason }) });
 export const IMPROVE_DONE: Line = { jp: "了。改善を適用しました。", get fr() { return t("growth.line.improveDone"); } };
 

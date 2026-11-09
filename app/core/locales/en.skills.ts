@@ -219,5 +219,11 @@ export const en_skills = {
   "autonomy.chainTitle": "Chain with the improvement: {line}",
   "autonomy.lineAdded": "Noted in the improvements.",
   "autonomy.lineEmpty": "This line is empty once cleaned.",
+  "autonomy.lineImpossible": "Couldn't add it: {reason}",
+  "autonomy.backlog.notRepo": "the Great Sage folder is not a git repository.",
+  "autonomy.backlog.notOnBranch": "the repository is not on {branch}.",
+  "autonomy.backlog.dirty": "docs/ameliorations.md already has unsaved changes.",
+  "autonomy.backlog.commitFailed": "committing the line failed.",
+  "autonomy.backlog.commitMessage": "docs: new improvement — {line}",
   "autonomy.chainDetail": "Offered right after the merged improvement.",
 };

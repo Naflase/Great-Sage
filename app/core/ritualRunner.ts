@@ -321,7 +321,8 @@ export class RitualRunner {
     this.update((d) => ({ ...d, planifiees: d.planifiees.map((x) => (x.id === id ? { ...x, derniere } : x)) }));
     if (!r.execution) return this.host.run({ command: r.commande, mode: "analyse" });
     this.execAsked = r.commande;
-    this.host.ask("routine-exec", routineLine("execAsk"));
+    // The only per-run consent to Exécution names what will run; the command is already clean, no angle bracket reaches the screen.
+    this.host.ask("routine-exec", routineLine("execAsk", { commande: r.commande.replace(/[<>]/g, "") }));
   }
 
   /** « oui » / « non » to a routine question (voice or click). */

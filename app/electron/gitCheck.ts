@@ -2,7 +2,7 @@
 // never running a command a project's .git/config names (an extracted archive can carry one).
 
 /** core.fsmonitor would run a program at each index refresh (check-ignore runs it); hooksPath points every hook at nothing. */
-const HARDEN = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+export const HARDEN = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
 export const checkIgnoreArgs = (rel: string): string[] => [...HARDEN, "check-ignore", "-q", "--", rel];
 export const probeArgs: readonly string[] = [...HARDEN, "--version"];
 export const GIT_TIMEOUT_MS = 800;

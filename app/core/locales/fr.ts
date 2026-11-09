@@ -57,7 +57,7 @@ export const fr = {
   "ritual.routine.itemEdits": "{n}. {when} : {commande} (peut modifier)",
   "ritual.routine.removed": "Routine supprimée : {commande}.",
   "ritual.routine.unknown": "Je ne trouve pas cette routine.",
-  "ritual.routine.execAsk": "Routine : lancer en exécution ?",
+  "ritual.routine.execAsk": "Routine « {commande} » : lancer en exécution ?",
   "ritual.routine.execOn": "La routine « {commande} » pourra modifier : je te le demanderai à chaque passage.",
   "ritual.routine.execOff": "La routine « {commande} » reste en mode Analyse.",
   "ritual.routine.when": "{days} à {time}",
