@@ -1164,6 +1164,8 @@ export class Orchestrator {
       }
       if (a.type === "ligne") { // Auto-évolution: one more line in docs/ameliorations.md
         if (!self?.appendBacklog) throw new Error(t("orchestrator.settingsUnavailable"));
+        // a commit on main now would move it ahead of the copy's base and break its fast-forward merge: wait, still « nouvelle »
+        if (this.improving) return this.reply(SUGGESTION_FAILED(t("orchestrator.alreadyImproving")));
         done("acceptee"); // taken at once: a second « oui » meanwhile does nothing
         const failed = (reason: string) => {
           this.saveSuggestions(setEtat(this.suggestionsData!, id, "echouee", new Date(this.now())));

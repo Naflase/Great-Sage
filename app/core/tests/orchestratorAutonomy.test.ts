@@ -122,6 +122,44 @@ describe("Auto-évolution: backlog lines", () => {
   });
 });
 
+describe("Auto-évolution: a backlog line waits for the improvement to end", () => {
+  const BACKLOG = "- [ ] ligne a\n- [ ] ligne b";
+  const lineSuggestion = (t: ReturnType<typeof sage>) => {
+    t.orch.detectAll();
+    return t.orch.suggestionsSnapshot().find((x) => x.cle.startsWith("ligne:"))!;
+  };
+  const LOG = "Error: la voix coupe\nError: la voix coupe\nError: la voix coupe\n";
+
+  it("a line accepted during an improvement is not appended, stays « nouvelle », and says « already improving »", async () => {
+    const t = sage(["auto-evolution"], { self: { readLog: () => LOG, readBacklog: () => BACKLOG } });
+    const s = lineSuggestion(t);
+    t.orch.improveNext(); // an improvement copy now exists
+    await tick();
+    const before = t.views.length;
+    t.orch.acceptSuggestion(s.id);
+    await tick();
+    expect(t.appended).toEqual([]);
+    expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("nouvelle");
+    expect(t.views.length).toBeGreaterThan(before);
+    expect(JSON.stringify(t.views.slice(before))).toContain("une amélioration est déjà en cours");
+  });
+
+  it("once the improvement has ended, accepting it appends normally", async () => {
+    const t = sage(["auto-evolution"], { self: { readLog: () => LOG, readBacklog: () => BACKLOG } });
+    const s = lineSuggestion(t);
+    t.orch.improveNext();
+    await tick();
+    t.orch.acceptSuggestion(s.id);
+    expect(t.appended).toEqual([]);
+    await t.orch.rejectImprovement(t.prepared.at(-1)!);
+    await tick();
+    t.orch.acceptSuggestion(s.id);
+    await tick();
+    expect(t.appended).toEqual(["Error: la voix coupe"]);
+    expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("faite");
+  });
+});
+
 describe("Autocréation: chained improvements", () => {
   const BACKLOG = ["a", "b", "c", "d", "e", "f", "g"].map((l) => `- [ ] ligne ${l}`).join("\n");
 
