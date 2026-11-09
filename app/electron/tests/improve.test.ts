@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -125,5 +125,56 @@ describe("improver review fixes", () => {
     await imp.cleanupAll();
     expect(git(r, "branch", "--list", "sage/*")).toBe("");
     expect(git(r, "worktree", "list").split("\n")).toHaveLength(1);
+  });
+});
+
+describe("improver git calls (hardened like the rest of the app)", () => {
+  it("ignores an inherited GIT_DIR / GIT_WORK_TREE: the copy is made from the repository it was given", async () => {
+    const { r, base } = repo();
+    const other = repo().r;
+    const saved = { dir: process.env.GIT_DIR, tree: process.env.GIT_WORK_TREE };
+    process.env.GIT_DIR = join(other, ".git");
+    process.env.GIT_WORK_TREE = other;
+    try {
+      const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
+      const dir = await imp.prepare("e1");
+      delete process.env.GIT_DIR;
+      delete process.env.GIT_WORK_TREE;
+      expect(git(r, "for-each-ref", "--format=%(refname:short)", "refs/heads/sage/")).toBe("sage/amelioration-e1");
+      expect(git(other, "for-each-ref", "--format=%(refname:short)", "refs/heads/sage/")).toBe("");
+      await imp.discard(dir);
+    } finally {
+      if (saved.dir === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = saved.dir;
+      if (saved.tree === undefined) delete process.env.GIT_WORK_TREE; else process.env.GIT_WORK_TREE = saved.tree;
+    }
+  });
+
+  it("runs no hook of the repository", async () => {
+    const { r, base } = repo();
+    const mark = join(r, "..", "hook-ran");
+    const hook = join(r, ".git", "hooks", "post-checkout");
+    writeFileSync(hook, `#!/bin/sh\ntouch "${mark}"\n`);
+    chmodSync(hook, 0o755);
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
+    const dir = await imp.prepare("h1");
+    expect(existsSync(mark)).toBe(false);
+    await imp.discard(dir);
+  });
+
+  it("refuses an id that is not a plain name (an option, a path, a space), with nothing created", async () => {
+    const { r, base } = repo();
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
+    for (const id of ["-b", "--force", "../dehors", "a b", "a/b", "", "é"]) await expect(imp.prepare(id)).rejects.toThrow();
+    expect(git(r, "branch", "--list", "sage/*")).toBe("");
+    expect(existsSync(join(r, "..", "dehors"))).toBe(false);
+  });
+
+  it("at start-up, deletes only the branches whose name it made itself", async () => {
+    const { r, base } = repo();
+    git(r, "branch", "sage/amelioration-ok1");
+    git(r, "branch", "sage/amelioration-a'b");
+    const imp = makeImprover({ repo: r, base, checks: ok, sandboxAllow: [] });
+    await imp.cleanupAll();
+    expect(git(r, "branch", "--list", "sage/*")).toBe("sage/amelioration-a'b");
   });
 });

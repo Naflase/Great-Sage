@@ -2,11 +2,12 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { t } from "../core/i18n.js";
+import { HARDEN, gitEnv } from "./gitCheck.js";
 
 /** Result of one command: the app never throws on a failing git or test run. */
-function sh(cmd: string, args: string[], cwd: string, timeoutMs = 600_000): Promise<{ code: number; out: string }> {
+function sh(cmd: string, args: string[], cwd: string, timeoutMs = 600_000, env?: NodeJS.ProcessEnv): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { cwd, timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024, ...(env ? { env } : {}) }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : 1) : 0;
       resolve({ code, out: `${stdout}${stderr}` });
     });
@@ -22,6 +23,10 @@ const quote = (p: string) => `"${p.replace(/["\\]/g, "\\$&")}"`;
 export const IDENT = ["-c", "user.name=Grand Sage", "-c", "user.email=grand-sage@localhost"];
 /** The branch every improvement starts from and fast-forwards into (Auto-évolution commits its lines there too). */
 export const IMPROVE_BRANCH = "main";
+const GIT_MS = 120_000;
+/** An improvement's id (a suggestion id from the data file) and so its branch: a plain name, never an option or a path. */
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const BRANCH = /^sage\/amelioration-[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export interface ImprovePort {
   prepare(id: string): Promise<string>;
@@ -43,13 +48,23 @@ export function makeImprover(o: {
   const checks = o.checks ?? [["npx", ["vitest", "run"]], ["npx", ["tsc", "--noEmit"]]];
   const modules = join(o.repo, "app", "node_modules");
   const allow = o.sandboxAllow ?? ["/dev", "/private/tmp", "/private/var/folders", join(modules, ".vite"), join(modules, ".vitest")];
-  const git = (cwd: string, ...args: string[]) => sh("git", args, cwd);
-  const branchOf = (dir: string) => `sage/amelioration-${basename(dir)}`;
+  // No shell, no hook or fsmonitor of the repository, no inherited GIT_* (GIT_DIR, GIT_WORK_TREE…), bounded in time.
+  const git = (cwd: string, ...args: string[]) => sh("git", [...HARDEN, ...args], cwd, GIT_MS, gitEnv());
+  const branchOf = (dir: string) => {
+    const b = `sage/amelioration-${basename(dir)}`;
+    if (!BRANCH.test(b)) throw new Error(t("improve.reason.badId"));
+    return b;
+  };
   const verified = new Map<string, string>(); // copy → commit that passed the checks
-  const changed = async (dir: string) => (await git(dir, "diff", "--name-only", "--no-renames", "main...HEAD")).out
-    .split("\n").map((f) => f.trim()).filter(Boolean);
-  const dirty = async (dir: string) => (await git(dir, "status", "--porcelain")).out.split("\n").map((l) => l.slice(3).trim())
-    .filter((f) => f && f !== "app/node_modules");
+  /** The files the copy changed; null when git failed (every caller then refuses). */
+  const changed = async (dir: string) => {
+    const r = await git(dir, "diff", "--name-only", "--no-renames", "main...HEAD", "--");
+    return r.code === 0 ? r.out.split("\n").map((f) => f.trim()).filter(Boolean) : null;
+  };
+  const dirty = async (dir: string) => {
+    const r = await git(dir, "status", "--porcelain");
+    return r.code === 0 ? r.out.split("\n").map((l) => l.slice(3).trim()).filter((f) => f && f !== "app/node_modules") : ["?"];
+  };
   const head = async (dir: string) => (await git(dir, "rev-parse", "HEAD")).out.trim();
 
   // The tests were written by Claude: they run with no network and may only write inside the copy.
@@ -62,8 +77,9 @@ export function makeImprover(o: {
   return {
     async prepare(id) {
       mkdirSync(o.base, { recursive: true });
+      if (!ID.test(id)) throw new Error(t("improve.reason.badId"));
       const dir = join(o.base, id);
-      const r = await git(o.repo, "worktree", "add", "-b", `sage/amelioration-${id}`, dir, IMPROVE_BRANCH);
+      const r = await git(o.repo, "worktree", "add", "-b", branchOf(dir), "--", dir, IMPROVE_BRANCH);
       if (r.code !== 0) throw new Error(`copie impossible : ${r.out.trim().slice(0, 200)}`);
       if (existsSync(modules) && existsSync(join(dir, "app")) && !existsSync(join(dir, "app", "node_modules"))) {
         try { symlinkSync(modules, join(dir, "app", "node_modules"), "dir"); } catch { /* the checks will say what is missing */ }
@@ -79,6 +95,7 @@ export function makeImprover(o: {
       }
       if ((await dirty(dir)).length) return { ok: false, reason: t("improve.reason.cannotSave") };
       const files = await changed(dir);
+      if (files === null) return { ok: false, reason: t("improve.reason.cannotSave") };
       if (!files.length) return { ok: false, reason: t("improve.reason.noChange") };
       const forbidden = files.find(FORBIDDEN);
       if (forbidden) return { ok: false, reason: t("improve.reason.forbidden", { file: forbidden }) };
@@ -94,8 +111,8 @@ export function makeImprover(o: {
     },
 
     async diff(dir) {
-      const stat = (await git(dir, "diff", "--stat", "main...HEAD")).out;
-      const full = (await git(dir, "diff", "main...HEAD")).out;
+      const stat = (await git(dir, "diff", "--stat", "main...HEAD", "--")).out;
+      const full = (await git(dir, "diff", "main...HEAD", "--")).out;
       const diff = `${stat}\n${full}`;
       return diff.length > 60_000 ? `${diff.slice(0, 60_000)}${t("improve.diffCut")}` : diff;
     },
@@ -115,13 +132,16 @@ export function makeImprover(o: {
           const done = text.replace(`- [ ] ${ligne}`, `- [x] ${ligne}`);
           if (done !== text) {
             writeFileSync(md, done);
-            await git(dir, ...IDENT, "commit", "-q", "-m", t("improve.docsCommitMessage", { line: ligne.slice(0, 60) }), "--", "docs/ameliorations.md");
+            const c = await git(dir, ...IDENT, "commit", "-q", "-m", t("improve.docsCommitMessage", { line: ligne.slice(0, 60) }), "--", "docs/ameliorations.md");
+            if (c.code !== 0) return { ok: false, reason: t("improve.reason.mergeFailed", { out: c.out.trim().slice(0, 200) }) };
           }
         }
       }
-      const forbidden = (await changed(dir)).find(FORBIDDEN);
+      const files = await changed(dir);
+      if (files === null) return { ok: false, reason: t("improve.reason.cannotSave") };
+      const forbidden = files.find(FORBIDDEN);
       if (forbidden) return { ok: false, reason: t("improve.reason.forbidden", { file: forbidden }) };
-      const m = await git(o.repo, "merge", "--ff-only", branchOf(dir));
+      const m = await git(o.repo, "merge", "--ff-only", "--", branchOf(dir));
       if (m.code !== 0) return { ok: false, reason: t("improve.reason.mergeFailed", { out: m.out.trim().slice(0, 200) }) };
       await this.discard(dir);
       return { ok: true, reason: "" };
@@ -129,17 +149,18 @@ export function makeImprover(o: {
 
     async discard(dir) {
       verified.delete(dir);
-      await git(o.repo, "worktree", "remove", "--force", dir); // our own scratch copy, never the user's tree
+      if (!BRANCH.test(`sage/amelioration-${basename(dir)}`)) return; // not a copy this improver made
+      await git(o.repo, "worktree", "remove", "--force", "--", dir); // our own scratch copy, never the user's tree
       await git(o.repo, "worktree", "prune");
-      await git(o.repo, "branch", "-D", branchOf(dir));
+      await git(o.repo, "branch", "-D", "--", branchOf(dir));
     },
 
     async cleanupAll() {
       if (existsSync(o.base)) for (const id of readdirSync(o.base)) await this.discard(join(o.base, id));
       await git(o.repo, "worktree", "prune");
       const branches = (await git(o.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/sage/")).out.split("\n")
-        .map((b) => b.trim()).filter((b) => b.startsWith("sage/amelioration-"));
-      for (const b of branches) await git(o.repo, "branch", "-D", b);
+        .map((b) => b.trim()).filter((b) => BRANCH.test(b));
+      for (const b of branches) await git(o.repo, "branch", "-D", "--", b);
       if (existsSync(o.base)) for (const id of readdirSync(o.base)) rmSync(join(o.base, id), { recursive: true, force: true });
     },
 

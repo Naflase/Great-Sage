@@ -93,6 +93,7 @@ export const en_electron = {
   "backup.reason.unreadable": "unreadable backup",
   "backup.reason.keychain": "could not create the backup key in the Keychain",
 
+  "improve.reason.badId": "this improvement's name is not a plain name",
   "improve.reason.cannotSave": "changes could not be saved",
   "improve.reason.noChange": "no changes",
   "improve.reason.forbidden": "forbidden file modified: {file}",

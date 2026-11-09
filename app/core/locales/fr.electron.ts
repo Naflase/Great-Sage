@@ -100,6 +100,7 @@ export const fr_electron = {
   "backup.reason.keychain": "clé de sauvegarde impossible à créer dans le Trousseau",
 
   // Improvement checks (electron/improve.ts)
+  "improve.reason.badId": "le nom de cette amélioration n'est pas un simple nom",
   "improve.reason.cannotSave": "changements impossibles à enregistrer",
   "improve.reason.noChange": "aucun changement",
   "improve.reason.forbidden": "fichier interdit modifié : {file}",
