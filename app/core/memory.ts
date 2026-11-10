@@ -22,11 +22,32 @@ export type GrowthCommand =
   | { kind: "vecu"; periode: Period };
 
 // The remembered text keeps the user's own wording, so these run on the original sentence.
-const RETIENS = /^\s*(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)(.+?)[\s.!]*$/i;
-const OUBLIE = /^\s*oublie\s+qu(?:e\s+|['’]\s*)(.+?)[\s.!]*$/i;
+const RETIENS = /^\s*(?:(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)|(?:remember|memorize|please remember)\s+that\s+)(.+?)[\s.!]*$/i;
+const OUBLIE = /^\s*(?:oublie\s+qu(?:e\s+|['’]\s*)|forget\s+that\s+)(.+?)[\s.!]*$/i;
 const AJOUTE = /^\s*ajoute\s+(le\s+site\s+|la\s+page\s+|l['’]\s*application\s+|l['’]\s*app\s+)?(.+?)\s+(?:à|a|dans)\s+mes\s+raccourcis[\s.!]*$/i;
+const ADD_EN = /^\s*add\s+(the\s+site\s+|the\s+page\s+|the\s+website\s+|the\s+app\s+|the\s+application\s+)?(.+?)\s+to\s+my\s+shortcuts[\s.!]*$/i;
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The English phrases of the same commands (the text is already normalised by norm). */
+function matchEnglish(n: string): GrowthCommand | null {
+  const day = /^(?:what did you (?:live through|experience)|tell me about your (day|week))(?: (today|yesterday|this week))?$/.exec(n);
+  if (day) {
+    const when = day[2] ?? (day[1] === "week" ? "this week" : "today");
+    return { kind: "vecu", periode: when === "yesterday" ? "hier" : when === "this week" ? "semaine" : "aujourdhui" };
+  }
+  if (/^(?:forget|erase) (?:that|this|it)$/.test(n)) return { kind: "oublieCa" };
+  if (/^(?:what (?:have you|did you) learn(?:ed|t)?|what do you know) (?:about|on) (?:this|my|the) project$/.test(n)) return { kind: "projetSais" };
+  if (/^(?:what do you know|what have you learned)(?: about me)?$/.test(n)) return { kind: "sais" };
+  if (/^(?:show|show me|where are you at with|what is|what s) your growth$/.test(n)) return { kind: "croissance" };
+  if (/^(?:improve(?: yourself)?(?: please)?|improve the next(?: line)?)$/.test(n)) return { kind: "ameliore" };
+  if (/^(?:menu|options|open the menu|show(?: me)? the menu)$/.test(n)) return { kind: "menu" };
+  if (/^(?:evolve(?: yourself| now)?|you can evolve|ask for the evolution|i want you to evolve|make yourself evolve|start the evolution)$/.test(n)) return { kind: "evolution" };
+  if (/^(?:what time is it|do you have the time|got the time)$/.test(n)) return { kind: "heure" };
+  if (/^(?:reload|restart)(?: yourself)?$/.test(n)) return { kind: "recharge" };
+  if (/^(?:new conversation|new topic|(?:let s )?change(?: the)? (?:subject|topic))$/.test(n)) return { kind: "nouvelle" };
+  return null;
+}
 
 /** A growth phrase handled by the app itself (no Claude), or null. */
 export function matchGrowthCommand(command: string): GrowthCommand | null {
@@ -40,7 +61,14 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
     const name = capitalize(m[2].trim());
     return site ? { kind: "ajouteSite", name } : { kind: "ajouteApp", name };
   }
+  m = ADD_EN.exec(command);
+  if (m) {
+    const name = capitalize(m[2].trim());
+    return /site|page/i.test(m[1] ?? "") ? { kind: "ajouteSite", name } : { kind: "ajouteApp", name };
+  }
   const n = norm(command);
+  const english = matchEnglish(n);
+  if (english) return english;
   const vecu = /^(?:qu est ce que tu as vecu|qu as tu vecu|raconte(?: moi)? ta (journee|semaine))(?: (aujourd hui|hier|cette semaine))?$/.exec(n);
   if (vecu) {
     const when = vecu[2] ?? (vecu[1] === "semaine" ? "cette semaine" : "aujourd hui");
