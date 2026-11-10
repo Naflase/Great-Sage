@@ -40,10 +40,10 @@ export const fakeBrain: BrainPort = {
       if (!stopped) onEvent(e);
     };
     void (async () => {
-      const retry = /Tentative \d\/\d/.test(command); // a new attempt (spec réessai §3)
-      if (!retry) failing = /échoue/i.test(command);
-      const fail = retry ? failing : failing || /réessai/i.test(command);
-      const execution = extra?.mode ? extra.mode === "execution" : /corrige|crée|supprime/i.test(command); // a routine's mode is given
+      const retry = /(?:Tentative|Attempt) \d\/\d/.test(command); // a new attempt (spec réessai §3)
+      if (!retry) failing = /échoue|fail/i.test(command);
+      const fail = retry ? failing : failing || /réessai|retry/i.test(command);
+      const execution = extra?.mode ? extra.mode === "execution" : /corrige|crée|supprime|fix|create|delete/i.test(command); // a routine's mode is given
       await wait(300);
       emit({ type: "session", apiKeySource: "none", sessionId: "fake-session" });
       emit({ type: "mode", mode: execution ? "execution" : "analyse" });

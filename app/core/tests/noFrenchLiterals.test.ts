@@ -138,13 +138,13 @@ it("has no French-looking literal outside core/locales and the explicit allow-li
   const allowed = allowedMap();
   const offenders: string[] = [];
   for (const dir of ["brain", "core", "electron", "ui"]) offenders.push(...scanDir(root, join(root, dir), allowed, true));
-  // The VS Code extension's learn panel code is scanned too, once it exists (a missing folder is ignored).
-  const learnDir = join(root, "../editors/vscode/src/learn");
-  if (existsSync(learnDir)) offenders.push(...scanDir(join(root, "../editors/vscode"), learnDir, allowed, false));
+  // The whole VS Code extension source is scanned too (a missing folder is ignored): its texts are English with a bundle for French.
+  const extensionSrc = join(root, "../editors/vscode/src");
+  if (existsSync(extensionSrc)) offenders.push(...scanDir(join(root, "../editors/vscode"), extensionSrc, allowed, false));
   expect(offenders).toEqual([]);
 });
 
-it("catches a French literal in an editors/vscode/src/learn file (fixture)", () => {
+it("catches a French literal in an editors/vscode/src file (fixture)", () => {
   const tmp = mkdtempSync(join(tmpdir(), "sage-learn-guard-"));
   try {
     const dir = join(tmp, "src/learn");

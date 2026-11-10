@@ -1036,7 +1036,7 @@ async function main(): Promise<void> {
     orch.flushAnnouncements();
     const demo = process.env.SAGE_DEMO;
     if (fakeVoice && demo) {
-      setTimeout(() => fakeVoice.emit({ text: `Grand Sage, ${demo}`, wake: true, command: demo }), 500);
+      setTimeout(() => fakeVoice.emit({ text: `${t("app.name")}, ${demo}`, wake: true, command: demo }), 500);
     }
   });
 }
