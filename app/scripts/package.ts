@@ -40,6 +40,26 @@ function makeIcon(): string {
 /** Only files the running app needs: compiled code, production node_modules and package.json. */
 const KEEP = /^\/(package\.json$|dist(\/|$)|node_modules(\/|$))/;
 
+/** The macOS permission prompts, per system language (native InfoPlist.strings, picked by macOS itself). */
+const PERMISSION_TEXTS: Record<"en" | "fr", { NSMicrophoneUsageDescription: string; NSAppleEventsUsageDescription: string }> = {
+  en: {
+    NSMicrophoneUsageDescription: "The Great Sage listens to your voice to understand your requests (wake word \u201cGreat Sage\u201d).",
+    NSAppleEventsUsageDescription: "The Great Sage only reads the title of the active tab to stay quiet during a video. Nothing is recorded or sent.",
+  },
+  fr: {
+    NSMicrophoneUsageDescription: "Le Grand Sage écoute ta voix pour comprendre tes demandes (mot d'éveil « Grand Sage »).",
+    NSAppleEventsUsageDescription: "Le Grand Sage lit seulement le titre de l'onglet actif pour se taire pendant une vidéo. Rien n'est enregistré ni envoyé.",
+  },
+};
+
+function writePermissionTexts(bundle: string): void {
+  for (const [lang, texts] of Object.entries(PERMISSION_TEXTS)) {
+    const dir = join(bundle, "Contents", "Resources", `${lang}.lproj`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "InfoPlist.strings"), Object.entries(texts).map(([k, v]) => `${k} = ${JSON.stringify(v)};\n`).join(""));
+  }
+}
+
 const flag = (name: string) => process.argv.includes(name);
 const BUILT = join(OUT, `${NAME}-darwin-${process.arch === "arm64" ? "arm64" : "x64"}`, `${NAME}.app`);
 
@@ -92,12 +112,15 @@ async function main(): Promise<void> {
     ignore: (p: string) => p !== "" && !KEEP.test(p),
     extendInfo: {
       LSUIElement: true, // menu-bar app: no Dock icon
-      NSMicrophoneUsageDescription: "Le Grand Sage écoute ta voix pour comprendre tes demandes (mot d'éveil « Grand Sage »).",
-      NSAppleEventsUsageDescription: "Le Grand Sage lit seulement le titre de l'onglet actif pour se taire pendant une vidéo. Rien n'est enregistré ni envoyé.",
+      // English is the default text; macOS shows the lproj text below that matches the system language.
+      CFBundleDevelopmentRegion: "en",
+      CFBundleLocalizations: Object.keys(PERMISSION_TEXTS),
+      ...PERMISSION_TEXTS.en,
     },
     afterCopy: [({ buildPath }) => writeFileSync(join(buildPath, "sage-root.json"), JSON.stringify({ root: ROOT }))],
   });
   const bundle = join(appPath, `${NAME}.app`);
+  writePermissionTexts(bundle); // before the signature, which seals the bundle's resources
   // Required on Apple Silicon once the bundle has been modified; the local identity keeps permissions stable.
   execFileSync("codesign", ["--force", "--deep", "--sign", signingIdentity(), bundle]);
   process.stdout.write(`Construit : ${bundle}\n`);
