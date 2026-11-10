@@ -1,0 +1,8 @@
+{
+  "command.togglePause": "Great Sage: pause / resume observation",
+  "command.consent": "Great Sage: allow or refuse observation of this project",
+  "command.dependencies": "Great Sage: read this project's dependencies (turn on / off)",
+  "command.explain": "Great Sage: explain this code with the Sage",
+  "command.explainAt": "Great Sage: explain this function",
+  "displayName": "Great Sage — heartbeats"
+}

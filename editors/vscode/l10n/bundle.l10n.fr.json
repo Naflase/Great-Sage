@@ -1,0 +1,18 @@
+{
+  "◇ Great Sage · observing": "◇ Grand Sage · observe",
+  "◇ Great Sage · paused": "◇ Grand Sage · en pause",
+  "◇ Great Sage · needs your OK": "◇ Grand Sage · à autoriser",
+  "Observation paused — click to resume": "Observation en pause — cliquer pour reprendre",
+  "Observation refused for this project — click to be asked again": "Observation refusée pour ce projet — cliquer pour redemander",
+  "Project not yet allowed — click to allow it": "Projet pas encore autorisé — cliquer pour autoriser",
+  "Great Sage is observing this project — click to pause": "Grand Sage observe ce projet — cliquer pour mettre en pause",
+  "Great Sage is observing this project — click to pause (Great Sage unreachable)": "Grand Sage observe ce projet — cliquer pour mettre en pause (Grand Sage injoignable)",
+  "Allow Great Sage to observe this project?": "Autoriser Grand Sage à observer ce projet ?",
+  "Yes": "Oui",
+  "No": "Non",
+  "Open a file from a project to choose.": "Ouvrez un fichier d'un projet pour choisir.",
+  "First allow Great Sage to observe this project.": "Autorisez d'abord Grand Sage à observer ce projet.",
+  "Great Sage no longer reads this project's dependencies.": "Grand Sage ne lit plus les dépendances de ce projet.",
+  "Great Sage reads the names of this project's dependencies (never the versions or the contents).": "Grand Sage lit les noms des dépendances de ce projet (jamais les versions ni le contenu).",
+  "Great Sage": "Grand Sage"
+}

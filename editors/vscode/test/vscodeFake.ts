@@ -78,6 +78,8 @@ export const commands = {
   },
   executeCommand: vi.fn(),
 };
+/** English source strings with {0} placeholders, as VS Code gives them when no bundle is loaded. */
+export const l10n = { t: (message: string, ...args: unknown[]) => message.replace(/\{(\d+)\}/g, (_m, i) => String(args[Number(i)])) };
 export const env = { appName: "Visual Studio Code" };
 export const languages = { registerCodeLensProvider: vi.fn(() => ({ dispose: () => {} })) };
 

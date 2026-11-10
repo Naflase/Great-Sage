@@ -35,7 +35,7 @@ const FLUSH_AT = 10;
 const PROJECT_MS = 10_000;
 const DEPS_MS = 10 * 60_000;
 const MAX_DEP_BYTES = 1_048_576;
-const ASK = "Autoriser Grand Sage à observer ce projet ?";
+const ask = (): string => vscode.l10n.t("Allow Great Sage to observe this project?");
 
 /** Only these fields of a document are ever read: never getText(), never a change's content. */
 interface Doc { uri: vscode.Uri; languageId: string }
@@ -146,11 +146,12 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     if (choice !== undefined) return choice === "oui";
     if (asked.has(folder)) return false;
     asked.add(folder);
-    const answer = await vscode.window.showInformationMessage(ASK, "Oui", "Non");
-    if (answer === "Oui" || answer === "Non") await consent.set(folder, answer === "Oui" ? "oui" : "non");
-    if (answer === "Non") d.client.drop(folder);
+    const yes = vscode.l10n.t("Yes"), no = vscode.l10n.t("No");
+    const answer = await vscode.window.showInformationMessage(ask(), yes, no);
+    if (answer === yes || answer === no) await consent.set(folder, answer === yes ? "oui" : "non");
+    if (answer === no) d.client.drop(folder);
     updateStatus();
-    return answer === "Oui";
+    return answer === yes;
   };
 
   const observe = async (doc: Doc, isWrite: boolean): Promise<void> => {
@@ -210,12 +211,13 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     vscode.commands.registerCommand("grandSage.consent", async () => {
       const folder = activeFolder();
       if (!folder) {
-        void vscode.window.showInformationMessage("Ouvrez un fichier d'un projet pour choisir.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("Open a file from a project to choose."));
         return;
       }
-      const answer = await vscode.window.showInformationMessage(ASK, "Oui", "Non");
-      if (answer === "Oui") await consent.set(folder, "oui");
-      if (answer === "Non") {
+      const yes = vscode.l10n.t("Yes"), no = vscode.l10n.t("No");
+      const answer = await vscode.window.showInformationMessage(ask(), yes, no);
+      if (answer === yes) await consent.set(folder, "oui");
+      if (answer === no) {
         await consent.set(folder, "non");
         // Withdrawn consent: beats queued while « oui » never leave.
         d.client.drop(folder);
@@ -229,17 +231,17 @@ export function start(context: vscode.ExtensionContext, d: StartDeps): { flush()
     vscode.commands.registerCommand("grandSage.dependencies", async () => {
       const folder = activeFolder();
       if (!folder || consent.choice(folder) !== "oui") {
-        void vscode.window.showInformationMessage("Autorisez d'abord Grand Sage à observer ce projet.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("First allow Great Sage to observe this project."));
         return;
       }
       if (consent.deps(folder)) {
         await consent.setDeps(folder, false);
         await d.client.sendDeps(folder, false, []);
-        void vscode.window.showInformationMessage("Grand Sage ne lit plus les dépendances de ce projet.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("Great Sage no longer reads this project's dependencies."));
       } else {
         await consent.setDeps(folder, true);
         await sendDeps(folder, true);
-        void vscode.window.showInformationMessage("Grand Sage lit les noms des dépendances de ce projet (jamais les versions ni le contenu).");
+        void vscode.window.showInformationMessage(vscode.l10n.t("Great Sage reads the names of this project's dependencies (never the versions or the contents)."));
       }
     }),
   );

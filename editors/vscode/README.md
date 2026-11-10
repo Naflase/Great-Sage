@@ -1,3 +1,28 @@
+# Great Sage — heartbeats (VS Code extension)
+
+```sh
+npm install && npm run package
+code --install-extension grand-sage-battements-0.1.0.vsix
+cursor --install-extension grand-sage-battements-0.1.0.vsix
+codium --install-extension grand-sage-battements-0.1.0.vsix
+```
+
+The extension follows VS Code's display language (English or French) through `package.nls*.json` and `l10n/`.
+
+## Open project (`/projet`)
+
+On startup, when the window regains focus and when the folder changes, the extension sends `POST /projet` with `{ project, editor }`: the path of the open folder and the editor's name, nothing else (no content). This applies to any open project, even without per-project consent, but nothing is sent while globally paused; at most once per 10 s per folder. The Sage uses it to pick your project back up (tasks, `TODO`, commits), read-only and locally. To exclude a project: `rituels.projetsExclus` in `settings.json`. Details: [PRIVACY.md](../../docs/PRIVACY.md).
+
+## Learn mode
+
+The Sage talks to the extension through the authenticated local routes `/apprendre/attente`, `/apprendre/evenement`, `/apprendre/expliquer`, `/apprendre/feuille` and `/apprendre/verifier`. The extension supplies the bounded excerpt from the editor. In the JavaScript/TypeScript context menu, **▶ Explain with the Sage** opens the animated panel; `grandSage.explain` explains the current symbol and `grandSage.explainAt` explains the function under the cursor.
+
+Settings live in `settings.json`, under `apprentissage`: `auto` (default `true`), `niveau` (default `debutant`), `fichiersFeuille` (explicitly allowed patterns, empty by default) and `testsAuto` (projects allowed to run tests without asking again, empty by default). Pause blocks automatic proposals and step checks; explicit explain commands stay available. Allowed tests run in VS Code's visible terminal.
+
+---
+
+# Français
+
 ```sh
 npm install && npm run package
 code --install-extension grand-sage-battements-0.1.0.vsix

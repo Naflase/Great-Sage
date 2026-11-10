@@ -107,7 +107,7 @@ export class LearnPanel implements vscode.Disposable {
 
   private constructor(ctx: vscode.ExtensionContext, private lang: Language) {
     const media = vscode.Uri.joinPath(ctx.extensionUri, "media");
-    this.panel = vscode.window.createWebviewPanel("grandSage.learn", "Grand Sage", vscode.ViewColumn.Beside, {
+    this.panel = vscode.window.createWebviewPanel("grandSage.learn", vscode.l10n.t("Great Sage"), vscode.ViewColumn.Beside, {
       enableScripts: true, retainContextWhenHidden: false, localResourceRoots: [media],
     });
     const web = this.panel.webview;
@@ -139,7 +139,7 @@ export class LearnPanel implements vscode.Disposable {
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${css}">
-<title>Grand Sage</title>
+<title>${escapeAttr(vscode.l10n.t("Great Sage"))}</title>
 </head>
 <body>
 <div id="root"></div>

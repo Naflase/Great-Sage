@@ -4,17 +4,17 @@ import type { Choice } from "../src/consent.js";
 
 describe("statusOf", () => {
   it("expose les libellés exacts", () => {
-    expect(STATUS_OBSERVE).toBe("◇ Grand Sage · observe");
-    expect(STATUS_PAUSE).toBe("◇ Grand Sage · en pause");
-    expect(STATUS_ASK).toBe("◇ Grand Sage · à autoriser");
+    expect(STATUS_OBSERVE()).toBe("◇ Great Sage · observing");
+    expect(STATUS_PAUSE()).toBe("◇ Great Sage · paused");
+    expect(STATUS_ASK()).toBe("◇ Great Sage · needs your OK");
   });
   it.each<[boolean, Choice | undefined, boolean, string, string]>([
-    [true, "oui", true, "◇ Grand Sage · en pause", "Observation en pause — cliquer pour reprendre"],
-    [true, "non", false, "◇ Grand Sage · en pause", "Observation en pause — cliquer pour reprendre"],
-    [false, "non", true, "◇ Grand Sage · en pause", "Observation refusée pour ce projet — cliquer pour redemander"],
-    [false, undefined, false, "◇ Grand Sage · à autoriser", "Projet pas encore autorisé — cliquer pour autoriser"],
-    [false, "oui", true, "◇ Grand Sage · observe", "Grand Sage observe ce projet — cliquer pour mettre en pause"],
-    [false, "oui", false, "◇ Grand Sage · observe", "Grand Sage observe ce projet — cliquer pour mettre en pause (Grand Sage injoignable)"],
+    [true, "oui", true, "◇ Great Sage · paused", "Observation paused — click to resume"],
+    [true, "non", false, "◇ Great Sage · paused", "Observation paused — click to resume"],
+    [false, "non", true, "◇ Great Sage · paused", "Observation refused for this project — click to be asked again"],
+    [false, undefined, false, "◇ Great Sage · needs your OK", "Project not yet allowed — click to allow it"],
+    [false, "oui", true, "◇ Great Sage · observing", "Great Sage is observing this project — click to pause"],
+    [false, "oui", false, "◇ Great Sage · observing", "Great Sage is observing this project — click to pause (Great Sage unreachable)"],
   ])("pause=%s choix=%s joignable=%s", (paused, choice, reachable, text, tooltip) => {
     expect(statusOf({ paused, choice, reachable })).toEqual({ text, tooltip });
   });

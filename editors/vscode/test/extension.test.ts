@@ -84,9 +84,9 @@ afterEach(() => ctx?.subscriptions.forEach((d) => d.dispose()));
 
 describe("extension", () => {
   it("rien avant le consentement : « Non » est mémorisé et rien n'est envoyé", async () => {
-    const client = boot("Non");
+    const client = boot("No");
     await __fire("open", doc("/p/src/a.ts"));
-    expect(fake.window.showInformationMessage).toHaveBeenCalledWith("Autoriser Grand Sage à observer ce projet ?", "Oui", "Non");
+    expect(fake.window.showInformationMessage).toHaveBeenCalledWith("Allow Great Sage to observe this project?", "Yes", "No");
     expect(client.size).toBe(0);
     expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "non" });
     await __fire("open", doc("/p/src/b.ts"));
@@ -94,7 +94,7 @@ describe("extension", () => {
     expect(client.size).toBe(0);
   });
   it("« Oui » : un battement", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     await __fire("open", doc("/p/src/a.ts"));
     expect(client.size).toBe(1);
     expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "oui" });
@@ -112,18 +112,18 @@ describe("extension", () => {
     expect(fake.window.showInformationMessage).toHaveBeenCalledTimes(1);
   });
   it("hors d'un dossier de travail ou fichier sensible : rien, sans question", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     await __fire("open", doc("/elsewhere/a.ts"));
     expect(fake.window.showInformationMessage).not.toHaveBeenCalled();
     await __fire("open", doc("/p/.env.local"));
     expect(client.size).toBe(0);
   });
   it("pause : plus rien n'est envoyé et la barre d'état le dit", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     await __fire("open", doc("/p/src/a.ts"));
     expect(__statusItem.command).toBe("grandSage.togglePause");
     await __run("grandSage.togglePause");
-    expect(__statusItem.text).toBe(STATUS_PAUSE);
+    expect(__statusItem.text).toBe(STATUS_PAUSE());
     await __fire("open", doc("/p/src/b.ts"));
     await __fire("save", doc("/p/src/c.ts"));
     expect(client.size).toBe(1);
@@ -134,7 +134,7 @@ describe("extension", () => {
     expect(posts).toHaveLength(1);
   });
   it("aucun contenu jamais envoyé ni lu", async () => {
-    boot("Oui");
+    boot("Yes");
     const d = doc("/p/src/a.ts");
     const read = vi.fn(() => [{ text: "sk-ant-api03-SECRET" }]);
     const change = { document: d };
@@ -148,13 +148,13 @@ describe("extension", () => {
     expect(read).not.toHaveBeenCalled();
   });
   it("fichier ignoré par git : rien", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     ignored.add("dist/out.js");
     await __fire("open", doc("/p/dist/out.js", "javascript"));
     expect(client.size).toBe(0);
   });
   it("deuxième modification 30 s plus tard : pas de second battement ; une sauvegarde passe", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     await __fire("change", { document: doc("/p/src/a.ts") });
     t += 30_000;
     await __fire("change", { document: doc("/p/src/a.ts") });
@@ -163,27 +163,27 @@ describe("extension", () => {
     expect(client.size).toBe(2);
   });
   it("envoie dès 10 battements en file", async () => {
-    boot("Oui");
+    boot("Yes");
     for (let i = 0; i < 10; i++) await __fire("open", doc(`/p/src/f${i}.ts`));
     await vi.waitFor(() => expect(posts).toHaveLength(1));
     expect(JSON.parse(posts[0].body).battements).toHaveLength(10);
   });
   it("barre d'état : observe sur un projet autorisé, consentement sur un projet refusé", async () => {
-    boot("Oui");
+    boot("Yes");
     fake.window.activeTextEditor = { document: doc("/p/src/a.ts") };
     await __fire("activeEditor", fake.window.activeTextEditor);
-    expect(__statusItem.text).toBe(STATUS_OBSERVE);
-    fake.window.showInformationMessage.mockResolvedValue("Non");
+    expect(__statusItem.text).toBe(STATUS_OBSERVE());
+    fake.window.showInformationMessage.mockResolvedValue("No");
     await __run("grandSage.consent");
     expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "non" });
     expect(__statusItem.command).toBe("grandSage.consent");
-    fake.window.showInformationMessage.mockResolvedValue("Oui");
+    fake.window.showInformationMessage.mockResolvedValue("Yes");
     await __run("grandSage.consent");
     expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "oui" });
     expect(__statusItem.command).toBe("grandSage.togglePause");
   });
   it("dépendances : désactivées par défaut, une activation envoie les noms, une désactivation les efface", async () => {
-    boot("Oui");
+    boot("Yes");
     fake.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
       if (uri.fsPath === "/p/package.json") return new TextEncoder().encode(JSON.stringify({ dependencies: { react: "1", vite: "2" } }));
       throw new Error("ENOENT");
@@ -207,18 +207,18 @@ describe("extension", () => {
     expect(JSON.parse(last.body)).toEqual({ project: "/p", actif: false, noms: [] });
   });
   it("« Non » après « Oui » : les battements en file ne partent jamais", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     await __fire("open", doc("/p/src/a.ts"));
     expect(client.size).toBe(1);
     fake.window.activeTextEditor = { document: doc("/p/src/a.ts") };
-    fake.window.showInformationMessage.mockResolvedValue("Non");
+    fake.window.showInformationMessage.mockResolvedValue("No");
     await __run("grandSage.consent");
     expect(client.size).toBe(0);
     await flush();
     expect(posts).toHaveLength(0);
   });
   it("un battement d'un projet refusé autrement est écarté à l'envoi", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     await __fire("open", doc("/p/src/a.ts"));
     await ctx.globalState.update("grandSage.consent", { "/p": "non" });
     await flush();
@@ -226,14 +226,14 @@ describe("extension", () => {
     expect(client.size).toBe(0);
   });
   it("espace de travail non approuvé : aucun appel à git, fichier traité comme ignoré", async () => {
-    const client = boot("Oui");
+    const client = boot("Yes");
     fake.workspace.isTrusted = false;
     await __fire("open", doc("/p/src/a.ts"));
     expect(gitCalls).toBe(0);
     expect(client.size).toBe(0);
   });
   it("dépendances : un fichier de plus de 1 Mio ou un lien symbolique n'est jamais lu", async () => {
-    boot("Oui");
+    boot("Yes");
     fake.workspace.fs.stat.mockImplementation(async (uri: { fsPath: string }) => {
       if (uri.fsPath === "/p/package.json") return { type: 1, size: 1_048_577 };
       if (uri.fsPath === "/p/requirements.txt") return { type: 1 | 64, size: 10 };
@@ -248,7 +248,7 @@ describe("extension", () => {
     expect(JSON.parse(dep[0].body)).toEqual({ project: "/p", actif: true, noms: [] });
   });
   it("dépendances activées pendant la pause : envoyées dès la reprise, sans attendre 10 min", async () => {
-    boot("Oui");
+    boot("Yes");
     fake.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
       if (uri.fsPath === "/p/package.json") return new TextEncoder().encode(JSON.stringify({ dependencies: { react: "1" } }));
       throw new Error("ENOENT");
@@ -264,7 +264,7 @@ describe("extension", () => {
     expect(posts.filter((p) => p.url.endsWith("/dependances"))).toHaveLength(1);
   });
   it("dépendances : un envoi échoué n'est pas compté, deux sauvegardes rapprochées n'envoient qu'une fois", async () => {
-    boot("Oui");
+    boot("Yes");
     fake.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
       if (uri.fsPath === "/p/package.json") return new TextEncoder().encode(JSON.stringify({ dependencies: { react: "1" } }));
       throw new Error("ENOENT");
@@ -299,7 +299,7 @@ describe("extension", () => {
     for (const [name, e] of events) {
       ctx?.subscriptions.forEach((s) => s.dispose());
       __reset();
-      const client = boot("Oui");
+      const client = boot("Yes");
       // The consent answer cannot be stored: globalState.update rejects.
       ctx.globalState.update = async () => { throw new Error("disque plein"); };
       await expect(__fire(name, e), name).resolves.toBeUndefined();
@@ -311,7 +311,7 @@ describe("extension", () => {
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
     try {
-      const client = boot("Oui");
+      const client = boot("Yes");
       vi.spyOn(client, "flush").mockRejectedValue(new Error("réseau"));
       for (let i = 0; i < 10; i++) await __fire("open", doc(`/p/src/f${i}.ts`));
       await vi.advanceTimersByTimeAsync(30_000);
@@ -445,7 +445,7 @@ describe("learn mode in the editor", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
     for (let i = 0; i < 5; i++) { await __fire("save", doc("/p/src/app.ts")); await vi.advanceTimersByTimeAsync(2_000); }
@@ -458,7 +458,7 @@ describe("learn mode in the editor", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
     await __fire("save", doc("/p/src/app.ts"));
@@ -479,7 +479,7 @@ describe("learn mode in the editor", () => {
   it("asked by the Sage, the usual entry files at the root are named (never read, never a link or a sensitive file)", async () => {
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     fake.workspace.fs.readDirectory.mockResolvedValue([["readme.md", FileType.File], ["package.json", FileType.File], [".env", FileType.File],
       ["src", FileType.Directory], ["Cargo.toml", FileType.File | FileType.SymbolicLink], ["notes.md", FileType.File], ["go.mod", FileType.Directory]]);
@@ -492,7 +492,7 @@ describe("learn mode in the editor", () => {
   it("a git-ignored file, or any file of an untrusted workspace, is never read for the roadmap nor offered", async () => {
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     ignored.add("README.md");
     fake.workspace.fs.readFile.mockResolvedValue(new TextEncoder().encode("# Notes"));
@@ -516,7 +516,7 @@ describe("learn mode in the editor", () => {
   it("a git-ignored file is never explained", async () => {
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     const lines = ["function total() {", "  return 1;", "}"];
     const d = { uri: { scheme: "file", fsPath: "/p/src/gen.ts" }, languageId: "typescript", lineCount: lines.length,
@@ -561,7 +561,7 @@ describe("learn mode in the editor", () => {
   it("the line the animation is on is lit in the editor, and cleared at the end or when the panel closes", async () => {
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     const editor = codeEditor();
     animate(f);
@@ -582,7 +582,7 @@ describe("learn mode in the editor", () => {
   it("going down into a call explains the called function, and « remonter » comes back", async () => {
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     codeEditor();
     animate(f);
@@ -602,7 +602,7 @@ describe("learn mode in the editor", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     consented();
     const f = learnFake();
-    boot("Oui", false, f.learn);
+    boot("Yes", false, f.learn);
     await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
     f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
     await __fire("save", doc("/p/src/app.ts"));

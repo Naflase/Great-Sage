@@ -1,0 +1,8 @@
+{
+  "command.togglePause": "Grand Sage : pause / reprise de l'observation",
+  "command.consent": "Grand Sage : autoriser ou refuser l'observation de ce projet",
+  "command.dependencies": "Grand Sage : lecture des dépendances de ce projet (activer / désactiver)",
+  "command.explain": "Grand Sage : expliquer ce code avec le Sage",
+  "command.explainAt": "Grand Sage : expliquer cette fonction",
+  "displayName": "Grand Sage — battements"
+}
