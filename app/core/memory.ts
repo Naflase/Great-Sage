@@ -46,6 +46,11 @@ function matchEnglish(n: string): GrowthCommand | null {
   if (/^(?:what time is it|do you have the time|got the time)$/.test(n)) return { kind: "heure" };
   if (/^(?:reload|restart)(?: yourself)?$/.test(n)) return { kind: "recharge" };
   if (/^(?:new conversation|new topic|(?:let s )?change(?: the)? (?:subject|topic))$/.test(n)) return { kind: "nouvelle" };
+  if (/^(?:what skills (?:can|could) i (?:get|obtain|unlock|earn)|what can i (?:get|unlock|earn))$/.test(n)) return { kind: "obtenables" };
+  const how = /^(?:how (?:do i|can i|to) (?:get|obtain|unlock|earn)|what are the conditions (?:for|to get|to unlock)) (.+)$/.exec(n);
+  // as in French, only a catalogue skill or « the skill … »: « how do I get a GitHub token » stays an ordinary request
+  const wanted = how?.[1].replace(/^(?:the )?skill /, "");
+  if (how && wanted && (wanted !== how[1] || findSkill(wanted))) return { kind: "obtenir", texte: wanted };
   return null;
 }
 

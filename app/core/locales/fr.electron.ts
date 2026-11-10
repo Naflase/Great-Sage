@@ -114,6 +114,7 @@ export const fr_electron = {
 
   // Scripted demo brain (electron/fake.ts)
   "fake.denied": "refusé",
+  "fake.ritual": "[rituel] {kind}",
   "fake.failure": "Le projet ne compile pas : 2 erreurs de type.",
   "fake.failure.chip": "2 erreurs",
   "fake.repaired": "Build réparé.",

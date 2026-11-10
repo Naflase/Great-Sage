@@ -25,12 +25,13 @@ const EXECUTION: [RegExp, boolean][] = [
 
 // Free text keeps the user's wording, as in memory.ts.
 const TEXTE: [RegExp, "ajouteTache" | "tacheFaite" | "supprimeTache" | "ville" | "actus"][] = [
-  [/^\s*(?:ajoute\s+(?:une|la)\s+t[âa]che|add\s+a\s+task)\s*:?\s+(.+?)[\s.!]*$/i, "ajouteTache"],
-  [/^\s*raye\s+la\s+t[âa]che\s+(.+?)[\s.!]*$/i, "tacheFaite"],
+  [/^\s*(?:ajoute\s+(?:une|la)\s+t[âa]che|add\s+(?:a|the)\s+task|add\s+to\s+my\s+(?:to-?do|task)s?(?:\s+list)?)\s*:?\s+(.+?)[\s.!]*$/i, "ajouteTache"],
+  [/^\s*(?:raye\s+la\s+t[âa]che|cross\s+off(?:\s+the\s+task)?|check\s+off(?:\s+the\s+task)?)\s+(.+?)[\s.!]*$/i, "tacheFaite"],
+  [/^\s*(?:(?:the\s+)?task\s+)?(.+?)\s+is\s+(?:done|finished|complete|completed)[\s.!]*$/i, "tacheFaite"],
   [/^\s*(.+?)\s+est\s+fait[\s.!]*$/i, "tacheFaite"],
   [/^\s*mark\s+(.+?)\s+done[\s.!]*$/i, "tacheFaite"],
-  [/^\s*(?:supprime\s+la\s+t[âa]che|remove\s+the\s+task)\s+(.+?)[\s.!]*$/i, "supprimeTache"],
-  [/^\s*(?:ma\s+ville\s+est|j['’]\s*habite\s+[àa]|my\s+city\s+is)\s+(.+?)[\s.!]*$/i, "ville"],
+  [/^\s*(?:supprime\s+la\s+t[âa]che|remove\s+the\s+task|delete\s+the\s+task)\s+(.+?)[\s.!]*$/i, "supprimeTache"],
+  [/^\s*(?:ma\s+ville\s+est|j['’]\s*habite\s+[àa]|my\s+city\s+is|i\s+live\s+in)\s+(.+?)[\s.!]*$/i, "ville"],
   [/^\s*(?:mes\s+actus|my\s+news)\s*:\s*(.+?)[\s.!]*$/i, "actus"],
 ];
 
@@ -56,16 +57,16 @@ export function matchRitualCommand(command: string): RitualCommand | null {
     if (m && norm(m[1])) return { kind: "routineExecution", ref: m[1].trim(), on };
   }
   const n = norm(command);
-  if (/^(?:liste mes routines|liste de mes routines|quelles sont mes routines|list my routines)$/.test(n)) return { kind: "listeRoutines" };
-  if (/^(?:c est fait|j ai fini|tache faite)$/.test(n)) return { kind: "tacheFaite", texte: null };
-  if (/^(?:(?:non )?elle n est pas finie|pas finie|it s not done)$/.test(n)) return { kind: "pasFinie" };
-  if (/^(?:ou j en etais|ou en etais je|on en etait ou|where was i)$/.test(n)) return { kind: "ouJenEtais" };
-  if (/^(?:liste des taches|quelles sont mes taches|mes taches|my tasks)$/.test(n)) return { kind: "listeTaches" };
-  const arrete = /^(?:arrete (la meteo|les actus|le bilan du soir)|stop the (weather|news|evening review))$/.exec(n);
-  const active = /^(?:donne moi (la meteo|les actus|le bilan du soir)(?: le matin| le soir)?|give me the (weather|news|evening review))$/.exec(n);
+  if (/^(?:liste mes routines|liste de mes routines|quelles sont mes routines|list my routines|what are my routines|show my routines)$/.test(n)) return { kind: "listeRoutines" };
+  if (/^(?:c est fait|j ai fini|tache faite|(?:it s|that s|i m|task) (?:done|finished)|i m done|i finished)$/.test(n)) return { kind: "tacheFaite", texte: null };
+  if (/^(?:(?:non )?elle n est pas finie|pas finie|it s not (?:done|finished)|not (?:done|finished)|not finished yet|it isn t (?:done|finished))$/.test(n)) return { kind: "pasFinie" };
+  if (/^(?:ou j en etais|ou en etais je|on en etait ou|where was i|where did i leave off|where did we leave off)$/.test(n)) return { kind: "ouJenEtais" };
+  if (/^(?:liste des taches|quelles sont mes taches|mes taches|my tasks|list my tasks|what are my tasks|show my tasks|what s on my to do list|my to do list)$/.test(n)) return { kind: "listeTaches" };
+  const arrete = /^(?:arrete (la meteo|les actus|le bilan du soir)|(?:stop|no more) (?:the )?(weather|news|evening review)(?: report)?)$/.exec(n);
+  const active = /^(?:donne moi (la meteo|les actus|le bilan du soir)(?: le matin| le soir)?|give me the (weather|news|evening review)(?: in the (?:morning|evening))?|(?:turn on|enable) the (weather|news|evening review))$/.exec(n);
   const preference = arrete ?? active;
   if (preference) {
-    const quoi = preference[1] ?? preference[2];
+    const quoi = preference[1] ?? preference[2] ?? preference[3];
     return { kind: arrete ? "arrete" : "active", quoi: /meteo|weather/.test(quoi) ? "meteo" : /actus|news/.test(quoi) ? "actus" : "soir" };
   }
   return null;

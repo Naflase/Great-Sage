@@ -1,3 +1,4 @@
+import { t } from "../core/i18n.js";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +64,7 @@ export function fakeRitualPorts(base: Pick<RitualPorts, "store" | "openProject" 
   return {
     ...base,
     snapshot: async (dir) => fakeSnapshot(dir),
-    write: async (i) => ({ jp: "おはよう。", fr: `[rituel] ${i.kind}` }),
+    write: async (i) => ({ jp: "おはよう。", fr: t("fake.ritual", { kind: i.kind }) }),
     search: async () => null,
     settings,
   };

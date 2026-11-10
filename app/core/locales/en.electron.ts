@@ -106,6 +106,7 @@ export const en_electron = {
   "improve.diffCut": "\n\nDiff cut at 60,000 characters.",
 
   "fake.denied": "denied",
+  "fake.ritual": "[ritual] {kind}",
   "fake.failure": "The project does not compile: 2 type errors.",
   "fake.failure.chip": "2 errors",
   "fake.repaired": "Build repaired.",

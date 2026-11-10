@@ -32,7 +32,7 @@ function judge(label: string, lines: string[]): void {
   if (label.startsWith("onboarding-1-lang")) return; // the language step is bilingual by design: each language in its own words
   for (const line of lines) {
     if (label === "menu-page-langue" && /Français/.test(line)) continue; // a language is named in its own language
-    if (/\[rituel\] \w+$/.test(line)) continue; // the fake ritual writer's stub, never in real mode
+    if (/\[(?:rituel|ritual)\] \w+$/.test(line)) continue; // the fake ritual writer's stub, never in real mode
     if (/Grand Sage/.test(line) || ((FRENCH_ACCENT.test(line) || FRENCH_WORD.test(line)) && !/^[　-鿿\s·。、]+$/.test(line))) {
       const key = `${label}: ${line.slice(0, 160)}`;
       if (!seen.has(key)) { seen.add(key); findings.push(key); }

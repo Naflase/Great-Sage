@@ -6,14 +6,14 @@ export const norm = (text: string) =>
   text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ").trim();
 
-// "lance-moi YouTube", "ouvre le site YouTube", "ouvre l'application Discord"… and nothing more in the sentence.
-const OPEN = /^(?:lance|lancer|ouvre|ouvrir|demarre|demarrer)(?: moi)?(?: (?:le|la|l|les))?(?: (?:site|application|appli|app))?(?: (?:de|d))? (.+)$/;
+// "lance-moi YouTube", "ouvre le site YouTube", "open YouTube", "launch the Discord app"… and nothing more in the sentence.
+const OPEN = /^(?:(?:lance|lancer|ouvre|ouvrir|demarre|demarrer)(?: moi)?(?: (?:le|la|l|les))?(?: (?:site|application|appli|app))?(?: (?:de|d))?|(?:open|launch|start)(?: (?:the|my))?(?: (?:site|website|application|app))?) (.+)$/;
 
 /** A shortcut from the user's list, or null (the request then goes to Claude). */
 export function matchQuick(command: string, shortcuts: Record<string, string>): { name: string; target: string } | null {
   const m = OPEN.exec(norm(command));
   if (!m) return null;
-  const wanted = m[1].replace(/ /g, "");
+  const wanted = m[1].replace(/ (?:app|application|site|website)$/, "").replace(/ /g, "");
   for (const [name, target] of Object.entries(shortcuts)) {
     if (norm(name).replace(/ /g, "") === wanted) return { name, target };
   }
