@@ -42,6 +42,11 @@ export function matchRitualCommand(command: string): RitualCommand | null {
     if (!m) continue;
     const texte = m[1].trim();
     if (!norm(texte)) return null;
+    // « I live in … » is a city only when it is the whole, short answer: « I live in Paris and I need a restaurant » is a request
+    // « tell me when the build is done »: an English « X is done » is a task name, never a sentence about waiting
+    if (kind === "tacheFaite" && /\bis\s+(?:done|finished|complete|completed)[\s.!]*$/i.test(command) && !/^\s*(?:the\s+)?task\b/i.test(command)
+      && (/^(?:tell|let|ask|remind|notify|wait|please|when|if|can|could|what|how|is|are|do|did)\b/i.test(texte) || /[?]/.test(texte))) return null;
+    if (kind === "ville" && /^\s*i\s+live\s+in\b/i.test(command) && (/[?]|\band\b|,/i.test(texte) || texte.split(/\s+/).length > 3)) return null;
     if (kind === "actus") {
       const sujets = texte.split(/,|(?:^|\s+)(?:et|and)(?=\s+|$)/i).map(s => s.trim()).filter(s => norm(s)).slice(0, TOPICS_MAX);
       return sujets.length ? { kind, sujets } : null;
@@ -58,7 +63,7 @@ export function matchRitualCommand(command: string): RitualCommand | null {
   }
   const n = norm(command);
   if (/^(?:liste mes routines|liste de mes routines|quelles sont mes routines|list my routines|what are my routines|show my routines)$/.test(n)) return { kind: "listeRoutines" };
-  if (/^(?:c est fait|j ai fini|tache faite|(?:it s|that s|i m|task) (?:done|finished)|i m done|i finished)$/.test(n)) return { kind: "tacheFaite", texte: null };
+  if (/^(?:c est fait|j ai fini|tache faite|(?:it s|that s|task) (?:done|finished))$/.test(n)) return { kind: "tacheFaite", texte: null };
   if (/^(?:(?:non )?elle n est pas finie|pas finie|it s not (?:done|finished)|not (?:done|finished)|not finished yet|it isn t (?:done|finished))$/.test(n)) return { kind: "pasFinie" };
   if (/^(?:ou j en etais|ou en etais je|on en etait ou|where was i|where did i leave off|where did we leave off)$/.test(n)) return { kind: "ouJenEtais" };
   if (/^(?:liste des taches|quelles sont mes taches|mes taches|my tasks|list my tasks|what are my tasks|show my tasks|what s on my to do list|my to do list)$/.test(n)) return { kind: "listeTaches" };

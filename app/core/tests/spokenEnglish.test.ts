@@ -22,7 +22,7 @@ describe("spoken English, by family", () => {
     ["cross off the task write the tests", { kind: "tacheFaite", texte: "write the tests" }],
     ["write the tests is done", { kind: "tacheFaite", texte: "write the tests" }],
     ["it's done", { kind: "tacheFaite", texte: null }],
-    ["I'm done", { kind: "tacheFaite", texte: null }],
+    ["that's done", { kind: "tacheFaite", texte: null }],
     ["it's not finished", { kind: "pasFinie" }],
     ["delete the task write the tests", { kind: "supprimeTache", texte: "write the tests" }],
     ["where did I leave off", { kind: "ouJenEtais" }],
@@ -36,6 +36,8 @@ describe("spoken English, by family", () => {
     ["turn on the weather", { kind: "active", quoi: "meteo" }],
     ["the routine backup may edit", { kind: "routineExecution", ref: "backup", on: true }],
   ])("rituals: %s", (p, expected) => expect(matchRitualCommand(p)).toMatchObject(expected));
+  it.each(["I'm done", "I'm finished", "I live in Paris and I need a good restaurant", "I live in a small flat, any tips?", "I live in Lyon, what's the weather?",
+    "tell me when the build is done"])("not a ritual, goes to the brain: %s", (p) => expect(matchRitualCommand(p)).toBeNull());
   it("a routine schedule in English", () => {
     expect(matchRitualCommand("schedule: every Monday at 9am, open my mail")).toMatchObject({ kind: "planifie", routine: { jours: [1], heure: 9 } });
   });

@@ -561,11 +561,9 @@ export class RitualRunner {
     switch (c.kind) {
       case "ville": {
         const ville = cleanCity(c.texte);
-        if (ville === null) this.host.answer({ jp: "街の名前が分かりませんでした。", fr: t("ritual.city.unclear") });
-        else {
-          this.update((d) => ({ ...d, prefs: { ...d.prefs, ville } }));
-          this.host.answer({ jp: "了解しました。", fr: t("ritual.city.saved", { city: ville }) });
-        }
+        if (ville === null) return false; // not a city after all: an ordinary request for the brain
+        this.update((d) => ({ ...d, prefs: { ...d.prefs, ville } }));
+        this.host.answer({ jp: "了解しました。", fr: t("ritual.city.saved", { city: ville }) });
         return true;
       }
       case "actus": {

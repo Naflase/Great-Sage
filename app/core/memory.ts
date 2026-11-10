@@ -22,8 +22,8 @@ export type GrowthCommand =
   | { kind: "vecu"; periode: Period };
 
 // The remembered text keeps the user's own wording, so these run on the original sentence.
-const RETIENS = /^\s*(?:(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)|(?:remember|memorize|please remember)\s+that\s+)(.+?)[\s.!]*$/i;
-const OUBLIE = /^\s*(?:oublie\s+qu(?:e\s+|['’]\s*)|forget\s+that\s+)(.+?)[\s.!]*$/i;
+const RETIENS = /^\s*(?:(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)|(?:please\s+remember|(?:please\s+)?memorize)\s+that\s+|remember\s*:\s*)(.+?)[\s.!]*$/i;
+const OUBLIE = /^\s*(?:oublie\s+qu(?:e\s+|['’]\s*)|please\s+forget\s+that\s+|forget\s+what\s+i\s+(?:told|said\s+to)\s+you\s+(?:about|that)\s+)(.+?)[\s.!]*$/i;
 const AJOUTE = /^\s*ajoute\s+(le\s+site\s+|la\s+page\s+|l['’]\s*application\s+|l['’]\s*app\s+)?(.+?)\s+(?:à|a|dans)\s+mes\s+raccourcis[\s.!]*$/i;
 const ADD_EN = /^\s*add\s+(the\s+site\s+|the\s+page\s+|the\s+website\s+|the\s+app\s+|the\s+application\s+)?(.+?)\s+to\s+my\s+shortcuts[\s.!]*$/i;
 
@@ -57,8 +57,10 @@ function matchEnglish(n: string): GrowthCommand | null {
 /** A growth phrase handled by the app itself (no Claude), or null. */
 export function matchGrowthCommand(command: string): GrowthCommand | null {
   let m = RETIENS.exec(command);
+  if (m && /^\s*(?:please|memorize|remember)/i.test(command) && command.includes("?")) return null; // an English question is a request, not a memory
   if (m) return { kind: "retiens", texte: m[1].trim() };
   m = OUBLIE.exec(command);
+  if (m && /^\s*(?:please|forget)/i.test(command) && command.includes("?")) return null;
   if (m) return { kind: "oublie", texte: m[1].trim() };
   m = AJOUTE.exec(command);
   if (m) {

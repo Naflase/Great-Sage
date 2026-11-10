@@ -3,8 +3,11 @@ import { matchGrowthCommand } from "../memory.js";
 
 describe("matchGrowthCommand in English", () => {
   it.each([
-    ["Remember that I work in TypeScript.", { kind: "retiens", texte: "I work in TypeScript" }],
-    ["forget that I work in TypeScript", { kind: "oublie", texte: "I work in TypeScript" }],
+    ["Please remember that I work in TypeScript.", { kind: "retiens", texte: "I work in TypeScript" }],
+    ["Memorize that I work in TypeScript", { kind: "retiens", texte: "I work in TypeScript" }],
+    ["Remember: I work in TypeScript", { kind: "retiens", texte: "I work in TypeScript" }],
+    ["please forget that I work in TypeScript", { kind: "oublie", texte: "I work in TypeScript" }],
+    ["forget what I told you about my city", { kind: "oublie", texte: "my city" }],
     ["forget that", { kind: "oublieCa" }],
     ["what do you know about me?", { kind: "sais" }],
     ["what have you learned about this project", { kind: "projetSais" }],
@@ -26,7 +29,8 @@ describe("matchGrowthCommand in English", () => {
   });
 
   it("leaves ordinary requests to the brain", () => {
-    expect(matchGrowthCommand("remember the milk")).toBeNull();
+    for (const p of ["remember the milk", "remember that bug in the parser", "remember that function we wrote yesterday? refactor it",
+      "please remember that function we wrote yesterday? refactor it", "forget that file", "forget that I work in TypeScript"]) expect(matchGrowthCommand(p), p).toBeNull();
     expect(matchGrowthCommand("fix the failing tests")).toBeNull();
   });
 });
