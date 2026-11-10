@@ -1,6 +1,7 @@
 {
   "name": "grand-sage-app",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "dist/electron/main.js",
   "scripts": {

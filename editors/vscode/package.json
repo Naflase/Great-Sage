@@ -4,7 +4,7 @@
   "publisher": "grand-sage",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/Naflase/Great-Sage.git",
