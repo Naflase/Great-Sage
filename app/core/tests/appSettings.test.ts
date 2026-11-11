@@ -181,3 +181,8 @@ it("saveGrant changes only one brain.grants switch, atomically, and keeps the re
   expect(() => saveGrant("subagents", true, p)).toThrow();
   expect(readFileSync(p, "utf8")).toBe("{ cassé");
 });
+
+it("the coach section is off by default and read through readCoach", () => {
+  expect(loadAppSettings(settingsPath()).coach.actif).toBe(false);
+  expect(loadAppSettings(settingsPath({ coach: { actif: true, personnel: true } })).coach).toMatchObject({ actif: true, personnel: false });
+});

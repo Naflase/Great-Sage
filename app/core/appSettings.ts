@@ -10,6 +10,7 @@ import { isCategory, type ContextRules } from "./activity.js";
 import { cleanRuleKey } from "./untrusted.js";
 import { isAideCode, type AideCode } from "./outputMode.js";
 import { validateOrder } from "./learnProtocol.js";
+import { readCoach, isCoachFunction, COACH_DEFAULTS, type CoachFunction, type CoachPosition, type CoachSettings } from "./coach/settings.js";
 import { PROJECTS_MAX, ROADMAP_FILES_MAX, type Niveau } from "./learnTypes.js";
 
 export interface AppSettings {
@@ -44,6 +45,8 @@ export interface AppSettings {
   /** settings.json rituels: the evening review (on by default) and the projects the rituals leave alone (absolute paths, at most 30). */
   rituels: { soir: boolean; exclus: string[] };
   apprentissage: { auto: boolean; niveau: Niveau; testsAuto: string[]; fichiersFeuille: string[] };
+  /** settings.json coach: the League coach, off by default. */
+  coach: CoachSettings;
 }
 
 export const APP_DEFAULTS: AppSettings = {
@@ -68,6 +71,7 @@ export const APP_DEFAULTS: AppSettings = {
   titresNavigateur: null,
   rituels: { soir: true, exclus: [] },
   apprentissage: { auto: true, niveau: "debutant", testsAuto: [], fichiersFeuille: [] },
+  coach: COACH_DEFAULTS,
 };
 
 const VALID_TARGET = /^https:\/\/\S+$|^app:[\w .-]+$/;
@@ -94,7 +98,8 @@ export function loadAppSettings(path: string = SETTINGS, opts: { strict?: boolea
   const a = data.app ?? {};
   const vs = data.voice_service ?? {};
   const s: AppSettings = { ...APP_DEFAULTS, contexte: {}, rituels: { soir: true, exclus: [] },
-    apprentissage: { auto: true, niveau: "debutant", testsAuto: [], fichiersFeuille: [] } };
+    apprentissage: { auto: true, niveau: "debutant", testsAuto: [], fichiersFeuille: [] },
+    coach: readCoach(data.coach) };
   const learning = plain(data.apprentissage);
   if (typeof learning.auto === "boolean") s.apprentissage.auto = learning.auto;
   if (learning.niveau === "debutant" || learning.niveau === "intermediaire") s.apprentissage.niveau = learning.niveau;
@@ -222,6 +227,29 @@ export function saveThemeAuto(value: boolean, path: string = SETTINGS): void {
 /** Changes only app.muet using the atomic settings writer. */
 export function saveMuet(on: boolean, path: string = SETTINGS): void {
   update(path, (data) => { data.app = { ...plain(data.app), muet: on === true }; });
+}
+
+function coachSection(data: Record<string, any>, change: Record<string, unknown>): void {
+  data.coach = { ...plain(data.coach), ...change };
+}
+
+export function saveCoachActif(on: boolean, path: string = SETTINGS): void {
+  update(path, (data) => coachSection(data, { actif: on === true }));
+}
+
+/** RangeError, and nothing written, for a function the coach does not know. */
+export function saveCoachFunction(f: CoachFunction, on: boolean, path: string = SETTINGS): void {
+  if (!isCoachFunction(f)) throw new RangeError("coach: unknown function");
+  update(path, (data) => coachSection(data, { fonctions: { ...plain(plain(data.coach).fonctions), [f]: on === true } }));
+}
+
+/** Writes personnel and personnelAverti together: the flag is the proof the warning dialog was answered. */
+export function saveCoachPersonnel(on: boolean, path: string = SETTINGS): void {
+  update(path, (data) => coachSection(data, { personnel: on === true, personnelAverti: on === true }));
+}
+
+export function saveCoachPosition(p: CoachPosition, path: string = SETTINGS): void {
+  update(path, (data) => coachSection(data, { position: { droite: p.droite, haut: p.haut } }));
 }
 
 /** Unknown coding help modes throw before reading or writing the file. */

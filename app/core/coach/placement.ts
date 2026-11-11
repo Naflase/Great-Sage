@@ -1,0 +1,39 @@
+import type { Category } from "../activity.js";
+import type { CoachPosition } from "./settings.js";
+
+export interface Rect { x: number; y: number; width: number; height: number }
+
+/** Offsets from the display's top-right corner; an estimate from the mock-up, tuned in T17. */
+export const DEFAULT_POSITION: CoachPosition = { droite: 0.004, haut: 0.03 };
+/** Size of the coach block, as fractions of the display. */
+export const BLOCK = { width: 0.30, height: 0.065 };
+export const NUDGE = 0.004;
+
+const MAX_OFFSET = 0.5;
+const clamp = (n: number) => Math.min(MAX_OFFSET, Math.max(0, n));
+
+export function coachBounds(display: Rect, p: CoachPosition): Rect {
+  const width = Math.round(BLOCK.width * display.width);
+  const height = Math.round(BLOCK.height * display.height);
+  return {
+    x: display.x + display.width - width - Math.round(p.droite * display.width),
+    y: display.y + Math.round(p.haut * display.height),
+    width,
+    height,
+  };
+}
+
+export function nudge(p: CoachPosition, dir: "up" | "down" | "left" | "right"): CoachPosition {
+  // Right/left move the block toward / away from the right edge; up/down toward / away from the top.
+  const round = (n: number) => Math.round(n * 1e6) / 1e6;
+  switch (dir) {
+    case "up": return { ...p, haut: clamp(round(p.haut - NUDGE)) };
+    case "down": return { ...p, haut: clamp(round(p.haut + NUDGE)) };
+    case "right": return { ...p, droite: clamp(round(p.droite - NUDGE)) };
+    case "left": return { ...p, droite: clamp(round(p.droite + NUDGE)) };
+  }
+}
+
+export function shouldShow(s: { live: boolean; hidden: boolean; front: Category }): boolean {
+  return s.live && !s.hidden && s.front === "jeu";
+}
