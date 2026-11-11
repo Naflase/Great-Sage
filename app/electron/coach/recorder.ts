@@ -90,6 +90,11 @@ export function readRecording(path: string): RecordedLine[] {
   return lines;
 }
 
+/** The exact bytes writeRecording puts on disk: one gzip member per line. */
+export function encodeRecording(lines: readonly RecordedLine[]): Buffer {
+  return Buffer.concat(lines.map(member));
+}
+
 export function writeRecording(path: string, lines: readonly RecordedLine[]): void {
-  writeFileSync(path, Buffer.concat(lines.map(member)), { mode: 0o600 });
+  writeFileSync(path, encodeRecording(lines), { mode: 0o600 });
 }

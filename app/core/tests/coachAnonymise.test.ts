@@ -1,7 +1,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type RecordedLine, readRecording } from "../../electron/coach/recorder.js";
+import { gzipSync } from "node:zlib";
+import { encodeRecording, type RecordedLine, readRecording } from "../../electron/coach/recorder.js";
 import { anonymise, AnonymiseError, fixtureProblems } from "../coach/anonymise.js";
 
 const header: RecordedLine = { kind: "header", v: 1, startedAt: "2026-01-01T00:00:00.000Z", anonymised: false, synthetic: false, peer: null };
@@ -85,6 +86,13 @@ describe("fixtureProblems", () => {
     const pad = Array.from({ length: 60_000 }, () => Math.random().toString(36).slice(2)).join("");
     const big = JSON.stringify({ allPlayers: [], pad });
     expect(fixtureProblems([{ ...header, synthetic: true }, { kind: "sample", t: 0, status: 200, body: big }]).join()).toContain("over");
+  });
+  it("measures the size the writer produces: one gzip member per line", () => {
+    const many: RecordedLine[] = [{ ...header, synthetic: true }, ...Array.from({ length: 10_000 }, (_, i): RecordedLine => ({ kind: "gap", t: i, code: "EPIPE" }))];
+    const single = gzipSync(many.map((l) => JSON.stringify(l)).join("\n")).length;
+    expect(single).toBeLessThan(400 * 1024);
+    expect(encodeRecording(many).length).toBeGreaterThan(400 * 1024);
+    expect(fixtureProblems(many).join()).toContain("over");
   });
   it("every file of core/tests/fixtures/coach has no problem", () => {
     const dir = join(import.meta.dirname, "fixtures/coach");

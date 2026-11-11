@@ -1,7 +1,6 @@
 // Turns a raw recording into a committable fixture: players become Joueur1..N#TEST, personal
 // and enemy-private fields are deleted, and the output is searched for any original name.
-import { gzipSync } from "node:zlib";
-import type { RecordedLine } from "../../electron/coach/recorder.js";
+import { encodeRecording, type RecordedLine } from "../../electron/coach/recorder.js";
 
 export class AnonymiseError extends Error {}
 
@@ -127,7 +126,7 @@ export function fixtureProblems(lines: readonly RecordedLine[]): string[] {
       }
     }
   });
-  const size = gzipSync(lines.map((l) => JSON.stringify(l)).join("\n")).length;
+  const size = encodeRecording(lines).length;
   if (size > FIXTURE_MAX_BYTES) problems.push(`file is ${size} bytes, over ${FIXTURE_MAX_BYTES}`);
   return [...new Set(problems)];
 }
