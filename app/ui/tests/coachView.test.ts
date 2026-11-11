@@ -68,4 +68,13 @@ describe("coach view", () => {
     expect(pastille().hidden).toBe(true);
     expect(ligne().textContent).toBe("");
   });
+
+  it("pins the validated look: chip clear of the FPS label, quiet line, small radius", () => {
+    expect(html).toContain("--fps-gap: 28vw");
+    expect(html).toMatch(/#pastille \{[^}]*rgba\(127, 226, 214, \.5\)/);
+    expect(html).toMatch(/#ligne \{[^}]*color: #e8f3f0[^}]*font-weight: 400[^}]*rgba\(127, 226, 214, \.3\)/);
+    expect(html).toContain("border-radius: 6vh");
+    expect(html).toContain("rgba(6, 12, 14, .82)");
+    expect(html).not.toContain("99vh");
+  });
 });

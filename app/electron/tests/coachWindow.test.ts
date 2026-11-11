@@ -3,14 +3,15 @@ import { coachBounds } from "../../core/coach/placement.js";
 import { createCoachWindow } from "../coachWindow.js";
 
 type Call = [string, ...unknown[]];
-function harness() {
+function harness(late = false) {
+  let loadDone: () => void = () => {};
   const calls: Call[] = [];
   const sent: Array<[string, unknown]> = [];
   const opts: Array<Record<string, unknown>> = [];
   class FakeWindow {
     webContents = {
       send: (ch: string, v: unknown) => { calls.push(["send", ch, v]); sent.push([ch, v]); },
-      once: (_e: string, cb: () => void) => { cb(); },
+      once: (_e: string, cb: () => void) => { if (late) loadDone = cb; else cb(); },
     };
     constructor(o: Record<string, unknown>) { opts.push(o); }
     isDestroyed() { return this.gone; }
@@ -28,7 +29,7 @@ function harness() {
   }
   const display = { x: 0, y: 0, width: 1920, height: 1080 };
   const port = createCoachWindow({ BrowserWindow: FakeWindow, display: () => display, preload: "/p.js", page: "/coach.html" });
-  return { calls, sent, opts, port, display };
+  return { calls, sent, opts, port, display, finishLoad: () => loadDone() };
 }
 
 describe("coach window", () => {
@@ -44,6 +45,25 @@ describe("coach window", () => {
     expect(o.webPreferences).toEqual({ preload: "/p.js", contextIsolation: true, sandbox: true, nodeIntegration: false });
     expect(h.calls).toContainEqual(["loadFile", "/coach.html"]);
     expect(h.calls).toContainEqual(["setAlwaysOnTop", true, "screen-saver"]);
+  });
+
+  it("holds messages until the page has loaded, then sends them in order", () => {
+    const h = harness(true);
+    h.port.chip({ text: "62 %", trend: "up" });
+    h.port.line({ text: "ok", ms: 4000 });
+    expect(h.sent).toEqual([]);
+    h.finishLoad();
+    expect(h.sent).toEqual([["coach-chip", { text: "62 %", trend: "up" }], ["coach-line", { text: "ok", ms: 4000 }]]);
+    h.port.line(null);
+    expect(h.sent).toHaveLength(3);
+  });
+
+  it("is visible over full-screen games, and hide hides", () => {
+    const h = harness();
+    h.port.show();
+    expect(h.calls).toContainEqual(["setVisibleOnAllWorkspaces", true, { visibleOnFullScreen: true }]);
+    h.port.hide();
+    expect(h.calls).toContainEqual(["hide"]);
   });
 
   it("is created lazily", () => {
