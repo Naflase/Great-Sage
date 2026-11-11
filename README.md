@@ -172,6 +172,15 @@ Troubleshooting:
 - The prompts sent to Claude follow the interface language.
 - The Sage's spoken voice stays Japanese in both languages; the subtitles and the interface are translated.
 
+### League of Legends coach (optional)
+
+- **Turn it on:** ring menu ◇ ▸ Coach League. League must run in borderless or windowed mode.
+- **What it says:** the objectives that weigh most, facts about the lane opponent, item choices, and checks at 10 and 20 minutes.
+- **Hide and show:** say « Grand Sage, cache » (hide) or « Grand Sage, montre » (show).
+- **Position:** the coach's position can be moved.
+- **Terminal commands:** `npm run coach:record` records a game, and `npm run coach:anonymise` anonymises the recordings. Details: [docs/PRIVACY.md](docs/PRIVACY.md), section 2.
+- **Rule of conduct:** the coach does what the other League helpers do. As soon as Riot forbids a function, the Sage drops it.
+
 ## 6. VS Code extension (beats)
 
 The extension sends the Sage work-time beats, used for growth and language skills.

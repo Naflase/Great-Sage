@@ -121,3 +121,14 @@ chaque ligne cochée `- [x]` est faite.
 - [x] amélioration : refusée (permission refusée, ou arrêtée) pendant son travail, la suggestion était marquée « echouee » au lieu de « refusee »
 - [x] lecture de pages sans demander : un nom `.local`, `.lan`, `.home.arpa`… passait pour un hôte public
 - [x] Claude/Codex dit à la voix : si l'enregistrement échoue, la réponse dit « Mode changé pour cette session seulement » alors que rien n'a changé (la réponse dit maintenant « rien n'a changé »)
+
+## Coach League (plan 21, à reprendre)
+- [ ] coach : seul l'écran principal est utilisé
+- [ ] coach : la position se déplace mais ne suit pas l'échelle de l'interface (HUD) du jeu
+- [ ] coach : un rappel dont la dernière minute avait déjà commencé quand le Sage a rejoint la partie n'est pas dit
+- [ ] coach : une phrase du coach et une phrase du Sage qui commencent ensemble peuvent se chevaucher pendant environ deux secondes
+- [ ] coach : un `settings.json` modifié à la main n'est lu qu'au lancement suivant
+- [ ] coach : l'enregistreur est une commande de terminal, pas une entrée du menu
+- [ ] coach : chaque « à confirmer » des tâches T1, T3, T9 et T14 reste à traiter jusqu'à la T17
+- [ ] e2e/contexte : deux tests échouent la nuit (la remarque sur l'heure change la note attendue) ; à rendre indépendants de l'heure
+

@@ -75,6 +75,17 @@ When you ask the Sage to explain code, Claude receives only the project name and
 - Trust switches (free web search, page reading without confirmation, subagents): off by default, they only skip the confirmation for Claude. Dangerous commands, sensitive files, paths outside the project and the app's private files stay asked or refused. Page reading skips the question only for an https page of a public host (never http, localhost, an IP address, a one-word name, a local-network name such as .local, .lan or .internal, or a local file). An Agent call with any parameter beyond its description, prompt, type, model and background flag (isolation included) is still asked, and every subagent runs in the foreground, inside its task. They do not apply to Codex.
 - Self-improvement lines (skill « Auto-évolution »): a line you accept is written in plain text to `docs/ameliorations.md` in the Sage's own repository and committed there at once (on `main`, that file only). Only the Sage's own logged errors are proposed, never your task commands. It is not pushed on its own: it leaves your Mac only when you publish (« Publier » after an improvement) or push that repository yourself.
 
+### League of Legends coach (optional)
+
+- Off by default. Nothing is read until you turn it on.
+- It reads only Riot's local Live Client Data API, on `127.0.0.1:2999`, and checks it with Riot's root certificate. It never reads the game's memory and never looks at the screen.
+- Game data stays in memory on your Mac. It is not stored.
+- In this version, nothing is sent by the coach: not to Riot, not to the provider (Claude or Codex), not anywhere else.
+- Player names are never shown, spoken or logged.
+- Recordings exist only when you run the recorder yourself (`npm run coach:record`). They stay in `data/coach/enregistrements/`, which git ignores and only you can read. They hold the players' names until you anonymise them.
+- The « personal use » level is off. Turning it on shows a warning first.
+- Later versions will add their own lines here, for the Riot web API with your own key, and for the brain's plan and report (plans 23 and 24, not in this version).
+
 ## 3. What leaves your machine, and to whom
 
 | Destination | What | When |
@@ -83,6 +94,7 @@ When you ask the Sage to explain code, Claude receives only the project name and
 | OpenAI, through Codex | your request; the Sage instructions added to it: your remembered preferences, the tone, memory excerpts (current project, lessons, habits, skills, languages), the date and time; the contents of the files Codex reads in the project folder; and, sent by Codex itself, your Codex instructions (`~/.codex/AGENTS.md`, a project `AGENTS.md`) | on every Codex analysis request; governed by your OpenAI login and terms |
 | Anthropic, web search tool | the city and the news topics (and the date), nothing else | once, in the morning, only after you said yes to weather or news |
 | Private GitHub repository you configure | an encrypted backup (`memoire.gsm`) | only if you enable it; at most once every 24 h |
+| Riot, Claude or Codex, or anyone else | nothing from the League coach in this version | never |
 | Hugging Face | model downloads (Whisper, base RVC) | on first use |
 | VOICEVOX | voice engine download | when the engine is installed |
 

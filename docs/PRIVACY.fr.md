@@ -75,6 +75,17 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 - Interrupteurs de confiance (recherche web libre, lecture de pages sans confirmation, sous-agents) : désactivés par défaut, ils suppriment seulement la confirmation pour Claude. Les commandes dangereuses, les fichiers sensibles, les chemins hors du projet et les fichiers privés de l'application restent demandés ou refusés. La lecture de pages ne saute la question que pour une page https d'un hôte public (jamais http, localhost, une adresse IP, un nom d'un seul mot, un nom de réseau local comme .local, .lan ou .internal, ou un fichier local). Un appel d'agent avec un paramètre autre que sa description, son prompt, son type, son modèle et son indicateur d'arrière-plan (isolation comprise) reste demandé, et chaque sous-agent tourne au premier plan, dans sa tâche. Ils ne valent pas pour Codex.
 - Lignes d'amélioration (compétence « Auto-évolution ») : une ligne que tu acceptes est écrite en clair dans `docs/ameliorations.md` du dépôt du Sage et y est aussitôt commitée (sur `main`, ce fichier seul). Seules les erreurs journalisées du Sage lui-même sont proposées, jamais tes commandes de tâche. Elle n'est pas poussée d'elle-même : elle ne quitte ton Mac que si tu publies (« Publier » après une amélioration) ou pousses ce dépôt toi-même.
 
+### Coach League of Legends (facultatif)
+
+- Désactivé par défaut. Rien n'est lu tant que tu ne l'actives pas.
+- Il lit seulement l'API locale de données de partie en direct de Riot, sur `127.0.0.1:2999`, et la vérifie avec le certificat racine de Riot. Il ne lit jamais la mémoire du jeu et ne regarde jamais l'écran.
+- Les données de partie restent en mémoire sur ton Mac. Elles ne sont pas enregistrées.
+- Dans cette version, le coach n'envoie rien : ni à Riot, ni au fournisseur (Claude ou Codex), ni ailleurs.
+- Les noms des joueurs ne sont jamais affichés, dits ni journalisés.
+- Les enregistrements n'existent que si tu lances l'enregistreur toi-même (`npm run coach:record`). Ils restent dans `data/coach/enregistrements/`, que git ignore et que toi seul peux lire. Ils contiennent les noms des joueurs jusqu'à ce que tu les rendes anonymes.
+- Le niveau « usage personnel » est éteint. L'activer affiche d'abord un avertissement.
+- Les versions suivantes ajouteront leurs propres lignes ici, pour l'API web de Riot avec ta propre clé, et pour le cerveau du plan et du bilan (plans 23 et 24, pas encore dans cette version).
+
 ## 3. Ce qui sort de ta machine, et vers qui
 
 | Destination | Quoi | Quand |
@@ -83,6 +94,7 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 | OpenAI, via Codex | ta demande ; les consignes du Sage qui y sont ajoutées : tes préférences retenues, le ton, des extraits de mémoire (projet en cours, leçons, habitudes, compétences, langages), la date et l'heure ; le contenu des fichiers que Codex lit dans le dossier du projet ; et, envoyées par Codex lui-même, tes consignes Codex (`~/.codex/AGENTS.md`, un `AGENTS.md` du projet) | à chaque demande d'analyse avec Codex ; régi par ta connexion OpenAI et ses conditions |
 | Anthropic, outil de recherche web | la ville et les sujets d'actus (et la date), rien d'autre | une fois, le matin, seulement après un « oui » à la météo ou aux actus |
 | Dépôt GitHub privé que tu configures | une sauvegarde chiffrée (`memoire.gsm`) | seulement si tu l'actives ; au plus une fois par 24 h |
+| Riot, Claude ou Codex, ou toute autre destination | rien du coach League dans cette version | jamais |
 | Hugging Face | téléchargement de modèles (Whisper, RVC de base) | au premier usage |
 | VOICEVOX | téléchargement du moteur de voix | à l'installation du moteur |
 

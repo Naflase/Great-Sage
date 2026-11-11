@@ -172,6 +172,15 @@ Dépannage :
 - Les consignes envoyées à Claude suivent la langue de l'interface.
 - La voix parlée du Sage reste japonaise dans les deux langues ; les sous-titres et l'interface sont traduits.
 
+### Coach League of Legends (facultatif)
+
+- **L'activer :** menu en anneau ◇ ▸ Coach League. League doit tourner en mode sans bordure ou en fenêtré.
+- **Ce qu'il dit :** les objectifs qui pèsent le plus, des faits sur l'adversaire de voie, les choix d'objets, et des contrôles à 10 et 20 minutes.
+- **Cacher et montrer :** dis « Grand Sage, cache » (cacher) ou « Grand Sage, montre » (montrer).
+- **Position :** la position du coach peut être déplacée.
+- **Commandes de terminal :** `npm run coach:record` enregistre une partie, et `npm run coach:anonymise` rend anonymes les enregistrements. Détail : [docs/PRIVACY.fr.md](docs/PRIVACY.fr.md), section 2.
+- **Règle de conduite :** le coach fait ce que font les autres aides League. Dès que Riot interdit une fonction, le Sage la retire.
+
 ## 6. Extension VS Code (battements)
 
 L'extension envoie au Sage des battements de temps de travail, pour la croissance et les compétences de langage.
