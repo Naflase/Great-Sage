@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>Grand Sage coach</title>
+    <style>
+      :root { --fps-gap: 20vw; --ink: #7fe2d6; --pill: rgba(6, 12, 14, .82); }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+      body { display: flex; flex-direction: column; align-items: flex-end; gap: 2vh; font: 600 2.3vw -apple-system, "Hiragino Sans", sans-serif; color: var(--ink); }
+      [hidden] { display: none !important; }
+      #pastille, #ligne { box-sizing: border-box; background: var(--pill); border: .15vh solid var(--ink); border-radius: 99vh; white-space: nowrap; transition: opacity 150ms; }
+      #pastille { margin-right: var(--fps-gap); width: 15.6vw; height: 31vh; display: flex; align-items: center; justify-content: center; }
+      #ligne { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: .8vh 1.4vw; }
+      #ligne:empty { opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="pastille" hidden></div>
+    <div id="ligne"></div>
+    <script src="coach.js"></script>
+  </body>
+</html>
