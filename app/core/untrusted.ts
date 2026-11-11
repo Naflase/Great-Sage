@@ -1,5 +1,6 @@
 // Trust boundary for text the Sage does not control: the front app's name, its window title,
-// rule keys read from settings.json and notion tags returned by Claude.
+// rule keys read from settings.json, notion tags returned by Claude, and the champion names and
+// Riot IDs read from League's local Live Client Data API.
 // Guarantee: every non-null result is NFC, bounded in length and holds no control (Cc),
 // format (Cf: bidi, zero-width, word joiner, soft hyphen...), line/paragraph separator or
 // grapheme joiner character; app names carry no path separator; rule keys and notions are
@@ -29,6 +30,11 @@ const RULE_KEY_MAX = 60;
 const NOTION_MAX = 32;
 const NOTIONS_MAX = 3;
 const NOTIONS_READ = 16;
+const CHAMPION = /^[\p{L}\p{M}\p{N} .'\u2019&-]+$/u;
+const CHAMPION_MAX = 30;
+const RIOT_NAME_MAX = 16;
+const RIOT_TAG = /^[\p{L}\p{N}]{1,5}$/u;
+const REFUSED = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 /** Raw code units accepted per allowed character (room for NFD and stripped characters). */
 const BUDGET = 4;
 
@@ -150,4 +156,23 @@ export function cleanNotionId(raw: unknown): string | null {
   if (!/^[a-z0-9 -]*$/.test(s)) return null;
   const id = s.replace(/[ -]+/g, "-").replace(/^-|-$/g, "").slice(0, NOTION_ID_MAX).replace(/-$/, "");
   return id === "" || inherited(id) ? null : id;
+}
+
+/** A champion's display name in the client's language: any script, but a closed punctuation set. */
+export function cleanChampionName(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > CHAMPION_MAX * BUDGET || REFUSED.test(raw)) return null;
+  const s = raw.normalize("NFC").trim();
+  return length(s) <= CHAMPION_MAX && CHAMPION.test(s) && /\p{L}/u.test(s) && !SILENT_MARK.test(s) ? s : null;
+}
+
+/**
+ * A Riot ID as `name#tag`: a name of 1..RIOT_NAME_MAX code points without control, format or `#`
+ * character, a tag of 1..5 letters or digits. Never shown, spoken or logged; only compared.
+ */
+export function cleanRiotId(name: unknown, tag: unknown): string | null {
+  if (typeof name !== "string" || typeof tag !== "string" || name.length > RIOT_NAME_MAX * BUDGET || REFUSED.test(name)) return null;
+  const n = name.normalize("NFC").trim();
+  const t = tag.normalize("NFC");
+  if (n === "" || length(n) > RIOT_NAME_MAX || n.includes("#") || SILENT_MARK.test(n) || inherited(n) || !RIOT_TAG.test(t)) return null;
+  return `${n}#${t}`;
 }

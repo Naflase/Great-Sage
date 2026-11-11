@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX, cleanNotionId, cleanShort } from "../untrusted.js";
+import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX, cleanNotionId, cleanShort, cleanChampionName, cleanRiotId } from "../untrusted.js";
 
 // Claim under test: every non-null result is NFC, bounded in length and free of control,
 // bidi, zero-width and line-separator characters; app names carry no path separator; rule
@@ -179,5 +179,28 @@ describe("untrusted", () => {
     expect(cleanShort("a\uD800b", 10)).toBe("ab");
     for (const bad of ["", " \u200B ", 12, null, {}, ["a"], new String("a")]) expect(cleanShort(bad, 10)).toBeNull();
     expect(cleanShort("abc", 0)).toBeNull();
+  });
+});
+
+describe("untrusted League text", () => {
+  it("champion names keep letters of any script, digits, spaces and . ' ’ & -", () => {
+    for (const ok of ["Kai'Sa", "Dr. Mundo", "Nunu & Willump", "Jarvan IV", "K’Sante", "아리", "Зед", "a".repeat(30)]) expect(cleanChampionName(ok)).toBe(ok);
+    expect(cleanChampionName("  Zed ")).toBe("Zed");
+    expect(cleanChampionName("Léona")).toBe("Léona");
+    for (const bad of ["", "a".repeat(31), "Zed​", "a/b", "<b>Zed</b>", "Zed‮", "Zed️", "Zed\n", "...", "42", "a".repeat(10000), 3, null, {}, ["Zed"]]) {
+      expect(cleanChampionName(bad)).toBeNull();
+    }
+  });
+
+  it("a Riot ID is name#tag within Riot's limits", () => {
+    expect(cleanRiotId("Joueur1", "TEST")).toBe("Joueur1#TEST");
+    expect(cleanRiotId("Le Joueur é", "EUW1")).toBe("Le Joueur é#EUW1");
+    expect(cleanRiotId("a".repeat(16), "가나다")).toBe(`${"a".repeat(16)}#가나다`);
+    for (const [name, tag] of [["a".repeat(17), "TEST"], ["Joueur1", "A B"], ["Jou‮eur", "TEST"], ["Joueur1", "ABCDEF"], ["", "TEST"], ["Joueur1", ""],
+      ["Jo#ueur", "TEST"], ["Joueur\u0000", "TEST"], ["Joueur​", "TEST"], ["Joueur1", "T​E"], ["__proto__", "TEST"], ["constructor", "TEST"],
+      ["a".repeat(10000), "TEST"], [1, "TEST"], ["Joueur1", 1], [null, null]] as [unknown, unknown][]) {
+      expect(cleanRiotId(name, tag)).toBeNull();
+    }
+    for (const s of [cleanRiotId("Joueur1", "TEST")!]) expect(s).not.toMatch(INVISIBLE);
   });
 });
