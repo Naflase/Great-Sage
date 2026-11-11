@@ -15,6 +15,9 @@ export interface SageBridge {
   /** A video came in front: the phrase stops now; the main process ends it itself. */
   onCut(cb: () => void): void;
   speechEnded(id: string): void;
+  /** A coach phrase (plan 21) on its own channel: it never ends or replaces the Sage's phrase. */
+  onCoachPlay(cb: (p: { id: string; url: string; ms: number }) => void): void;
+  coachEnded(id: string): void;
   click(id: string, ok: boolean, all?: boolean): void;
   menuPick(key: string): void;
   setInteractive(on: boolean): void;
@@ -31,6 +34,7 @@ declare global {
 
 const root = document.getElementById("sage")!;
 const audio = document.getElementById("voice") as HTMLAudioElement;
+const coachAudio = document.getElementById("coach-voice") as HTMLAudioElement;
 const scene = mountScene(document.getElementById("scene") as HTMLCanvasElement, root);
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 let current: string | null = null;
@@ -199,6 +203,22 @@ window.sage.onPlay(({ id, url, ms }) => {
   audio.onended = done;
   audio.onerror = byTime;
   audio.play().catch(byTime);
+});
+
+// `current`, the fallback timer and data-speaking stay the Sage's: a coach phrase never swallows the end of a Sage phrase
+window.sage.onCoachPlay(({ id, url }) => {
+  let told = false;
+  const done = () => {
+    if (told) return;
+    told = true;
+    coachAudio.onended = coachAudio.onerror = null;
+    window.sage.coachEnded(id);
+  };
+  coachAudio.pause();
+  coachAudio.src = url;
+  coachAudio.onended = done;
+  coachAudio.onerror = done;
+  coachAudio.play().catch(done);
 });
 
 window.sage.onCut(() => {

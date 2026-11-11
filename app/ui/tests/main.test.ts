@@ -13,6 +13,7 @@ let pushView: (v: View) => void = () => {};
 let closeFromMain: () => void = () => {};
 let playFromMain: (p: { id: string; url: string | null; ms: number }) => void = () => {};
 let cutFromMain: () => void = () => {};
+let coachFromMain: (p: { id: string; url: string; ms: number }) => void = () => {};
 
 describe("screen bridge (review fixes)", () => {
   it("applies the language carried by the main-process view", () => {
@@ -29,6 +30,8 @@ describe("screen bridge (review fixes)", () => {
       onView: (cb: (v: View) => void) => { pushView = cb; },
       onPlay: (cb: (p: { id: string; url: string | null; ms: number }) => void) => { playFromMain = cb; },
       onCut: (cb: () => void) => { cutFromMain = cb; },
+      onCoachPlay: (cb: (p: { id: string; url: string; ms: number }) => void) => { coachFromMain = cb; },
+      coachEnded: (...a: unknown[]) => calls.push(["coachEnded", a]),
       onNotes: (cb: (n: unknown[]) => void) => { pushNotes = cb; },
       closeNote: (...a: unknown[]) => calls.push(["closeNote", a]),
       speechEnded: (...a: unknown[]) => calls.push(["speechEnded", a]),
@@ -55,6 +58,42 @@ describe("screen bridge (review fixes)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("coach phrases on their own channel", () => {
+    const coachAudio = () => document.getElementById("coach-voice") as HTMLAudioElement;
+    const ended = (from: number) => calls.slice(from).filter(([n]) => n === "coachEnded");
+    it("coach-play plays on #coach-voice and reports coachEnded on ended and on error", () => {
+      const play = vi.spyOn(coachAudio(), "play").mockResolvedValue();
+      const before = calls.length;
+      coachFromMain({ id: "k1", url: "file:///tmp/k1.wav", ms: 1000 });
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(coachAudio().src).toBe("file:///tmp/k1.wav");
+      coachAudio().dispatchEvent(new Event("ended"));
+      expect(ended(before)).toEqual([["coachEnded", ["k1"]]]);
+      coachFromMain({ id: "k2", url: "file:///tmp/k2.wav", ms: 1000 });
+      coachAudio().dispatchEvent(new Event("error"));
+      expect(ended(before)).toEqual([["coachEnded", ["k1"]], ["coachEnded", ["k2"]]]);
+      play.mockRestore();
+    });
+    it("a Sage play in progress still reports its own speechEnded", () => {
+      vi.useFakeTimers();
+      const play = vi.spyOn(coachAudio(), "play").mockResolvedValue();
+      try {
+        const before = calls.length;
+        playFromMain({ id: "s9", url: null, ms: 1000 });
+        coachFromMain({ id: "k3", url: "file:///tmp/k3.wav", ms: 500 });
+        coachAudio().dispatchEvent(new Event("ended"));
+        expect(document.getElementById("sage")!.dataset.speaking).toBe("on");
+        vi.advanceTimersByTime(1000);
+        expect(calls.slice(before).filter(([n]) => n === "speechEnded" || n === "coachEnded"))
+          .toEqual([["coachEnded", ["k3"]], ["speechEnded", ["s9"]]]);
+        expect(document.getElementById("sage")!.dataset.speaking).toBe("off");
+      } finally {
+        play.mockRestore();
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("written notes: a close button sends the note id, a confirmation note answers through click", () => {

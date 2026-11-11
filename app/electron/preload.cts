@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("sage", {
   onPlay: (cb: (p: unknown) => void) => ipcRenderer.on("play", (_e, p) => cb(p)),
   onCut: (cb: () => void) => ipcRenderer.on("cut", () => cb()),
   speechEnded: (id: string) => ipcRenderer.send("speech-ended", id),
+  onCoachPlay: (cb: (p: unknown) => void) => ipcRenderer.on("coach-play", (_e, p) => cb(p)),
+  coachEnded: (id: string) => ipcRenderer.send("coach-ended", String(id)),
   click: (id: string, ok: boolean, all?: boolean) => ipcRenderer.send("click", id, ok, all === true),
   setInteractive: (on: boolean) => ipcRenderer.send("interactive", on),
   typed: (text: string) => ipcRenderer.invoke("typed", text),

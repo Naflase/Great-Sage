@@ -36,7 +36,7 @@ import { SUITE_MAX, cleanLine } from "./untrusted.js";
 import { nextStepOffer, recentStarts, stepText, taskAptitudes, withReview } from "./afterTask.js";
 import type { Aptitudes } from "../brain/task.js";
 import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
-import type { Celebration, Effect, Input, Phase, SageState, View } from "./types.js";
+import type { Celebration, Effect, Heard, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, allowed, menuAbilities, spokenGrant } from "./menu.js";
@@ -67,6 +67,7 @@ import { PENDING_MS, RitualRunner, type RitualPorts, type RoutineQuestion } from
 import type { HabitQuestion } from "./rituals.js";
 import { LearnRunner, type LearnHost, type LearnPorts } from "./learnRunner.js";
 import { matchLearnCommand } from "./learnWords.js";
+import { coachWord } from "./coach/words.js";
 
 export interface VoicePort {
   speak(id: string, text: string, voice?: "world"): Promise<{ path: string; duration: number } | null>;
@@ -90,6 +91,8 @@ export interface UiPort {
    * announcement would never end: announcements and rituals wait, then flushAnnouncements() tells them. Absent: always ready.
    */
   ready?(): boolean;
+  /** Plays a coach phrase on its own audio channel, then calls Orchestrator.coachSpeechDone(id). */
+  coachPlay?(id: string, audioPath: string, ms: number): void;
 }
 
 /** The earlier conversation a request continues. */
@@ -226,6 +229,11 @@ export const FORGET_WINDOW_MS = 120_000;
 /** A request made within this delay after the last task continues its conversation. */
 export const CONVERSATION_MS = 15 * 60_000;
 
+/** A coach phrase synthesised later than this is stale: it is not played. */
+export const COACH_VOICE_LATE_MS = 2500;
+/** The microphone reopens this long after a coach phrase's duration when the screen never says it ended. */
+export const COACH_SPEECH_GRACE_MS = 1000;
+
 export { LONG_SESSION_MS } from "./growthTracker.js";
 
 export interface GrowthPort {
@@ -303,6 +311,8 @@ export interface OrchestratorOptions {
   rituals?: RitualPorts;
   /** The learn mode (plan 18): announce on /projet, the editor's long wait, explanations; absent: none of it. */
   learn?: LearnPorts;
+  /** The League of Legends coach (plan 21): « cache » / « montre » hide or show its overlay while it is active; absent: no coach. */
+  coach?: { active(): boolean; setHidden(on: boolean): void };
 }
 
 /** A run waiting for rest; a routine's keeps its mode, never starts during a video and is dropped after PENDING_MS, like a ritual. */
@@ -423,6 +433,10 @@ export class Orchestrator {
   /** The phrase being spoken aloud (synthesis or playback): cut when a video comes in front. */
   private speaking: string | null = null;
   private speakingLine: Line | null = null;
+  /** The coach phrase being synthesised or played (its own channel, never the state machine). */
+  private coachSaying: string | null = null;
+  private coachSeq = 0;
+  private coachTimer: ReturnType<typeof setTimeout> | undefined;
   private noteDue: number | null = null;
   private noteArmedAt = 0;
   /** What the pause gate last told its listeners. */
@@ -845,7 +859,8 @@ export class Orchestrator {
    * runs detached and would outlive the app), otherwise stopped (Claude).
    */
   dispose(): void {
-    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer]) clearTimeout(timer);
+    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer, this.coachTimer]) clearTimeout(timer);
+    this.coachSaying = null;
     this.noteTimer = undefined;
     this.noteDue = null;
     const task = this.task;
@@ -1862,7 +1877,57 @@ export class Orchestrator {
     this.reply({ jp: "了。", fr: t("orchestrator.provider.changed", { provider: next === "codex" ? "Codex" : "Claude" }) });
   }
 
+  /** « cache » / « montre » while the coach is active (with the wake word, or while listening): handled here, never by the reducer or the brain. */
+  private coachWordHeard(h: Heard): boolean {
+    const coach = this.opts.coach;
+    if (!coach || h.stop || !(h.wake || this.state.phase === "ecoute")) return false;
+    const word = coachWord(h.wake ? h.command : h.text);
+    if (!word) return false;
+    try { if (!coach.active()) return false; } catch { return false; }
+    if (this.state.phase === "ecoute") this.dispatch({ type: "escape" }); // answered: the Sage stops listening
+    safely(() => coach.setHidden(word === "hide"));
+    const line = { jp: "了。", fr: t(word === "hide" ? "coach.hidden" : "coach.shown") };
+    // said during a task: the answer waits for rest, like a trust switch's
+    if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
+    else this.reply(line);
+    return true;
+  }
+
+  /** A coach phrase that may not be spoken now: muted by hand, a video, the Sage speaking or listening, no coach channel. */
+  private get coachBlocked(): boolean {
+    return this.output.manual || this.silent || this.speaking !== null || this.state.phase === "ecoute" || !this.ui.coachPlay;
+  }
+
+  /** A coach phrase in the Sage's voice, whatever the in-game auto-mute; never through the state machine. False when not spoken. */
+  async coachSpeak(jp: string): Promise<boolean> {
+    if (this.coachBlocked || this.coachSaying) return false;
+    const id = `coach${++this.coachSeq}`;
+    this.coachSaying = id;
+    this.voice.setListening(false); // the Sage must not hear itself
+    const started = this.now();
+    const spoken = await this.voice.speak(id, jp).catch(() => null);
+    if (this.coachSaying !== id) return false; // disposed meanwhile
+    if (!spoken || this.now() - started > COACH_VOICE_LATE_MS || this.coachBlocked) {
+      this.coachSpeechDone(id); // failed, stale, or the Sage took the floor meanwhile: nothing is played
+      return false;
+    }
+    const ms = Math.round(spoken.duration * 1000);
+    this.coachTimer = setTimeout(() => this.coachSpeechDone(id), ms + COACH_SPEECH_GRACE_MS); // a screen that never answers
+    safely(() => this.ui.coachPlay!(id, spoken.path, ms));
+    return true;
+  }
+
+  /** Called by the screen when a coach phrase ended: the microphone reopens unless the Sage is speaking. */
+  coachSpeechDone(id: string): void {
+    if (this.coachSaying !== id) return;
+    this.coachSaying = null;
+    clearTimeout(this.coachTimer);
+    this.coachTimer = undefined;
+    if (this.speaking === null) this.voice.setListening(true);
+  }
+
   dispatch(input: Input): void {
+    if (input.type === "heard" && this.coachWordHeard(input.heard)) { this.refresh(); return; }
     if (input.type === "heard" && input.heard.wake && !input.heard.stop) {
       const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.command));
       if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
@@ -1944,7 +2009,8 @@ export class Orchestrator {
   /** Called by the screen when a phrase finished playing (or its subtitle time elapsed). */
   speechDone(id: string): void {
     if (this.speaking === id) this.speaking = null;
-    if (id === this.lastSayId) this.voice.setListening(true); // an older phrase ending must not reopen the mic
+    // an older phrase ending must not reopen the mic, nor a Sage phrase while a coach phrase plays
+    if (id === this.lastSayId && !this.coachSaying) this.voice.setListening(true);
     const wait = this.hold?.id === id ? this.hold.until - this.now() : 0;
     if (wait > 0) { // the herald plays to its end even when the line is shorter; « stop » still ends the announcement at once
       setTimeout(() => this.dispatch({ type: "speechEnded", id }), wait); // late, it only ends this very announcement (announceId)
