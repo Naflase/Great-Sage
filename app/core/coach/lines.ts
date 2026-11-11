@@ -1,0 +1,26 @@
+/** The longest line the coach shows, in code points. */
+export const LINE_MAX = 64;
+
+/** Fixed spoken phrases (the voice service prepares them so they play at once). */
+export const COACH_JP = {
+  dragonSoul: "告。一分後、ドラゴン。",
+  baron: "告。一分後、バロン。",
+  elder: "告。一分後、エルダードラゴン。",
+  inhib: "告。一分後、インヒビター復活。",
+  item: "告。次のアイテムが買えます。",
+  ahead: "告。相手より優勢です。",
+  behind: "告。相手より劣勢です。",
+  threat: "告。相手の構成が変わりました。",
+  check10: "告。十分経過。",
+  check20: "告。二十分経過。",
+} as const satisfies Record<string, string>;
+export type CoachJpKey = keyof typeof COACH_JP;
+
+/** The distinct phrases, for the voice service's prepared list. */
+export const COACH_PHRASES: string[] = [...new Set<string>(Object.values(COACH_JP))];
+
+/** Game seconds as m:ss; a negative count is 0:00. */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}

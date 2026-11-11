@@ -1,5 +1,6 @@
 import { en_ui } from "./en.ui.js";
 import { en_electron } from "./en.electron.js";
+import { en_coach } from "./en.coach.js";
 import { en_skills } from "./en.skills.js";
 import { en_brain } from "./en.brain.js";
 import { en_learn } from "./en.learn.js";
@@ -92,6 +93,7 @@ export const en = {
   "menu.aide.apprendre": "Learn",
   ...en_ui,
   ...en_electron,
+  ...en_coach,
   ...en_skills,
   ...en_brain,
   ...en_learn,
