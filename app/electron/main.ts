@@ -6,7 +6,7 @@ import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../bra
 import { runTask } from "../brain/task.js";
 import { runCodexTask } from "../brain/codex.js";
 import { chosenProvider, loadBrainSettingsSafely, pickRunner } from "../brain/provider.js";
-import { effectiveAnimations, loadAppSettings, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, saveGrant, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveCoachActif, saveCoachFunction, saveCoachPersonnel, saveCoachPosition, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, saveGrant, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode, isQuiet } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -71,6 +71,21 @@ import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode } from "../core/outputMode.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
 import { appendBacklog as appendBacklogLine } from "./backlog.js";
+import type { Category } from "../core/activity.js";
+import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
+import { createWatcher } from "./coach/watcher.js";
+import { readWindowMode } from "./coach/windowMode.js";
+import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
+import { coachEndedHandler, coachMenuItem, makeCoach, makePersonalGate, tlsNotice, type Coach } from "./coachWiring.js";
+import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
+import { createEngine, type Engine } from "../core/coach/engine.js";
+import { COACH_PHRASES } from "../core/coach/lines.js";
+import { DEFAULT_POSITION, nudge } from "../core/coach/placement.js";
+import { effective } from "../core/coach/settings.js";
+import { objectivesMessage } from "../core/coach/msgObjectives.js";
+import { checkMessage, itemMessage } from "../core/coach/msgPlan.js";
+import { duelMessage } from "../core/coach/msgDuel.js";
+import { threatMessage } from "../core/coach/msgThreat.js";
 import { fakeFrontEntry, loadLatch, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -268,7 +283,8 @@ function update(onFailed: () => void, refresh: () => void): void {
 let backupActions: { now(): void; restore(): void } | null = null;
 
 function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean,
-  onUpdateFailed: () => void, modes: { now(): { muet: boolean; aide: AideCode }; set(mode: ModeWord): void }): Tray & { refreshMenu(): void } {
+  onUpdateFailed: () => void, modes: { now(): { muet: boolean; aide: AideCode }; set(mode: ModeWord): void },
+  coachItem: () => Electron.MenuItemConstructorOptions): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
   const refresh = () => {
     if (evolved()) {
@@ -293,6 +309,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: t("tray.confirmation.auto"), type: "radio", checked: current === "auto", click: choose("auto") },
       ] },
       ...modeMenuItems(modes.now(), modes.set),
+      coachItem(),
       { label: t("tray.memory"), click: openMemoire },
       { label: t("tray.replayIntro"), click: openOnboarding },
       { label: t("tray.export"), click: () => exportAction?.() },
@@ -543,7 +560,9 @@ async function main(): Promise<void> {
     command: settings.python, args: ["-m", "voice"], cwd: ROOT, log,
   });
   const fakeVoice = FAKE ? new FakeVoice() : null;
-  const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, { prepare: PREPARED_PHRASES, prepareWorld: WORLD_PHRASES });
+  const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, {
+    prepare: settings.coach.actif ? [...PREPARED_PHRASES, ...COACH_PHRASES] : PREPARED_PHRASES, prepareWorld: WORLD_PHRASES, // the coach's phrases play at once
+  });
   realVoice?.setListeningLanguage(getLanguage());
   const voice = fakeVoice ?? realVoice!;
 
@@ -560,6 +579,7 @@ async function main(): Promise<void> {
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
     notes: (visible) => sendTo(win, "notes", visible),
     cut: () => sendTo(win, "cut"), // a video came in front: the screen stops the phrase now
+    coachPlay: (id, audioPath, ms) => sendTo(win, "coach-play", { id, url: pathToFileURL(audioPath).href, ms }), // its own channel
   };
   // Read at each task, so the menu and the first-launch screen take effect at once; a broken file keeps Claude.
   const brain: BrainPort = FAKE ? fakeBrain : {
@@ -701,8 +721,10 @@ async function main(): Promise<void> {
     search: (p) => searchMorning(p),
     settings: () => loadAppSettings(settingsFile).rituels,
   };
+  let coachRef: Coach | null = null; // built just below, once the orchestrator it speaks through exists
   const orch = new Orchestrator(voice, ui, brain, {
     agents, rituals: ritualPorts,
+    coach: { active: () => coachRef?.active() ?? false, setHidden: (on) => coachRef?.setHidden(on) },
     // The Sage has no global pause yet: only an orchestrator not built yet refuses (fail-closed). « pause une heure »,
     // auto: false and a video in front are handled by the runner itself and leave the user's clicks working.
     learn: createLearnPorts({ learnFile, explainFile, settingsFile, fake: FAKE, paused: () => orchRef === undefined }),
@@ -725,6 +747,65 @@ async function main(): Promise<void> {
   });
 
   orchRef = orch;
+
+  // League coach (plan 21): off by default. Its settings live in a session copy, read again after each change from the tray.
+  // Real mode reads only the game's local API, verified with Riot's root; fake mode needs the test server's port and CA, or has no coach.
+  let coachNow = settings.coach;
+  const coachLog = (line: string) => log(`[coach] ${line}\n`); // codes and counts only
+  const coachPort = FAKE ? Number(process.env.SAGE_COACH_PORT) : NaN;
+  const coachCa = FAKE && process.env.SAGE_COACH_CA_FILE ? readIf(process.env.SAGE_COACH_CA_FILE) : null;
+  const liveClient: LiveClient | null = !FAKE ? createLiveClient({ ca: RIOT_ROOT_CA_PEM })
+    : Number.isInteger(coachPort) && coachPort > 0 && coachPort < 65536 && coachCa ? createLiveClient({ ca: coachCa, port: coachPort }) : null;
+  const coachWatcher = liveClient ? createWatcher({ client: liveClient, wanted: () => coachNow.actif, now: Date.now,
+    onTlsFailure: tlsNotice({ announce: (l) => orch.announce(l), log }), log: coachLog }) : null;
+  const fakeCoachLines: string[] = [];
+  const realEngine = createEngine({ defs: [objectivesMessage, itemMessage, checkMessage, duelMessage, threatMessage],
+    enabled: (f) => effective(coachNow, f), plan: () => null, log: coachLog }); // plan 23 brings the match plan
+  const coachEngine: Engine = FAKE ? { handle: (e, now) => { const l = realEngine.handle(e, now); if (l) fakeCoachLines.push(l.fr); return l; } } : realEngine;
+  let coachWin: CoachWindowPort | null = null; // created at the first game only
+  const coachWindow = () => coachWin ??= createCoachWindow({ BrowserWindow, display: () => screen.getPrimaryDisplay().bounds,
+    preload: join(here, "coachPreload.cjs"), page: join(here, "../ui/coach.html") });
+  const coach = coachWatcher ? makeCoach({ settings: () => coachNow, watcher: coachWatcher, engine: coachEngine, window: coachWindow,
+    speak: (jp) => void orch.coachSpeak(jp).catch(() => undefined), announce: (l) => orch.announce(l),
+    windowMode: FAKE ? () => null : () => readWindowMode(), now: Date.now }) : null;
+  coachRef = coach;
+  const coachChanged = () => {
+    coachNow = loadAppSettings(settingsFile).coach;
+    coach?.settingsChanged();
+    tray?.refreshMenu();
+  };
+  const coachSave = (save: () => void) => {
+    try { save(); } catch { coachLog("save-failed"); }
+    coachChanged();
+  };
+  const personalGate = makePersonalGate({
+    // fake mode answers without a dialog: « Activer à mes risques » only when the test says so
+    show: FAKE ? async () => (process.env.SAGE_COACH_WARN === "accept" ? 1 : 0) : async () => {
+      app.focus({ steal: true }); // menu-bar app: the warning must not open behind the game
+      return (await dialog.showMessageBox({ type: "warning", title: t("app.name"), message: t("dialog.coach.personal.message"),
+        detail: t("dialog.coach.personal.detail"), buttons: [t("dialog.coach.personal.keepOff"), t("dialog.coach.personal.enable")],
+        defaultId: 0, cancelId: 0, noLink: true })).response; // « Laisser éteint » by default: never turned on by a stray Enter
+    },
+    save: (on) => saveCoachPersonnel(on, settingsFile),
+  });
+  const setCoachPersonnel = async (on: boolean): Promise<boolean> => {
+    const level = await personalGate(on);
+    coachChanged();
+    return level;
+  };
+  const coachTrayItem = () => coachMenuItem(coachNow, {
+    setActif: (on) => {
+      coachSave(() => saveCoachActif(on, settingsFile));
+      if (on && coachNow.actif) orch.announce({ jp: "了。", fr: t("coach.enabled") });
+    },
+    setFunction: (f, on) => coachSave(() => saveCoachFunction(f, on, settingsFile)),
+    setPersonnel: (on) => void setCoachPersonnel(on),
+    move: (dir) => coachSave(() => saveCoachPosition(dir === "reset" ? DEFAULT_POSITION : nudge(coachNow.position, dir), settingsFile)),
+  });
+  if (FAKE) (globalThis as { __sageCoach?: unknown }).__sageCoach = { // e2e only
+    lines: fakeCoachLines, phase: () => coachWatcher?.phase() ?? "idle", setPersonnel: setCoachPersonnel,
+  };
+  const onCategory = (c: Category) => { orch.setCategory(c); coach?.onCategory(c); };
   // Fake mode never runs the host's claude/codex: a fixed report (SAGE_FAKE_PROVIDERS overrides it).
   const detect = () => (FAKE ? Promise.resolve(fakeProviderReport(process.env.SAGE_FAKE_PROVIDERS)) : detectProviders(realDetectDeps()));
   void detect().then((report) => { codexStatus = report.codex; orch.refresh(); });
@@ -769,11 +850,11 @@ async function main(): Promise<void> {
       },
       save: (v) => saveTitresNavigateur(v, settingsFile),
     }),
-    onCategory: (c) => orch.setCategory(c),
+    onCategory,
     selfNames: [app.getName(), "Grand Sage", "Great Sage", "Electron"], // the Sage in front keeps the category (D4)
     mayAsk: () => !onboardingActive, // never before the intro is over
   });
-  if (FAKE) (globalThis as { __sageFakeFront?: unknown }).__sageFakeFront = fakeFrontEntry((c) => orch.setCategory(c));
+  if (FAKE) (globalThis as { __sageFakeFront?: unknown }).__sageFakeFront = fakeFrontEntry(onCategory);
   watcher.set(watchable(agentsNow.surveillance, work.data())); // off by default: the list is empty until the user opts a project in
   // Onboarding window (first launch and « Rejouer l'intro »): real parts behind installOnboardingIpc, fake voice status in fake mode.
   // The microphone as it was when the window opened (first launch: on). A replay closed while the Sage speaks must not reopen it.
@@ -983,6 +1064,7 @@ async function main(): Promise<void> {
   fakeVoice?.start();
 
   ipcMain.on("speech-ended", (_e, id) => orch.speechDone(String(id)));
+  ipcMain.on("coach-ended", coachEndedHandler(win, (id) => orch.coachSpeechDone(id))); // the overlay only, a coach id only
   ipcMain.on("click", (_e, id, ok, all) => {
     // the evolution's « Passer » button is the Escape of the sequence (the reducer jumps to the emblem)
     if (id === "evo-skip") orch.dispatch({ type: "escape" });
@@ -1020,6 +1102,8 @@ async function main(): Promise<void> {
     event.preventDefault();
     quitting = true;
     orch.dispose(); // first: kills a running Codex task now (it runs detached and would outlive the app), see TaskHandle.shutdown
+    coach?.dispose();
+    liveClient?.close();
     contextWatcher?.stop();
     watcher.close();
     void beatServer?.close(); // first: stops accepting beats (token file rewritten with port 0 synchronously)
@@ -1029,7 +1113,8 @@ async function main(): Promise<void> {
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
   });
   tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED),
-    { now: () => ({ muet: muetNow.get(), aide: aideNow.get() }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }); // the tray shows the mode in use
+    { now: () => ({ muet: muetNow.get(), aide: aideNow.get() }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }, // the tray shows the mode in use
+    coachTrayItem);
 
   page.whenLoaded(() => { // now if the page loaded during the start-up awaits, otherwise at its load; once either way
     orch.refresh();

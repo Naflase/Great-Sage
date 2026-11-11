@@ -1,0 +1,133 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ElectronApplication, Page } from "playwright";
+import { describe, expect } from "vitest";
+import { rawActive, rawGame, rawPlayer } from "../core/tests/coachFixture.js";
+import { scripted, startFakeLive, type FakeLive } from "./fakeLiveServer.js";
+import { fakeEnv, it, type Resources } from "./resources.js";
+
+const APP = join(import.meta.dirname, "..");
+const ROOT_SETTINGS = join(APP, "..", "settings.json");
+const HOSTILE = "<img src=x onerror=1>";
+// Baron spawns at 20:00: nothing at 18:50, the one-minute reminder at 19:01.
+const BEFORE = 1130;
+const REMINDER = 1141;
+
+interface CoachHook { lines: string[]; phase(): string; setPersonnel(on: boolean): Promise<boolean> }
+
+async function hidden(app: ElectronApplication): Promise<void> {
+  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
+  for (const window of windows) expect(window).toEqual({ visible: false, focused: false });
+}
+
+/** A Rift game served by the fake Live API: `t` 0 at 18:50, `t` 1000 at 19:01. */
+async function game(resources: Resources, over: Parameters<typeof rawGame>[0] = {}): Promise<{ fake: FakeLive; dir: string }> {
+  const dir = resources.tempDir("sage-coach-e2e-");
+  const certs = resources.tempDir("sage-coach-certs-");
+  const fake = await startFakeLive({ dir: certs, lines: scripted([
+    { t: 0, raw: rawGame({ ...over, time: BEFORE }) },
+    { t: 1000, raw: rawGame({ ...over, time: REMINDER }) },
+  ]) });
+  return { fake, dir };
+}
+
+async function launch(resources: Resources, fake: FakeLive, dir: string, o: { coach?: Record<string, unknown>; env?: Record<string, string> } = {}) {
+  const settings = join(dir, "settings.json");
+  const base = JSON.parse(readFileSync(ROOT_SETTINGS, "utf8")) as Record<string, unknown>;
+  writeFileSync(settings, JSON.stringify(o.coach ? { ...base, coach: o.coach } : base));
+  const caFile = join(dir, "coach-ca.pem");
+  writeFileSync(caFile, fake.ca);
+  const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`],
+    env: fakeEnv(dir, { SAGE_DEMO: "", SAGE_COACH_PORT: String(fake.port), SAGE_COACH_CA_FILE: caFile, ...o.env }) });
+  const page = await app.firstWindow();
+  await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 15_000 });
+  await app.evaluate(() => (globalThis as unknown as { __sageFakeFront(c: string): void }).__sageFakeFront("jeu"));
+  return { app, settings };
+}
+
+const coachLines = (app: ElectronApplication) => app.evaluate(() => [...(globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.lines]);
+const phase = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.phase());
+const coachPage = (app: ElectronApplication): Page | undefined => app.windows().find((w) => w.url().endsWith("/coach.html"));
+
+async function reminderShown(app: ElectronApplication, fake: FakeLive): Promise<Page> {
+  await expect.poll(() => phase(app), { timeout: 12_000, interval: 200 }).toBe("live");
+  fake.setTime(1000);
+  await expect.poll(() => coachLines(app), { timeout: 5_000, interval: 100 }).toHaveLength(1);
+  const [line] = await coachLines(app);
+  expect(line).toMatch(/^Baron 0:5\d$/);
+  await expect.poll(() => coachPage(app) !== undefined, { timeout: 5_000 }).toBe(true);
+  const page = coachPage(app)!;
+  await expect.poll(() => page.textContent("#ligne"), { timeout: 5_000, interval: 100 }).toBe(line);
+  expect(await page.locator("#pastille").isHidden()).toBe(true);
+  return page;
+}
+
+describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windows)", () => {
+  it("coach off by default: the local API is never called", async ({ resources }) => {
+    const { fake, dir } = await game(resources);
+    try {
+      const { app } = await launch(resources, fake, dir);
+      await new Promise((r) => setTimeout(r, 7_000));
+      expect(fake.hits).toBe(0);
+      expect(coachPage(app)).toBeUndefined();
+      await hidden(app);
+      await resources.close(app);
+    } finally { await fake.close(); }
+  }, 40_000);
+
+  it("a Baron reminder is shown then cleared", async ({ resources }) => {
+    const { fake, dir } = await game(resources);
+    try {
+      const { app } = await launch(resources, fake, dir, { coach: { actif: true } });
+      const page = await reminderShown(app, fake);
+      await new Promise((r) => setTimeout(r, 5_000));
+      expect(await page.textContent("#ligne")).toBe("");
+      await hidden(app);
+      await resources.close(app);
+    } finally { await fake.close(); }
+  }, 50_000);
+
+  it("an ARAM game shows nothing", async ({ resources }) => {
+    const { fake, dir } = await game(resources, { mode: "ARAM" });
+    try {
+      const { app } = await launch(resources, fake, dir, { coach: { actif: true } });
+      await expect.poll(() => fake.hits, { timeout: 12_000, interval: 200 }).toBeGreaterThan(0);
+      fake.setTime(1000);
+      await new Promise((r) => setTimeout(r, 3_000));
+      expect(await coachLines(app)).toEqual([]);
+      expect(await phase(app)).toBe("idle");
+      expect(coachPage(app)).toBeUndefined();
+      await resources.close(app);
+    } finally { await fake.close(); }
+  }, 40_000);
+
+  it("a hostile Riot ID never reaches a window", async ({ resources }) => {
+    const named = { riotId: HOSTILE, summonerName: HOSTILE, riotIdGameName: HOSTILE };
+    const players = Array.from({ length: 10 }, (_, i) => rawPlayer(i, i === 0 ? named : {}));
+    const { fake, dir } = await game(resources, { active: rawActive(named), players });
+    try {
+      const { app } = await launch(resources, fake, dir, { coach: { actif: true } });
+      await reminderShown(app, fake);
+      for (const w of app.windows()) expect(await w.content(), w.url()).not.toContain("onerror");
+      await resources.close(app);
+    } finally { await fake.close(); }
+  }, 50_000);
+
+  it("the personal level needs the warning", async ({ resources }) => {
+    const { fake, dir } = await game(resources);
+    try {
+      const refused = await launch(resources, fake, dir, { coach: { actif: true } });
+      expect(await refused.app.evaluate(() => (globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.setPersonnel(true))).toBe(false);
+      expect(JSON.parse(readFileSync(refused.settings, "utf8")).coach?.personnel).not.toBe(true);
+      await resources.close(refused.app);
+
+      const accepted = await launch(resources, fake, dir, { env: { SAGE_COACH_WARN: "accept" }, coach: { actif: true } });
+      expect(await accepted.app.evaluate(() => (globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.setPersonnel(true))).toBe(true);
+      const coach = JSON.parse(readFileSync(accepted.settings, "utf8")).coach;
+      expect(coach.personnel).toBe(true);
+      expect(coach.personnelAverti).toBe(true);
+      await hidden(accepted.app);
+      await resources.close(accepted.app);
+    } finally { await fake.close(); }
+  }, 50_000);
+});

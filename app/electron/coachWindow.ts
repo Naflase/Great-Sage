@@ -4,7 +4,7 @@ import { chipOf, lineOf, type ChipView, type LineView } from "../core/coach/view
 
 interface CoachBrowserWindow {
   isDestroyed(): boolean;
-  setAlwaysOnTop(flag: boolean, level: string): void;
+  setAlwaysOnTop(flag: boolean, level: "screen-saver"): void;
   setVisibleOnAllWorkspaces(visible: boolean, options: { visibleOnFullScreen: boolean }): void;
   setIgnoreMouseEvents(ignore: boolean): void;
   setBounds(bounds: Rect): void;

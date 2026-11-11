@@ -1,0 +1,318 @@
+import type { MenuItemConstructorOptions } from "electron";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Category } from "../../core/activity.js";
+import { setLanguage, t } from "../../core/i18n.js";
+import type { Line } from "../../core/lines.js";
+import { LINE_MS, type Engine } from "../../core/coach/engine.js";
+import type { CoachEvent, SessionPhase } from "../../core/coach/session.js";
+import { COACH_AVAILABLE, COACH_DEFAULTS, type CoachSettings } from "../../core/coach/settings.js";
+import { DEFAULT_POSITION } from "../../core/coach/placement.js";
+import type { ChipView } from "../../core/coach/view.js";
+import { snapshot } from "../../core/tests/coachFixture.js";
+import type { CoachWindowPort } from "../coachWindow.js";
+import type { Watcher } from "../coach/watcher.js";
+import { coachEndedHandler, coachMenuItem, isCoachSpeechId, makeCoach, makePersonalGate, tlsNotice } from "../coachWiring.js";
+
+const LINE: Line = { jp: "告。一分後、バロン。", fr: "Baron 0:59" };
+const snap = snapshot({ time: 1141 });
+const START: CoachEvent = { type: "start", snapshot: snap, resumed: true };
+const TICK: CoachEvent = { type: "tick", snapshot: snap, fresh: [] };
+const END: CoachEvent = { type: "end", result: "Win", last: snap };
+
+function setup(over: { settings?: Partial<CoachSettings>; mode?: "exclusive" | "other" | null } = {}) {
+  let settings: CoachSettings = { ...COACH_DEFAULTS, actif: true, ...over.settings };
+  const listeners = new Set<(e: CoachEvent) => void>();
+  const watcher = {
+    start: vi.fn(), stop: vi.fn(), setFront: vi.fn<(c: Category) => void>(),
+    subscribe: (l: (e: CoachEvent) => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    phase: (): SessionPhase => "idle",
+  } satisfies Watcher;
+  let next: Line | null = null;
+  const engine: Engine = { handle: vi.fn((e: CoachEvent) => (e.type === "tick" ? next : null)) };
+  const win = { show: vi.fn(), hide: vi.fn(), place: vi.fn(), line: vi.fn(), chip: vi.fn(), destroy: vi.fn() } satisfies CoachWindowPort;
+  const window = vi.fn(() => win);
+  const speak = vi.fn<(jp: string) => void>();
+  const announce = vi.fn<(l: Line) => void>();
+  const windowMode = vi.fn(() => over.mode ?? null);
+  const coach = makeCoach({ settings: () => settings, watcher, engine, window, speak, announce, windowMode, now: () => 1000 });
+  const emit = (e: CoachEvent) => { for (const l of [...listeners]) l(e); };
+  return {
+    coach, watcher, engine, win, window, speak, announce, windowMode, emit, listeners,
+    say(l: Line | null) { next = l; },
+    set(s: Partial<CoachSettings>) { settings = { ...settings, ...s }; },
+  };
+}
+
+/** A game in front: started, the front app is the game. */
+function inGame(s: ReturnType<typeof setup>) {
+  s.coach.onCategory("jeu");
+  s.emit(START);
+}
+
+beforeEach(() => setLanguage("fr"));
+
+describe("the coach in the app", () => {
+  it("a line is shown for 4000 ms and spoken once", () => {
+    const s = setup();
+    inGame(s);
+    expect(s.win.place).toHaveBeenCalledWith(DEFAULT_POSITION);
+    expect(s.win.show).toHaveBeenCalledTimes(1);
+    s.say(LINE);
+    s.emit(TICK);
+    expect(s.speak.mock.calls).toEqual([[LINE.jp]]);
+    expect(s.win.line.mock.calls).toEqual([[{ text: LINE.fr, ms: LINE_MS }]]);
+    expect(LINE_MS).toBe(4000);
+  });
+
+  it("hidden by voice: spoken, not shown", () => {
+    const s = setup();
+    inGame(s);
+    expect(s.coach.active()).toBe(true);
+    s.coach.setHidden(true);
+    expect(s.win.hide).toHaveBeenCalled();
+    s.say(LINE);
+    s.emit(TICK);
+    expect(s.speak.mock.calls).toEqual([[LINE.jp]]);
+    expect(s.win.line.mock.calls.filter(([v]) => v !== null)).toEqual([]);
+    s.coach.setHidden(false);
+    expect(s.win.show).toHaveBeenCalledTimes(2);
+  });
+
+  it("front « autre » during a game hides the window, « jeu » shows it again", () => {
+    const s = setup();
+    inGame(s);
+    expect(s.watcher.setFront).toHaveBeenCalledWith("jeu");
+    s.coach.onCategory("autre");
+    expect(s.watcher.setFront).toHaveBeenLastCalledWith("autre");
+    expect(s.win.hide).toHaveBeenCalledTimes(1);
+    s.say(LINE);
+    s.emit(TICK);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+    expect(s.win.line.mock.calls.filter(([v]) => v !== null)).toEqual([]);
+    s.coach.onCategory("jeu");
+    expect(s.win.show).toHaveBeenCalledTimes(2);
+  });
+
+  it("no game: the window is never created", () => {
+    const s = setup();
+    s.coach.onCategory("jeu");
+    s.coach.setHidden(true);
+    s.coach.setHidden(false);
+    s.coach.settingsChanged();
+    s.coach.chip({ text: "62 %", trend: "up" });
+    s.emit(END);
+    expect(s.window).not.toHaveBeenCalled();
+    expect(s.coach.active()).toBe(false);
+  });
+
+  it("end clears the line and the chip and hides the window", () => {
+    const s = setup();
+    inGame(s);
+    s.emit(END);
+    expect(s.win.line).toHaveBeenLastCalledWith(null);
+    expect(s.win.chip).toHaveBeenLastCalledWith(null);
+    expect(s.win.hide).toHaveBeenCalledTimes(1);
+    expect(s.coach.active()).toBe(false);
+  });
+
+  it("chip is ignored while the personal level is off", () => {
+    const s = setup();
+    inGame(s);
+    s.coach.chip({ text: "62 %", trend: "up" });
+    expect(s.win.chip.mock.calls.filter(([v]) => v !== null)).toEqual([]);
+  });
+
+  it("and shown once effective(« pourcentage »)", () => {
+    const s = setup({ settings: { personnel: true } });
+    inGame(s);
+    const chip: ChipView = { text: "62 %", trend: "up" };
+    s.coach.chip(chip);
+    expect(s.win.chip).toHaveBeenLastCalledWith(chip);
+  });
+
+  it("exclusive at start: the notice is announced once, after end, and not after a second game", () => {
+    const s = setup({ mode: "exclusive" });
+    inGame(s);
+    expect(s.windowMode).toHaveBeenCalledTimes(1);
+    expect(s.announce).not.toHaveBeenCalled();
+    s.emit(END);
+    expect(s.announce.mock.calls).toEqual([[{ jp: expect.any(String), fr: t("coach.notice.fullscreen") }]]);
+    s.emit(START);
+    s.emit(END);
+    expect(s.announce).toHaveBeenCalledTimes(1);
+  });
+
+  it("other or null: never", () => {
+    for (const mode of ["other", null] as const) {
+      const s = setup({ mode });
+      inGame(s);
+      s.emit(END);
+      expect(s.announce).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a mode reader that throws counts as unknown", () => {
+    const s = setup();
+    s.windowMode.mockImplementation(() => { throw new Error("x"); });
+    expect(() => inGame(s)).not.toThrow();
+    s.emit(END);
+    expect(s.announce).not.toHaveBeenCalled();
+  });
+
+  it("turning the coach off mid-game hides the window and stops the polling", () => {
+    const s = setup();
+    expect(s.watcher.start).toHaveBeenCalledTimes(1);
+    inGame(s);
+    s.set({ actif: false });
+    s.coach.settingsChanged();
+    expect(s.win.hide).toHaveBeenCalledTimes(1);
+    expect(s.win.line).toHaveBeenLastCalledWith(null);
+    expect(s.win.chip).toHaveBeenLastCalledWith(null);
+    expect(s.watcher.stop).toHaveBeenCalled();
+    expect(s.coach.active()).toBe(false);
+    s.say(LINE);
+    s.emit(TICK);
+    expect(s.speak).not.toHaveBeenCalled();
+  });
+
+  it("off at launch: the watcher is not started; turned on it is, and the window is placed again on a move", () => {
+    const s = setup({ settings: { actif: false } });
+    expect(s.watcher.start).not.toHaveBeenCalled();
+    s.set({ actif: true });
+    s.coach.settingsChanged();
+    expect(s.watcher.start).toHaveBeenCalledTimes(1);
+    inGame(s);
+    const moved = { droite: 0.1, haut: 0.2 };
+    s.set({ position: moved });
+    s.coach.settingsChanged();
+    expect(s.win.place).toHaveBeenLastCalledWith(moved);
+  });
+
+  it("subscribers get every event; dispose unsubscribes, stops and destroys", () => {
+    const s = setup();
+    const seen: string[] = [];
+    const off = s.coach.subscribe((e) => seen.push(e.type));
+    inGame(s);
+    s.emit(TICK);
+    off();
+    s.emit(END);
+    expect(seen).toEqual(["start", "tick"]);
+    s.coach.dispose();
+    expect(s.listeners.size).toBe(0);
+    expect(s.watcher.stop).toHaveBeenCalled();
+    expect(s.win.destroy).toHaveBeenCalled();
+  });
+});
+
+describe("TLS failure", () => {
+  it("a TLS failure is announced once and its code logged, never the peer", () => {
+    const announce = vi.fn();
+    const log = vi.fn();
+    const fail = tlsNotice({ announce, log });
+    const peer = { subject: "CN=Joueur1", issuer: "CN=x", validTo: "", san: "", fingerprint256: "AA" };
+    fail("UNABLE_TO_VERIFY_LEAF_SIGNATURE", peer);
+    fail("UNABLE_TO_VERIFY_LEAF_SIGNATURE", null);
+    expect(announce.mock.calls).toEqual([[{ jp: expect.any(String), fr: t("coach.notice.tls") }]]);
+    expect(log.mock.calls.length).toBe(1);
+    expect(String(log.mock.calls[0][0])).toContain("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
+    expect(String(log.mock.calls[0][0])).not.toContain("Joueur1");
+  });
+});
+
+describe("the personal-use warning", () => {
+  it("answer 1 saves and returns true", async () => {
+    const save = vi.fn();
+    const show = vi.fn(async () => 1);
+    expect(await makePersonalGate({ show, save })(true)).toBe(true);
+    expect(save.mock.calls).toEqual([[true]]);
+  });
+
+  it("answer 0, a rejected dialog, a throwing save: false and the level stays off", async () => {
+    const save = vi.fn();
+    expect(await makePersonalGate({ show: async () => 0, save })(true)).toBe(false);
+    expect(await makePersonalGate({ show: () => Promise.reject(new Error("closed")), save })(true)).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    const failing = vi.fn(() => { throw new Error("EACCES"); });
+    expect(await makePersonalGate({ show: async () => 1, save: failing })(true)).toBe(false);
+    expect(failing.mock.calls).toEqual([[true]]);
+  });
+
+  it("turning off never opens the dialog", async () => {
+    const save = vi.fn();
+    const show = vi.fn(async () => 1);
+    expect(await makePersonalGate({ show, save })(false)).toBe(false);
+    expect(show).not.toHaveBeenCalled();
+    expect(save.mock.calls).toEqual([[false]]);
+  });
+});
+
+type Item = MenuItemConstructorOptions;
+const sub = (i: Item): Item[] => i.submenu as Item[];
+const click = (i: Item, checked: boolean) => (i.click as (m: { checked: boolean }) => void)({ checked });
+
+describe("the tray's coach item", () => {
+  const acts = () => ({ setActif: vi.fn(), setFunction: vi.fn(), setPersonnel: vi.fn(), move: vi.fn() });
+  const labels = (items: Item[]) => items.filter((i) => i.type !== "separator").map((i) => i.label);
+
+  it("coach off: the function and personal items are disabled", () => {
+    const menu = coachMenuItem(COACH_DEFAULTS, acts());
+    expect(menu.label).toBe(t("tray.coach"));
+    const items = sub(menu);
+    const on = items.find((i) => i.label === t("tray.coach.on"))!;
+    expect(on.checked).toBe(false);
+    expect(on.enabled).not.toBe(false);
+    for (const f of COACH_AVAILABLE) expect(items.find((i) => i.label === t(`tray.coach.fn.${f}` as "tray.coach.fn.duel"))!.enabled).toBe(false);
+    expect(items.find((i) => i.label === t("tray.coach.personal"))!.enabled).toBe(false);
+  });
+
+  it("only COACH_AVAILABLE functions are listed (no pourcentage, no plan)", () => {
+    const items = sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts()));
+    expect(labels(items)).toEqual([
+      t("tray.coach.on"), t("tray.coach.fn.objectifs"), t("tray.coach.fn.duel"), t("tray.coach.fn.objets"), t("tray.coach.fn.bilans"),
+      t("tray.coach.personal"), t("tray.coach.position"),
+    ]);
+    const position = sub(items.find((i) => i.label === t("tray.coach.position"))!);
+    expect(labels(position)).toEqual(["up", "down", "left", "right", "reset"].map((d) => t(`tray.coach.position.${d}` as "tray.coach.position.up")));
+  });
+
+  it("checked states follow the settings and the clicks reach the actions", () => {
+    const a = acts();
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true, personnel: true, fonctions: { ...COACH_DEFAULTS.fonctions, duel: false } };
+    const items = sub(coachMenuItem(now, a));
+    const by = (k: Parameters<typeof t>[0]) => items.find((i) => i.label === t(k))!;
+    expect(by("tray.coach.on").checked).toBe(true);
+    expect(by("tray.coach.fn.duel").checked).toBe(false);
+    expect(by("tray.coach.fn.objectifs").checked).toBe(true);
+    expect(by("tray.coach.fn.objectifs").enabled).toBe(true);
+    expect(by("tray.coach.personal").checked).toBe(true);
+    click(by("tray.coach.on"), false);
+    click(by("tray.coach.fn.duel"), true);
+    click(by("tray.coach.personal"), false);
+    for (const p of sub(by("tray.coach.position")).filter((i) => i.type !== "separator")) (p.click as () => void)();
+    expect(a.setActif.mock.calls).toEqual([[false]]);
+    expect(a.setFunction.mock.calls).toEqual([["duel", true]]);
+    expect(a.setPersonnel.mock.calls).toEqual([[false]]);
+    expect(a.move.mock.calls).toEqual([["up"], ["down"], ["left"], ["right"], ["reset"]]);
+  });
+});
+
+describe("coach-ended from the screen", () => {
+  it("accepts only an id the orchestrator makes", () => {
+    for (const ok of ["coach1", "coach42", `coach${"9".repeat(15)}`]) expect(isCoachSpeechId(ok), ok).toBe(true);
+    for (const bad of ["", "coach", "coachx", "coach1 ", "say1", `coach${"1".repeat(16)}`, 1, null, undefined, { id: "coach1" }]) expect(isCoachSpeechId(bad), String(bad)).toBe(false);
+  });
+
+  it("from the overlay only", () => {
+    const webContents = {};
+    const w = { webContents, destroyed: false, isDestroyed() { return this.destroyed; } };
+    const done = vi.fn();
+    const on = coachEndedHandler(w, done);
+    on({ sender: webContents }, "coach1");
+    on({ sender: {} }, "coach2");
+    on({ sender: webContents }, "<img>");
+    w.destroyed = true;
+    on({ sender: webContents }, "coach3");
+    expect(done.mock.calls).toEqual([["coach1"]]);
+    expect(() => coachEndedHandler({ webContents, isDestroyed: () => false }, () => { throw new Error("x"); })({ sender: webContents }, "coach1")).not.toThrow();
+  });
+});
