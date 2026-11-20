@@ -34,6 +34,7 @@ async function game(resources: Resources, over: Parameters<typeof rawGame>[0] = 
 async function launch(resources: Resources, fake: FakeLive, dir: string, o: { coach?: Record<string, unknown>; env?: Record<string, string> } = {}) {
   const settings = join(dir, "settings.json");
   const base = JSON.parse(readFileSync(ROOT_SETTINGS, "utf8")) as Record<string, unknown>;
+  delete base.coach; // a developer's own coach section never leaks in: « off by default » means no section at all
   writeFileSync(settings, JSON.stringify(o.coach ? { ...base, coach: o.coach } : base));
   const caFile = join(dir, "coach-ca.pem");
   writeFileSync(caFile, fake.ca);
