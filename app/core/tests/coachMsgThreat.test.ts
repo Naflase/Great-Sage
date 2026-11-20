@@ -83,4 +83,14 @@ describe("champions table", () => {
     expect(CHAMPIONS.Jinx).toEqual({ damage: "ad", family: "carry" });
     expect(CHAMPIONS.MonkeyKing).toBeDefined();
   });
+  it("carries the maintainer's corrections where Data Dragon's rule is wrong", () => {
+    for (const k of ["Gwen", "Vex", "Seraphine", "TwistedFate", "Rell", "Alistar", "Leona", "Corki"]) expect(CHAMPIONS[k].damage, k).toBe("ap");
+    for (const k of ["Belveth", "Qiyana", "Akshan", "Jax"]) expect(CHAMPIONS[k].damage, k).toBe("ad");
+    for (const k of ["Pyke", "Senna"]) expect(CHAMPIONS[k].family, k).not.toBe("mage");
+    expect(CHAMPIONS.Pyke).toEqual({ damage: "ad", family: "carry" });
+    expect(CHAMPIONS.Senna).toEqual({ damage: "ad", family: "carry" });
+    for (const k of ["Thresh", "Taric"]) expect(CHAMPIONS[k].family, k).toBe("front");
+    for (const k of ["Akali", "Leblanc", "Kayle", "Teemo", "Diana", "Gwen"]) expect(CHAMPIONS[k].family, k).toBe("mage");
+    for (const k of ["Yasuo", "Yone", "MasterYi", "Nilah"]) expect(CHAMPIONS[k].family, k).toBe("carry");
+  });
 });
