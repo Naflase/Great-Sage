@@ -3,9 +3,14 @@ import { describe, expect, it } from "vitest";
 import { ALREADY_KNOWN, NOTHING_TO_FORGET, SAVE_FAILED, SITE_NOT_ADDED, knowledgeLine } from "../growthLines.js";
 import { NEW_CONVERSATION, RELOAD, REPEAT, ackLine, confirmLine, outcomeLine } from "../lines.js";
 import { PREPARED_PHRASES } from "../phrases.js";
+import { COACH_PHRASES } from "../coach/lines.js";
 import { CONSEIL_JP } from "../growthLines.js";
 
 describe("PREPARED_PHRASES", () => {
+  it("always prepares the coach's phrases, so a coach turned on from the menu speaks at once", () => {
+    for (const p of COACH_PHRASES) expect(PREPARED_PHRASES).toContain(p);
+  });
+
   it("prepares the already-evolved answer", () => {
     expect(PREPARED_PHRASES).toContain("解。すでに進化しています。");
   });

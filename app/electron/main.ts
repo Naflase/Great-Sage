@@ -79,7 +79,6 @@ import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
 import { coachEndedHandler, coachMenuItem, makeCoach, makePersonalGate, tlsNotice, type Coach } from "./coachWiring.js";
 import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
 import { createEngine, type Engine } from "../core/coach/engine.js";
-import { COACH_PHRASES } from "../core/coach/lines.js";
 import { DEFAULT_POSITION, nudge } from "../core/coach/placement.js";
 import { effective } from "../core/coach/settings.js";
 import { objectivesMessage } from "../core/coach/msgObjectives.js";
@@ -561,7 +560,7 @@ async function main(): Promise<void> {
   });
   const fakeVoice = FAKE ? new FakeVoice() : null;
   const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, {
-    prepare: settings.coach.actif ? [...PREPARED_PHRASES, ...COACH_PHRASES] : PREPARED_PHRASES, prepareWorld: WORLD_PHRASES, // the coach's phrases play at once
+    prepare: PREPARED_PHRASES, prepareWorld: WORLD_PHRASES, // the coach's phrases are in it, whenever the coach is turned on
   });
   realVoice?.setListeningLanguage(getLanguage());
   const voice = fakeVoice ?? realVoice!;
