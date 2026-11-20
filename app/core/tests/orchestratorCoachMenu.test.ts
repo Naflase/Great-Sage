@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { t as tr } from "../i18n.js";
-import { COACH_AVAILABLE, COACH_DEFAULTS, type CoachFunction, type CoachSettings } from "../coach/settings.js";
+import { COACH_AVAILABLE, COACH_DEFAULTS, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../coach/settings.js";
 import { makePersonalGate } from "../../electron/coachWiring.js";
 import { endSpeech, say, setup, tick, type T } from "./orchestratorHarness.js";
 
 /** The coach's switches kept in memory, as settings.json would; the personal level goes through the real warning gate. */
-function switches(o: { start?: Partial<CoachSettings>; answer?: number; failActif?: boolean; failFunction?: boolean } = {}) {
+function switches(o: { start?: Partial<CoachSettings>; answer?: number; failActif?: boolean; failFunction?: boolean;
+  listed?: (c: CoachSettings) => readonly CoachAvailable[] } = {}) {
   let now: CoachSettings = { ...COACH_DEFAULTS, ...o.start };
   const written: string[] = [];
   let asked = 0;
@@ -23,6 +24,7 @@ function switches(o: { start?: Partial<CoachSettings>; answer?: number; failActi
         return now.fonctions[f];
       },
       setPersonnel: gate,
+      ...(o.listed ? { listed: () => o.listed!(now) } : {}),
     },
   };
   return { port, written, asked: () => asked, now: () => now };
@@ -32,6 +34,10 @@ const menu = (t: T) => t.views.at(-1)!.menu;
 const keys = (t: T) => menu(t)?.items.map((i) => i.key) ?? [];
 const item = (t: T, key: string) => menu(t)?.items.find((i) => i.key === key);
 const subtitles = (t: T) => t.views.map((v) => v.subtitle?.fr).filter(Boolean);
+/** Plan 21's page, coach on: the « courant » functions only. */
+const PLAN21 = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coachPersonnel", "retour"];
+const ALL_SIX = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coachPersonnel",
+  "coach:pourcentage", "coach:surnombre", "retour"];
 const openPage = (t: T) => { t.orch.dispatch({ type: "menuOpen" }); t.orch.dispatch({ type: "menuPick", key: "coach" }); };
 
 describe("the coach page of the ring menu", () => {
@@ -56,10 +62,10 @@ describe("the coach page of the ring menu", () => {
     expect(item(t, "coachActif")).toMatchObject({ fr: tr("tray.coach.on"), v: tr("menu.off") });
   });
 
-  it("coach on: « Activé », each available function, « Usage personnel », « Retour »", () => {
+  it("coach on: « Activé », each « courant » function, « Usage personnel », « Retour »", () => {
     const t = setup({ coach: switches({ start: { actif: true } }).port });
     openPage(t);
-    expect(keys(t)).toEqual(["coachActif", ...COACH_AVAILABLE.map((f) => `coach:${f}`), "coachPersonnel", "retour"]);
+    expect(keys(t)).toEqual(PLAN21);
     expect(item(t, "coachActif")).toMatchObject({ v: tr("menu.on"), on: true });
     expect(item(t, "coach:duel")).toMatchObject({ fr: tr("tray.coach.fn.duel"), v: tr("menu.on"), on: true });
     expect(item(t, "coachPersonnel")).toMatchObject({ fr: tr("tray.coach.personal"), v: tr("menu.off") });
@@ -74,7 +80,7 @@ describe("the coach page of the ring menu", () => {
     await tick();
     expect(s.written).toEqual(["actif:true"]);
     expect(menu(t)?.page).toBe("coach");
-    expect(keys(t)).toEqual(["coachActif", ...COACH_AVAILABLE.map((f) => `coach:${f}`), "coachPersonnel", "retour"]);
+    expect(keys(t)).toEqual(PLAN21);
     expect(new Set(subtitles(t)).size).toBe(before); // no new line said
     expect(subtitles(t)).not.toContain(tr("coach.enabled"));
     expect(t.task.runs).toBe(0);
@@ -92,6 +98,56 @@ describe("the coach page of the ring menu", () => {
     expect(keys(t)).toEqual(["coachActif", "retour"]);
     expect(new Set(subtitles(t)).size).toBe(before); // no new line said
     expect(subtitles(t)).not.toContain(tr("coach.disabled"));
+  });
+
+  it("personal level on, six listed: the « personnel » switches come after « Usage personnel », with their kanji", () => {
+    const t = setup({ coach: switches({ start: { actif: true, personnel: true }, listed: (c) => listedFunctions(c, { modelReady: true }) }).port });
+    openPage(t);
+    expect(keys(t)).toEqual(ALL_SIX);
+    expect(item(t, "coach:pourcentage")).toMatchObject({ k: "勝率", fr: tr("tray.coach.fn.pourcentage"), v: tr("menu.on"), on: true });
+    expect(item(t, "coach:surnombre")).toMatchObject({ k: "数的", fr: tr("tray.coach.fn.surnombre"), v: tr("menu.on"), on: true });
+  });
+
+  it("personal level on, no listed(): plan 21's page", () => {
+    const t = setup({ coach: switches({ start: { actif: true, personnel: true } }).port });
+    openPage(t);
+    expect(keys(t)).toEqual(PLAN21);
+  });
+
+  it("a listed « personnel » function is shown only while the personal level is on", () => {
+    const t = setup({ coach: switches({ start: { actif: true }, listed: () => COACH_AVAILABLE }).port });
+    openPage(t);
+    expect(keys(t)).toEqual(PLAN21);
+  });
+
+  it("listed « personnel » switches flip and stay on the page", () => {
+    const s = switches({ start: { actif: true, personnel: true }, listed: (c) => listedFunctions(c, { modelReady: true }) });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    t.orch.dispatch({ type: "menuPick", key: "coach:pourcentage" });
+    t.hear({ text: "active le surnombre" });
+    t.hear({ text: "désactive le surnombre" });
+    expect(s.written).toEqual(["pourcentage:false", "surnombre:false"]);
+    expect(item(t, "coach:pourcentage")).toMatchObject({ v: tr("menu.off"), on: false });
+    expect(menu(t)?.page).toBe("coach");
+  });
+
+  it.each([
+    ["personal off", { actif: true }, (c: CoachSettings) => listedFunctions(c, { modelReady: true })],
+    ["no model", { actif: true, personnel: true }, (c: CoachSettings) => listedFunctions(c, { modelReady: false })],
+    ["no listed()", { actif: true, personnel: true }, undefined],
+  ] as const)("coach:pourcentage while not listed (%s): never written, said or clicked, no answer", async (_why, start, listed) => {
+    const s = switches({ start, ...(listed ? { listed } : {}) });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    const before = new Set(subtitles(t)).size;
+    t.orch.dispatch({ type: "menuPick", key: "coach:pourcentage" });
+    t.hear({ text: "désactive le pourcentage" });
+    t.hear({ text: "pourcentage" });
+    await tick();
+    expect(s.written).toEqual([]);
+    expect(new Set(subtitles(t)).size).toBe(before);
+    expect(t.task.runs).toBe(0);
   });
 
   it.each([["coach:plan"], ["coach:pourcentage"]] as const)("a key outside the list is never written: %s", (key) => {

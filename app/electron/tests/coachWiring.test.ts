@@ -5,7 +5,7 @@ import { setLanguage, t } from "../../core/i18n.js";
 import type { Line } from "../../core/lines.js";
 import { LINE_MS, type Engine } from "../../core/coach/engine.js";
 import type { CoachEvent, SessionPhase } from "../../core/coach/session.js";
-import { COACH_AVAILABLE, COACH_DEFAULTS, type CoachSettings } from "../../core/coach/settings.js";
+import { COACH_DEFAULTS, listedFunctions, type CoachSettings } from "../../core/coach/settings.js";
 import { DEFAULT_POSITION } from "../../core/coach/placement.js";
 import type { ChipView } from "../../core/coach/view.js";
 import { snapshot } from "../../core/tests/coachFixture.js";
@@ -345,16 +345,49 @@ describe("the tray's coach item", () => {
     const on = items.find((i) => i.label === t("tray.coach.on"))!;
     expect(on.checked).toBe(false);
     expect(on.enabled).not.toBe(false);
-    for (const f of COACH_AVAILABLE) expect(items.find((i) => i.label === t(`tray.coach.fn.${f}` as "tray.coach.fn.duel"))!.enabled).toBe(false);
+    for (const f of ["objectifs", "duel", "objets", "bilans"]) expect(items.find((i) => i.label === t(`tray.coach.fn.${f}` as "tray.coach.fn.duel"))!.enabled).toBe(false);
     expect(items.find((i) => i.label === t("tray.coach.personal"))!.enabled).toBe(false);
   });
 
-  it("only COACH_AVAILABLE functions are listed (no pourcentage, no plan)", () => {
+  const PLAN21 = () => [t("tray.coach.on"), t("tray.coach.fn.objectifs"), t("tray.coach.fn.duel"), t("tray.coach.fn.objets"),
+    t("tray.coach.fn.bilans"), t("tray.coach.personal"), t("tray.coach.position")];
+
+  it("personal level off: no pourcentage, no surnombre, no plan", () => {
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
+    expect(labels(sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true }))))).toEqual(PLAN21());
+    expect(labels(sub(coachMenuItem(now, acts())))).toEqual(PLAN21());
+  });
+
+  it("no listed: the « courant » functions only, even with the personal level on", () => {
+    expect(labels(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true, personnel: true }, acts())))).toEqual(PLAN21());
+  });
+
+  it("personal level on: « Pourcentage de victoire en direct » and « Surnombre » come right after « Usage personnel »", () => {
+    const a = acts();
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true, personnel: true };
+    const items = sub(coachMenuItem(now, a, listedFunctions(now, { modelReady: true })));
+    const l = labels(items);
+    expect(l.slice(l.indexOf("Usage personnel (zone grise)"), l.indexOf("Usage personnel (zone grise)") + 3))
+      .toEqual(["Usage personnel (zone grise)", "Pourcentage de victoire en direct", "Surnombre"]);
+    expect(l).toEqual([...PLAN21().slice(0, -1), "Pourcentage de victoire en direct", "Surnombre", t("tray.coach.position")]);
+    const pct = items.find((i) => i.label === "Pourcentage de victoire en direct")!;
+    expect(pct).toMatchObject({ type: "checkbox", checked: true, enabled: true });
+    click(pct, false);
+    expect(a.setFunction.mock.calls).toEqual([["pourcentage", false]]);
+    const notReady = labels(sub(coachMenuItem(now, a, listedFunctions(now, { modelReady: false }))));
+    expect(notReady).not.toContain("Pourcentage de victoire en direct");
+    expect(notReady).toContain("Surnombre");
+  });
+
+  it("coach off: the two personal functions are disabled", () => {
+    const now: CoachSettings = { ...COACH_DEFAULTS, personnel: true };
+    const items = sub(coachMenuItem(now, acts(), ["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"]));
+    expect(items.find((i) => i.label === "Pourcentage de victoire en direct")!.enabled).toBe(false);
+    expect(items.find((i) => i.label === "Surnombre")!.enabled).toBe(false);
+  });
+
+  it("the position submenu", () => {
     const items = sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts()));
-    expect(labels(items)).toEqual([
-      t("tray.coach.on"), t("tray.coach.fn.objectifs"), t("tray.coach.fn.duel"), t("tray.coach.fn.objets"), t("tray.coach.fn.bilans"),
-      t("tray.coach.personal"), t("tray.coach.position"),
-    ]);
     const position = sub(items.find((i) => i.label === t("tray.coach.position"))!);
     expect(labels(position)).toEqual(["up", "down", "left", "right", "reset"].map((d) => t(`tray.coach.position.${d}` as "tray.coach.position.up")));
   });

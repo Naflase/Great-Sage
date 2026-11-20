@@ -40,7 +40,7 @@ import type { Celebration, Effect, Heard, Input, Phase, SageState, View } from "
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
 import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, type CoachKey, allowed, coachPageSpoken, isCoachKey, menuAbilities, spokenCoach, spokenGrant } from "./menu.js";
-import { COACH_AVAILABLE, type CoachAvailable, type CoachFunction, type CoachSettings } from "./coach/settings.js";
+import { COACH_FUNCTIONS, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "./coach/settings.js";
 import { asksUsualTask, detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
 import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./autonomy.js";
 import type { Grants } from "../brain/policy.js";
@@ -174,6 +174,8 @@ export interface CoachSwitches {
   setFunction(f: CoachFunction, on: boolean): boolean;
   /** The personal-use warning gate (answer 1 only); resolves to the level now on. */
   setPersonnel(on: boolean): Promise<boolean>;
+  /** The functions the page shows (listedFunctions); absent: the « courant » ones only, as in plan 21. */
+  listed?(): readonly CoachAvailable[];
 }
 
 /** Reads and writes the Sage's own settings and sources of ideas (spec 3c §3, §5). */
@@ -1775,10 +1777,14 @@ export class Orchestrator {
     if (m.page === "coach") { // as the tray's submenu: the functions and the personal level only while the coach is on
       const c = this.coachSettings();
       const sw = (key: CoachKey, k: string, fr: string, on: boolean) => ({ key, k, fr, v: t(on ? "menu.on" : "menu.off"), on });
-      const KANJI: Record<CoachAvailable, string> = { objectifs: "目標", duel: "対面", objets: "装備", bilans: "総括" };
+      const KANJI: Record<CoachAvailable, string> = { objectifs: "目標", duel: "対面", objets: "装備", bilans: "総括",
+        pourcentage: "勝率", surnombre: "数的" };
+      const shown = c?.actif ? this.coachListed(c) : [];
+      const fn = (f: CoachAvailable) => sw(`coach:${f}`, KANJI[f], t(`tray.coach.fn.${f}`), c!.fonctions[f]);
       return { page: m.page, items: [sw("coachActif", "起動", t("tray.coach.on"), c?.actif === true),
-        ...(c?.actif ? [...COACH_AVAILABLE.map((f) => sw(`coach:${f}`, KANJI[f], t(`tray.coach.fn.${f}`), c.fonctions[f])),
-          sw("coachPersonnel", "個人", t("tray.coach.personal"), c.personnel)] : []),
+        ...(c?.actif ? [...shown.filter((f) => COACH_FUNCTIONS[f] === "courant").map(fn),
+          sw("coachPersonnel", "個人", t("tray.coach.personal"), c.personnel),
+          ...shown.filter((f) => COACH_FUNCTIONS[f] === "personnel").map(fn)] : []),
         { key: "retour" as const, k: "戻る", fr: t("menu.back") }] };
     }
     if (m.page === "confiance") { // only the switches whose skill is owned; each off unless brain.grants says a strict true
@@ -1880,6 +1886,18 @@ export class Orchestrator {
     return c;
   }
 
+  /**
+   * The functions the coach page lists: the port's listed() (absent: the « courant » ones only), never more than the settings
+   * allow (a « personnel » one only while the level is on, a withdrawn one never). A broken listed() lists the « courant » ones.
+   */
+  private coachListed(c: CoachSettings): CoachAvailable[] {
+    const sw = this.opts.coach?.switches;
+    let listed: unknown = null;
+    if (sw?.listed) safely(() => { listed = sw.listed!(); });
+    const want = Array.isArray(listed) ? (listed as readonly unknown[]) : null;
+    return listedFunctions(c, { modelReady: true }).filter((f) => (want ? want.includes(f) : COACH_FUNCTIONS[f] === "courant"));
+  }
+
   /** A coach answer; said during a task it waits for rest (an announce now would replace the task's screen). */
   private coachAnswer(line: Line): void {
     if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
@@ -1919,6 +1937,7 @@ export class Orchestrator {
       return;
     }
     const f = key.slice("coach:".length) as CoachAvailable;
+    if (!this.coachListed(c).includes(f)) return; // a word heard or a key forged for a function not listed writes nothing
     const want = on ?? !c.fonctions[f];
     if (want === c.fonctions[f]) return;
     let now = c.fonctions[f];

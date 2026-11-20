@@ -23,12 +23,16 @@ describe("the coach page words (ring menu)", () => {
     ["duel", "coach:duel", true], ["lane opponent", "coach:duel", true],
     ["objets", "coach:objets", true], ["item choices", "coach:objets", true],
     ["bilans", "coach:bilans", true], ["checks", "coach:bilans", true],
+    ["pourcentage", "coach:pourcentage", true], ["désactive le pourcentage", "coach:pourcentage", false],
+    ["win percentage", "coach:pourcentage", true],
+    ["active le surnombre", "coach:surnombre", true], ["surnombre", "coach:surnombre", true], ["numbers advantage", "coach:surnombre", true],
+    ["outnumbered", "coach:surnombre", true], ["pas le surnombre", "coach:surnombre", false],
     ["usage personnel", "coachPersonnel", true], ["personal use", "coachPersonnel", true], ["no personal use", "coachPersonnel", false],
   ])("%s → %s %s", (phrase, key, on) => {
     expect(coachPageSpoken(phrase)).toEqual({ key, on });
   });
 
-  it.each(["retour", "bonjour", "plan", "pourcentage"])("not a coach switch: %s", (phrase) => {
+  it.each(["retour", "bonjour", "plan", "runes"])("not a coach switch: %s", (phrase) => {
     expect(coachPageSpoken(phrase)).toBeNull();
   });
 });

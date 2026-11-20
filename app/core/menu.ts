@@ -16,7 +16,7 @@ export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration
 
 /** The switches of the « Coach League » page: the same ones as the tray's coach submenu. */
 export type CoachKey = "coachActif" | "coachPersonnel" | `coach:${CoachAvailable}`;
-/** Only the switches the coach page lists: a forged key never reaches settings.json. */
+/** Every switch the coach page can list (the orchestrator then refuses one its listed() leaves out): a forged key never reaches settings.json. */
 export const COACH_KEYS: readonly CoachKey[] = ["coachActif", ...COACH_AVAILABLE.map((f) => `coach:${f}` as const), "coachPersonnel"];
 export const isCoachKey = (k: unknown): k is CoachKey => (COACH_KEYS as readonly unknown[]).includes(k);
 
@@ -138,6 +138,7 @@ export function spokenCoach(text: string): boolean | null {
 const COACH_WORDS: Array<[CoachKey, RegExp]> = [
   ["coach:objectifs", /\bobjecti(?:fs?|ves?)\b/], ["coach:duel", /\b(?:duel|adversaire|opponent)\b/],
   ["coach:objets", /\b(?:objets?|items?)\b/], ["coach:bilans", /\b(?:bilans?|checks?)\b/],
+  ["coach:pourcentage", /\b(?:pourcentage|percentage)\b/], ["coach:surnombre", /\b(?:surnombre|outnumber(?:ed)?|advantage)\b/],
   ["coachPersonnel", /\b(?:personnel|personal)\b/], ["coachActif", /^(?:(?:des)?active|on|off|enabled?|disable)$/],
 ];
 

@@ -7,9 +7,11 @@ export const COACH_FUNCTIONS = {
   pourcentage: "personnel", surnombre: "personnel",                                  // plan 22: chip, messages 2 and 3 · message 4
 } as const;
 export type CoachFunction = keyof typeof COACH_FUNCTIONS;
-/** What the menu lists; later plans append. */
-export const COACH_AVAILABLE = ["objectifs", "duel", "objets", "bilans"] as const satisfies readonly CoachFunction[];
+/** What the menu can list (see listedFunctions); later plans append. */
+export const COACH_AVAILABLE = ["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"] as const satisfies readonly CoachFunction[];
 export type CoachAvailable = (typeof COACH_AVAILABLE)[number];
+/** The one place to withdraw a function the day Riot forbids it or the other League helpers drop it: off everywhere, listed nowhere. */
+export const WITHDRAWN: ReadonlySet<CoachFunction> = new Set<CoachFunction>();
 /** Offsets from the screen's top-right corner, fractions 0..0.5. */
 export interface CoachPosition { droite: number; haut: number }
 export interface CoachSettings { actif: boolean; personnel: boolean; fonctions: Record<CoachFunction, boolean>; position: CoachPosition }
@@ -45,6 +47,16 @@ export function readCoach(raw: unknown): CoachSettings {
   };
 }
 
-export function effective(c: CoachSettings, f: CoachFunction): boolean {
-  return c.actif && c.fonctions[f] && (COACH_FUNCTIONS[f] === "courant" || c.personnel);
+export function effective(c: CoachSettings, f: CoachFunction, withdrawn: ReadonlySet<CoachFunction> = WITHDRAWN): boolean {
+  return !withdrawn.has(f) && c.actif && c.fonctions[f] && (COACH_FUNCTIONS[f] === "courant" || c.personnel);
+}
+
+/**
+ * The switches the tray and the ring menu show, in COACH_AVAILABLE's order: the « courant » ones; the « personnel » ones only
+ * while the personal level is on; « pourcentage » only with a usable model; never a withdrawn one.
+ */
+export function listedFunctions(c: CoachSettings, o: { modelReady: boolean; withdrawn?: ReadonlySet<CoachFunction> }): CoachAvailable[] {
+  const withdrawn = o.withdrawn ?? WITHDRAWN;
+  return COACH_AVAILABLE.filter((f) => !withdrawn.has(f) && (COACH_FUNCTIONS[f] === "courant" || c.personnel)
+    && (f !== "pourcentage" || o.modelReady));
 }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { loadAppSettings, saveCoachActif, saveCoachFunction, saveCoachPersonnel, saveCoachPosition } from "../appSettings.js";
-import { COACH_DEFAULTS, COACH_FUNCTIONS, effective, readCoach, type CoachFunction, type CoachSettings } from "../coach/settings.js";
+import { COACH_AVAILABLE, COACH_DEFAULTS, COACH_FUNCTIONS, WITHDRAWN, effective, listedFunctions, readCoach, type CoachFunction, type CoachSettings } from "../coach/settings.js";
 
 function settingsPath(data?: unknown): string {
   const p = join(mkdtempSync(join(tmpdir(), "sage-coach-")), "settings.json");
@@ -46,6 +46,29 @@ it("effective: off for all when the coach is off, courant on, personnel needs th
   expect(effective(on({ personnel: true }), "pourcentage")).toBe(true);
   expect(effective(on({ personnel: true }), "surnombre")).toBe(true);
   expect(effective(on({ fonctions: { ...COACH_DEFAULTS.fonctions, objectifs: false } }), "objectifs")).toBe(false);
+});
+
+it("COACH_AVAILABLE ends with the two personal functions; nothing is withdrawn today", () => {
+  expect(COACH_AVAILABLE.slice(-2)).toEqual(["pourcentage", "surnombre"]);
+  expect([...WITHDRAWN]).toEqual([]);
+});
+
+it("effective: a withdrawn function is off even with the personal level on", () => {
+  expect(effective(on({ personnel: true }), "pourcentage", new Set(["pourcentage"]))).toBe(false);
+  expect(effective(on({ personnel: true }), "surnombre", new Set(["pourcentage"]))).toBe(true);
+  expect(effective(on(), "objectifs", new Set(["objectifs"]))).toBe(false);
+});
+
+it("listedFunctions: courant always, personnel only with the level, pourcentage only with a model, nothing withdrawn", () => {
+  expect(listedFunctions(on(), { modelReady: true })).toEqual(["objectifs", "duel", "objets", "bilans"]);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: true }))
+    .toEqual(["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"]);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: false }))
+    .toEqual(["objectifs", "duel", "objets", "bilans", "surnombre"]);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: true, withdrawn: new Set(["surnombre"]) }))
+    .toEqual(["objectifs", "duel", "objets", "bilans", "pourcentage"]);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: true, withdrawn: new Set(["duel"]) }))
+    .toEqual(["objectifs", "objets", "bilans", "pourcentage", "surnombre"]);
 });
 
 it("hostile input gives the defaults", () => {

@@ -6,7 +6,7 @@ import { LINE_MS, type Engine } from "../core/coach/engine.js";
 import { CHIP_START, stepChip } from "../core/coach/chip.js";
 import { shouldShow } from "../core/coach/placement.js";
 import type { CoachEvent } from "../core/coach/session.js";
-import { COACH_AVAILABLE, effective, type CoachFunction, type CoachSettings } from "../core/coach/settings.js";
+import { COACH_FUNCTIONS, effective, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../core/coach/settings.js";
 import type { ChipView } from "../core/coach/view.js";
 import type { WinModel } from "../core/coach/winModel.js";
 import type { PeerInfo } from "./coach/liveClient.js";
@@ -205,19 +205,27 @@ export function makePersonalGate(o: { show(): Promise<number>; save(on: boolean)
 type Move = "up" | "down" | "left" | "right" | "reset";
 const MOVES: readonly Move[] = ["up", "down", "left", "right"];
 
+/**
+ * The tray's coach submenu. `listed` (listedFunctions) says which functions show; absent, the « courant » ones only.
+ * Never more than the settings allow: a « personnel » function only while the level is on, a withdrawn one never.
+ */
 export function coachMenuItem(now: CoachSettings, act: {
   setActif(on: boolean): void; setFunction(f: CoachFunction, on: boolean): void;
   setPersonnel(on: boolean): void; move(dir: Move): void;
-}): MenuItemConstructorOptions {
+}, listed?: readonly CoachAvailable[]): MenuItemConstructorOptions {
+  const allowed = listedFunctions(now, { modelReady: true });
+  const shown = allowed.filter((f) => (listed ? listed.includes(f) : COACH_FUNCTIONS[f] === "courant"));
+  const fn = (f: CoachAvailable): MenuItemConstructorOptions => ({
+    label: t(`tray.coach.fn.${f}` as MessageKey), type: "checkbox", checked: now.fonctions[f], enabled: now.actif,
+    click: (item) => act.setFunction(f, item.checked),
+  });
   return { label: t("tray.coach"), submenu: [
     { label: t("tray.coach.on"), type: "checkbox", checked: now.actif, click: (item) => act.setActif(item.checked) },
     { type: "separator" },
-    ...COACH_AVAILABLE.map((f): MenuItemConstructorOptions => ({
-      label: t(`tray.coach.fn.${f}` as MessageKey), type: "checkbox", checked: now.fonctions[f], enabled: now.actif,
-      click: (item) => act.setFunction(f, item.checked),
-    })),
+    ...shown.filter((f) => COACH_FUNCTIONS[f] === "courant").map(fn),
     { type: "separator" },
     { label: t("tray.coach.personal"), type: "checkbox", checked: now.personnel, enabled: now.actif, click: (item) => act.setPersonnel(item.checked) },
+    ...shown.filter((f) => COACH_FUNCTIONS[f] === "personnel").map(fn),
     { label: t("tray.coach.position"), submenu: [
       ...MOVES.map((dir): MenuItemConstructorOptions => ({ label: t(`tray.coach.position.${dir}`), click: () => act.move(dir) })),
       { type: "separator" },
