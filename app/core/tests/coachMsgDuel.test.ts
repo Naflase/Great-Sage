@@ -67,21 +67,12 @@ describe("duel message (6)", () => {
     expect(q.key).toBe("cs:-:30");
     expect(fr(at(-31), q)).toBe("−30 sbires face à Darius");
   });
-  it("level 6 first, both ways", () => {
-    const a = duel({ ...base, level: 6 }, { ...base, level: 5 });
-    const [p] = duelMessage.step(duelMessage.init(), ctx(a)).pending;
-    expect(p.key).toBe("six");
-    expect(fr(a, p)).toBe("Niveau 6 avant Darius");
-    const b = duel({ ...base, level: 5 }, { ...base, level: 6 });
-    const [q] = duelMessage.step(duelMessage.init(), ctx(b)).pending;
-    expect(fr(b, q)).toBe("Darius niveau 6 avant toi");
-    expect(duelMessage.step(duelMessage.step(duelMessage.init(), ctx(a)).state, ctx(a)).pending).toEqual([]);
-  });
-  it("both at 6 on one tick: nothing", () => {
-    const s = duel({ ...base, level: 6 }, { ...base, level: 6 });
-    const r = duelMessage.step(duelMessage.init(), ctx(s));
-    expect(r.pending).toEqual([]);
-    expect(duelMessage.step(r.state, ctx(duel({ ...base, level: 6 }, { ...base, level: 5 }))).pending).toEqual([]);
+  it("one player reaching level 6 produces no line (Overwolf: no power-spike alerts)", () => {
+    for (const s of [duel({ ...base, level: 6 }, { ...base, level: 5 }), duel({ ...base, level: 5 }, { ...base, level: 6 }), duel({ ...base, level: 6 }, { ...base, level: 6 })]) {
+      const r = duelMessage.step(duelMessage.init(), ctx(s));
+      expect(r.pending).toEqual([]);
+      expect(r.state.told).toEqual([]);
+    }
   });
   it("a refused champion name reads sur l'adversaire direct", () => {
     const s = duel({ ...base, itemValue: 1400 }, { ...base, championName: null });
@@ -98,7 +89,7 @@ describe("duel message (6)", () => {
   it("no line holds the raw gold, the raw cs or a player name", () => {
     const s = duel({ ...base, itemValue: 5400, cs: 120, level: 7 }, { ...base, itemValue: 3300, cs: 91 });
     const r = duelMessage.step(duelMessage.init(), ctx(s));
-    expect(r.pending.length).toBe(3);
+    expect(r.pending.length).toBe(2);
     for (const p of r.pending) expect(fr(s, p)).not.toMatch(/5400|5 400|3300|3 300|120|91|Joueur|#TEST/);
   });
 });

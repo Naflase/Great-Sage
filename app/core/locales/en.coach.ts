@@ -10,8 +10,6 @@ export const en_coach = {
   "coach.msg.goldBehind": "−{gold} gold in items against {champion}",
   "coach.msg.csAhead": "+{n} CS over {champion}",
   "coach.msg.csBehind": "−{n} CS against {champion}",
-  "coach.msg.level6Ahead": "Level 6 before {champion}",
-  "coach.msg.level6Behind": "{champion} level 6 before you",
   "coach.opponent": "your lane opponent",
   "coach.msg.threatMagic": "Mostly magic damage → {choices}",
   "coach.msg.threatPhysical": "Mostly physical damage → {choices}",

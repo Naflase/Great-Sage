@@ -10,8 +10,6 @@ export const fr_coach = {
   "coach.msg.goldBehind": "−{gold} d'or en objets face à {champion}",
   "coach.msg.csAhead": "+{n} sbires sur {champion}",
   "coach.msg.csBehind": "−{n} sbires face à {champion}",
-  "coach.msg.level6Ahead": "Niveau 6 avant {champion}",
-  "coach.msg.level6Behind": "{champion} niveau 6 avant toi",
   "coach.opponent": "l'adversaire direct",
   "coach.msg.threatMagic": "Surtout magique en face → {choices}",
   "coach.msg.threatPhysical": "Surtout physique en face → {choices}",

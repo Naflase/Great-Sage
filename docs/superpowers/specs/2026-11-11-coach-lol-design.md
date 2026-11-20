@@ -24,7 +24,7 @@ Conséquences :
 
 | Niveau | Fonctions | Par défaut | Version publique du Sage |
 |---|---|---|---|
-| **Courant** (fait par les autres logiciels) | rappels d'objectifs, faits d'or / sbires / niveau face à l'adversaire direct, choix d'objets, plan d'avant-partie, import des runes, profils des joueurs, bilan et courbe d'après-partie | activé quand le coach est activé | présent |
+| **Courant** (fait par les autres logiciels) | rappels d'objectifs, faits d'or / sbires face à l'adversaire direct, choix d'objets, plan d'avant-partie, import des runes, profils des joueurs, bilan et courbe d'après-partie | activé quand le coach est activé | présent |
 | **Usage personnel** (aucun autre logiciel ne le fait en partie) | pourcentage de victoire **en direct** (pastille + messages n° 2 et 3), message de surnombre (n° 4) | **éteint** | présent mais éteint, avec un avertissement clair à l'activation : zone grise, non validé par Riot, risque pour le compte *(mon choix : un interrupteur plutôt qu'une compilation séparée)* |
 
 Le coach entier est lui-même éteint par défaut ; il s'active dans les réglages.
@@ -71,7 +71,7 @@ D'où vient le contenu du plan (matchups, runes, objets) : laissé au constructe
 | 3 | Mort du joueur | « Mort n° 3 · 62 → 55 % » | personnel (sans %, la ligne se réduit au compte des morts : *mon choix* de ne pas l'afficher du tout dans ce cas) |
 | 4 | Surnombre : ennemis morts, as | « 5 contre 3 pendant 28 s » | personnel |
 | 5 | Le prochain objet prévu au plan est payable | « Trinité payable » | courant |
-| 6 | Cap franchi face à l'adversaire direct : or (estimé), sbires, niveau 6 | « +400 d'or en objets sur Darius » | courant |
+| 6 | Cap franchi face à l'adversaire direct : or (estimé), sbires | « +400 d'or en objets sur Darius » | courant |
 | 7 | Le profil de l'équipe adverse change | « 3 mages en face → Force de la nature ou Mercure » | courant |
 | 8 | Bilan rapide à 10 et 20 minutes | « Sbires 6,2/min · plan : 7 » | courant |
 
@@ -79,6 +79,7 @@ Règles :
 - Un objectif ordinaire sans enjeu (premier dragon…) ne déclenche rien : le jeu l'annonce déjà.
 - Ne jamais répéter une donnée que le jeu affiche telle quelle (score, K/D/A, nombre de sbires, chrono, or, minuteurs de la carte).
 - L'or adverse n'est pas donné par l'API : l'écart du message n° 6 est **estimé d'après la valeur des objets** et le texte le dit (« en objets »).
+- Le message n° 6 ne dit plus « niveau 6 » : le guide de conformité League d'Overwolf interdit mot pour mot les notifications qui préviennent qu'un pic de puissance est atteint (« X champion has hit level 6 »).
 - Le message n° 7 propose toujours au moins deux choix.
 - Phrases dites : courtes, en japonais avec la voix du Sage ; la ligne affichée est dans la langue du Sage.
 - Les seuils (5 points, 400 d'or, écart de sbires) sont des valeurs de départ, à régler par le constructeur après essais.

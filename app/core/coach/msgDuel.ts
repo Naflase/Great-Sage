@@ -1,5 +1,6 @@
-// Message n° 6: the caps crossed against the lane opponent (items, creeps, level 6). The text says
+// Message n° 6: the caps crossed against the lane opponent (items, creeps). The text says
 // « en objets » because the enemy's gold is not in the API. Silent without a known opponent.
+// No level 6 line: Overwolf's League compliance guide forbids alerts when a power spike hits.
 import { t } from "../i18n.js";
 import { COACH_JP } from "./lines.js";
 import type { CoachContext, MessageDef, Pending } from "./messages.js";
@@ -7,7 +8,6 @@ import type { SnapshotPlayer } from "./liveData.js";
 
 export const GOLD_CAPS = [400, 1000, 2000]; export const CS_CAPS = [15, 30];
 const VALID_S = 30;
-const LEVEL_SIX = 6;
 
 const sides = (ctx: CoachContext): { me: SnapshotPlayer; opp: SnapshotPlayer } | null => {
   const { snapshot: s } = ctx;
@@ -47,22 +47,6 @@ export const duelMessage: MessageDef<{ told: string[] }> = {
     caps("gold", (p) => p.me.itemValue - p.opp.itemValue, GOLD_CAPS, "coach.msg.goldAhead", "coach.msg.goldBehind", "gold");
     caps("cs", (p) => p.me.cs - p.opp.cs, CS_CAPS, "coach.msg.csAhead", "coach.msg.csBehind", "n");
 
-    if (!told.includes("six")) {
-      const meSix = me.level >= LEVEL_SIX, oppSix = opp.level >= LEVEL_SIX;
-      if (meSix || oppSix) {
-        told.push("six");
-        if (meSix !== oppSix) {
-          pending.push({
-            key: "six", until,
-            valid: (c) => {
-              const now = sides(c);
-              return now !== null && (now.me.level >= LEVEL_SIX) === meSix && (now.opp.level >= LEVEL_SIX) === oppSix;
-            },
-            line: () => ({ jp: spoken(meSix), fr: t(meSix ? "coach.msg.level6Ahead" : "coach.msg.level6Behind", { champion: champion() }) }),
-          });
-        }
-      }
-    }
     return { state: { told }, pending };
   },
 };
