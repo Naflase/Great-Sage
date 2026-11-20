@@ -1,7 +1,8 @@
 // Polls the Live Client API while a game may be running and turns its answers into CoachEvents.
 // Polling is gated: the feature must be wanted, and either the front app is a game or a game is
 // already being followed (alt-tab must not lose it). One request at a time; a certificate that
-// keeps failing stops the watcher for the session. Logs carry codes and counts only.
+// keeps failing stops the watcher for the session. Logs carry codes and counts only: a game's start, end,
+// loss and recovery, and the reason code of a refused answer each time it changes (never a tick, a name or a body).
 import type { Category } from "../../core/activity.js";
 import { parseLive, type Parsed } from "../../core/coach/liveData.js";
 import { INITIAL_SESSION, POLL_IDLE_MS, POLL_LIVE_MS, stepSession, type CoachEvent, type SessionPhase, type SessionState } from "../../core/coach/session.js";
@@ -19,6 +20,7 @@ export function createWatcher(o: { client: LiveClient; wanted(): boolean; now():
   let inFlight = false;
   let halted = false;
   let tlsRun = 0;
+  let refused: string | null = null;
   const listeners = new Set<(e: CoachEvent) => void>();
 
   const emit = (e: CoachEvent): void => {
@@ -53,9 +55,15 @@ export function createWatcher(o: { client: LiveClient; wanted(): boolean; now():
     } finally {
       inFlight = false;
     }
+    const code = input.kind === "other" ? `other/${input.reason}` : input.kind === "invalid" ? "invalid" : null;
+    if (code !== null && code !== refused) o.log?.(`refused ${code}`);
+    if (input.kind !== "down") refused = code;
+    const before = state.phase;
     const step = stepSession(state, input, o.now());
     state = step.state;
-    if (step.events.length > 0) o.log?.(`events ${step.events.map((e) => e.type).join(",")}`);
+    const told = step.events.filter((e) => e.type !== "tick").map((e) => e.type);
+    if (told.length > 0) o.log?.(`events ${told.join(",")}`);
+    if (state.phase === "lost" ? before !== "lost" : before === "lost" && state.phase === "live") o.log?.(`phase ${state.phase}`);
     step.events.forEach(emit);
     schedule();
   }

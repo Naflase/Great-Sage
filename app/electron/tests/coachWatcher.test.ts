@@ -6,7 +6,7 @@ import type { Category } from "../../core/activity.js";
 import { rawGame } from "../../core/tests/coachFixture.js";
 import { makeTestCerts } from "../../e2e/testCerts.js";
 import { scripted, startFakeLive, type FakeLive } from "../../e2e/fakeLiveServer.js";
-import { createLiveClient, type LiveClient } from "../coach/liveClient.js";
+import { createLiveClient, type LiveClient, type LiveResponse } from "../coach/liveClient.js";
 import { createWatcher, type Watcher } from "../coach/watcher.js";
 import type { CoachEvent } from "../../core/coach/session.js";
 
@@ -141,5 +141,41 @@ describe("createWatcher", () => {
     const hits = fake.hits;
     await advance(10_000);
     expect(fake.hits).toBe(hits);
+  });
+});
+
+describe("createWatcher logs", () => {
+  // A scripted client: each poll takes the next answer (the last one repeats).
+  function stub(answers: LiveResponse[]): LiveClient {
+    let i = 0;
+    return { get: async () => answers[Math.min(i++, answers.length - 1)], peer: () => null, close: () => {} };
+  }
+  const ok = (raw: unknown): LiveResponse => ({ kind: "ok", status: 200, body: JSON.stringify(raw) });
+  const down: LiveResponse = { kind: "down", code: "ECONNREFUSED" };
+  function logged(answers: LiveResponse[]): string[] {
+    const lines: string[] = [];
+    watcher = createWatcher({ client: stub(answers), wanted: () => true, now: () => Date.now(), onTlsFailure: () => {}, log: (l) => lines.push(l) });
+    watcher.setFront("jeu");
+    watcher.start();
+    return lines;
+  }
+
+  it("a live game logs its start, not each poll", async () => {
+    const lines = logged([ok(rawGame({ time: 100 }))]);
+    await advance(60_000);
+    expect(lines).toEqual(["events start"]);
+  });
+
+  it("loss and recovery are logged once each", async () => {
+    const lines = logged([ok(rawGame({ time: 100 })), down, down, down, down, down, down, ok(rawGame({ time: 108 }))]);
+    await advance(30_000);
+    expect(lines).toEqual(["events start", "phase lost", "phase live"]);
+  });
+
+  it("a refused poll logs its reason code once each time it changes, never a body", async () => {
+    const aram = ok(rawGame({ mode: "ARAM" }));
+    const lines = logged([aram, aram, aram, { kind: "ok", status: 200, body: "{" }, ok(rawGame({ players: [] })), ok(rawGame({ time: 100 })), aram]);
+    await advance(30_000);
+    expect(lines).toEqual(["refused other/mode", "refused invalid", "refused other/players", "events start", "refused other/mode", "events end"]);
   });
 });
