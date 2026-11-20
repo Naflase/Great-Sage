@@ -3,10 +3,12 @@ import type { Category } from "../core/activity.js";
 import { t, type MessageKey } from "../core/i18n.js";
 import type { Line } from "../core/lines.js";
 import { LINE_MS, type Engine } from "../core/coach/engine.js";
+import { CHIP_START, stepChip } from "../core/coach/chip.js";
 import { shouldShow } from "../core/coach/placement.js";
 import type { CoachEvent } from "../core/coach/session.js";
 import { COACH_AVAILABLE, effective, type CoachFunction, type CoachSettings } from "../core/coach/settings.js";
 import type { ChipView } from "../core/coach/view.js";
+import type { WinModel } from "../core/coach/winModel.js";
 import type { PeerInfo } from "./coach/liveClient.js";
 import type { Watcher } from "./coach/watcher.js";
 import type { CoachWindowPort } from "./coachWindow.js";
@@ -46,6 +48,7 @@ export function makeCoach(d: {
   let mode: WindowMode = null;
   let noticed = false;     // the fullscreen notice: once per launch
   let polling = false;
+  let lastChip: ChipView | null = null;   // the last chip value of this game, shown or not: the level can go on mid-game
   const listeners = new Set<(e: CoachEvent) => void>();
 
   /** Shows or hides the window as the game, the front app, the voice and the switch say; nothing before a game. */
@@ -72,6 +75,7 @@ export function makeCoach(d: {
     if (e.type === "start") {
       live = true;
       shown = false;
+      lastChip = null;
       mode = readMode();
       d.window().place(d.settings().position);
       apply();
@@ -90,6 +94,7 @@ export function makeCoach(d: {
       }
       live = false;
       shown = false;
+      lastChip = null;
       // after the game: during it nothing could be shown, and the voice is the only thing that worked
       if (mode === "exclusive" && !noticed) {
         noticed = true;
@@ -120,11 +125,12 @@ export function makeCoach(d: {
       const s = d.settings();
       const w = d.window();
       w.place(s.position);
-      if (!s.actif) w.chip(null);
+      w.chip(effective(s, "pourcentage") ? lastChip : null);
       apply();
     },
     chip(v) {
       if (!live) return;
+      lastChip = v;
       if (v === null) d.window().chip(null);
       else if (effective(d.settings(), "pourcentage")) d.window().chip(v);
     },
@@ -140,6 +146,31 @@ export function makeCoach(d: {
       d.window().destroy();
     },
   };
+}
+
+/**
+ * Plan 22: each coach event steps the chip, and every change goes to coach.chip (which keeps it and shows it only
+ * while the personal level is on). A model that throws is logged once as chip-error and the chip is cleared; the
+ * coach's other listeners are untouched. Returns the unsubscribe.
+ */
+export function feedChip(coach: Pick<Coach, "subscribe" | "chip">, model: WinModel, log?: (line: string) => void): () => void {
+  let state = CHIP_START;
+  let logged = false;
+  return coach.subscribe((e) => {
+    try {
+      const r = stepChip(state, e, model);
+      state = r.state;
+      if ("chip" in r) coach.chip(r.chip ?? null);
+    } catch {
+      const clear = !logged || state.shown !== null;   // not again on every event once cleared
+      state = CHIP_START;
+      if (!logged) {
+        logged = true;
+        try { log?.("[coach] chip-error\n"); } catch { /* a logger must not break the coach */ }
+      }
+      if (clear) { try { coach.chip(null); } catch { /* nothing more to do */ } }
+    }
+  });
 }
 
 /** The watcher's certificate failure: said once (the watcher stops for the session), its code logged, never the peer's names. */

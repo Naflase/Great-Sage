@@ -11,7 +11,8 @@ import type { ChipView } from "../../core/coach/view.js";
 import { snapshot } from "../../core/tests/coachFixture.js";
 import type { CoachWindowPort } from "../coachWindow.js";
 import type { Watcher } from "../coach/watcher.js";
-import { coachEndedHandler, coachMenuItem, isCoachSpeechId, makeCoach, makePersonalGate, tlsNotice } from "../coachWiring.js";
+import { at, goldModel, placeholderModel } from "../../core/tests/coachWinFixture.js";
+import { coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, makeCoach, makePersonalGate, tlsNotice } from "../coachWiring.js";
 
 const LINE: Line = { jp: "告。一分後、バロン。", fr: "Baron 0:59" };
 const snap = snapshot({ time: 1141 });
@@ -201,6 +202,75 @@ describe("the coach in the app", () => {
     expect(s.listeners.size).toBe(0);
     expect(s.watcher.stop).toHaveBeenCalled();
     expect(s.win.destroy).toHaveBeenCalled();
+  });
+});
+
+describe("the chip kept by the coach (plan 22, 5)", () => {
+  const V: ChipView = { text: "62 %", trend: "up" };
+  const shownValues = (s: ReturnType<typeof setup>) => s.win.chip.mock.calls.map(([v]) => v);
+
+  it("turning the personal level on mid-game shows the last value at once", () => {
+    const s = setup();
+    inGame(s);
+    s.coach.chip(V);
+    expect(shownValues(s).filter((v) => v !== null)).toEqual([]);
+    s.set({ personnel: true });
+    s.coach.settingsChanged();
+    expect(s.win.chip).toHaveBeenLastCalledWith(V);
+  });
+
+  it("turning it off mid-game clears the chip at once", () => {
+    const s = setup({ settings: { personnel: true } });
+    inGame(s);
+    s.coach.chip(V);
+    expect(s.win.chip).toHaveBeenLastCalledWith(V);
+    s.set({ personnel: false });
+    s.coach.settingsChanged();
+    expect(s.win.chip).toHaveBeenLastCalledWith(null);
+  });
+
+  it("a second game never shows the first game's value", () => {
+    const s = setup();
+    inGame(s);
+    s.coach.chip(V);
+    s.emit(END);
+    s.emit(START);
+    s.set({ personnel: true });
+    s.coach.settingsChanged();
+    expect(shownValues(s).filter((v) => v !== null)).toEqual([]);
+  });
+
+  it("feedChip calls coach.chip once per change and unsubscribes", () => {
+    const s = setup({ settings: { personnel: true } });
+    const off = feedChip(s.coach, goldModel());
+    s.coach.onCategory("jeu");
+    s.emit({ type: "start", snapshot: at(58, 1000), resumed: true });
+    s.emit({ type: "tick", snapshot: at(58, 1010), fresh: [] });
+    s.emit({ type: "tick", snapshot: at(70, 1070), fresh: [] });
+    s.emit({ type: "tick", snapshot: at(70, 1080), fresh: [] });
+    expect(shownValues(s)).toEqual([{ text: "58 %", trend: "flat" }, { text: "70 %", trend: "up" }]);
+    s.emit({ type: "end", result: "Win", last: at(70, 1100) });
+    expect(s.win.chip).toHaveBeenLastCalledWith(null);
+    off();
+    s.emit({ type: "start", snapshot: at(40, 100), resumed: false });
+    expect(shownValues(s).filter((v) => v !== null)).toHaveLength(2);
+  });
+
+  it("a model that throws: logged once as chip-error, the chip cleared, the coach's lines still go out", () => {
+    const s = setup({ settings: { personnel: true } });
+    const log = vi.fn<(line: string) => void>();
+    const broken = { ...placeholderModel(), rows: [] };
+    feedChip(s.coach, broken, log);
+    s.coach.onCategory("jeu");
+    s.say(LINE);
+    expect(() => s.emit(START)).not.toThrow();
+    s.emit(TICK);
+    s.emit(TICK);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0][0])).toContain("chip-error");
+    expect(shownValues(s).filter((v) => v !== null)).toEqual([]);
+    expect(s.win.chip).toHaveBeenLastCalledWith(null);
+    expect(s.speak.mock.calls).toEqual([[LINE.jp], [LINE.jp]]);
   });
 });
 

@@ -77,4 +77,14 @@ describe("coach view", () => {
     expect(html).toContain("rgba(6, 12, 14, .82)");
     expect(html).not.toContain("99vh");
   });
+
+  it("the chip keeps plan 21's slot", () => {
+    expect(html).toContain("--fps-gap: 28vw");
+    expect(html).toContain("width: 15.6vw; height: 31vh");
+    expect(html).toContain("white-space: nowrap");
+    showChip(root(), { text: "99 %", trend: "up" });
+    expect(pastille().textContent).toBe("99 % ▲");
+    expect(pastille().childNodes).toHaveLength(1);
+    expect(pastille().firstChild?.nodeType).toBe(Node.TEXT_NODE);
+  });
 });
