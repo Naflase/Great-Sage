@@ -4,6 +4,14 @@ import { t, type MessageKey } from "../core/i18n.js";
 import type { Line } from "../core/lines.js";
 import { LINE_MS, type Engine } from "../core/coach/engine.js";
 import { CHIP_START, stepChip } from "../core/coach/chip.js";
+import { CURVE_START, stepCurve, type Curve, type CurveState } from "../core/coach/curve.js";
+import type { MessageDef } from "../core/coach/messages.js";
+import { duelMessage } from "../core/coach/msgDuel.js";
+import { objectivesMessage } from "../core/coach/msgObjectives.js";
+import { outnumberMessage } from "../core/coach/msgOutnumber.js";
+import { checkMessage, itemMessage } from "../core/coach/msgPlan.js";
+import { threatMessage } from "../core/coach/msgThreat.js";
+import { deathMessage, swingMessage } from "../core/coach/msgWin.js";
 import { shouldShow } from "../core/coach/placement.js";
 import type { CoachEvent } from "../core/coach/session.js";
 import { COACH_FUNCTIONS, effective, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../core/coach/settings.js";
@@ -166,11 +174,71 @@ export function feedChip(coach: Pick<Coach, "subscribe" | "chip">, model: WinMod
       state = CHIP_START;
       if (!logged) {
         logged = true;
-        try { log?.("[coach] chip-error\n"); } catch { /* a logger must not break the coach */ }
+        try { log?.("chip-error"); } catch { /* a logger must not break the coach */ }
       }
       if (clear) { try { coach.chip(null); } catch { /* nothing more to do */ } }
     }
   });
+}
+
+/**
+ * Plan 22: the engine's messages. Plan 21's five, then n° 4 (numbers advantage); n° 2 (the percentage moves) and n° 3
+ * (the player's death) only with a usable model: the real app passes null for the placeholder weights.
+ */
+export function coachDefs(model: WinModel | null): MessageDef<any>[] {
+  const defs: MessageDef<any>[] = [objectivesMessage, itemMessage, checkMessage, duelMessage, threatMessage, outnumberMessage];
+  return model ? [...defs, swingMessage(model), deathMessage(model)] : defs;
+}
+
+/**
+ * Plan 22: the curve of the game, minute by minute, for the post-game window (plan 24). Steps on every coach event;
+ * at the end it keeps the curve only while `on()` (« apresPartie »). One curve, the last game's, in memory only.
+ * A model that throws is logged once as curve-error and that game's curve is dropped; the next game starts afresh.
+ */
+export function recordCurve(coach: Pick<Coach, "subscribe">, model: WinModel, on: () => boolean, log?: (line: string) => void): { last(): Curve | null; dispose(): void } {
+  let state: CurveState = CURVE_START;
+  let broken = false;   // this game threw: nothing more until the next start
+  let logged = false;
+  let kept: Curve | null = null;
+  const unsubscribe = coach.subscribe((e) => {
+    if (e.type === "start") { state = CURVE_START; broken = false; }
+    if (broken) {
+      if (e.type === "end") broken = false;
+      return;
+    }
+    try {
+      const r = stepCurve(state, e, model);
+      state = r.state;
+      if (e.type === "end") kept = r.done && on() ? r.done : null;
+    } catch {
+      state = CURVE_START;
+      kept = null;
+      broken = e.type !== "end";
+      if (!logged) {
+        logged = true;
+        try { log?.("curve-error"); } catch { /* a logger must not break the coach */ }
+      }
+    }
+  });
+  return {
+    last: () => kept,
+    dispose() { unsubscribe(); state = CURVE_START; kept = null; },
+  };
+}
+
+/**
+ * The one door of the tray's and the ring menu's switch clicks: a function absent from `listed()` right now (a stale
+ * open menu after the personal level went off, no usable model, withdrawn) writes nothing and throws nothing.
+ * Returns the function's state now saved.
+ */
+export function listedOnly(o: { listed(): readonly CoachAvailable[]; save(f: CoachAvailable, on: boolean): void; current(f: CoachFunction): boolean }):
+  (f: CoachFunction, on: boolean) => boolean {
+  return (f, on) => {
+    let listed: readonly CoachFunction[] = [];
+    try { listed = o.listed(); } catch { /* nothing listed: nothing written */ }
+    if (listed.includes(f)) o.save(f as CoachAvailable, on);
+    return o.current(f);
+  };
 }
 
 /** The watcher's certificate failure: said once (the watcher stops for the session), its code logged, never the peer's names. */

@@ -76,15 +76,13 @@ import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
 import { createWatcher } from "./coach/watcher.js";
 import { readWindowMode } from "./coach/windowMode.js";
 import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
-import { coachEndedHandler, coachMenuItem, makeCoach, makePersonalGate, tlsNotice, type Coach } from "./coachWiring.js";
+import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, listedOnly, makeCoach, makePersonalGate, recordCurve, tlsNotice, type Coach } from "./coachWiring.js";
 import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
 import { createEngine, type Engine } from "../core/coach/engine.js";
 import { DEFAULT_POSITION, nudge } from "../core/coach/placement.js";
-import { effective, type CoachFunction } from "../core/coach/settings.js";
-import { objectivesMessage } from "../core/coach/msgObjectives.js";
-import { checkMessage, itemMessage } from "../core/coach/msgPlan.js";
-import { duelMessage } from "../core/coach/msgDuel.js";
-import { threatMessage } from "../core/coach/msgThreat.js";
+import { effective, listedFunctions } from "../core/coach/settings.js";
+import { loadWinModel, usableModel } from "../core/coach/winModel.js";
+import { WIN_WEIGHTS } from "../core/coach/winWeights.js";
 import { fakeFrontEntry, loadLatch, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -726,7 +724,7 @@ async function main(): Promise<void> {
     coach: { active: () => coachRef?.active() ?? false, setHidden: (on) => coachRef?.setHidden(on),
       // the ring menu's « Coach League » page: the tray's own savers, defined below (called only once the app runs)
       switches: { settings: () => coachNow, setActif: (on) => setCoachActif(on), setFunction: (f, on) => setCoachFunction(f, on),
-        setPersonnel: (on) => setCoachPersonnel(on) } },
+        setPersonnel: (on) => setCoachPersonnel(on), listed: () => coachListed() } },
     // The Sage has no global pause yet: only an orchestrator not built yet refuses (fail-closed). « pause une heure »,
     // auto: false and a video in front are handled by the runner itself and leave the user's clicks working.
     learn: createLearnPorts({ learnFile, explainFile, settingsFile, fake: FAKE, paused: () => orchRef === undefined }),
@@ -761,7 +759,11 @@ async function main(): Promise<void> {
   const coachWatcher = liveClient ? createWatcher({ client: liveClient, wanted: () => coachNow.actif, now: Date.now,
     onTlsFailure: tlsNotice({ announce: (l) => orch.announce(l), log }), log: coachLog }) : null;
   const fakeCoachLines: string[] = [];
-  const realEngine = createEngine({ defs: [objectivesMessage, itemMessage, checkMessage, duelMessage, threatMessage],
+  // Plan 22: the win model. The placeholder weights are « no model » outside fake mode: no chip, no message 2 or 3, no curve.
+  const winModel = usableModel(loadWinModel(WIN_WEIGHTS), { allowPlaceholder: FAKE });
+  if (winModel === null && !FAKE) coachLog("model-refused");
+  const coachListed = () => listedFunctions(coachNow, { modelReady: winModel !== null });
+  const realEngine = createEngine({ defs: coachDefs(winModel),
     enabled: (f) => effective(coachNow, f), plan: () => null, log: coachLog }); // plan 23 brings the match plan
   const coachEngine: Engine = FAKE ? { handle: (e, now) => { const l = realEngine.handle(e, now); if (l) fakeCoachLines.push(l.fr); return l; } } : realEngine;
   let coachWin: CoachWindowPort | null = null; // created at the first game only
@@ -771,6 +773,8 @@ async function main(): Promise<void> {
     speak: (jp) => void orch.coachSpeak(jp).catch(() => undefined), announce: (l) => orch.announce(l),
     windowMode: FAKE ? () => null : () => readWindowMode(), now: Date.now }) : null;
   coachRef = coach;
+  if (coach && winModel) feedChip(coach, winModel, coachLog); // unsubscribed by coach.dispose()
+  const curve = coach && winModel ? recordCurve(coach, winModel, () => effective(coachNow, "apresPartie"), coachLog) : null;
   const coachChanged = () => {
     coachNow = loadAppSettings(settingsFile).coach;
     coach?.settingsChanged();
@@ -798,18 +802,18 @@ async function main(): Promise<void> {
   };
   // one path for the tray and the ring menu: returns « Activé » as now saved
   const setCoachActif = (on: boolean): boolean => { coachSave(() => saveCoachActif(on, settingsFile)); return coachNow.actif; };
-  const setCoachFunction = (f: CoachFunction, on: boolean): boolean => {
-    coachSave(() => saveCoachFunction(f, on, settingsFile));
-    return coachNow.fonctions[f];
-  };
+  // a function not listed right now (a stale tray menu after the personal level went off) writes nothing
+  const setCoachFunction = listedOnly({ listed: coachListed, current: (f) => coachNow.fonctions[f],
+    save: (f, on) => coachSave(() => saveCoachFunction(f, on, settingsFile)) });
   const coachTrayItem = () => coachMenuItem(coachNow, {
     setActif: (on) => { if (setCoachActif(on) && on) orch.announce({ jp: "了。", fr: t("coach.enabled") }); },
     setFunction: (f, on) => { setCoachFunction(f, on); },
     setPersonnel: (on) => void setCoachPersonnel(on),
     move: (dir) => coachSave(() => saveCoachPosition(dir === "reset" ? DEFAULT_POSITION : nudge(coachNow.position, dir), settingsFile)),
-  });
+  }, coachListed());
   if (FAKE) (globalThis as { __sageCoach?: unknown }).__sageCoach = { // e2e only
     lines: fakeCoachLines, phase: () => coachWatcher?.phase() ?? "idle", setPersonnel: setCoachPersonnel,
+    curve: () => curve?.last() ?? null,
   };
   const onCategory = (c: Category) => { orch.setCategory(c); coach?.onCategory(c); };
   // Fake mode never runs the host's claude/codex: a fixed report (SAGE_FAKE_PROVIDERS overrides it).
@@ -1108,6 +1112,7 @@ async function main(): Promise<void> {
     event.preventDefault();
     quitting = true;
     orch.dispose(); // first: kills a running Codex task now (it runs detached and would outlive the app), see TaskHandle.shutdown
+    curve?.dispose();
     coach?.dispose();
     liveClient?.close();
     contextWatcher?.stop();

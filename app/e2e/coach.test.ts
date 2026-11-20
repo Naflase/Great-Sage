@@ -2,32 +2,36 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
 import { describe, expect } from "vitest";
-import { rawActive, rawGame, rawPlayer } from "../core/tests/coachFixture.js";
+import { rawActive, rawEvents, rawGame, rawPlayer } from "../core/tests/coachFixture.js";
 import { scripted, startFakeLive, type FakeLive } from "./fakeLiveServer.js";
 import { fakeEnv, it, type Resources } from "./resources.js";
 
 const APP = join(import.meta.dirname, "..");
 const ROOT_SETTINGS = join(APP, "..", "settings.json");
 const SHOTS = join(APP, "..", ".superpowers", "sdd", "2026-11-11-plan-21-coach-lol-socle", "shots");
+const SHOTS_22 = join(APP, "..", ".superpowers", "sdd", "2026-11-20-plan-22-coach-lol-pourcentage", "shots");
 const HOSTILE = "<img src=x onerror=1>";
 // Baron spawns at 20:00: nothing at 18:50, the one-minute reminder at 19:01.
 const BEFORE = 1130;
 const REMINDER = 1141;
+const ENDED = 1201;
 
-interface CoachHook { lines: string[]; phase(): string; setPersonnel(on: boolean): Promise<boolean> }
+interface CoachHook { lines: string[]; phase(): string; setPersonnel(on: boolean): Promise<boolean>; curve(): unknown }
 
 async function hidden(app: ElectronApplication): Promise<void> {
   const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
   for (const window of windows) expect(window).toEqual({ visible: false, focused: false });
 }
 
-/** A Rift game served by the fake Live API: `t` 0 at 18:50, `t` 1000 at 19:01. */
-async function game(resources: Resources, over: Parameters<typeof rawGame>[0] = {}): Promise<{ fake: FakeLive; dir: string }> {
+/** A Rift game served by the fake Live API: `t` 0 at 18:50, `t` 1000 at 19:01, then the `extra` samples. */
+async function game(resources: Resources, over: Parameters<typeof rawGame>[0] = {},
+  extra: ReadonlyArray<{ t: number; raw: unknown }> = []): Promise<{ fake: FakeLive; dir: string }> {
   const dir = resources.tempDir("sage-coach-e2e-");
   const certs = resources.tempDir("sage-coach-certs-");
   const fake = await startFakeLive({ dir: certs, lines: scripted([
     { t: 0, raw: rawGame({ ...over, time: BEFORE }) },
     { t: 1000, raw: rawGame({ ...over, time: REMINDER }) },
+    ...extra,
   ]) });
   return { fake, dir };
 }
@@ -54,6 +58,7 @@ async function launch(resources: Resources, fake: FakeLive, dir: string,
 
 const coachLines = (app: ElectronApplication) => app.evaluate(() => [...(globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.lines]);
 const phase = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.phase());
+const curveOf = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.curve());
 const coachPage = (app: ElectronApplication): Page | undefined => app.windows().find((w) => w.url().endsWith("/coach.html"));
 
 async function reminderShown(app: ElectronApplication, fake: FakeLive): Promise<Page> {
@@ -104,6 +109,7 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
       expect(await coachLines(app)).toEqual([]);
       expect(await phase(app)).toBe("idle");
       expect(coachPage(app)).toBeUndefined();
+      await hidden(app);
       await resources.close(app);
     } finally { await fake.close(); }
   }, 40_000);
@@ -116,6 +122,7 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
       const { app } = await launch(resources, fake, dir, { coach: { actif: true } });
       await reminderShown(app, fake);
       for (const w of app.windows()) expect(await w.content(), w.url()).not.toContain("onerror");
+      await hidden(app);
       await resources.close(app);
     } finally { await fake.close(); }
   }, 50_000);
@@ -152,12 +159,51 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
     } finally { await fake.close(); }
   }, 60_000);
 
+  it("the chip shows the live percentage with the personal level on", async ({ resources }) => {
+    const { fake, dir } = await game(resources);
+    try {
+      const { app } = await launch(resources, fake, dir, { coach: { actif: true, personnel: true, personnelAverti: true } });
+      await expect.poll(() => phase(app), { timeout: 12_000, interval: 200 }).toBe("live");
+      await expect.poll(() => coachPage(app) !== undefined, { timeout: 5_000 }).toBe(true);
+      const page = coachPage(app)!;
+      await expect.poll(() => page.locator("#pastille").isVisible(), { timeout: 5_000, interval: 100 }).toBe(true);
+      expect(await page.textContent("#pastille")).toBe("58 %");
+      fake.setTime(1000);
+      await expect.poll(() => coachLines(app), { timeout: 5_000, interval: 100 }).toHaveLength(1);
+      await expect.poll(() => page.textContent("#ligne"), { timeout: 5_000, interval: 100 }).toMatch(/^Baron 0:5\d$/);
+      expect(await page.locator("#pastille").isVisible()).toBe(true);
+      expect(await page.textContent("#pastille")).toBe("58 %");
+      mkdirSync(SHOTS_22, { recursive: true });
+      await page.screenshot({ path: join(SHOTS_22, "chip.png") });
+      await hidden(app);
+      await resources.close(app);
+    } finally { await fake.close(); }
+  }, 50_000);
+
+  it("the curve of a won game", async ({ resources }) => {
+    const won = rawGame({ time: ENDED, events: [...rawEvents(), { EventID: 9, EventName: "GameEnd", EventTime: ENDED, Result: "Win" }] });
+    const { fake, dir } = await game(resources, {}, [{ t: 2000, raw: won }]);
+    try {
+      const { app } = await launch(resources, fake, dir, { coach: { actif: true } });
+      await reminderShown(app, fake);
+      expect(await curveOf(app)).toBeNull();
+      fake.setTime(2000);
+      await expect.poll(() => phase(app), { timeout: 5_000, interval: 100 }).toBe("idle");
+      await expect.poll(() => curveOf(app), { timeout: 5_000, interval: 100 }).toEqual({
+        points: [{ minute: 18, pct: 58 }, { minute: 19, pct: 58 }, { minute: 20, pct: 58 }], tips: [], result: "Win", joinedAt: 18,
+      });
+      await hidden(app);
+      await resources.close(app);
+    } finally { await fake.close(); }
+  }, 50_000);
+
   it("the personal level needs the warning", async ({ resources }) => {
     const { fake, dir } = await game(resources);
     try {
       const refused = await launch(resources, fake, dir, { coach: { actif: true } });
       expect(await refused.app.evaluate(() => (globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.setPersonnel(true))).toBe(false);
       expect(JSON.parse(readFileSync(refused.settings, "utf8")).coach?.personnel).not.toBe(true);
+      await hidden(refused.app);
       await resources.close(refused.app);
 
       const accepted = await launch(resources, fake, dir, { env: { SAGE_COACH_WARN: "accept" }, coach: { actif: true } });

@@ -5,14 +5,16 @@ import { setLanguage, t } from "../../core/i18n.js";
 import type { Line } from "../../core/lines.js";
 import { LINE_MS, type Engine } from "../../core/coach/engine.js";
 import type { CoachEvent, SessionPhase } from "../../core/coach/session.js";
-import { COACH_DEFAULTS, listedFunctions, type CoachSettings } from "../../core/coach/settings.js";
+import { COACH_DEFAULTS, listedFunctions, type CoachAvailable, type CoachSettings } from "../../core/coach/settings.js";
 import { DEFAULT_POSITION } from "../../core/coach/placement.js";
 import type { ChipView } from "../../core/coach/view.js";
 import { snapshot } from "../../core/tests/coachFixture.js";
 import type { CoachWindowPort } from "../coachWindow.js";
 import type { Watcher } from "../coach/watcher.js";
 import { at, goldModel, placeholderModel } from "../../core/tests/coachWinFixture.js";
-import { coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, makeCoach, makePersonalGate, tlsNotice } from "../coachWiring.js";
+import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winModel.js";
+import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
+import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, recordCurve, tlsNotice } from "../coachWiring.js";
 
 const LINE: Line = { jp: "告。一分後、バロン。", fr: "Baron 0:59" };
 const snap = snapshot({ time: 1141 });
@@ -271,6 +273,97 @@ describe("the chip kept by the coach (plan 22, 5)", () => {
     expect(shownValues(s).filter((v) => v !== null)).toEqual([]);
     expect(s.win.chip).toHaveBeenLastCalledWith(null);
     expect(s.speak.mock.calls).toEqual([[LINE.jp], [LINE.jp]]);
+  });
+});
+
+describe("the win model in the app (plan 22, 8)", () => {
+  it("no model: no message 2 or 3", () => {
+    expect(coachDefs(null).map((d) => d.id)).toEqual([1, 5, 8, 6, 7, 4]);
+    expect(coachDefs(placeholderModel()).map((d) => d.id)).toEqual([1, 5, 8, 6, 7, 4, 2, 3]);
+  });
+
+  it("the real app refuses the placeholder", () => {
+    expect(loadWinModel(WIN_WEIGHTS)?.placeholder).toBe(true);
+    const ids = coachDefs(usableModel(loadWinModel(WIN_WEIGHTS), { allowPlaceholder: false })).map((d) => d.id);
+    expect(ids).not.toContain(2);
+    expect(ids).not.toContain(3);
+  });
+
+  /** A coach stand-in: only what recordCurve listens to. */
+  const bus = () => {
+    const ls = new Set<(e: CoachEvent) => void>();
+    return {
+      subscribe: (l: (e: CoachEvent) => void) => { ls.add(l); return () => { ls.delete(l); }; },
+      emit: (e: CoachEvent) => { for (const l of [...ls]) l(e); },
+      size: () => ls.size,
+    };
+  };
+  const play = (b: ReturnType<typeof bus>, result: "Win" | "Lose", pcts: number[]) => {
+    b.emit({ type: "start", snapshot: at(pcts[0], 0), resumed: false });
+    pcts.slice(1).forEach((p, i) => b.emit({ type: "tick", snapshot: at(p, (i + 1) * 60), fresh: [] }));
+    b.emit({ type: "end", result, last: at(pcts[pcts.length - 1], pcts.length * 60 - 30) });
+  };
+
+  it("recordCurve keeps the last game's curve", () => {
+    const b = bus();
+    const curve = recordCurve(b, goldModel(), () => true);
+    expect(curve.last()).toBeNull();
+    play(b, "Win", [50, 55, 60]);
+    expect(curve.last()?.result).toBe("Win");
+    expect(curve.last()?.points).toEqual([{ minute: 0, pct: 50 }, { minute: 1, pct: 55 }, { minute: 2, pct: 60 }]);
+    play(b, "Lose", [40, 30]);
+    expect(curve.last()?.result).toBe("Lose");
+    expect(curve.last()?.points).toEqual([{ minute: 0, pct: 40 }, { minute: 1, pct: 30 }]);
+    curve.dispose();
+    expect(b.size()).toBe(0);
+  });
+
+  it("off at the end: no curve kept", () => {
+    const b = bus();
+    let on = true;
+    const curve = recordCurve(b, goldModel(), () => on);
+    play(b, "Win", [50, 55]);
+    expect(curve.last()?.result).toBe("Win");
+    on = false;
+    play(b, "Lose", [40, 30]);
+    expect(curve.last()).toBeNull();
+  });
+
+  it("a throwing model: curve-error logged once, last() null, the next game recorded", () => {
+    const b = bus();
+    const good = goldModel();
+    const model: { -readonly [K in keyof WinModel]: WinModel[K] } = { ...good, rows: [] };
+    const log = vi.fn<(line: string) => void>();
+    const curve = recordCurve(b, model, () => true, log);
+    expect(() => play(b, "Win", [50, 55, 60])).not.toThrow();
+    expect(curve.last()).toBeNull();
+    expect(() => play(b, "Win", [50, 55])).not.toThrow();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0][0]).toBe("curve-error");
+    model.rows = good.rows;
+    play(b, "Lose", [45, 40]);
+    expect(curve.last()?.points).toEqual([{ minute: 0, pct: 45 }, { minute: 1, pct: 40 }]);
+    model.rows = [];
+    play(b, "Win", [50, 55]);
+    expect(curve.last()).toBeNull();
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("a switch not listed right now writes nothing (a stale tray menu after the personal level went off)", () => {
+    let listed: readonly CoachAvailable[] = ["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"];
+    const save = vi.fn<(f: CoachAvailable, on: boolean) => void>();
+    const set = listedOnly({ listed: () => listed, save, current: (f) => f === "pourcentage" });
+    expect(set("pourcentage", false)).toBe(true);
+    expect(save.mock.calls).toEqual([["pourcentage", false]]);
+    listed = ["objectifs", "duel", "objets", "bilans"];
+    expect(set("pourcentage", false)).toBe(true);
+    expect(set("surnombre", false)).toBe(false);
+    expect(set("plan", false)).toBe(false);
+    expect(set("duel", false)).toBe(false);
+    expect(save.mock.calls).toEqual([["pourcentage", false], ["duel", false]]);
+    const broken = listedOnly({ listed: () => { throw new Error("x"); }, save, current: () => false });
+    expect(() => broken("duel", true)).not.toThrow();
+    expect(save).toHaveBeenCalledTimes(2);
   });
 });
 
