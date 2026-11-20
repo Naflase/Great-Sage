@@ -59,7 +59,7 @@
 | `app/core/tests/coachWinFixture.ts` | Test-only models: a frozen copy of the placeholder, a gold-only model, snapshot builders |
 | `app/core/locales/{fr,en}.coach.ts`, `app/core/coach/lines.ts` | New lines, causes, chip text, four Japanese phrases |
 | `app/core/coach/causes.ts`, `app/core/coach/msgWin.ts` | What happened between two moments; messages 2 and 3 |
-| `app/core/coach/msgOutnumber.ts`, `app/core/coach/messages.ts` | Message 4; the priority order |
+| `app/core/coach/msgOutnumber.ts` | Message 4 (`messages.ts` and its `PRIORITY` unchanged) |
 | `app/core/coach/chip.ts`, `app/electron/coachWiring.ts` | The chip's value and trend; the coach keeping the last value |
 | `app/core/coach/curve.ts` | The minute-by-minute curve and its three tipping points |
 | `app/core/coach/settings.ts`, `app/core/menu.ts`, `app/core/orchestrator.ts` | Listing the two functions, `WITHDRAWN`, the voice words |
@@ -271,15 +271,14 @@ Rules:
 - [ ] **Step 2: Run** both files. Expected: FAIL. **Step 3: Implement.** **Step 4: Run** both and the full suite. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(skills): say when the win percentage moves by five points and what it became at a death`
 
-### Task 4 [sonnet]: message n° 4, numbers advantage, and the priority order
+### Task 4 [sonnet]: message n° 4, numbers advantage
 
 **Files:**
 - Create: `app/core/coach/msgOutnumber.ts`
-- Modify: `app/core/coach/messages.ts` (`PRIORITY`)
 - Test: `app/core/tests/coachMsgOutnumber.test.ts`, `app/core/tests/coachEngine.test.ts`
 
 **Interfaces:**
-- Consumes: `MessageDef`, `CoachContext`, `createEngine`, `objectivesMessage` (plan 21); `COACH_JP`, `coach.msg.outnumber` (T2); `deathMessage`, `swingMessage`, `placeholderModel` (T1, T3); `t`.
+- Consumes: `MessageDef`, `CoachContext`, `createEngine`, `PRIORITY`, `LINE_MS`, `GAP_MS`, `objectivesMessage` (plan 21); `COACH_JP`, `coach.msg.outnumber` (T2); `deathMessage`, `swingMessage`, `placeholderModel` (T1, T3); `t`.
 - Produces:
 ```ts
 // core/coach/msgOutnumber.ts
@@ -287,21 +286,22 @@ export const OUTNUMBER_MIN = 2; export const OUTNUMBER_MIN_S = 10; export const 
 export interface Outnumber { us: number; them: number; seconds: number }
 export function outnumber(s: GameSnapshot): Outnumber | null;
 export const outnumberMessage: MessageDef<{ last: number }>;   // id 4; last: the id of the last kill looked at
-// core/coach/messages.ts: the order plan 21 specified (its implementation shipped 1..8)
-export const PRIORITY: Record<MessageId, number> = { 4: 1, 1: 2, 3: 3, 2: 4, 5: 5, 6: 6, 7: 7, 8: 8 };
+// core/coach/messages.ts is NOT modified: PRIORITY stays the spec's table order, as ruled during plan 21
+// (the spec is binding over plan 21's {4:1, 1:2, 3:3, 2:4, …}):
+// { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8 }
 ```
 
 Rules:
 - `outnumber(s)`: `us` = allied players not `dead`, `them` = enemies not `dead`, `d = us − them`. `null` when `d < OUTNUMBER_MIN`, or a dead enemy has `respawnIn <= 0` (unknown). Otherwise sort the dead enemies' `respawnIn` ascending: the advantage lasts until the `(d − OUTNUMBER_MIN + 1)`-th of them is back, so `seconds = Math.floor(sorted[d − OUTNUMBER_MIN])`; `null` when `seconds < OUTNUMBER_MIN_S`. Allied respawns only widen the gap and are ignored. Only our advantage is told (spec: « ennemis morts, as »).
 - n° 4: when `fresh` holds a `ChampionKill` whose victim is an enemy, or an `Ace` by our team, with an id above `state.last`, and `outnumber(snapshot)` is not null: one pending, key `outnumber:<that event's id>`, `until = time + OUTNUMBER_VALID_S`, `valid` while `outnumber` is not null; the line is built when it goes out, from the snapshot of that moment: `coach.msg.outnumber` with `{ us, them, s: seconds }`, spoken `COACH_JP.outnumber`.
-- The priority order: n° 4 is true for seconds only, so it goes first; then the objective reminder; then the death; then the swing.
+- The priority order is the spec's table order and is not changed: an objective reminder (1) goes before a swing (2), a swing before a death (3), a death before the numbers advantage (4). N° 4 waits like any other line; when it is still true on the first tick after the previous line's `LINE_MS + GAP_MS` (4.5 s) and within `OUTNUMBER_VALID_S`, it goes out then, with the duration of that moment; otherwise it is dropped unsaid.
 
 - [ ] **Step 1: Write the failing tests.**
   - `outnumber`: enemies 5 and 6 dead with `respawnIn` 28.4 and 35 → `{ us: 5, them: 3, seconds: 28 }`; one enemy dead → `null`; all five dead with 20, 25, 30, 35, 40 → `{ us: 5, them: 0, seconds: 35 }`; 5 v 3 with an ally dead → `null`; a dead enemy with `respawnIn: 0` → `null`; timers 9 and 35 → `null`.
   - Message: a fresh kill of enemy 6 bringing 5 v 3 → `{ jp: "告。数的優位。", fr: "5 contre 3 pendant 28 s" }`, en `"5 vs 3 for 28 s"`; `the line reads the moment it goes out` (3 s later, `respawnIn` 25.4 → `"… pendant 25 s"`); `an enemy back before it goes out: not valid`; `a kill on an ally says nothing`; `joining with enemies already dead says nothing` (primed through `createEngine`); `a third enemy down is a new line` (`"5 contre 2 pendant …"`, new key); `no line holds "Joueur" or a clock (/\d:\d\d/)`.
-  - Engine: `the outnumber line goes before an objective reminder of the same tick`; `a death goes before a swing of the same tick` (both pending on one tick → `"Mort n° …"` first).
-- [ ] **Step 2: Run** both files. Expected: FAIL. **Step 3: Implement** (the `PRIORITY` change is one line). **Step 4: Run** both and the full suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(skills): tell a numbers advantage while it lasts, before any other line`
+  - Engine: `PRIORITY keeps the spec's order`: `expect(PRIORITY).toEqual({ 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8 })`; `an objective reminder of the same tick goes first, the outnumber follows while it still holds` (reminder and outnumber pending on the tick at game time t, `now` 0 → the reminder; tick at t + 5, `now` 5000, the advantage still on → `"5 contre 3 pendant …"` with the duration read at t + 5); `an outnumber over before its turn is never said` (same, but enemy 6 back at t + 5 → `null`); `a swing goes before a death of the same tick` (both pending on one tick → the swing line first, `"Mort n° …"` on the next free tick).
+- [ ] **Step 2: Run** both files. Expected: FAIL. **Step 3: Implement** `msgOutnumber.ts` only. **Step 4: Run** both and the full suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(skills): tell a numbers advantage while it lasts`
 
 ## Lot C: the chip and the curve
 
@@ -603,6 +603,6 @@ Runs once the user has a Riot developer key (developer.riotgames.com, free, vali
 - **Refresh:** the percentage is computed at each poll (1 s); the chip changes only when its text or its trend does. The trend compares with the value of 60 s earlier, 2 points or more.
 - **Message n° 2** compares with the last value told (or seen on joining), at most one line per 60 s, and names the weightiest thing that happened since (Elder, Baron, soul, Atakhan, inhibitor, ace, fight, dragon, Herald, grubs, turret).
 - **Message n° 3** is said at every death while the percentage is on, even when the value hardly moves.
-- **Message n° 4** tells only our advantage of at least two players for at least 10 s; its duration is the time until enough enemies are back to end it. It goes first in the queue (`PRIORITY` restored to plan 21's order: 4, 1, 3, 2, 5, 6, 7, 8).
+- **Message n° 4** tells only our advantage of at least two players for at least 10 s; its duration is the time until enough enemies are back to end it. It takes its turn in the spec's priority order (`PRIORITY` unchanged, 1 to 8, per the plan 21 ruling) and is dropped if it ends before its turn.
 - **The two personal functions are listed only while the personal level is on**, after its switch, in the tray and the ring menu; the ring page stays as short as in plan 21 otherwise.
 - **The curve** is a « courant » function (`apresPartie`), as the spec's table says; it keeps one point per minute seen and invents none; its three tipping points are the largest one-minute moves at least two minutes apart. It stays in memory for plan 24.
