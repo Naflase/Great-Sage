@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AGREE, FRAMES_MAX, inventoryAgrees, MIN_DURATION_S, QUEUE_SOLO, RIFT_MAP, snapshotsOf, storedMatch, type StoredMatch,
+  AGREE, FRAMES_MAX, inspectMatch, inventoryAgrees, MIN_DURATION_S, QUEUE_SOLO, RIFT_MAP, snapshotsOf, storedMatch, type StoredMatch,
 } from "../coach/matchData.js";
 import { objectiveState } from "../coach/objectives.js";
 import { winFeatures } from "../coach/winModel.js";
@@ -32,11 +32,19 @@ describe("constants", () => {
 
 describe("storedMatch", () => {
   it("no identity survives", () => {
-    const json = JSON.stringify(storedMatch(rawMatch(), rawTimeline()));
-    expect(json).not.toBe("null");
-    for (const s of ["SECRET-PUUID", "SECRET-SUMMONER", "Joueur", "puuid", "riotIdGameName", "riotIdTagline", "summonerName", "summonerId", "position"]) {
-      expect(json).not.toContain(s);
+    for (const json of [JSON.stringify(storedMatch(rawMatch(), rawTimeline())), JSON.stringify(inspectMatch(rawMatch(), rawTimeline()))]) {
+      expect(json).not.toBe("null");
+      for (const s of ["SECRET-PUUID", "SECRET-SUMMONER", "Joueur", "puuid", "riotIdGameName", "riotIdTagline", "summonerName", "summonerId", "position"]) {
+        expect(json).not.toContain(s);
+      }
     }
+  });
+
+  it("storedMatch is inspectMatch's stored match", () => {
+    const r = inspectMatch(rawMatch(), rawTimeline());
+    expect(r.refused).toBeNull();
+    expect(r.stored).toEqual(storedMatch(rawMatch(), rawTimeline()));
+    expect(r.skipped).toEqual({ "event:WARD_PLACED": 1, "event:SKILL_LEVEL_UP": 1 });
   });
 
   it("keeps the match's public facts", () => {
@@ -89,32 +97,86 @@ describe("storedMatch", () => {
     expect(m.champions[1]).toBe("Unknown");
   });
 
-  it("refusals", () => {
+  it("refusals, each with its reason", () => {
     const twice = participants((id) => rawParticipant(id === 10 ? 9 : id));
-    const refused: Array<[unknown, unknown]> = [
-      [rawMatch({ queueId: 450 }), rawTimeline()],
-      [rawMatch({ mapId: 12 }), rawTimeline()],
-      [rawMatch({ gameDuration: 200 }), rawTimeline()],
-      [rawMatch({ gameDuration: "1800" }), rawTimeline()],
-      [rawMatch({ gameEndedInEarlySurrender: true }), rawTimeline()],
-      [rawMatch({ participants: participants(rawParticipant).slice(0, 9) }), rawTimeline()],
-      [rawMatch({ participants: participants((id) => rawParticipant(id, id === 5 ? { teamId: 200, win: false } : {})) }), rawTimeline()],
-      [rawMatch({ participants: twice }), rawTimeline()],
-      [rawMatch({ participants: participants((id) => rawParticipant(id, { win: true })) }), rawTimeline()],
-      [rawMatch({ participants: participants((id) => rawParticipant(id, id === 3 ? { win: false } : {})) }), rawTimeline()],
-      [rawMatch({ participants: participants((id) => rawParticipant(id, id === 3 ? { item2: "1036" } : {})) }), rawTimeline()],
-      [{ ...rawMatch(), metadata: { matchId: "euw1_1" } }, rawTimeline()],
-      [rawMatch(), rawTimeline({ frames: rawFrames().map((f, k) => (k === 4 ? { ...f, participantFrames: { ...(f.participantFrames as object), 3: { level: "9" } } } : f)) })],
-      [rawMatch(), rawTimeline({ frames: frames(5000) })],
-      [rawMatch(), rawTimeline({ frames: [] })],
-      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), { ...kill(500, 1, 6), killerId: "1" }]) })],
-      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), kill(500, 1, 11)]) })],
-      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), building(500, "TOWER_BUILDING", 300, "TOP_LANE")]) })],
-      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), monster(500, "DRAGON", 100, "SHADOW_DRAGON")]) })],
-      [null, rawTimeline()], [[], rawTimeline()], ["x", rawTimeline()],
-      [rawMatch(), null], [rawMatch(), []], [rawMatch(), "x"], [undefined, undefined],
+    const flat = rawFrames().map((f, k) => (k === 5 ? { ...f, timestamp: 4 * 60_000 } : f));
+    const refused: Array<[unknown, unknown, string]> = [
+      [rawMatch({ queueId: 450 }), rawTimeline(), "queue"],
+      [rawMatch({ mapId: 12 }), rawTimeline(), "map"],
+      [rawMatch({ gameDuration: 200 }), rawTimeline(), "duration"],
+      [rawMatch({ gameDuration: "1800" }), rawTimeline(), "duration"],
+      [rawMatch({ gameEndedInEarlySurrender: true }), rawTimeline(), "surrender"],
+      [rawMatch({ gameEndedInEarlySurrender: "false" }), rawTimeline(), "surrender"],
+      [rawMatch({ gameVersion: "abc" }), rawTimeline(), "version"],
+      [rawMatch({ participants: participants(rawParticipant).slice(0, 9) }), rawTimeline(), "participants"],
+      [rawMatch({ participants: participants((id) => rawParticipant(id, id === 5 ? { teamId: 200, win: false } : {})) }), rawTimeline(), "participants"],
+      [rawMatch({ participants: twice }), rawTimeline(), "participants"],
+      [rawMatch({ participants: participants((id) => rawParticipant(id, { win: true })) }), rawTimeline(), "win"],
+      [rawMatch({ participants: participants((id) => rawParticipant(id, id === 3 ? { win: false } : {})) }), rawTimeline(), "win"],
+      [rawMatch({ participants: participants((id) => rawParticipant(id, id === 3 ? { item2: "1036" } : {})) }), rawTimeline(), "items"],
+      [{ ...rawMatch(), metadata: { matchId: "euw1_1" } }, rawTimeline(), "id"],
+      [rawMatch(), rawTimeline({ frames: rawFrames().map((f, k) => (k === 4 ? { ...f, participantFrames: { ...(f.participantFrames as object), 3: { level: "9" } } } : f)) }), "level"],
+      [rawMatch(), rawTimeline({ frames: frames(5000) }), "frames"],
+      [rawMatch(), rawTimeline({ frames: [] }), "frames"],
+      [rawMatch(), rawTimeline({ frames: flat }), "frames"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), kill(15_000, 1, 6)]) }), "time"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), { ...kill(500, 1, 6), killerId: "1" }]) }), "kill"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), kill(500, 1, 11)]) }), "kill"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), building(500, "TOWER_BUILDING", 300, "TOP_LANE")]) }), "team"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), monster(500, "BARON_NASHOR", 300)]) }), "team"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), building(500, "TOWER_BUILDING", 200, "SIDE_LANE")]) }), "lane"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), building(500, "INHIBITOR_BUILDING", 200, "SIDE_LANE")]) }), "lane"],
+      [rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), monster(500, "DRAGON", 100, "SHADOW_DRAGON")]) }), "dragon"],
+      [null, rawTimeline(), "shape"], [[], rawTimeline(), "shape"], ["x", rawTimeline(), "shape"],
+      [rawMatch(), null, "shape"], [rawMatch(), [], "shape"], [rawMatch(), "x", "shape"], [undefined, undefined, "shape"],
     ];
-    for (const [m, t] of refused) expect(storedMatch(m, t)).toBeNull();
+    for (const [m, t, reason] of refused) {
+      expect(storedMatch(m, t)).toBeNull();
+      const r = inspectMatch(m, t);
+      expect([r.stored, r.refused]).toEqual([null, reason]);
+    }
+  });
+
+  it("skips, and counts, what no feature reads", () => {
+    const fs = rawFrames([
+      ...rawEvents(),
+      building(500, "NEXUS_BUILDING", 200, "MID_LANE"), monster(500, "SCUTTLE_CRAB", 100),
+      buy(500, 11, 1036), { ...buy(500, 2, 1036), participantId: "2" }, buy(500, 2, -1), buy(500, 2, 10_000_000),
+      { ...sell(500, 2, 1036), itemId: "1036" }, destroy(500, 0, 1036), undo(500, 2, 1.5, 0), { ...undo(500, 2, 0, 0), afterId: null },
+    ]);
+    (fs[3].events as unknown[]).push("x", null, 42, [1]);
+    const r = inspectMatch(rawMatch(), rawTimeline({ frames: fs }));
+    expect(r.refused).toBeNull();
+    expect(r.stored?.events).toEqual(stored().events);
+    expect(r.skipped).toEqual({
+      "event:WARD_PLACED": 1, "event:SKILL_LEVEL_UP": 1, "building:NEXUS_BUILDING": 1, "monster:SCUTTLE_CRAB": 1, item: 8, "event:not-object": 4,
+    });
+  });
+
+  it("a hostile type name never becomes a key", () => {
+    const hostile = ["<b>x", "A".repeat(200), "Joueur1_KILL"];
+    const r = inspectMatch(rawMatch(), rawTimeline({ frames: rawFrames([
+      ...rawEvents(),
+      ...hostile.map((type) => ({ type, timestamp: 500_000 })),
+      ...hostile.map((type) => monster(500, type, 100)),
+      ...hostile.map((type) => building(500, type, 100, "TOP_LANE")),
+      { type: 7, timestamp: 500_000 },
+    ]) }));
+    expect(r.refused).toBeNull();
+    expect(r.skipped).toMatchObject({ "event:other": 4, "monster:other": 3, "building:other": 3 });
+    for (const k of Object.keys(r.skipped)) {
+      expect(k).toMatch(/^(other|item|event:not-object|(event|monster|building):([A-Z_]{1,40}|other))$/);
+      expect(k).not.toContain("Joueur");
+    }
+  });
+
+  it("at most 50 distinct skip keys, the rest under other", () => {
+    const letters = (i: number) => String.fromCharCode(65 + (i % 26)) + String.fromCharCode(65 + Math.floor(i / 26));
+    const many = Array.from({ length: 60 }, (_, i) => ({ type: `UNKNOWN_${letters(i)}`, timestamp: 500_000 }));
+    const r = inspectMatch(rawMatch(), rawTimeline({ frames: rawFrames([...rawEvents(), ...many]) }));
+    expect(Object.keys(r.skipped).length).toBeLessThanOrEqual(50);
+    expect(r.skipped.other).toBeGreaterThan(0);
+    expect(Object.values(r.skipped).reduce((a, b) => a + b, 0)).toBe(62);
   });
 
   it("FRAMES_MAX frames are kept, one more is refused", () => {
@@ -126,6 +188,7 @@ describe("storedMatch", () => {
     const hostile = rawMatch();
     Object.defineProperty(hostile.info, "queueId", { get: () => { throw new Error("boom"); }, enumerable: true });
     expect(storedMatch(hostile, rawTimeline())).toBeNull();
+    expect(inspectMatch(hostile, rawTimeline())).toEqual({ stored: null, refused: "shape", skipped: {} });
     const inherited = Object.create({ metadata: rawMatch().metadata, info: rawMatch().info });
     expect(storedMatch(inherited, rawTimeline())).toBeNull();
   });
@@ -154,6 +217,12 @@ describe("snapshotsOf", () => {
       respawnIn: 0, deaths: 1, assists: 0, cs: 0, wardScore: 0,
     });
     expect(s.players[5]).toMatchObject({ champion: "Darius", team: "CHAOS", deaths: 2 });
+  });
+
+  it("a kill at exactly 10:00 counts in the 10:00 snapshot", () => {
+    const s = at600(withEvents([...rawEvents(), kill(600, 2, 9)])).snapshot;
+    expect(s.players[1].kills).toBe(2);
+    expect(s.players[8].deaths).toBe(2);
   });
 
   it("levels come from each frame", () => {

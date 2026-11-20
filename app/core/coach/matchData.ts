@@ -21,152 +21,186 @@ const TIME_MAX = 14_400;          // game seconds
 const LEVEL_MAX = 30;
 const ITEM_ID_MAX = 999_999;
 const EVENTS_MAX = 20_000;        // raw timeline events, all types
+const SKIP_KEYS_MAX = 50;         // distinct keys of `skipped`, "other" included
 const FIRST_SNAPSHOT_S = 60;
 const MATCH_ID = /^[A-Z0-9]{2,6}_\d{1,15}$/;
 const CHAMPION = /^[A-Za-z0-9]{1,30}$/;
 const VERSION = /^(\d{1,3})\.(\d{1,3})(\.|$)/;
+const TYPE_NAME = /^[A-Z_]{1,40}$/;   // a type name from the input is used in a skip key only when it matches
 const ITEM_SLOTS = ["item0", "item1", "item2", "item3", "item4", "item5", "item6"];
 const TEAM_ID: Record<number, Team> = { 100: "ORDER", 200: "CHAOS" };   // to confirm (T14)
 const LANE: Record<string, "L" | "C" | "R"> = { TOP_LANE: "L", MID_LANE: "C", BOT_LANE: "R" };   // to confirm (T14)
-const DRAGON: Record<string, DragonKind> = {
+const BUILDING: Record<string, "tower" | "inhib"> = { TOWER_BUILDING: "tower", INHIBITOR_BUILDING: "inhib" };
+const DRAGON: Record<string, DragonKind> = {   // to confirm (T14)
   FIRE_DRAGON: "Fire", EARTH_DRAGON: "Earth", WATER_DRAGON: "Water", AIR_DRAGON: "Air",
   HEXTECH_DRAGON: "Hextech", CHEMTECH_DRAGON: "Chemtech", ELDER_DRAGON: "Elder",
 };
-const MONSTER: Record<string, "baron" | "herald" | "horde" | "atakhan"> = {
+const MONSTER: Record<string, "baron" | "herald" | "horde" | "atakhan"> = {   // to confirm (T14), team from killerTeamId
   BARON_NASHOR: "baron", RIFTHERALD: "herald", HORDE: "horde", ATAKHAN: "atakhan",
 };
 const ITEM_MOVE: Record<string, "buy" | "sell" | "destroy"> = { ITEM_PURCHASED: "buy", ITEM_SOLD: "sell", ITEM_DESTROYED: "destroy" };
 
+/** Why a match is refused; a fixed list, never a value from the input. */
+export const REFUSALS = ["shape", "id", "version", "queue", "map", "duration", "surrender", "participants", "win", "items",
+  "frames", "level", "events", "time", "kill", "team", "lane", "dragon"] as const;
+export type Refusal = (typeof REFUSALS)[number];
+export interface Inspection { stored: StoredMatch | null; refused: Refusal | null; skipped: Record<string, number> }
+
 type Obj = Record<string, unknown>;
-class Refused extends Error {}
+class Refused extends Error { constructor(readonly reason: Refusal) { super(reason); } }
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o: Obj, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
-const refuse = (): never => { throw new Refused(); };
+const refuse = (reason: Refusal): never => { throw new Refused(reason); };
 const has = <T>(table: Record<string, T>, k: unknown): k is string => typeof k === "string" && Object.hasOwn(table, k);
+const isInt = (v: unknown, min: number, max: number): v is number => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
 
-function obj(v: unknown): Obj { return isObj(v) ? v : refuse(); }
-function list(v: unknown, max: number): unknown[] { return Array.isArray(v) && v.length <= max ? v : refuse(); }
+function obj(v: unknown, reason: Refusal): Obj { return isObj(v) ? v : refuse(reason); }
+function list(v: unknown, max: number, reason: Refusal): unknown[] { return Array.isArray(v) && v.length <= max ? v : refuse(reason); }
 /** A safe integer in [min, max], or refused. */
-function int(v: unknown, min: number, max: number): number {
-  return Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : refuse();
-}
+function int(v: unknown, min: number, max: number, reason: Refusal): number { return isInt(v, min, max) ? v : refuse(reason); }
 /** Riot milliseconds → game seconds in [0, TIME_MAX], or refused. */
 function seconds(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v / 1000 <= TIME_MAX ? v / 1000 : refuse();
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v / 1000 <= TIME_MAX ? v / 1000 : refuse("time");
 }
-function team(v: unknown): Team {
-  return Number.isSafeInteger(v) && Object.hasOwn(TEAM_ID, v as number) ? TEAM_ID[v as number] : refuse();
+function team(v: unknown, reason: Refusal): Team {
+  return Number.isSafeInteger(v) && Object.hasOwn(TEAM_ID, v as number) ? TEAM_ID[v as number] : refuse(reason);
 }
-const player = (v: unknown): number => int(v, 1, PLAYERS) - 1;
-const item = (v: unknown): number => int(v, 0, ITEM_ID_MAX);
+
+/** Counts what was skipped, under keys built only from TYPE_NAME names, at most SKIP_KEYS_MAX of them. */
+function skipCounter(): { skipped: Record<string, number>; skip: (key: string) => void; skipType: (prefix: string, name: unknown) => void } {
+  const skipped: Record<string, number> = {};
+  const skip = (key: string): void => {
+    const k = Object.hasOwn(skipped, key) || Object.keys(skipped).length < SKIP_KEYS_MAX - 1 ? key : "other";
+    skipped[k] = (Object.hasOwn(skipped, k) ? skipped[k] : 0) + 1;
+  };
+  const skipType = (prefix: string, name: unknown): void =>
+    skip(`${prefix}:${typeof name === "string" && TYPE_NAME.test(name) ? name : "other"}`);
+  return { skipped, skip, skipType };
+}
+type Skips = ReturnType<typeof skipCounter>;
 
 interface Participant { id: number; team: Team; champion: string; win: boolean; items: number[] }
 
 function readParticipant(raw: unknown): Participant {
-  const p = obj(raw);
+  const p = obj(raw, "participants");
   const win = own(p, "win");
-  if (typeof win !== "boolean") refuse();
+  if (typeof win !== "boolean") refuse("win");
   const name = own(p, "championName");
   return {
-    id: int(own(p, "participantId"), 1, PLAYERS),
-    team: team(own(p, "teamId")),
+    id: int(own(p, "participantId"), 1, PLAYERS, "participants"),
+    team: team(own(p, "teamId"), "participants"),
     champion: typeof name === "string" && CHAMPION.test(name) ? name : "Unknown",
     win: win as boolean,
-    items: ITEM_SLOTS.map((k) => item(own(p, k))).filter((id) => id !== 0),
+    items: ITEM_SLOTS.map((k) => int(own(p, k), 0, ITEM_ID_MAX, "items")).filter((id) => id !== 0),
   };
 }
 
 function readMatch(raw: unknown): Omit<StoredMatch, "frames" | "events"> {
-  const doc = obj(raw);
-  const id = own(obj(own(doc, "metadata")), "matchId");
-  if (typeof id !== "string" || !MATCH_ID.test(id)) refuse();
-  const info = obj(own(doc, "info"));
+  const doc = obj(raw, "shape");
+  const id = own(obj(own(doc, "metadata"), "shape"), "matchId");
+  if (typeof id !== "string" || !MATCH_ID.test(id)) refuse("id");
+  const info = obj(own(doc, "info"), "shape");
   const version = own(info, "gameVersion");
   const v = typeof version === "string" ? VERSION.exec(version) : null;
-  if (v === null) return refuse();
-  if (int(own(info, "queueId"), 0, Number.MAX_SAFE_INTEGER) !== QUEUE_SOLO) refuse();
-  if (int(own(info, "mapId"), 0, Number.MAX_SAFE_INTEGER) !== RIFT_MAP) refuse();
+  if (v === null) return refuse("version");
+  if (own(info, "queueId") !== QUEUE_SOLO) refuse("queue");
+  if (own(info, "mapId") !== RIFT_MAP) refuse("map");
   const duration = own(info, "gameDuration");
-  if (typeof duration !== "number" || !Number.isFinite(duration) || duration < MIN_DURATION_S || duration > TIME_MAX) refuse();
+  if (typeof duration !== "number" || !Number.isFinite(duration) || duration < MIN_DURATION_S || duration > TIME_MAX) refuse("duration");
   const surrender = own(info, "gameEndedInEarlySurrender");
-  if (typeof surrender !== "boolean" || surrender) refuse();
+  if (typeof surrender !== "boolean" || surrender) refuse("surrender");
 
-  const raws = list(own(info, "participants"), PLAYERS);
-  if (raws.length !== PLAYERS) refuse();
+  const raws = list(own(info, "participants"), PLAYERS, "participants");
+  if (raws.length !== PLAYERS) refuse("participants");
   const byId: Array<Participant | undefined> = Array(PLAYERS).fill(undefined);
   for (let i = 0; i < PLAYERS; i++) {
     const p = readParticipant(raws[i]);
-    if (byId[p.id - 1] !== undefined) refuse();
+    if (byId[p.id - 1] !== undefined) refuse("participants");
     byId[p.id - 1] = p;
   }
   const ps = byId as Participant[];
   const order = ps.filter((p) => p.team === "ORDER"), chaos = ps.filter((p) => p.team === "CHAOS");
-  if (order.length !== PLAYERS / 2) refuse();
+  if (order.length !== PLAYERS / 2) refuse("participants");
   const orderWin = order[0].win;
-  if (!order.every((p) => p.win === orderWin) || !chaos.every((p) => p.win !== orderWin)) refuse();
+  if (!order.every((p) => p.win === orderWin) || !chaos.every((p) => p.win !== orderWin)) refuse("win");
   return {
     v: 1, id: id as string, patch: `${v[1]}.${v[2]}`, winner: orderWin ? "ORDER" : "CHAOS",
     champions: ps.map((p) => p.champion), teams: ps.map((p) => p.team), finalItems: ps.map((p) => p.items),
   };
 }
 
-/** One known timeline event, or null for a type this module does not read. */
-function readEvent(e: Obj): StoredEvent | null {
+/** An item move whose player or item id is off-range is skipped: no feature reads it and inventoryAgrees catches the drift. */
+function readItemMove(e: Obj, type: string, s: Skips): StoredEvent | null {
+  const at = seconds(own(e, "timestamp"));
+  const p = own(e, "participantId");
+  if (!isInt(p, 1, PLAYERS)) { s.skip("item"); return null; }
+  if (type === "ITEM_UNDO") {   // to confirm (T14): before removed when not 0, after added when not 0
+    const before = own(e, "beforeId"), after = own(e, "afterId");
+    if (!isInt(before, 0, ITEM_ID_MAX) || !isInt(after, 0, ITEM_ID_MAX)) { s.skip("item"); return null; }
+    return { at, kind: "undo", player: p - 1, before, after };
+  }
+  const id = own(e, "itemId");
+  if (!isInt(id, 0, ITEM_ID_MAX)) { s.skip("item"); return null; }
+  return { at, kind: ITEM_MOVE[type], player: p - 1, item: id };
+}
+
+/** One known timeline event, or null (counted in `skipped`) for what this module does not read. */
+function readEvent(raw: unknown, s: Skips): StoredEvent | null {
+  if (!isObj(raw)) { s.skip("event:not-object"); return null; }
+  const e = raw;
   const type = own(e, "type");
   switch (type) {
     case "CHAMPION_KILL": {
       const at = seconds(own(e, "timestamp"));
-      const killer = int(own(e, "killerId"), 0, PLAYERS);
-      return { at, kind: "kill", killer: killer === 0 ? null : killer - 1, victim: player(own(e, "victimId")) };   // 0: a turret or a minion
+      const killer = int(own(e, "killerId"), 0, PLAYERS, "kill");
+      const victim = int(own(e, "victimId"), 1, PLAYERS, "kill") - 1;
+      return { at, kind: "kill", killer: killer === 0 ? null : killer - 1, victim };   // to confirm (T14): killerId 0 is a turret or a minion
     }
     case "BUILDING_KILL": {
-      const at = seconds(own(e, "timestamp"));
       const building = own(e, "buildingType");
-      const kind = building === "TOWER_BUILDING" ? "tower" : building === "INHIBITOR_BUILDING" ? "inhib" : refuse();
-      const side = team(own(e, "teamId"));   // to confirm (T14): the team that owned the building
+      if (!has(BUILDING, building)) { s.skipType("building", building); return null; }
+      const at = seconds(own(e, "timestamp"));
+      const side = team(own(e, "teamId"), "team");   // to confirm (T14): the team that owned the building
       const lane = own(e, "laneType");
-      return { at, kind, side, lane: has(LANE, lane) ? LANE[lane] : refuse() };
+      return { at, kind: BUILDING[building], side, lane: has(LANE, lane) ? LANE[lane] : refuse("lane") };
     }
     case "ELITE_MONSTER_KILL": {
-      const at = seconds(own(e, "timestamp"));
       const monster = own(e, "monsterType");
       if (monster === "DRAGON") {
+        const at = seconds(own(e, "timestamp"));
         const sub = own(e, "monsterSubType");
-        return { at, kind: "dragon", dragon: has(DRAGON, sub) ? DRAGON[sub] : refuse(), team: team(own(e, "killerTeamId")) };
+        return { at, kind: "dragon", dragon: has(DRAGON, sub) ? DRAGON[sub] : refuse("dragon"), team: team(own(e, "killerTeamId"), "team") };
       }
-      return has(MONSTER, monster) ? { at, kind: MONSTER[monster], team: team(own(e, "killerTeamId")) } : null;
+      if (!has(MONSTER, monster)) { s.skipType("monster", monster); return null; }
+      return { at: seconds(own(e, "timestamp")), kind: MONSTER[monster], team: team(own(e, "killerTeamId"), "team") };
     }
-    case "ITEM_PURCHASED": case "ITEM_SOLD": case "ITEM_DESTROYED":
-      return { at: seconds(own(e, "timestamp")), kind: ITEM_MOVE[type], player: player(own(e, "participantId")), item: item(own(e, "itemId")) };
-    case "ITEM_UNDO":   // to confirm (T14): before removed when not 0, after added when not 0
-      return {
-        at: seconds(own(e, "timestamp")), kind: "undo", player: player(own(e, "participantId")),
-        before: item(own(e, "beforeId")), after: item(own(e, "afterId")),
-      };
+    case "ITEM_PURCHASED": case "ITEM_SOLD": case "ITEM_DESTROYED": case "ITEM_UNDO":
+      return readItemMove(e, type, s);
     default:
+      s.skipType("event", type);
       return null;
   }
 }
 
-function readTimeline(raw: unknown): Pick<StoredMatch, "frames" | "events"> {
-  const raws = list(own(obj(own(obj(raw), "info")), "frames"), FRAMES_MAX);
-  if (raws.length === 0) refuse();
+function readTimeline(raw: unknown, s: Skips): Pick<StoredMatch, "frames" | "events"> {
+  const raws = list(own(obj(own(obj(raw, "shape"), "info"), "shape"), "frames"), FRAMES_MAX, "frames");
+  if (raws.length === 0) refuse("frames");
   const frames: StoredMatch["frames"] = [];
   const events: StoredEvent[] = [];
   let seen = 0;
   for (let k = 0; k < raws.length; k++) {
-    const f = obj(raws[k]);
+    const f = obj(raws[k], "frames");
     const at = seconds(own(f, "timestamp"));
-    if (k > 0 && at <= frames[k - 1].at) refuse();
-    const pf = obj(own(f, "participantFrames"));
-    const levels = Array.from({ length: PLAYERS }, (_, i) => int(own(obj(own(pf, String(i + 1))), "level"), 1, LEVEL_MAX));
+    if (k > 0 && at <= frames[k - 1].at) refuse("frames");
+    const pf = obj(own(f, "participantFrames"), "level");
+    const levels = Array.from({ length: PLAYERS }, (_, i) => int(own(obj(own(pf, String(i + 1)), "level"), "level"), 1, LEVEL_MAX, "level"));
     frames.push({ at, levels });
-    const es = list(own(f, "events"), EVENTS_MAX);
+    const es = list(own(f, "events"), EVENTS_MAX, "events");
     seen += es.length;
-    if (seen > EVENTS_MAX) refuse();
+    if (seen > EVENTS_MAX) refuse("events");
     for (let i = 0; i < es.length; i++) {
-      const e = readEvent(obj(es[i]));
+      const e = readEvent(es[i], s);
       if (e !== null) events.push(e);
     }
   }
@@ -174,15 +208,21 @@ function readTimeline(raw: unknown): Pick<StoredMatch, "frames" | "events"> {
   return { frames, events };
 }
 
-/** A checked, identity-free match, or null for anything off-shape; never throws. */
-export function storedMatch(match: unknown, timeline: unknown): StoredMatch | null {
+/** The checked, identity-free match, or why it is refused, and what was skipped; never throws. */
+export function inspectMatch(match: unknown, timeline: unknown): Inspection {
+  const s = skipCounter();
   try {
     const m = readMatch(match);
-    const t = readTimeline(timeline);
-    return { ...m, ...t };
-  } catch {
-    return null;
+    const t = readTimeline(timeline, s);
+    return { stored: { ...m, ...t }, refused: null, skipped: s.skipped };
+  } catch (err) {
+    return { stored: null, refused: err instanceof Refused ? err.reason : "shape", skipped: s.skipped };
   }
+}
+
+/** A checked, identity-free match, or null for anything off-shape; never throws. */
+export function storedMatch(match: unknown, timeline: unknown): StoredMatch | null {
+  return inspectMatch(match, timeline).stored;
 }
 
 function liveEvent(e: StoredEvent, id: number): LiveEvent | null {
