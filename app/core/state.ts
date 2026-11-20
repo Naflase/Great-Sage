@@ -3,7 +3,7 @@ import type { Ability } from "./catalogue.js";
 import { norm } from "./quick.js";
 import { type ModeWord, modeOf } from "./modeWords.js";
 import type { AideCode } from "./outputMode.js";
-import { AGENTS_QUESTION, CONFIRMATION_OF, CONFIRMATION_QUESTION, GRANT_OF, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, PROJECT_KEY,
+import { AGENTS_QUESTION, COACH_FUNCTION_KEY, COACH_QUESTION, type CoachKey, CONFIRMATION_OF, CONFIRMATION_QUESTION, GRANT_OF, LANGUAGE_OF, MENU_CLOSE, MENU_QUESTION, type MenuKey, PROJECT_KEY,
   TRUST_QUESTION, VOIX_QUESTION, allowed, languageQuestion, menuKey } from "./menu.js";
 import { isRoutineCommand, matchRitualCommand } from "./ritualWords.js";
 import { projectLine } from "./ritualLines.js";
@@ -151,6 +151,13 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "lectureWebLibre":
     case "sousAgents": // a switch: stays on the page, the node shows its new state
       return { state: s, effects: [{ type: "menuAction", action: "grant", grant: GRANT_OF[key] }] };
+    case "coach": {
+      const [state, eff] = say({ ...s, menu: { page: "coach" } }, COACH_QUESTION);
+      return { state, effects: [eff] };
+    }
+    case "coachActif":
+    case "coachPersonnel": // a switch: the orchestrator saves it, the node shows its new state
+      return { state: s, effects: [{ type: "menuAction", action: "coach", key }] };
     case "langue": {
       const [state, eff] = say({ ...s, menu: { page: "langue" } }, languageQuestion());
       return { state, effects: [eff] };
@@ -187,6 +194,7 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "retour":
       return { state: { ...s, menu: { page: "main" } }, effects: [] };
     default: {
+      if (COACH_FUNCTION_KEY.test(key)) return { state: s, effects: [{ type: "menuAction", action: "coach", key: key as CoachKey }] };
       const value = CONFIRMATION_OF[key];
       return value ? { state: rest(s), effects: [{ type: "menuAction", action: "confirmation", value }] } : { state: s, effects: [] };
     }

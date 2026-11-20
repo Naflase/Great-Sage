@@ -80,7 +80,7 @@ import { coachEndedHandler, coachMenuItem, makeCoach, makePersonalGate, tlsNotic
 import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
 import { createEngine, type Engine } from "../core/coach/engine.js";
 import { DEFAULT_POSITION, nudge } from "../core/coach/placement.js";
-import { effective } from "../core/coach/settings.js";
+import { effective, type CoachFunction } from "../core/coach/settings.js";
 import { objectivesMessage } from "../core/coach/msgObjectives.js";
 import { checkMessage, itemMessage } from "../core/coach/msgPlan.js";
 import { duelMessage } from "../core/coach/msgDuel.js";
@@ -723,7 +723,10 @@ async function main(): Promise<void> {
   let coachRef: Coach | null = null; // built just below, once the orchestrator it speaks through exists
   const orch = new Orchestrator(voice, ui, brain, {
     agents, rituals: ritualPorts,
-    coach: { active: () => coachRef?.active() ?? false, setHidden: (on) => coachRef?.setHidden(on) },
+    coach: { active: () => coachRef?.active() ?? false, setHidden: (on) => coachRef?.setHidden(on),
+      // the ring menu's « Coach League » page: the tray's own savers, defined below (called only once the app runs)
+      switches: { settings: () => coachNow, setActif: (on) => setCoachActif(on), setFunction: (f, on) => setCoachFunction(f, on),
+        setPersonnel: (on) => setCoachPersonnel(on) } },
     // The Sage has no global pause yet: only an orchestrator not built yet refuses (fail-closed). « pause une heure »,
     // auto: false and a video in front are handled by the runner itself and leave the user's clicks working.
     learn: createLearnPorts({ learnFile, explainFile, settingsFile, fake: FAKE, paused: () => orchRef === undefined }),
@@ -772,6 +775,7 @@ async function main(): Promise<void> {
     coachNow = loadAppSettings(settingsFile).coach;
     coach?.settingsChanged();
     tray?.refreshMenu();
+    orch.refresh(); // the ring menu's coach page shows the same switches as the tray
   };
   const coachSave = (save: () => void) => {
     try { save(); } catch { coachLog("save-failed"); }
@@ -792,12 +796,12 @@ async function main(): Promise<void> {
     coachChanged();
     return level;
   };
+  // one path for the tray and the ring menu: returns « Activé » as now saved
+  const setCoachActif = (on: boolean): boolean => { coachSave(() => saveCoachActif(on, settingsFile)); return coachNow.actif; };
+  const setCoachFunction = (f: CoachFunction, on: boolean) => coachSave(() => saveCoachFunction(f, on, settingsFile));
   const coachTrayItem = () => coachMenuItem(coachNow, {
-    setActif: (on) => {
-      coachSave(() => saveCoachActif(on, settingsFile));
-      if (on && coachNow.actif) orch.announce({ jp: "了。", fr: t("coach.enabled") });
-    },
-    setFunction: (f, on) => coachSave(() => saveCoachFunction(f, on, settingsFile)),
+    setActif: (on) => { if (setCoachActif(on) && on) orch.announce({ jp: "了。", fr: t("coach.enabled") }); },
+    setFunction: setCoachFunction,
     setPersonnel: (on) => void setCoachPersonnel(on),
     move: (dir) => coachSave(() => saveCoachPosition(dir === "reset" ? DEFAULT_POSITION : nudge(coachNow.position, dir), settingsFile)),
   });

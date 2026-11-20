@@ -24,6 +24,8 @@ export const fr_coach = {
   "coach.hidden": "Coach masqué.",
   "coach.shown": "Coach affiché.",
   "coach.enabled": "Coach activé. League doit être en mode sans bordure ou fenêtré.",
+  "coach.disabled": "Coach désactivé.",
+  "menu.coachQuestion": "Quel réglage du coach ?",
   "coach.notice.fullscreen": "Le coach n'a rien pu afficher : League est en plein écran exclusif. Choisis « sans bordure » dans les options vidéo du jeu.",
   "coach.notice.tls": "Le coach ne peut pas vérifier le certificat de League : il reste éteint jusqu'au prochain lancement.",
   "tray.coach": "Coach League",

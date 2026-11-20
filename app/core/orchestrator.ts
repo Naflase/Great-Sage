@@ -39,11 +39,12 @@ import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Heard, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
-import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, allowed, menuAbilities, spokenGrant } from "./menu.js";
+import { COACH_FUNCTION_KEY, CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, type CoachKey, allowed, menuAbilities, spokenCoach, spokenGrant } from "./menu.js";
+import { COACH_AVAILABLE, isCoachFunction, type CoachFunction, type CoachSettings } from "./coach/settings.js";
 import { asksUsualTask, detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
 import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./autonomy.js";
 import type { Grants } from "../brain/policy.js";
-import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
+import { plural, formatCount, getLanguage, translate, t, type LanguageSetting, type MessageKey } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
 import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
@@ -162,6 +163,16 @@ export interface SuggestionsPort {
   load(): SuggestionsData;
   save(d: SuggestionsData): void;
   readonly warning: string | null;
+}
+
+/** The coach's switches, through the tray's own savers (settings.json coach): the ring menu and the tray always agree. */
+export interface CoachSwitches {
+  settings(): CoachSettings;
+  /** Saves « Activé »; returns the state now saved (unchanged when the save failed). */
+  setActif(on: boolean): boolean;
+  setFunction(f: CoachFunction, on: boolean): void;
+  /** The personal-use warning gate (answer 1 only); resolves to the level now on. */
+  setPersonnel(on: boolean): Promise<boolean>;
 }
 
 /** Reads and writes the Sage's own settings and sources of ideas (spec 3c §3, §5). */
@@ -312,7 +323,7 @@ export interface OrchestratorOptions {
   /** The learn mode (plan 18): announce on /projet, the editor's long wait, explanations; absent: none of it. */
   learn?: LearnPorts;
   /** The League of Legends coach (plan 21): « cache » / « montre » hide or show its overlay while it is active; absent: no coach. */
-  coach?: { active(): boolean; setHidden(on: boolean): void };
+  coach?: { active(): boolean; setHidden(on: boolean): void; switches?: CoachSwitches };
 }
 
 /** A run waiting for rest; a routine's keeps its mode, never starts during a video and is dropped after PENDING_MS, like a ritual. */
@@ -1760,6 +1771,15 @@ export class Orchestrator {
         { key: "retour", k: "戻る", fr: t("menu.back") },
       ] };
     }
+    if (m.page === "coach") { // as the tray's submenu: the functions and the personal level only while the coach is on
+      const c = this.coachSettings();
+      const sw = (key: CoachKey, k: string, fr: string, on: boolean) => ({ key, k, fr, v: t(on ? "menu.on" : "menu.off"), ...(on ? { sel: true } : {}) });
+      const KANJI: Record<string, string> = { objectifs: "目標", duel: "対面", objets: "装備", bilans: "総括" };
+      return { page: m.page, items: [sw("coachActif", "起動", t("tray.coach.on"), c?.actif === true),
+        ...(c?.actif ? [...COACH_AVAILABLE.map((f) => sw(`coach:${f}`, KANJI[f] ?? "能", t(`tray.coach.fn.${f}` as MessageKey), c.fonctions[f])),
+          sw("coachPersonnel", "個人", t("tray.coach.personal"), c.personnel)] : []),
+        { key: "retour" as const, k: "戻る", fr: t("menu.back") }] };
+    }
     if (m.page === "confiance") { // only the switches whose skill is owned; each off unless brain.grants says a strict true
       const can = abilities(this.ownedNow);
       let saved: Grants | undefined;
@@ -1797,6 +1817,7 @@ export class Orchestrator {
         ? [{ key: "theme" as const, k: "色", fr: t("menu.theme"), v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
       ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: t("menu.voice"), v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
       ...(this.opts.self?.setGrant && allowed("confiance", abilities(this.ownedNow)) ? [{ key: "confiance" as const, k: "信頼", fr: t("menu.trust") }] : []),
+      ...(this.opts.coach?.switches ? [{ key: "coach" as const, k: "指南", fr: t("tray.coach"), v: t(this.coachSettings()?.actif ? "menu.on" : "menu.off") }] : []),
       { key: "recharger", k: "再起動", fr: t("menu.reload") },
       { key: "majour", k: "更新", fr: t("menu.update") },
     ] };
@@ -1850,6 +1871,40 @@ export class Orchestrator {
     catch { answer({ jp: "告。", fr: t("orchestrator.grant.saveFailed") }); return; }
     this.opts.onSettingsChanged?.();
     if (spoken) answer({ jp: "了。", fr: t(on ? "orchestrator.grantOn" : "orchestrator.grantOff", { name: t(`menu.grant.${key}`) }) });
+  }
+
+  private coachSettings(): CoachSettings | null {
+    let c: CoachSettings | null = null;
+    safely(() => { c = this.opts.coach?.switches?.settings() ?? null; });
+    return c;
+  }
+
+  /** « Activé » (menu or voice): saved as the tray saves it; on gets the tray's answer, off only when said. */
+  private setCoachActif(on: boolean, spoken: boolean): void {
+    const sw = this.opts.coach?.switches;
+    if (!sw) return;
+    let now = !on;
+    safely(() => { now = sw.setActif(on); });
+    const line = now !== on ? { jp: "告。", fr: t("orchestrator.grant.saveFailed") }
+      : on ? { jp: "了。", fr: t("coach.enabled") } : spoken ? { jp: "了。", fr: t("coach.disabled") } : null;
+    if (!line) return;
+    if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
+    else this.reply(line);
+  }
+
+  /** A switch of the « Coach League » page; the functions and the personal level change only while the coach is on. */
+  private coachSwitch(key: CoachKey): void {
+    const sw = this.opts.coach?.switches;
+    const c = this.coachSettings();
+    if (!sw || !c) return;
+    if (key === "coachActif") { this.setCoachActif(!c.actif, false); return; }
+    if (!c.actif) return;
+    if (key === "coachPersonnel") { // the warning gate decides: never a direct save
+      void sw.setPersonnel(!c.personnel).catch(() => false).then(() => this.refresh());
+      return;
+    }
+    const f = COACH_FUNCTION_KEY.exec(key)?.[1];
+    if (isCoachFunction(f)) safely(() => sw.setFunction(f, !c.fonctions[f]));
   }
 
   private switchProvider(target?: "claude" | "codex"): void {
@@ -1933,10 +1988,14 @@ export class Orchestrator {
       if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
       const grant = this.opts.self?.setGrant ? spokenGrant(input.heard.command, abilities(this.ownedNow)) : null;
       if (grant) { this.setGrant(grant.key, grant.on, true); this.refresh(); return; }
+      const coachOn = this.opts.coach?.switches ? spokenCoach(input.heard.command) : null;
+      if (coachOn !== null) { this.setCoachActif(coachOn, true); this.refresh(); return; }
     }
     if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu") { // « désactive … » sets, never toggles
       const grant = this.opts.self?.setGrant ? spokenGrant(input.heard.text, abilities(this.ownedNow)) : null;
       if (grant) { this.setGrant(grant.key, grant.on, false); this.refresh(); return; }
+      const coachOn = this.opts.coach?.switches ? spokenCoach(input.heard.text) : null;
+      if (coachOn !== null) { this.setCoachActif(coachOn, true); this.refresh(); return; }
     }
     if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu" && this.state.menu?.page === "main") {
       const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.text));
@@ -2491,6 +2550,8 @@ export class Orchestrator {
           let now: Grants | undefined;
           safely(() => { now = this.opts.self?.grants?.(); });
           this.setGrant(e.grant, now?.[e.grant] !== true, false);
+        } else if (e.action === "coach") {
+          this.coachSwitch(e.key);
         } else if (e.action === "projet") {
           const index = e.index;
           safely(() => this.rituals?.pickProject(index));

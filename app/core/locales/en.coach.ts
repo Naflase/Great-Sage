@@ -24,6 +24,8 @@ export const en_coach = {
   "coach.hidden": "Coach hidden.",
   "coach.shown": "Coach shown.",
   "coach.enabled": "Coach on. League must run in borderless or windowed mode.",
+  "coach.disabled": "Coach off.",
+  "menu.coachQuestion": "Which coach setting?",
   "coach.notice.fullscreen": "The coach could not show anything: League runs in exclusive fullscreen. Choose \"borderless\" in the game's video options.",
   "coach.notice.tls": "The coach cannot verify League's certificate: it stays off until the next launch.",
   "tray.coach": "League coach",

@@ -1,6 +1,6 @@
 import type { ModeWord } from "./modeWords.js";
 import type { AgentMenuKey } from "./agents.js";
-import type { MenuKey, MenuPage } from "./menu.js";
+import type { CoachKey, MenuKey, MenuPage } from "./menu.js";
 import type { Language, LanguageSetting } from "./i18n.js";
 import type { ThemeSetting } from "./themes.js";
 import type { Confirmation } from "../brain/settings.js";
@@ -122,6 +122,8 @@ export type Effect =
   | { type: "menuAction"; action: "projet"; index: number }
   /** A trust switch of the « Confiance » page (lot C): flips brain.grants[grant]. */
   | { type: "menuAction"; action: "grant"; grant: keyof Grants }
+  /** A switch of the « Coach League » page: flips it in settings.json coach, as the tray does. */
+  | { type: "menuAction"; action: "coach"; key: CoachKey }
   /** A ritual or task phrase (« ajoute une tâche : … »), handled by the app. */
   | { type: "ritual"; command: RitualCommand };
 

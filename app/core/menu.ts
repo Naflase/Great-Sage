@@ -5,13 +5,18 @@ import type { Ability } from "./catalogue.js";
 import type { Grants } from "../brain/policy.js";
 import { norm } from "./quick.js";
 import { type LanguageSetting, t } from "./i18n.js";
+import type { CoachFunction } from "./coach/settings.js";
 
 /** The ring menu (« Grand Sage, menu »): what can be chosen, by voice or by click. */
-export type MenuPage = "main" | "confirmations" | "voix" | "langue" | "agents" | "projets" | "confiance";
+export type MenuPage = "main" | "confirmations" | "voix" | "langue" | "agents" | "projets" | "confiance" | "coach";
 export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration" | "intro" | "export" | "recharger" | "majour"
   | "toujours" | "risque" | "auto" | "retour" | "theme" | "voix" | "vitesse" | "intonation"
   | "langue" | "langAuto" | "francais" | "english" | "agents" | "muet" | "aide" | "lecture" | "fournisseur" | AgentMenuKey | ProjectKey
-  | "confiance" | GrantKey;
+  | "confiance" | GrantKey | "coach" | CoachKey;
+
+/** The switches of the « Coach League » page: the same ones as the tray's coach submenu. */
+export type CoachKey = "coachActif" | "coachPersonnel" | `coach:${CoachFunction}`;
+export const COACH_FUNCTION_KEY = /^coach:(\w+)$/;
 
 /** The three switches of the « Confiance » page (lot C), each the menu key of one brain.grants field. */
 export type GrantKey = "rechercheLibre" | "lectureWebLibre" | "sousAgents";
@@ -31,6 +36,8 @@ export const VOIX_QUESTION: Line = { jp: "問。声のどの設定ですか？",
 export const languageQuestion = (): Line => ({ jp: "問。言語は？", fr: t("menu.language.question") });
 
 export const TRUST_QUESTION: Line = { jp: "問。どの信頼を設定しますか？", get fr() { return t("menu.trustQuestion"); } };
+
+export const COACH_QUESTION: Line = { jp: "問。コーチのどの設定ですか？", get fr() { return t("menu.coachQuestion"); } };
 
 export const AGENTS_QUESTION: Line = { jp: "問。どのエージェントですか？", get fr() { return t("menu.agentsQuestion"); } };
 
@@ -68,6 +75,13 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["langue", /\blangues?\b|\blanguages?\b/],
     ["agents", /\bagents?\b/],
     ["confiance", /\b(?:confiance|trust)\b/],
+    ["coach", /\b(?:coach|league)\b/],
+  ],
+  coach: [
+    ["coach:objectifs", /\bobjecti(?:fs?|ves?)\b/], ["coach:duel", /\b(?:duel|adversaire|opponent)\b/],
+    ["coach:objets", /\b(?:objets?|items?)\b/], ["coach:bilans", /\b(?:bilans?|checks?)\b/],
+    ["coachPersonnel", /\b(?:personnel|personal)\b/], ["coachActif", /^(?:active|on|enabled?)$/],
+    ["retour", /\bretour\b|\brevenir\b|\bback\b/],
   ],
   confiance: [
     ["rechercheLibre", /\b(?:recherche|search)\b/], ["lectureWebLibre", /\b(?:lecture|reading|pages?)\b/],
@@ -112,6 +126,15 @@ export function spokenGrant(text: string, can: ReadonlySet<Ability>): { key: key
   return { key: GRANT_OF[menu], on: !OFF.test(m[1]!) };
 }
 
+// « active le coach » / "turn off the coach": the whole phrase only, as the trust switches
+const SPOKEN_COACH = new RegExp(`^(${ON_VERBS}|${OFF_VERBS}) (?:(?:le|the) )?(?:coach(?: (?:de )?league)?|league coach)$`);
+
+/** The coach's on / off a whole phrase says, or null (« active le coach vocal de mon jeu » is an ordinary request). */
+export function spokenCoach(text: string): boolean | null {
+  const m = SPOKEN_COACH.exec(norm(text));
+  return m ? !OFF.test(m[1]!) : null;
+}
+
 export const MENU_CLOSE = /^(?:stop|cancel|close|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;
 
 // a rank is the whole phrase (« deux », « 2 ») or an ordinal form (« le premier », « the second one »): never « ouvre un projet »
@@ -132,7 +155,7 @@ export function menuKey(page: MenuPage, text: string, can: ReadonlySet<Ability> 
   const n = norm(text);
   if (page === "projets") return projectKey(n, projects);
   // a negative phrase that is not an exact switch command (spokenGrant) must never toggle: only « retour » may still count
-  if (page === "confiance" && NEGATIVE.test(n)) return /\bretour\b|\brevenir\b|\bback\b/.test(n) ? "retour" : null;
+  if ((page === "confiance" || page === "coach") && NEGATIVE.test(n)) return /\bretour\b|\brevenir\b|\bback\b/.test(n) ? "retour" : null;
   return WORDS[page].find(([key, re]) => allowed(key, can) && re.test(n))?.[0] ?? null;
 }
 

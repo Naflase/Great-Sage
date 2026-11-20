@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
 import { describe, expect } from "vitest";
@@ -8,6 +8,7 @@ import { fakeEnv, it, type Resources } from "./resources.js";
 
 const APP = join(import.meta.dirname, "..");
 const ROOT_SETTINGS = join(APP, "..", "settings.json");
+const SHOTS = join(APP, "..", ".superpowers", "sdd", "2026-11-11-plan-21-coach-lol-socle", "shots");
 const HOSTILE = "<img src=x onerror=1>";
 // Baron spawns at 20:00: nothing at 18:50, the one-minute reminder at 19:01.
 const BEFORE = 1130;
@@ -31,7 +32,8 @@ async function game(resources: Resources, over: Parameters<typeof rawGame>[0] = 
   return { fake, dir };
 }
 
-async function launch(resources: Resources, fake: FakeLive, dir: string, o: { coach?: Record<string, unknown>; env?: Record<string, string> } = {}) {
+async function launch(resources: Resources, fake: FakeLive, dir: string,
+  o: { coach?: Record<string, unknown>; env?: Record<string, string>; menu?: boolean } = {}) {
   const settings = join(dir, "settings.json");
   const base = JSON.parse(readFileSync(ROOT_SETTINGS, "utf8")) as Record<string, unknown>;
   delete base.coach; // a developer's own coach section never leaks in: « off by default » means no section at all
@@ -39,11 +41,15 @@ async function launch(resources: Resources, fake: FakeLive, dir: string, o: { co
   const caFile = join(dir, "coach-ca.pem");
   writeFileSync(caFile, fake.ca);
   const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`],
-    env: fakeEnv(dir, { SAGE_DEMO: "", SAGE_COACH_PORT: String(fake.port), SAGE_COACH_CA_FILE: caFile, ...o.env }) });
+    env: fakeEnv(dir, { SAGE_DEMO: o.menu ? "menu" : "", SAGE_COACH_PORT: String(fake.port), SAGE_COACH_CA_FILE: caFile, ...o.env }) });
   const page = await app.firstWindow();
+  if (o.menu) {
+    await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="coach"]', { timeout: 15_000 });
+    return { app, settings, page };
+  }
   await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 15_000 });
   await app.evaluate(() => (globalThis as unknown as { __sageFakeFront(c: string): void }).__sageFakeFront("jeu"));
-  return { app, settings };
+  return { app, settings, page };
 }
 
 const coachLines = (app: ElectronApplication) => app.evaluate(() => [...(globalThis as unknown as { __sageCoach: CoachHook }).__sageCoach.lines]);
@@ -113,6 +119,35 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
       await resources.close(app);
     } finally { await fake.close(); }
   }, 50_000);
+
+  it("the ring menu's « Coach League » page turns the coach on, as the tray does", async ({ resources }) => {
+    const { fake, dir } = await game(resources);
+    try {
+      const { app, settings, page } = await launch(resources, fake, dir, { menu: true });
+      await hidden(app);
+      const value = () => page.textContent('#ring-menu .node[data-key="coach"] .v');
+      expect(await value()).toBe("désactivé");
+      await page.click('#ring-menu .node[data-key="coach"]');
+      await page.waitForSelector('#ring-menu[data-page="coach"] .node[data-key="coachActif"]', { timeout: 15_000 });
+      expect(await page.locator("#ring-menu .node").evaluateAll((nodes) => nodes.map((n) => (n as HTMLElement).dataset.key)))
+        .toEqual(["coachActif", "retour"]);
+      await page.click('#ring-menu .node[data-key="coachActif"]');
+      await expect.poll(() => { try { return JSON.parse(readFileSync(settings, "utf8")).coach?.actif; } catch { return undefined; } },
+        { timeout: 15_000, interval: 100 }).toBe(true);
+      await expect.poll(() => page.textContent("#subtitle"), { timeout: 5_000, interval: 100 }).toContain("Coach activé");
+      expect(await page.evaluate(() => window.sage.typed("menu"))).toBe(true);
+      await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="coach"]', { timeout: 15_000 });
+      await expect.poll(value, { timeout: 5_000, interval: 100 }).toBe("activé");
+      await page.click('#ring-menu .node[data-key="coach"]');
+      await page.waitForSelector('#ring-menu[data-page="coach"] .node[data-key="coachPersonnel"]', { timeout: 15_000 });
+      expect(await page.locator("#ring-menu .node").count()).toBe(7);
+      await page.waitForTimeout(900); // the nodes' appearing animation
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, "ring-menu-coach.png") });
+      await hidden(app);
+      await resources.close(app);
+    } finally { await fake.close(); }
+  }, 60_000);
 
   it("the personal level needs the warning", async ({ resources }) => {
     const { fake, dir } = await game(resources);
