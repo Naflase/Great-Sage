@@ -172,7 +172,9 @@ describe("coach live client", () => {
   });
 
   it("no source disables TLS verification", () => {
-    const banned = ["rejectUnauthorized: false", "NODE_TLS_REJECT_UNAUTHORIZED", "ignore-certificate-errors", "setCertificateVerifyProc"];
+    const banned: (string | RegExp)[] = [/rejectUnauthorized\s*:\s*false/, "NODE_TLS_REJECT_UNAUTHORIZED", "ignore-certificate-errors", "setCertificateVerifyProc"];
+    const hit = (text: string, b: string | RegExp): boolean => (typeof b === "string" ? text.includes(b) : b.test(text));
+    for (const spelling of ["rejectUnauthorized:false", "rejectUnauthorized : false", "rejectUnauthorized: false"]) expect(hit(spelling, banned[0]), spelling).toBe(true);
     const found: string[] = [];
     let scanned = 0;
     for (const top of ["brain", "core", "electron", "ui", "scripts", "e2e"]) {
@@ -182,7 +184,7 @@ describe("coach live client", () => {
         if (relative(APP, path).split("/").includes("tests")) continue;
         scanned++;
         const text = readFileSync(path, "utf8");
-        for (const b of banned) if (text.includes(b)) found.push(`${relative(APP, path)}: ${b}`);
+        for (const b of banned) if (hit(text, b)) found.push(`${relative(APP, path)}: ${String(b)}`);
       }
     }
     expect(scanned).toBeGreaterThan(50);
