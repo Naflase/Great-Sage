@@ -41,7 +41,8 @@ export const outnumberMessage: MessageDef<{ last: number }> = {
     let id: number | null = null;
     for (const e of ctx.fresh) {
       if (e.id <= state.last) continue;
-      const ours = e.kind === "Ace" ? e.team === mine : e.kind === "ChampionKill" && e.victim !== null && s.players[e.victim]?.team !== mine;
+      const victim = e.kind === "ChampionKill" && e.victim !== null ? s.players[e.victim] : undefined;   // an unknown player counts for nobody
+      const ours = e.kind === "Ace" ? e.team === mine : victim !== undefined && victim.team !== mine;
       if (!ours) continue;
       last = Math.max(last, e.id);
       id = Math.max(id ?? e.id, e.id);

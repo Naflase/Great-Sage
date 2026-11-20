@@ -93,6 +93,11 @@ describe("numbers advantage message (4)", () => {
     expect(r.pending).toEqual([]);
   });
 
+  it("a kill on an unknown player counts for nobody", () => {
+    const s = board(1000, { 5: 28.4, 6: 35 }, [kill(300, 42)]);
+    expect(outnumberMessage.step(outnumberMessage.init(), ctx(s, [kill(300, 42)])).pending).toEqual([]);
+  });
+
   it("a kill that leaves no advantage says nothing", () => {
     const s = board(1000, { 6: 35 }, [kill(300, 6)]);
     expect(outnumberMessage.step(outnumberMessage.init(), ctx(s, [kill(300, 6)])).pending).toEqual([]);
@@ -104,6 +109,18 @@ describe("numbers advantage message (4)", () => {
     e.handle({ type: "start", snapshot: board(1000, { 5: 28.4, 6: 35 }, events), resumed: false }, 0);
     expect(e.handle({ type: "tick", snapshot: board(1001, { 5: 27.4, 6: 34 }, events), fresh: [] }, 1000)).toBeNull();
     expect(e.handle({ type: "tick", snapshot: board(1002, { 5: 26.4, 6: 33 }, events), fresh: [kill(301, 6)] }, 2000)).toBeNull();
+  });
+
+  it("after joining with enemies already dead, a new kill says exactly one line", () => {
+    const events = [kill(300, 5), kill(301, 6)];
+    const e = createEngine({ defs: [outnumberMessage], enabled: () => true, plan: () => null });
+    e.handle({ type: "start", snapshot: board(1000, { 5: 28.4, 6: 35 }, events), resumed: false }, 0);
+    const now = [...events, kill(302, 7)];
+    const s = board(1001, { 5: 27.4, 6: 34, 7: 40 }, now);
+    expect(e.handle({ type: "tick", snapshot: s, fresh: [kill(302, 7)] }, 1000)?.fr).toBe("5 contre 2 pendant 34 s");
+    for (let i = 2; i < 12; i++) {
+      expect(e.handle({ type: "tick", snapshot: board(1000 + i, { 5: 28.4 - i, 6: 35 - i, 7: 41 - i }, now), fresh: [] }, 1000 * i)).toBeNull();
+    }
   });
 
   it("a third enemy down is a new line", () => {
