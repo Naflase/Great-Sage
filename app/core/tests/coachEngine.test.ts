@@ -5,6 +5,10 @@ import type { CoachEvent } from "../coach/session.js";
 import type { CoachFunction } from "../coach/settings.js";
 import type { GameSnapshot, LiveEvent } from "../coach/liveData.js";
 import { LINE_MAX } from "../coach/lines.js";
+import { PRIORITY } from "../coach/messages.js";
+import { outnumberMessage } from "../coach/msgOutnumber.js";
+import { deathMessage, swingMessage } from "../coach/msgWin.js";
+import { at, goldModel } from "./coachWinFixture.js";
 import { snapshot } from "./coachFixture.js";
 
 const pend = (key: string, over: Partial<Pending> = {}): Pending =>
@@ -172,5 +176,57 @@ describe("coach engine", () => {
     e.handle(tick(601, [dragon(2)]), 1000);
     expect(seen.map((c) => c.fresh.map((x) => x.id))).toEqual([[1], [2]]);
     expect(seen[1].plan).toBe(plan);
+  });
+
+  it("PRIORITY keeps the spec's order", () => {
+    expect(PRIORITY).toEqual({ 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8 });
+  });
+
+  describe("numbers advantage in the queue", () => {
+    const killEnemy: LiveEvent = { id: 300, at: 1000, kind: "ChampionKill", killer: 0, victim: 6, assists: 0 };
+    /** 5 v 3 at game time `time`: enemies 5 and 6 dead, `back` of them already back. */
+    const fiveVsThree = (time: number, fresh: LiveEvent[], back: number[] = []): CoachEvent => {
+      const base = snapshot({ time, events: [killEnemy] });
+      const timers: Record<number, number> = { 5: 28.4 - (time - 1000), 6: 35 - (time - 1000) };
+      const players = base.players.map((p, i) => (i in timers && !back.includes(i) ? { ...p, dead: true, respawnIn: timers[i] } : { ...p, dead: false, respawnIn: 0 }));
+      return { type: "tick", snapshot: { ...base, players }, fresh };
+    };
+    const reminder = scripted(1, (_c, n) => (n === 1 ? [pend("reminder")] : []));
+
+    it("an objective reminder of the same tick goes first, the outnumber follows while it still holds", () => {
+      const e = engine([reminder, outnumberMessage]);
+      e.handle(start({ time: 999 }), 0);
+      expect(e.handle(fiveVsThree(1000, [killEnemy]), 0)?.fr).toBe("reminder");
+      expect(e.handle(fiveVsThree(1004, []), 4000)).toBeNull();
+      expect(e.handle(fiveVsThree(1005, []), 5000)?.fr).toBe("5 contre 3 pendant 23 s");
+    });
+
+    it("an outnumber over before its turn is never said", () => {
+      const e = engine([reminder, outnumberMessage]);
+      e.handle(start({ time: 999 }), 0);
+      expect(e.handle(fiveVsThree(1000, [killEnemy]), 0)?.fr).toBe("reminder");
+      expect(e.handle(fiveVsThree(1005, [], [6]), 5000)).toBeNull();
+      expect(e.handle(fiveVsThree(1006, []), 6000)).toBeNull();
+    });
+
+    it("an outnumber still waiting after OUTNUMBER_VALID_S is dropped", () => {
+      const e = engine([reminder, outnumberMessage]);
+      e.handle(start({ time: 999 }), 0);
+      expect(e.handle(fiveVsThree(1000, [killEnemy]), 0)?.fr).toBe("reminder");
+      expect(e.handle(fiveVsThree(1006, []), 6000)).toBeNull();
+    });
+  });
+
+  it("a swing goes before a death of the same tick", () => {
+    const M = goldModel();
+    const e = engine([deathMessage(M), swingMessage(M)]);
+    e.handle({ type: "start", snapshot: at(58, 1000), resumed: false }, 0);
+    const died: LiveEvent = { id: 400, at: 1001, kind: "ChampionKill", killer: 5, victim: 0, assists: 0 };
+    const s = at(44, 1001, [died]);
+    const dead = { ...s, players: s.players.map((p, i) => (i === s.me ? { ...p, dead: true, respawnIn: 20, deaths: 3 } : p)) };
+    const first = e.handle({ type: "tick", snapshot: dead, fresh: [died] }, 1000);
+    expect(first?.fr).toMatch(/^44 % ▼ 14/);
+    expect(e.handle({ type: "tick", snapshot: { ...dead, time: 1002 }, fresh: [] }, 2000)).toBeNull();
+    expect(e.handle({ type: "tick", snapshot: { ...dead, time: 1006 }, fresh: [] }, 5500)?.fr).toBe("Mort n° 3 · 58 → 44 %");
   });
 });
