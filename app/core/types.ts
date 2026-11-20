@@ -161,5 +161,6 @@ export interface View {
   /** The `annonce` bonus (Éveil éclair 0.75): the herald's CSS duration follows it; absent = 1. */
   heraldFactor?: number;
   /** The ring menu: its page and options with their current value (« 64 % », « Automatique »…). */
-  menu?: { page: MenuPage; items: Array<{ key: MenuKey; k: string; fr: string; v?: string; sel?: boolean }> } | null;
+  /** `sel`: the current choice (a mode, a language); `on`: a switch's state (« Confiance », « Coach League »). */
+  menu?: { page: MenuPage; items: Array<{ key: MenuKey; k: string; fr: string; v?: string; sel?: boolean; on?: boolean }> } | null;
 }

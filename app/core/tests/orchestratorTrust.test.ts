@@ -50,7 +50,7 @@ describe("the trust page (plan 20, lot C)", () => {
     expect(menu(t)?.page).toBe("confiance");
     expect(keys(t)).toEqual(["rechercheLibre", "retour"]);
     expect(menu(t)!.items[0].v).toBe(tr("menu.off"));
-    expect(menu(t)!.items[0].sel).toBeUndefined();
+    expect(menu(t)!.items[0].on).toBe(false);
   });
 
   it("a switch writes brain.grants and stays on the page; a second pick turns it off", () => {
@@ -61,7 +61,7 @@ describe("the trust page (plan 20, lot C)", () => {
     t.orch.dispatch({ type: "menuPick", key: "rechercheLibre" });
     expect(g.written).toEqual(["webSearch:true"]);
     expect(menu(t)?.page).toBe("confiance");
-    expect(menu(t)!.items[0]).toMatchObject({ v: tr("menu.on"), sel: true });
+    expect(menu(t)!.items[0]).toMatchObject({ v: tr("menu.on"), on: true });
     t.orch.dispatch({ type: "menuPick", key: "rechercheLibre" });
     expect(g.written).toEqual(["webSearch:true", "webSearch:false"]);
   });

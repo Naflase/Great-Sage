@@ -225,6 +225,8 @@ button { pointer-events: auto; }
 #sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .ring { border-color: color-mix(in srgb, var(--sk-accent) 55%, transparent); }
 #sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node:hover, #sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node.sel { background: color-mix(in srgb, var(--sk-accent) 24%, transparent); box-shadow: 0 0 22px color-mix(in srgb, var(--sk-accent) 60%, transparent); }
 #sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node .v { color: var(--sk-accent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node.on { box-shadow: 0 0 18px color-mix(in srgb, var(--sk-accent) 50%, transparent), inset 0 0 0 1px var(--sk-accent); }
+#sage:not([data-theme="raphael"]):is([data-theme-skin="aube"], [data-theme-skin="plein-jour"], [data-theme-skin="crepuscule"], [data-theme-skin="nuit"]) #ring-menu .node.off .v { color: color-mix(in srgb, var(--sk-text) 55%, transparent); }
 
 /* ---- Raphael: gold theme everywhere (a failure stays red: its rules come after) ---- */
 #sage[data-theme="raphael"] .core .halo { background: radial-gradient(circle, rgba(255,250,235,.95) 0%, rgba(255,215,130,.6) 12%, rgba(210,150,40,.25) 30%, transparent 58%); }
@@ -586,6 +588,10 @@ button { pointer-events: auto; }
 #ring-menu .node .fr { font: clamp(11px, 1vw, 15px) -apple-system, "Helvetica Neue", sans-serif; color: #d8f6f2; margin-top: 2px; }
 #ring-menu .node .v { font: clamp(10px, .85vw, 13px) Menlo, monospace; color: #7fd8ff; margin-top: 2px; }
 #ring-menu .node .v:empty { display: none; }
+/* a switched-on card stays dark (eye comfort): only its border, glow and value turn turquoise; an off value is muted grey */
+#ring-menu .node.on { border-color: #5ff5e6; box-shadow: 0 0 18px rgba(95,245,230,.5), inset 0 0 0 1px rgba(95,245,230,.45); }
+#ring-menu .node.on .v { color: #5ff5e6; font-weight: 700; }
+#ring-menu .node.off .v { color: #8a9aa6; }
 #ring-menu .hint { position: absolute; left: 50%; bottom: -6%; translate: -50% 0; font: italic clamp(12px, 1.1vw, 16px) Georgia, serif; color: #bfe9e3;
   white-space: nowrap; text-shadow: 0 0 6px #000; }
 #sage[data-theme="raphael"] #ring-menu .node { border-color: rgba(255,210,122,.6); }

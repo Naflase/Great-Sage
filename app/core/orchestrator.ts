@@ -1773,7 +1773,7 @@ export class Orchestrator {
     }
     if (m.page === "coach") { // as the tray's submenu: the functions and the personal level only while the coach is on
       const c = this.coachSettings();
-      const sw = (key: CoachKey, k: string, fr: string, on: boolean) => ({ key, k, fr, v: t(on ? "menu.on" : "menu.off"), ...(on ? { sel: true } : {}) });
+      const sw = (key: CoachKey, k: string, fr: string, on: boolean) => ({ key, k, fr, v: t(on ? "menu.on" : "menu.off"), on });
       const KANJI: Record<string, string> = { objectifs: "目標", duel: "対面", objets: "装備", bilans: "総括" };
       return { page: m.page, items: [sw("coachActif", "起動", t("tray.coach.on"), c?.actif === true),
         ...(c?.actif ? [...COACH_AVAILABLE.map((f) => sw(`coach:${f}`, KANJI[f] ?? "能", t(`tray.coach.fn.${f}` as MessageKey), c.fonctions[f])),
@@ -1787,7 +1787,7 @@ export class Orchestrator {
       const KANJI = { rechercheLibre: "天眼", lectureWebLibre: "天網", sousAgents: "並列" } as const;
       return { page: m.page, items: [...GRANT_KEYS.filter((key) => allowed(key, can)).map((key) => {
         const on = saved?.[GRANT_OF[key]] === true;
-        return { key, k: KANJI[key], fr: t(`menu.grant.${GRANT_OF[key]}`), v: on ? t("menu.on") : t("menu.off"), ...(on ? { sel: true } : {}) };
+        return { key, k: KANJI[key], fr: t(`menu.grant.${GRANT_OF[key]}`), v: on ? t("menu.on") : t("menu.off"), on };
       }), { key: "retour" as const, k: "戻る", fr: t("menu.back") }] };
     }
     const feel = this.opts.self?.voiceFeel?.() ?? DEFAULT_FEEL;

@@ -30,6 +30,8 @@ export function showMenu(doc: Document, menu: Menu | null): void {
     const node = root.querySelector(`.node[data-key="${item.key}"]`);
     if (!node) return;
     node.classList.toggle("sel", item.sel === true);
+    node.classList.toggle("on", item.on === true); // a switch: its own look, not the highlight of a choice
+    node.classList.toggle("off", item.on === false);
     node.querySelector(".k")!.textContent = item.k;
     node.querySelector(".fr")!.textContent = item.fr;
     node.querySelector(".v")!.textContent = item.v ?? "";

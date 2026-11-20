@@ -1,10 +1,11 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
 import { describe, expect } from "vitest";
 import { fakeEnv, it, type Resources } from "./resources.js";
 
 const APP = join(import.meta.dirname, "..");
+const SHOTS = join(APP, "..", ".superpowers", "sdd", "2026-11-11-plan-21-coach-lol-socle", "shots");
 
 // Fake mode only (SAGE_FAKE, SAGE_E2E_QUIET): windows never shown. « Grand Sage, menu » opens the ring at start (SAGE_DEMO). `npm run build` first.
 async function launch(resources: Resources, competences: string[]) {
@@ -42,6 +43,9 @@ describe.skipIf(!process.env.RUN_E2E)("the trust page (fake mode, hidden windows
     await page.click('#ring-menu .node[data-key="rechercheLibre"]');
     await expect.poll(() => grants(settings)?.webSearch, { timeout: 15_000, interval: 100 }).toBe(true);
     await expect.poll(() => page.textContent('#ring-menu .node[data-key="rechercheLibre"] .v'), { timeout: 5_000, interval: 100 }).toBe("activé");
+    expect(await page.getAttribute('#ring-menu .node[data-key="rechercheLibre"]', "class")).toBe("node on");
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: join(SHOTS, "ring-menu-confiance.png") }); // a switched-on card, checked by eye
     await typed(page, "désactive la recherche libre");
     await expect.poll(() => grants(settings)?.webSearch, { timeout: 15_000, interval: 100 }).toBe(false);
     expect(grants(settings)).toEqual({ webSearch: false }); // the other switches were never written

@@ -57,8 +57,8 @@ describe("the coach page of the ring menu", () => {
     const t = setup({ coach: switches({ start: { actif: true } }).port });
     openPage(t);
     expect(keys(t)).toEqual(["coachActif", ...COACH_AVAILABLE.map((f) => `coach:${f}`), "coachPersonnel", "retour"]);
-    expect(item(t, "coachActif")).toMatchObject({ v: tr("menu.on"), sel: true });
-    expect(item(t, "coach:duel")).toMatchObject({ fr: tr("tray.coach.fn.duel"), v: tr("menu.on"), sel: true });
+    expect(item(t, "coachActif")).toMatchObject({ v: tr("menu.on"), on: true });
+    expect(item(t, "coach:duel")).toMatchObject({ fr: tr("tray.coach.fn.duel"), v: tr("menu.on"), on: true });
     expect(item(t, "coachPersonnel")).toMatchObject({ fr: tr("tray.coach.personal"), v: tr("menu.off") });
   });
 
@@ -90,7 +90,7 @@ describe("the coach page of the ring menu", () => {
     t.orch.dispatch({ type: "menuPick", key: "coach:objets" });
     expect(s.written).toEqual(["objets:false"]);
     expect(item(t, "coach:objets")).toMatchObject({ v: tr("menu.off") });
-    expect(item(t, "coach:objets")?.sel).toBeUndefined();
+    expect(item(t, "coach:objets")?.on).toBe(false);
   });
 
   it("coach off: a function or the personal level is never written", async () => {
@@ -122,7 +122,7 @@ describe("the coach page of the ring menu", () => {
     t.orch.dispatch({ type: "menuPick", key: "coachPersonnel" });
     await tick();
     expect(s.written).toEqual(["personnel:true"]);
-    expect(item(t, "coachPersonnel")).toMatchObject({ v: tr("menu.on"), sel: true });
+    expect(item(t, "coachPersonnel")).toMatchObject({ v: tr("menu.on"), on: true });
     t.orch.dispatch({ type: "menuPick", key: "coachPersonnel" }); // turning it off asks nothing
     await tick();
     expect(s.asked()).toBe(1);

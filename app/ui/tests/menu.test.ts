@@ -39,6 +39,24 @@ describe("ring menu", () => {
     expect(ring().querySelectorAll(".node")).toHaveLength(0);
   });
 
+  it("a switch shows on or off with its own class, never the highlight of a choice", () => {
+    render(document, { ...base, menu: { page: "confiance", items: [{ key: "rechercheLibre", k: "天眼", fr: "Recherche libre", v: "activé", on: true },
+      { key: "lectureWebLibre", k: "天網", fr: "Lecture web libre", v: "désactivé", on: false }, { key: "retour", k: "戻る", fr: "Retour" }] } });
+    const node = (key: string) => ring().querySelector(`.node[data-key="${key}"]`)!;
+    expect(node("rechercheLibre").className).toBe("node on");
+    expect(node("lectureWebLibre").className).toBe("node off");
+    expect(node("retour").className).toBe("node");
+  });
+
+  it("a switched-on card keeps the dark card: a turquoise border, glow and value, no bright fill", () => {
+    const rules = [...css.matchAll(/([^{}]*\.node\.on[^{}]*)\{([^}]*)\}/g)];
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, , body] of rules) expect(body).not.toMatch(/background/);
+    expect(css).toMatch(/#ring-menu \.node\.on \{[^}]*border-color/);
+    expect(css).toMatch(/#ring-menu \.node\.on \.v \{[^}]*color/);
+    expect(css).toMatch(/#ring-menu \.node\.off \.v \{[^}]*color/);
+  });
+
   it("the orb comes to the centre while the menu is open; reduced motion stills it", () => {
     expect(css).toMatch(/#sage\[data-phase="menu"\] #mini\s*\{/);
     const section = css.slice(css.indexOf("/* ---- ring menu ---- */"), css.indexOf("/* ---- end ring menu ---- */"));
