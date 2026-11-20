@@ -45,7 +45,8 @@ export function placeholderModel(): WinModel {
   return loadWinModel(PLACEHOLDER_FILE)!;
 }
 
-/** Knots [0, 3600], weight 1 on "gold", 0 elsewhere: p = σ(item lead in thousands). */
+/** Knots [0, 3600], weight 1 on "gold", 0 elsewhere: p = σ(item lead in thousands).
+ * A placeholder model: usableModel refuses it without allowPlaceholder. */
 export function goldModel(): WinModel {
   const weights = Object.fromEntries(FEATURES.map((f) => [f, f === "gold" ? [1, 1] : [0, 0]])) as Record<Feature, number[]>;
   return loadWinModel({ ...PLACEHOLDER_FILE, knots: [0, 3600], weights })!;

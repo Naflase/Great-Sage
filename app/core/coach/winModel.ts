@@ -40,12 +40,13 @@ export function winFeatures(s: GameSnapshot): number[] {
   const family = (f: "front" | "carry") => diff((p) => (known(p.champion)?.family === f ? 1 : 0));
   const mixedOf = (team: Team): number =>
     Math.min(sum(team, (p) => (known(p.champion)?.damage === "ap" ? 1 : 0)), sum(team, (p) => (known(p.champion)?.damage === "ad" ? 1 : 0)));
-  const count = (kind: "HeraldKill" | "HordeKill" | "AtakhanKill"): number =>
+  const countEvents = (kind: "HeraldKill" | "HordeKill" | "AtakhanKill"): number =>
     s.events.reduce((n, e) => (e.kind === kind ? n + sign(e.team, mine) : n), 0);
   let baron: Team | null = null, elder: Team | null = null;
   for (const e of s.events) {
-    if (e.kind === "BaronKill" && e.team !== null && s.time - e.at < BARON_BUFF_S) baron = e.team;
-    if (e.kind === "DragonKill" && e.dragon === "Elder" && e.team !== null && s.time - e.at < ELDER_BUFF_S) elder = e.team;
+    const age = s.time - e.at;   // a kill later than the snapshot gives no buff
+    if (e.kind === "BaronKill" && e.team !== null && age >= 0 && age < BARON_BUFF_S) baron = e.team;
+    if (e.kind === "DragonKill" && e.dragon === "Elder" && e.team !== null && age >= 0 && age < ELDER_BUFF_S) elder = e.team;
   }
   const inhibsDown = (team: Team): number => ob.inhibs.filter((i) => i.side === team).length;
   return [
@@ -60,9 +61,9 @@ export function winFeatures(s: GameSnapshot): number[] {
     ob.barons[mine] - ob.barons[theirs],
     sign(baron, mine),
     sign(elder, mine),
-    count("HeraldKill"),
-    count("HordeKill"),
-    count("AtakhanKill"),
+    countEvents("HeraldKill"),
+    countEvents("HordeKill"),
+    countEvents("AtakhanKill"),
     family("front"),
     family("carry"),
     mixedOf(mine) - mixedOf(theirs),

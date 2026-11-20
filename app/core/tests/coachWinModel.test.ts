@@ -46,6 +46,8 @@ describe("winFeatures", () => {
     const el = [elder(1530, "ORDER")];
     expect(f(snapshot({ time: 1530 + ELDER_BUFF_S - 1, events: el }), "elderBuff")).toBe(1);
     expect(f(snapshot({ time: 1680, events: el }), "elderBuff")).toBe(0);
+    expect(f(snapshot({ time: 1500, events: baron }), "baronBuff")).toBe(0);
+    expect(f(snapshot({ time: 1500, events: el }), "elderBuff")).toBe(0);
   });
 
   it("odd snapshots give finite features", () => {
