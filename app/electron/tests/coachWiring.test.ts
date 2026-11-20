@@ -358,6 +358,12 @@ describe("the tray's coach item", () => {
     expect(labels(sub(coachMenuItem(now, acts())))).toEqual(PLAN21());
   });
 
+  it("personal level off and a listed that wrongly holds all six: plan 21's labels only", () => {
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
+    const all = ["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"] as const;
+    expect(labels(sub(coachMenuItem(now, acts(), all)))).toEqual(PLAN21());
+  });
+
   it("no listed: the « courant » functions only, even with the personal level on", () => {
     expect(labels(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true, personnel: true }, acts())))).toEqual(PLAN21());
   });

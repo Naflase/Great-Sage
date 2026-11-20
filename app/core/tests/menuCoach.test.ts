@@ -27,6 +27,7 @@ describe("the coach page words (ring menu)", () => {
     ["win percentage", "coach:pourcentage", true],
     ["active le surnombre", "coach:surnombre", true], ["surnombre", "coach:surnombre", true], ["numbers advantage", "coach:surnombre", true],
     ["outnumbered", "coach:surnombre", true], ["pas le surnombre", "coach:surnombre", false],
+    ["active personal advantage", "coachPersonnel", true], ["usage personnel, advantage", "coachPersonnel", true],
     ["usage personnel", "coachPersonnel", true], ["personal use", "coachPersonnel", true], ["no personal use", "coachPersonnel", false],
   ])("%s → %s %s", (phrase, key, on) => {
     expect(coachPageSpoken(phrase)).toEqual({ key, on });

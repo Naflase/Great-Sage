@@ -138,8 +138,9 @@ export function spokenCoach(text: string): boolean | null {
 const COACH_WORDS: Array<[CoachKey, RegExp]> = [
   ["coach:objectifs", /\bobjecti(?:fs?|ves?)\b/], ["coach:duel", /\b(?:duel|adversaire|opponent)\b/],
   ["coach:objets", /\b(?:objets?|items?)\b/], ["coach:bilans", /\b(?:bilans?|checks?)\b/],
+  ["coachPersonnel", /\b(?:personnel|personal)\b/], // before « advantage »: « personal advantage » is the personal switch
   ["coach:pourcentage", /\b(?:pourcentage|percentage)\b/], ["coach:surnombre", /\b(?:surnombre|outnumber(?:ed)?|advantage)\b/],
-  ["coachPersonnel", /\b(?:personnel|personal)\b/], ["coachActif", /^(?:(?:des)?active|on|off|enabled?|disable)$/],
+  ["coachActif", /^(?:(?:des)?active|on|off|enabled?|disable)$/],
 ];
 
 /** A switch said on the « Coach League » page: a negative phrase sets it off, any other sets it on (only a click toggles). */
