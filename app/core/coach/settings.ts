@@ -8,7 +8,8 @@ export const COACH_FUNCTIONS = {
 } as const;
 export type CoachFunction = keyof typeof COACH_FUNCTIONS;
 /** What the menu lists; later plans append. */
-export const COACH_AVAILABLE: CoachFunction[] = ["objectifs", "duel", "objets", "bilans"];
+export const COACH_AVAILABLE = ["objectifs", "duel", "objets", "bilans"] as const satisfies readonly CoachFunction[];
+export type CoachAvailable = (typeof COACH_AVAILABLE)[number];
 /** Offsets from the screen's top-right corner, fractions 0..0.5. */
 export interface CoachPosition { droite: number; haut: number }
 export interface CoachSettings { actif: boolean; personnel: boolean; fonctions: Record<CoachFunction, boolean>; position: CoachPosition }

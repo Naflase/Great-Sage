@@ -39,12 +39,12 @@ import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Heard, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
-import { COACH_FUNCTION_KEY, CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, type CoachKey, allowed, menuAbilities, spokenCoach, spokenGrant } from "./menu.js";
-import { COACH_AVAILABLE, isCoachFunction, type CoachFunction, type CoachSettings } from "./coach/settings.js";
+import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, type CoachKey, allowed, coachPageSpoken, isCoachKey, menuAbilities, spokenCoach, spokenGrant } from "./menu.js";
+import { COACH_AVAILABLE, type CoachAvailable, type CoachFunction, type CoachSettings } from "./coach/settings.js";
 import { asksUsualTask, detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
 import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./autonomy.js";
 import type { Grants } from "../brain/policy.js";
-import { plural, formatCount, getLanguage, translate, t, type LanguageSetting, type MessageKey } from "./i18n.js";
+import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
 import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
@@ -170,7 +170,8 @@ export interface CoachSwitches {
   settings(): CoachSettings;
   /** Saves « Activé »; returns the state now saved (unchanged when the save failed). */
   setActif(on: boolean): boolean;
-  setFunction(f: CoachFunction, on: boolean): void;
+  /** Returns the function's state now saved (unchanged when the save failed). */
+  setFunction(f: CoachFunction, on: boolean): boolean;
   /** The personal-use warning gate (answer 1 only); resolves to the level now on. */
   setPersonnel(on: boolean): Promise<boolean>;
 }
@@ -1774,9 +1775,9 @@ export class Orchestrator {
     if (m.page === "coach") { // as the tray's submenu: the functions and the personal level only while the coach is on
       const c = this.coachSettings();
       const sw = (key: CoachKey, k: string, fr: string, on: boolean) => ({ key, k, fr, v: t(on ? "menu.on" : "menu.off"), on });
-      const KANJI: Record<string, string> = { objectifs: "目標", duel: "対面", objets: "装備", bilans: "総括" };
+      const KANJI: Record<CoachAvailable, string> = { objectifs: "目標", duel: "対面", objets: "装備", bilans: "総括" };
       return { page: m.page, items: [sw("coachActif", "起動", t("tray.coach.on"), c?.actif === true),
-        ...(c?.actif ? [...COACH_AVAILABLE.map((f) => sw(`coach:${f}`, KANJI[f] ?? "能", t(`tray.coach.fn.${f}` as MessageKey), c.fonctions[f])),
+        ...(c?.actif ? [...COACH_AVAILABLE.map((f) => sw(`coach:${f}`, KANJI[f], t(`tray.coach.fn.${f}`), c.fonctions[f])),
           sw("coachPersonnel", "個人", t("tray.coach.personal"), c.personnel)] : []),
         { key: "retour" as const, k: "戻る", fr: t("menu.back") }] };
     }
@@ -1879,32 +1880,50 @@ export class Orchestrator {
     return c;
   }
 
-  /** « Activé » (menu or voice): saved as the tray saves it; on gets the tray's answer, off only when said. */
-  private setCoachActif(on: boolean, spoken: boolean): void {
-    const sw = this.opts.coach?.switches;
-    if (!sw) return;
-    let now = !on;
-    safely(() => { now = sw.setActif(on); });
-    const line = now !== on ? { jp: "告。", fr: t("orchestrator.grant.saveFailed") }
-      : on ? { jp: "了。", fr: t("coach.enabled") } : spoken ? { jp: "了。", fr: t("coach.disabled") } : null;
-    if (!line) return;
+  /** A coach answer; said during a task it waits for rest (an announce now would replace the task's screen). */
+  private coachAnswer(line: Line): void {
     if (this.state.phase !== "veille" && this.state.phase !== "menu") this.announcements.push({ line, celebration: null });
     else this.reply(line);
   }
 
-  /** A switch of the « Coach League » page; the functions and the personal level change only while the coach is on. */
-  private coachSwitch(key: CoachKey): void {
+  /** The spoken shortcut (« active le coach »): saved as the tray saves it, answered as the tray answers. */
+  private setCoachActif(on: boolean): void {
+    const sw = this.opts.coach?.switches;
+    if (!sw) return;
+    let now = !on;
+    safely(() => { now = sw.setActif(on); });
+    this.coachAnswer(now !== on ? { jp: "告。", fr: t("orchestrator.grant.saveFailed") } : { jp: "了。", fr: t(on ? "coach.enabled" : "coach.disabled") });
+  }
+
+  /**
+   * A switch of the « Coach League » page, set (said) or toggled (`on` absent: a click). Silent, the page stays and shows it;
+   * only a failed save answers. The functions and the personal level change only while the coach is on.
+   */
+  private coachSwitch(key: CoachKey, on?: boolean): void {
     const sw = this.opts.coach?.switches;
     const c = this.coachSettings();
-    if (!sw || !c) return;
-    if (key === "coachActif") { this.setCoachActif(!c.actif, false); return; }
-    if (!c.actif) return;
-    if (key === "coachPersonnel") { // the warning gate decides: never a direct save
-      void sw.setPersonnel(!c.personnel).catch(() => false).then(() => this.refresh());
+    if (!sw || !c || !isCoachKey(key)) return;
+    const failed = () => this.coachAnswer({ jp: "告。", fr: t("orchestrator.grant.saveFailed") });
+    if (key === "coachActif") {
+      const want = on ?? !c.actif;
+      if (want === c.actif) return;
+      let now = c.actif;
+      safely(() => { now = sw.setActif(want); });
+      if (now !== want) failed();
       return;
     }
-    const f = COACH_FUNCTION_KEY.exec(key)?.[1];
-    if (isCoachFunction(f)) safely(() => sw.setFunction(f, !c.fonctions[f]));
+    if (!c.actif) return;
+    if (key === "coachPersonnel") { // the warning gate decides: never a direct save
+      const want = on ?? !c.personnel;
+      if (want !== c.personnel) void sw.setPersonnel(want).catch(() => false).then(() => this.refresh());
+      return;
+    }
+    const f = key.slice("coach:".length) as CoachAvailable;
+    const want = on ?? !c.fonctions[f];
+    if (want === c.fonctions[f]) return;
+    let now = c.fonctions[f];
+    safely(() => { now = sw.setFunction(f, want); });
+    if (now !== want) failed();
   }
 
   private switchProvider(target?: "claude" | "codex"): void {
@@ -1989,13 +2008,15 @@ export class Orchestrator {
       const grant = this.opts.self?.setGrant ? spokenGrant(input.heard.command, abilities(this.ownedNow)) : null;
       if (grant) { this.setGrant(grant.key, grant.on, true); this.refresh(); return; }
       const coachOn = this.opts.coach?.switches ? spokenCoach(input.heard.command) : null;
-      if (coachOn !== null) { this.setCoachActif(coachOn, true); this.refresh(); return; }
+      if (coachOn !== null) { this.setCoachActif(coachOn); this.refresh(); return; }
     }
     if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu") { // « désactive … » sets, never toggles
       const grant = this.opts.self?.setGrant ? spokenGrant(input.heard.text, abilities(this.ownedNow)) : null;
       if (grant) { this.setGrant(grant.key, grant.on, false); this.refresh(); return; }
       const coachOn = this.opts.coach?.switches ? spokenCoach(input.heard.text) : null;
-      if (coachOn !== null) { this.setCoachActif(coachOn, true); this.refresh(); return; }
+      if (coachOn !== null) { this.coachSwitch("coachActif", coachOn); this.refresh(); return; } // in the menu: the node shows it
+      const said = this.state.menu?.page === "coach" && this.opts.coach?.switches ? coachPageSpoken(input.heard.text) : null;
+      if (said) { this.coachSwitch(said.key, said.on); this.refresh(); return; }
     }
     if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu" && this.state.menu?.page === "main") {
       const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.text));

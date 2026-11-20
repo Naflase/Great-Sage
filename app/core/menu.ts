@@ -5,7 +5,7 @@ import type { Ability } from "./catalogue.js";
 import type { Grants } from "../brain/policy.js";
 import { norm } from "./quick.js";
 import { type LanguageSetting, t } from "./i18n.js";
-import type { CoachFunction } from "./coach/settings.js";
+import { COACH_AVAILABLE, type CoachAvailable } from "./coach/settings.js";
 
 /** The ring menu (« Grand Sage, menu »): what can be chosen, by voice or by click. */
 export type MenuPage = "main" | "confirmations" | "voix" | "langue" | "agents" | "projets" | "confiance" | "coach";
@@ -15,8 +15,10 @@ export type MenuKey = "croissance" | "confirmations" | "memoire" | "amelioration
   | "confiance" | GrantKey | "coach" | CoachKey;
 
 /** The switches of the « Coach League » page: the same ones as the tray's coach submenu. */
-export type CoachKey = "coachActif" | "coachPersonnel" | `coach:${CoachFunction}`;
-export const COACH_FUNCTION_KEY = /^coach:(\w+)$/;
+export type CoachKey = "coachActif" | "coachPersonnel" | `coach:${CoachAvailable}`;
+/** Only the switches the coach page lists: a forged key never reaches settings.json. */
+export const COACH_KEYS: readonly CoachKey[] = ["coachActif", ...COACH_AVAILABLE.map((f) => `coach:${f}` as const), "coachPersonnel"];
+export const isCoachKey = (k: unknown): k is CoachKey => (COACH_KEYS as readonly unknown[]).includes(k);
 
 /** The three switches of the « Confiance » page (lot C), each the menu key of one brain.grants field. */
 export type GrantKey = "rechercheLibre" | "lectureWebLibre" | "sousAgents";
@@ -77,12 +79,7 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
     ["confiance", /\b(?:confiance|trust)\b/],
     ["coach", /\b(?:coach|league)\b/],
   ],
-  coach: [
-    ["coach:objectifs", /\bobjecti(?:fs?|ves?)\b/], ["coach:duel", /\b(?:duel|adversaire|opponent)\b/],
-    ["coach:objets", /\b(?:objets?|items?)\b/], ["coach:bilans", /\b(?:bilans?|checks?)\b/],
-    ["coachPersonnel", /\b(?:personnel|personal)\b/], ["coachActif", /^(?:active|on|enabled?)$/],
-    ["retour", /\bretour\b|\brevenir\b|\bback\b/],
-  ],
+  coach: [["retour", /\bretour\b|\brevenir\b|\bback\b/]], // the switches, said, are set by coachPageSpoken (never toggled)
   confiance: [
     ["rechercheLibre", /\b(?:recherche|search)\b/], ["lectureWebLibre", /\b(?:lecture|reading|pages?)\b/],
     ["sousAgents", /\bsous ?agents?\b|\bsub ?agents?\b/], ["retour", /\bretour\b|\brevenir\b|\bback\b/],
@@ -126,13 +123,29 @@ export function spokenGrant(text: string, can: ReadonlySet<Ability>): { key: key
   return { key: GRANT_OF[menu], on: !OFF.test(m[1]!) };
 }
 
-// « active le coach » / "turn off the coach": the whole phrase only, as the trust switches
-const SPOKEN_COACH = new RegExp(`^(${ON_VERBS}|${OFF_VERBS}) (?:(?:le|the) )?(?:coach(?: (?:de )?league)?|league coach)$`);
+// « active le coach » / "turn off the coach": the whole phrase only. No « arrête » / "stop": those are the stop word.
+const COACH_ON = "activer?|actives|allumer?|allumes|enable|turn on|switch on";
+const COACH_OFF = "desactiver?|desactives|couper?|coupes|eteins|eteindre|disable|turn off|switch off";
+const SPOKEN_COACH = new RegExp(`^(${COACH_ON}|${COACH_OFF}) (?:(?:le|the) )?(?:coach(?: (?:de )?league)?|league coach)$`);
+const COACH_OFF_RE = new RegExp(`^(?:${COACH_OFF})$`);
 
 /** The coach's on / off a whole phrase says, or null (« active le coach vocal de mon jeu » is an ordinary request). */
 export function spokenCoach(text: string): boolean | null {
   const m = SPOKEN_COACH.exec(norm(text));
-  return m ? !OFF.test(m[1]!) : null;
+  return m ? !COACH_OFF_RE.test(m[1]!) : null;
+}
+
+const COACH_WORDS: Array<[CoachKey, RegExp]> = [
+  ["coach:objectifs", /\bobjecti(?:fs?|ves?)\b/], ["coach:duel", /\b(?:duel|adversaire|opponent)\b/],
+  ["coach:objets", /\b(?:objets?|items?)\b/], ["coach:bilans", /\b(?:bilans?|checks?)\b/],
+  ["coachPersonnel", /\b(?:personnel|personal)\b/], ["coachActif", /^(?:(?:des)?active|on|off|enabled?|disable)$/],
+];
+
+/** A switch said on the « Coach League » page: a negative phrase sets it off, any other sets it on (only a click toggles). */
+export function coachPageSpoken(text: string): { key: CoachKey; on: boolean } | null {
+  const n = norm(text);
+  const key = COACH_WORDS.find(([k, re]) => isCoachKey(k) && re.test(n))?.[0];
+  return key ? { key, on: !NEGATIVE.test(n) } : null;
 }
 
 export const MENU_CLOSE = /^(?:stop|cancel|close|ferme(?: le menu)?|fermer|quitte[rz]?|annule[rz]?|rien)$/;

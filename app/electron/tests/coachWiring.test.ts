@@ -237,6 +237,20 @@ describe("the personal-use warning", () => {
     expect(failing.mock.calls).toEqual([[true]]);
   });
 
+  it("a second request while the warning is open opens no second warning", async () => {
+    const save = vi.fn();
+    let answer: (n: number) => void = () => {};
+    const show = vi.fn(() => new Promise<number>((r) => { answer = r; }));
+    const gate = makePersonalGate({ show, save });
+    const first = gate(true);
+    const second = gate(true);
+    const third = gate(false);
+    answer(1);
+    expect(await Promise.all([first, second, third])).toEqual([true, true, true]);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls).toEqual([[true]]);
+  });
+
   it("turning off never opens the dialog", async () => {
     const save = vi.fn();
     const show = vi.fn(async () => 1);

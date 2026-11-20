@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { t as tr } from "../i18n.js";
-import { COACH_AVAILABLE, COACH_DEFAULTS, type CoachSettings } from "../coach/settings.js";
+import { COACH_AVAILABLE, COACH_DEFAULTS, type CoachFunction, type CoachSettings } from "../coach/settings.js";
 import { makePersonalGate } from "../../electron/coachWiring.js";
 import { endSpeech, say, setup, tick, type T } from "./orchestratorHarness.js";
 
 /** The coach's switches kept in memory, as settings.json would; the personal level goes through the real warning gate. */
-function switches(o: { start?: Partial<CoachSettings>; answer?: number; failActif?: boolean } = {}) {
+function switches(o: { start?: Partial<CoachSettings>; answer?: number; failActif?: boolean; failFunction?: boolean } = {}) {
   let now: CoachSettings = { ...COACH_DEFAULTS, ...o.start };
   const written: string[] = [];
   let asked = 0;
@@ -18,7 +18,10 @@ function switches(o: { start?: Partial<CoachSettings>; answer?: number; failActi
     switches: {
       settings: () => now,
       setActif: (on: boolean) => { if (!o.failActif) { written.push(`actif:${on}`); now = { ...now, actif: on }; } return now.actif; },
-      setFunction: (f: string, on: boolean) => { written.push(`${f}:${on}`); now = { ...now, fonctions: { ...now.fonctions, [f]: on } }; },
+      setFunction: (f: CoachFunction, on: boolean) => {
+        if (!o.failFunction) { written.push(`${f}:${on}`); now = { ...now, fonctions: { ...now.fonctions, [f]: on } }; }
+        return now.fonctions[f];
+      },
       setPersonnel: gate,
     },
   };
@@ -62,25 +65,82 @@ describe("the coach page of the ring menu", () => {
     expect(item(t, "coachPersonnel")).toMatchObject({ fr: tr("tray.coach.personal"), v: tr("menu.off") });
   });
 
-  it("« Activé » turns the coach on and answers as the tray does", async () => {
+  it("a click on « Activé » turns the coach on silently: the page stays and now lists the functions", async () => {
     const s = switches();
     const t = setup({ coach: s.port });
     openPage(t);
+    const before = new Set(subtitles(t)).size;
     t.orch.dispatch({ type: "menuPick", key: "coachActif" });
     await tick();
     expect(s.written).toEqual(["actif:true"]);
-    expect(subtitles(t)).toContain(tr("coach.enabled"));
+    expect(menu(t)?.page).toBe("coach");
+    expect(keys(t)).toEqual(["coachActif", ...COACH_AVAILABLE.map((f) => `coach:${f}`), "coachPersonnel", "retour"]);
+    expect(new Set(subtitles(t)).size).toBe(before); // no new line said
+    expect(subtitles(t)).not.toContain(tr("coach.enabled"));
     expect(t.task.runs).toBe(0);
   });
 
-  it("« Activé » turns it off again with no answer, the page stays", () => {
+  it("« Activé » turns it off again with no answer, the page stays", async () => {
     const s = switches({ start: { actif: true } });
     const t = setup({ coach: s.port });
     openPage(t);
+    const before = new Set(subtitles(t)).size;
     t.orch.dispatch({ type: "menuPick", key: "coachActif" });
+    await tick();
     expect(s.written).toEqual(["actif:false"]);
     expect(menu(t)?.page).toBe("coach");
     expect(keys(t)).toEqual(["coachActif", "retour"]);
+    expect(new Set(subtitles(t)).size).toBe(before); // no new line said
+    expect(subtitles(t)).not.toContain(tr("coach.disabled"));
+  });
+
+  it.each([["coach:plan"], ["coach:pourcentage"]] as const)("a key outside the list is never written: %s", (key) => {
+    const s = switches({ start: { actif: true } });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    t.orch.dispatch({ type: "menuPick", key: key as never });
+    expect(s.written).toEqual([]);
+  });
+
+  it("a coach switch picked from another page is never written", () => {
+    const s = switches({ start: { actif: true } });
+    const t = setup({ coach: s.port });
+    t.orch.dispatch({ type: "menuOpen" });
+    t.orch.dispatch({ type: "menuPick", key: "coach:duel" });
+    t.orch.dispatch({ type: "menuPick", key: "coachActif" });
+    expect(s.written).toEqual([]);
+  });
+
+  it("a function that cannot be saved says so", async () => {
+    const s = switches({ start: { actif: true }, failFunction: true });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    t.orch.dispatch({ type: "menuPick", key: "coach:duel" });
+    await tick();
+    expect(subtitles(t).some((x) => x!.includes(tr("orchestrator.grant.saveFailed")))).toBe(true);
+  });
+
+  it.each([
+    ["activé", true, false, ["actif:true"]], ["activé", true, true, []], ["on", true, true, []],
+    ["désactivé", false, true, ["actif:false"]], ["off", false, false, []],
+  ] as const)("said on the page, « %s » sets « Activé » (start %s/%s), never toggles", (phrase, _on, start, written) => {
+    const s = switches({ start: { actif: start } });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    t.hear({ text: phrase });
+    expect(s.written.filter((w) => w.startsWith("actif"))).toEqual(written);
+    expect(menu(t)?.page).toBe("coach");
+  });
+
+  it("said on the page, a function's name turns it on and a negative phrase turns it off", () => {
+    const s = switches({ start: { actif: true } });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    t.hear({ text: "désactive les objets" });
+    t.hear({ text: "désactive les objets" });
+    t.hear({ text: "objets" });
+    t.hear({ text: "objets" });
+    expect(s.written).toEqual(["objets:false", "objets:true"]);
   });
 
   it("a function switch flips it and stays on the page", () => {
@@ -152,6 +212,21 @@ describe("spoken coach switch", () => {
     await say(t, "turn off the coach");
     expect(s.written).toEqual(["actif:true", "actif:false"]);
     expect(t.task.runs).toBe(0);
+  });
+
+  it.each(["arrête le coach", "stop the coach"])("« %s » is still a stop, as before: the coach is untouched, nothing starts", async (phrase) => {
+    const s = switches({ start: { actif: true } });
+    const t = setup({ coach: s.port });
+    t.hear({ wake: true, command: phrase, text: phrase, stop: true });
+    await tick();
+    expect(s.written).toEqual([]);
+    expect(t.task.runs).toBe(0);
+    t.hear({ wake: true, command: "corrige la date" });
+    await tick();
+    t.hear({ wake: true, command: phrase, text: phrase, stop: true });
+    await tick();
+    expect(t.task.stopped).toBe(true); // during a task, the stop still stops it
+    expect(s.written).toEqual([]);
   });
 
   it("in the menu, without the wake word", () => {

@@ -158,7 +158,8 @@ export function tlsNotice(o: { announce(line: Line): void; log(line: string): vo
  * A closed dialog, a rejection or a failed save leave it off. Turning it off asks nothing. Resolves to the level now on.
  */
 export function makePersonalGate(o: { show(): Promise<number>; save(on: boolean): void }): (on: boolean) => Promise<boolean> {
-  return async (on) => {
+  let open: Promise<boolean> | null = null; // one warning at a time: a double click or the tray meanwhile gets its answer
+  const gate = async (on: boolean): Promise<boolean> => {
     if (!on) {
       try { o.save(false); return false; } catch { return true; }
     }
@@ -167,6 +168,7 @@ export function makePersonalGate(o: { show(): Promise<number>; save(on: boolean)
     if (answer !== 1) return false;
     try { o.save(true); return true; } catch { return false; }
   };
+  return (on) => open ?? (open = gate(on).finally(() => { open = null; }));
 }
 
 type Move = "up" | "down" | "left" | "right" | "reset";

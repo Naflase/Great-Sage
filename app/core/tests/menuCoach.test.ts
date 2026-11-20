@@ -1,25 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { menuKey, spokenCoach } from "../menu.js";
+import { coachPageSpoken, menuKey, spokenCoach } from "../menu.js";
 
 describe("the coach page words (ring menu)", () => {
   it.each(["coach", "Coach League", "league coach"])("the main page opens it: %s", (phrase) => {
     expect(menuKey("main", phrase)).toBe("coach");
   });
 
-  it.each([
-    ["activé", "coachActif"], ["on", "coachActif"],
-    ["objectifs", "coach:objectifs"], ["objective reminders", "coach:objectifs"],
-    ["duel", "coach:duel"], ["lane opponent", "coach:duel"],
-    ["objets", "coach:objets"], ["item choices", "coach:objets"],
-    ["bilans", "coach:bilans"], ["checks", "coach:bilans"],
-    ["usage personnel", "coachPersonnel"], ["personal use", "coachPersonnel"],
-    ["retour", "retour"], ["back", "retour"],
-  ])("%s → %s", (phrase, key) => {
-    expect(menuKey("coach", phrase)).toBe(key);
+  it.each(["retour", "back"])("only « retour » is a menu key there: %s", (phrase) => {
+    expect(menuKey("coach", phrase)).toBe("retour");
   });
 
-  it.each(["désactive les objectifs", "pas les bilans", "no personal use"])("a negative phrase never toggles: %s", (phrase) => {
+  it.each(["activé", "objectifs", "désactivé", "off"])("a switch's name is never a toggle there: %s", (phrase) => {
     expect(menuKey("coach", phrase)).toBeNull();
+  });
+
+  // said on the page: a positive phrase always sets on, a negative one always sets off (only a click toggles)
+  it.each([
+    ["activé", "coachActif", true], ["on", "coachActif", true], ["active", "coachActif", true],
+    ["désactivé", "coachActif", false], ["off", "coachActif", false],
+    ["objectifs", "coach:objectifs", true], ["objective reminders", "coach:objectifs", true],
+    ["désactive les objectifs", "coach:objectifs", false], ["pas les bilans", "coach:bilans", false],
+    ["duel", "coach:duel", true], ["lane opponent", "coach:duel", true],
+    ["objets", "coach:objets", true], ["item choices", "coach:objets", true],
+    ["bilans", "coach:bilans", true], ["checks", "coach:bilans", true],
+    ["usage personnel", "coachPersonnel", true], ["personal use", "coachPersonnel", true], ["no personal use", "coachPersonnel", false],
+  ])("%s → %s %s", (phrase, key, on) => {
+    expect(coachPageSpoken(phrase)).toEqual({ key, on });
+  });
+
+  it.each(["retour", "bonjour", "plan", "pourcentage"])("not a coach switch: %s", (phrase) => {
+    expect(coachPageSpoken(phrase)).toBeNull();
   });
 });
 
@@ -27,14 +37,15 @@ describe("spoken coach switch (whole phrase only)", () => {
   it.each([
     ["active le coach", true], ["Active le coach.", true], ["allume le coach", true], ["active le coach league", true],
     ["turn on the coach", true], ["enable the coach", true], ["switch on the league coach", true],
-    ["désactive le coach", false], ["coupe le coach", false], ["arrête le coach", false],
-    ["turn off the coach", false], ["disable the coach", false], ["stop the coach", false],
+    ["désactive le coach", false], ["coupe le coach", false],
+    ["turn off the coach", false], ["disable the coach", false], ["switch off the coach", false],
   ])("%s → %s", (phrase, on) => {
     expect(spokenCoach(phrase)).toBe(on);
   });
 
   it.each(["active le coach vocal de mon jeu", "turn on the coach lights", "coach", "le coach", "cache", "montre",
-    "active la recherche libre", "turn on the coach for my team", "parle-moi du coach"])("not a switch: %s", (phrase) => {
+    "active la recherche libre", "turn on the coach for my team", "parle-moi du coach",
+    "arrête le coach", "arrete le coach", "stop the coach", "stop coach"])("not a switch: %s", (phrase) => {
     expect(spokenCoach(phrase)).toBeNull();
   });
 });

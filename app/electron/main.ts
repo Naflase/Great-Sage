@@ -798,10 +798,13 @@ async function main(): Promise<void> {
   };
   // one path for the tray and the ring menu: returns « Activé » as now saved
   const setCoachActif = (on: boolean): boolean => { coachSave(() => saveCoachActif(on, settingsFile)); return coachNow.actif; };
-  const setCoachFunction = (f: CoachFunction, on: boolean) => coachSave(() => saveCoachFunction(f, on, settingsFile));
+  const setCoachFunction = (f: CoachFunction, on: boolean): boolean => {
+    coachSave(() => saveCoachFunction(f, on, settingsFile));
+    return coachNow.fonctions[f];
+  };
   const coachTrayItem = () => coachMenuItem(coachNow, {
     setActif: (on) => { if (setCoachActif(on) && on) orch.announce({ jp: "了。", fr: t("coach.enabled") }); },
-    setFunction: setCoachFunction,
+    setFunction: (f, on) => { setCoachFunction(f, on); },
     setPersonnel: (on) => void setCoachPersonnel(on),
     move: (dir) => coachSave(() => saveCoachPosition(dir === "reset" ? DEFAULT_POSITION : nudge(coachNow.position, dir), settingsFile)),
   });

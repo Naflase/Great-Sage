@@ -120,7 +120,7 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
     } finally { await fake.close(); }
   }, 50_000);
 
-  it("the ring menu's « Coach League » page turns the coach on, as the tray does", async ({ resources }) => {
+  it("the ring menu's « Coach League » page turns the coach on and stays open on its switches", async ({ resources }) => {
     const { fake, dir } = await game(resources);
     try {
       const { app, settings, page } = await launch(resources, fake, dir, { menu: true });
@@ -134,13 +134,16 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
       await page.click('#ring-menu .node[data-key="coachActif"]');
       await expect.poll(() => { try { return JSON.parse(readFileSync(settings, "utf8")).coach?.actif; } catch { return undefined; } },
         { timeout: 15_000, interval: 100 }).toBe(true);
-      await expect.poll(() => page.textContent("#subtitle"), { timeout: 5_000, interval: 100 }).toContain("Coach activé");
-      expect(await page.evaluate(() => window.sage.typed("menu"))).toBe(true);
+      // the page stays open, silent, and now lists the functions
+      await page.waitForSelector('#ring-menu[data-page="coach"] .node[data-key="coachPersonnel"]', { timeout: 15_000 });
+      expect(await page.locator("#ring-menu .node").evaluateAll((nodes) => nodes.map((n) => (n as HTMLElement).dataset.key)))
+        .toEqual(["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coachPersonnel", "retour"]);
+      expect(await page.textContent('#ring-menu .node[data-key="coachActif"] .v')).toBe("activé");
+      await page.click('#ring-menu .node[data-key="retour"]');
       await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="coach"]', { timeout: 15_000 });
       await expect.poll(value, { timeout: 5_000, interval: 100 }).toBe("activé");
       await page.click('#ring-menu .node[data-key="coach"]');
       await page.waitForSelector('#ring-menu[data-page="coach"] .node[data-key="coachPersonnel"]', { timeout: 15_000 });
-      expect(await page.locator("#ring-menu .node").count()).toBe(7);
       await page.waitForTimeout(900); // the nodes' appearing animation
       mkdirSync(SHOTS, { recursive: true });
       await page.screenshot({ path: join(SHOTS, "ring-menu-coach.png") });
