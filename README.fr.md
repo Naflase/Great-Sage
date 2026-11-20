@@ -174,7 +174,7 @@ Dépannage :
 
 ### Coach League of Legends (facultatif)
 
-- **L'activer :** menu de la barre de menus ◇ ▸ Coach League ▸ Activé. League doit tourner en mode sans bordure ou en fenêtré.
+- **L'activer :** depuis le menu du Sage (« Grand Sage, menu » ▸ Coach League ▸ Activé), depuis le menu de la barre de menus (◇ ▸ Coach League ▸ Activé), ou en disant « Grand Sage, active le coach » (« désactive le coach » pour l'arrêter). Les deux menus montrent les mêmes interrupteurs : activé, chaque fonction, et l'usage personnel, qui demande toujours l'avertissement d'abord. League doit tourner en mode sans bordure ou en fenêtré.
 - **Ce qu'il dit :** les objectifs qui pèsent le plus, des faits sur l'adversaire de voie, les choix d'objets, et des contrôles à 10 et 20 minutes.
 - **Cacher et montrer :** pendant une partie, dis « Grand Sage, cache » (cacher) ou « Grand Sage, montre » (montrer). Hors partie, ces mots ne sont pas captés et partent au Sage comme une demande ordinaire.
 - **Position :** la position du coach peut être déplacée.

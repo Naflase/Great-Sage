@@ -174,7 +174,7 @@ Troubleshooting:
 
 ### League of Legends coach (optional)
 
-- **Turn it on:** menu bar menu ◇ ▸ League coach ▸ On. League must run in borderless or windowed mode.
+- **Turn it on:** from the Sage's menu ("Great Sage, menu" ▸ League coach ▸ On), from the menu bar menu (◇ ▸ League coach ▸ On), or by saying "Great Sage, turn on the coach" ("turn off the coach" to stop it). Both menus show the same switches: on, each function, and personal use, which still asks the warning first. League must run in borderless or windowed mode.
 - **What it says:** the objectives that weigh most, facts about the lane opponent, item choices, and checks at 10 and 20 minutes.
 - **Hide and show:** during a game, say "Great Sage, hide" or "Great Sage, show" (in French « Grand Sage, cache » / « Grand Sage, montre »). Outside a game these words are not caught and go to the Sage as an ordinary request.
 - **Position:** the coach's position can be moved.
