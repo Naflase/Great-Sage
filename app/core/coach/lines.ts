@@ -13,6 +13,10 @@ export const COACH_JP = {
   threat: "告。相手の構成が変わりました。",
   check10: "告。十分経過。",
   check20: "告。二十分経過。",
+  swingUp: "告。勝率上昇。",
+  swingDown: "告。勝率低下。",
+  death: "告。戦闘不能。",
+  outnumber: "告。数的優位。",
 } as const satisfies Record<string, string>;
 export type CoachJpKey = keyof typeof COACH_JP;
 
