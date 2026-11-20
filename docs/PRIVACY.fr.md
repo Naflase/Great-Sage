@@ -79,12 +79,13 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 
 - Désactivé par défaut. Rien n'est lu tant que tu ne l'actives pas.
 - Il lit seulement l'API locale de données de partie en direct de Riot, sur `127.0.0.1:2999`, et la vérifie avec le certificat racine de Riot. Il ne lit jamais la mémoire du jeu et ne regarde jamais l'écran.
+- À chaque début de partie, il lit aussi le fichier de réglages de League, `game.cfg` (dans l'application League, 64 Kio au plus), seulement pour connaître son mode d'affichage et expliquer un coach vide en plein écran exclusif. Rien d'autre de ce fichier n'est gardé, et il n'est jamais modifié.
 - Les données de partie restent en mémoire sur ton Mac. Elles ne sont pas enregistrées.
 - Dans cette version, le coach n'envoie rien : ni à Riot, ni au fournisseur (Claude ou Codex), ni ailleurs.
 - Les noms des joueurs ne sont jamais affichés, dits ni journalisés.
 - Les enregistrements n'existent que si tu lances l'enregistreur toi-même (`npm run coach:record`). Ils restent dans `data/coach/enregistrements/`, que git ignore et que toi seul peux lire. Ils contiennent les noms des joueurs jusqu'à ce que tu les rendes anonymes.
 - Le niveau « usage personnel » est éteint. L'activer affiche d'abord un avertissement.
-- Les versions suivantes ajouteront leurs propres lignes ici, pour l'API web de Riot avec ta propre clé, et pour le cerveau du plan et du bilan (plans 23 et 24, pas encore dans cette version).
+- Les versions suivantes ajouteront leurs propres lignes ici, pour l'API web de Riot avec ta propre clé, et pour le cerveau du plan et du bilan (une version ultérieure, pas celle-ci).
 
 ## 3. Ce qui sort de ta machine, et vers qui
 

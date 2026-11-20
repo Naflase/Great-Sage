@@ -79,12 +79,13 @@ When you ask the Sage to explain code, Claude receives only the project name and
 
 - Off by default. Nothing is read until you turn it on.
 - It reads only Riot's local Live Client Data API, on `127.0.0.1:2999`, and checks it with Riot's root certificate. It never reads the game's memory and never looks at the screen.
+- At each game start it also reads League's own settings file `game.cfg` (in the League app, 64 KiB at most), only to find its window mode and explain a blank coach in exclusive fullscreen. Nothing else in that file is kept, and it is never written.
 - Game data stays in memory on your Mac. It is not stored.
 - In this version, nothing is sent by the coach: not to Riot, not to the provider (Claude or Codex), not anywhere else.
 - Player names are never shown, spoken or logged.
 - Recordings exist only when you run the recorder yourself (`npm run coach:record`). They stay in `data/coach/enregistrements/`, which git ignores and only you can read. They hold the players' names until you anonymise them.
 - The « personal use » level is off. Turning it on shows a warning first.
-- Later versions will add their own lines here, for the Riot web API with your own key, and for the brain's plan and report (plans 23 and 24, not in this version).
+- Later versions will add their own lines here, for the Riot web API with your own key, and for the brain's plan and report (a later version, not this one).
 
 ## 3. What leaves your machine, and to whom
 
