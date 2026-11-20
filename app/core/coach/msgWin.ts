@@ -34,7 +34,7 @@ export function swingMessage(model: WinModel): MessageDef<SwingState> {
         line: (c): Line => {
           const p = percentOf(model, c.snapshot);
           const d = Math.abs(p - ref);
-          const cause = causesOf(c.snapshot, refAt, c.snapshot.time)[0];
+          const cause = causesOf(c.snapshot, refAt, c.snapshot.time).find((x) => x.ours === up);   // the same way as the swing
           const fr = cause
             ? t(up ? "coach.msg.swingUp" : "coach.msg.swingDown", { p, d, cause: causeText(cause) })
             : t(up ? "coach.msg.swingUpBare" : "coach.msg.swingDownBare", { p, d });

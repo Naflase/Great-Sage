@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { setLanguage } from "../i18n.js";
 import { createEngine } from "../coach/engine.js";
-import type { CoachContext } from "../coach/messages.js";
+import type { CoachContext, MessageDef } from "../coach/messages.js";
 import type { GameSnapshot, LiveEvent } from "../coach/liveData.js";
 import type { CoachEvent } from "../coach/session.js";
 import type { CoachFunction } from "../coach/settings.js";
@@ -100,6 +100,42 @@ describe("swing message (2)", () => {
     expect(p.valid(ctx(at(60, 1005)))).toBe(false);
     expect(p.valid(ctx(at(50, 1005)))).toBe(false);   // the other side
   });
+
+  type Body = LiveEvent extends infer E ? (E extends unknown ? Omit<E, "id"> : never) : never;
+  const ev = (e: Body): LiveEvent => ({ ...e, id: 300 }) as LiveEvent;
+  const lineAt = (from: number, to: number, events: LiveEvent[], time = 1010): string => {
+    const m = swingMessage(goldModel());
+    const r = m.step(m.step(m.init(), ctx(at(from, 1000))).state, ctx(at(to, time, events)));
+    return r.pending[0].line(ctx(at(to, time, events))).fr;
+  };
+  const enemyBaron = ev({ at: 1005, kind: "BaronKill", team: "CHAOS", stolen: false });
+  const ourBaron = ev({ at: 1005, kind: "BaronKill", team: "ORDER", stolen: false });
+  const ourDragon = ev({ at: 1006, kind: "DragonKill", dragon: "Fire", team: "ORDER", stolen: false });
+
+  it("an up move names a cause of ours: an enemy Baron and our dragon give « Dragon pris »", () => {
+    expect(lineAt(58, 64, [enemyBaron, ourDragon])).toBe("64 % ▲ 6 · Dragon pris");
+  });
+  it("a down move with only our Baron in the window gives the bare line", () => {
+    expect(lineAt(64, 58, [ourBaron])).toBe("58 % ▼ 6");
+  });
+  it("a down move with an enemy Baron names « Baron adverse »", () => {
+    expect(lineAt(64, 58, [ourBaron, enemyBaron])).toBe("58 % ▼ 6 · Baron adverse");
+  });
+
+  it("the line is built when it goes out: p, d and the cause come from that moment", () => {
+    const m = swingMessage(goldModel());
+    const r = m.step(m.step(m.init(), ctx(at(58, 1000))).state, ctx(at(64, 1010)));
+    expect(r.pending[0].line(ctx(at(64, 1010))).fr).toBe("64 % ▲ 6");
+    const later = at(66, 1015, [ev({ at: 1012, kind: "BaronKill", team: "ORDER", stolen: false })]);
+    expect(r.pending[0].line(ctx(later)).fr).toBe("66 % ▲ 8 · Baron pris");
+  });
+
+  it("a swing line with a cause holds no player name, clock or raw gold, in both languages", () => {
+    for (const lang of ["fr", "en"] as const) {
+      setLanguage(lang);
+      expect(lineAt(58, 64, [ourBaron])).not.toMatch(/Joueur|\d:\d\d|1234/);
+    }
+  });
 });
 
 describe("death message (3)", () => {
@@ -130,6 +166,11 @@ describe("death message (3)", () => {
     expect(r.pending[0].line(ctx(s))).toEqual({ jp: "告。戦闘不能。", fr: "Mort n° 3 · 58 → 54 %" });
     setLanguage("en");
     expect(r.pending[0].line(ctx(s)).fr).toBe("Death #3 · 58 → 54%");
+  });
+
+  it("without a previous percentage (the first step) a fresh death says nothing", () => {
+    const m = deathMessage(placeholderModel());
+    expect(m.step(m.init(), ctx(dead(901, 3, 0), killOf(0))).pending).toEqual([]);
   });
 
   it("an ally's death says nothing", () => {
@@ -185,6 +226,62 @@ describe("through the engine", () => {
     const line = e.handle(tick(withTime(1540, [baron(1530)]), [baron(1530)]), 1000);
     expect(line).toEqual({ jp: "告。勝率上昇。", fr: "75 % ▲ 17 · Baron pris" });
     expect(e.handle(tick(withTime(1545, [baron(1530)])), 10_000)).toBeNull();
+  });
+
+  /** A def of message 1 that says "busy" on the first tick, to hold the swing back. */
+  const busy: MessageDef<number> = {
+    id: 1, init: () => 0,
+    step: (n, c) => ({ state: n + 1, pending: n === 1 ? [{ key: "busy", until: 99_999, valid: () => true, line: () => ({ jp: "告。", fr: "busy" }) }] : [] }),
+  };
+
+  it("a swing that expires behind another line is never said, and the next needs a new 5-point move from the untold value", () => {
+    const G = goldModel();
+    const e = createEngine({ defs: [busy, swingMessage(G)], enabled: () => true, plan: () => null });
+    e.handle(start(at(58, 1000)), 0);
+    expect(e.handle(tick(at(64, 1010)), 1000)?.fr).toBe("busy");
+    expect(e.handle(tick(at(64, 1020)), 2000)).toBeNull();
+    expect(e.handle(tick(at(64, 1031)), 6000)).toBeNull();      // until 1030 passed: dropped
+    expect(e.handle(tick(at(66, 1100)), 7000)).toBeNull();      // only +2 from the untold 64
+    expect(e.handle(tick(at(70, 1200)), 8000)?.fr).toBe("70 % ▲ 6");
+  });
+
+  it("a swing no longer valid when its turn comes (58 → 64 → 60) is not said, and ref stays at 64", () => {
+    const G = goldModel();
+    const m = swingMessage(G);
+    const first = m.step(m.step(m.init(), ctx(at(58, 1000))).state, ctx(at(64, 1010)));
+    expect(first.state.ref).toBe(64);
+    expect(m.step(first.state, ctx(at(60, 1020))).state.ref).toBe(64);
+    const e = createEngine({ defs: [busy, swingMessage(G)], enabled: () => true, plan: () => null });
+    e.handle(start(at(58, 1000)), 0);
+    expect(e.handle(tick(at(64, 1010)), 1000)?.fr).toBe("busy");
+    expect(e.handle(tick(at(60, 1020)), 6000)).toBeNull();      // its turn (the busy line is over) and still before 1030: no longer true
+    expect(e.handle(tick(at(60, 1100)), 7000)).toBeNull();      // 4 from 64: nothing
+    expect(e.handle(tick(at(58, 1200)), 8000)?.fr).toBe("58 % ▼ 6");   // 6 from 64: ref was left at 64
+  });
+
+  describe("a death while the function is off", () => {
+    const died: LiveEvent = { id: 400, at: 1010, kind: "ChampionKill", killer: 5, victim: 0, assists: 0 };
+    const deadAt = (time: number): GameSnapshot => {
+      const s = at(58, time, [died]);
+      return { ...s, players: s.players.map((p, i) => (i === s.me ? { ...p, dead: true, respawnIn: 20, deaths: 3 } : p)) };
+    };
+    const make = (on: () => boolean) => createEngine({
+      defs: [swingMessage(goldModel()), deathMessage(goldModel())], enabled: (f: CoachFunction) => f !== "pourcentage" || on(), plan: () => null,
+    });
+    it("is said when the function is on", () => {
+      const e = make(() => true);
+      e.handle(start(at(58, 1000)), 0);
+      expect(e.handle(tick(deadAt(1010), [died]), 1000)?.fr).toBe("Mort n° 3 · 58 → 58 %");
+    });
+    it("is not said, and not replayed when the function is switched on", () => {
+      let on = false;
+      const e = make(() => on);
+      e.handle(start(at(58, 1000)), 0);
+      expect(e.handle(tick(deadAt(1010), [died]), 1000)).toBeNull();
+      on = true;
+      expect(e.handle(tick(deadAt(1015)), 6000)).toBeNull();
+      expect(e.handle(tick(deadAt(1020)), 12_000)).toBeNull();
+    });
   });
 
   it("the function off says nothing, and switching it on replays nothing", () => {
