@@ -52,9 +52,10 @@ describe("ring menu", () => {
     const rules = [...css.matchAll(/([^{}]*\.node\.on[^{}]*)\{([^}]*)\}/g)];
     expect(rules.length).toBeGreaterThan(0);
     for (const [, , body] of rules) expect(body).not.toMatch(/background/);
-    expect(css).toMatch(/#ring-menu \.node\.on \{[^}]*border-color/);
-    expect(css).toMatch(/#ring-menu \.node\.on \.v \{[^}]*color/);
-    expect(css).toMatch(/#ring-menu \.node\.off \.v \{[^}]*color/);
+    expect(css).toMatch(/#ring-menu \.node\.on \{[^}]*border-color: #5ff5e6;/);
+    expect(css).toMatch(/#ring-menu \.node\.on \{[^}]*box-shadow: 0 0 18px rgba\(95,245,230,\.5\)/);
+    expect(css).toMatch(/#ring-menu \.node\.on \.v \{[^}]*color: #5ff5e6;[^}]*font-weight: 700/);
+    expect(css).toMatch(/#ring-menu \.node\.off \.v \{[^}]*color: #8a9aa6;/);
   });
 
   it("the orb comes to the centre while the menu is open; reduced motion stills it", () => {
