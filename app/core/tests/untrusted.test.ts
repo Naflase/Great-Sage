@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX, cleanNotionId, cleanShort, cleanChampionName, cleanRiotId } from "../untrusted.js";
+import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX, cleanNotionId, cleanShort, cleanChampionName, cleanRiotId, cleanGameName } from "../untrusted.js";
 
 // Claim under test: every non-null result is NFC, bounded in length and free of control,
 // bidi, zero-width and line-separator characters; app names carry no path separator; rule
@@ -183,6 +183,17 @@ describe("untrusted", () => {
 });
 
 describe("untrusted League text", () => {
+  it("item and rune names keep letters, marks, digits, spaces and . ' ’ & - : ( ) + %", () => {
+    for (const ok of ["Poigne de l'immortel", "Cœur gelé", "Lame-fantôme de Youmuu", "Légende : alacrité", "+9 Force adaptative",
+      "Bottes de vitesse (rang 2)", "10% vitesse d'attaque", "Doran’s Blade", "Nunu & Willump", "아리의 구슬", "x".repeat(40)]) expect(cleanGameName(ok)).toBe(ok);
+    expect(cleanGameName("  Brillance ")).toBe("Brillance");
+    expect(cleanGameName("Cœur gele\u0301")).toBe("Cœur gelé");
+    for (const bad of ["x".repeat(41), "<script>", "a/b", "{x}", "Lame\u200Dfantôme", "123", "+9 %", "", "Lame\u202E", "Lame\n", "Lame\u2028",
+      "Lame\uFE0F", "\uFEFFBrillance", "a\u00A0b", "[x]", "a;b", "a\"b", "a".repeat(10_000), 3, null, {}, ["Brillance"]]) {
+      expect(cleanGameName(bad)).toBeNull();
+    }
+  });
+
   it("champion names keep letters of any script, digits, spaces and . ' ’ & -", () => {
     for (const ok of ["Kai'Sa", "Dr. Mundo", "Nunu & Willump", "Jarvan IV", "K’Sante", "아리", "Зед", "a".repeat(30)]) expect(cleanChampionName(ok)).toBe(ok);
     expect(cleanChampionName("  Zed ")).toBe("Zed");

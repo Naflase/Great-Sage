@@ -1,6 +1,7 @@
 // Trust boundary for text the Sage does not control: the front app's name, its window title,
-// rule keys read from settings.json, notion tags returned by Claude, and the champion names and
-// Riot IDs read from League's local Live Client Data API.
+// rule keys read from settings.json, notion tags returned by Claude, the champion names and Riot IDs
+// read from League's local Live Client Data API, and the item and rune names read from the League
+// client (LCU).
 // Guarantee: every non-null result is NFC, bounded in length and holds no control (Cc),
 // format (Cf: bidi, zero-width, word joiner, soft hyphen...), line/paragraph separator or
 // grapheme joiner character; app names carry no path separator; rule keys and notions are
@@ -32,6 +33,8 @@ const NOTIONS_MAX = 3;
 const NOTIONS_READ = 16;
 const CHAMPION = /^[\p{L}\p{M}\p{N} .'\u2019&-]+$/u;
 const CHAMPION_MAX = 30;
+const GAME_NAME = /^[\p{L}\p{M}\p{N} .'\u2019&:()+%-]+$/u;
+const GAME_NAME_MAX = 40;
 const RIOT_NAME_MAX = 16;
 const RIOT_TAG = /^[\p{L}\p{N}]{1,5}$/u;
 const REFUSED = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
@@ -163,6 +166,13 @@ export function cleanChampionName(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length > CHAMPION_MAX * BUDGET || REFUSED.test(raw)) return null;
   const s = raw.normalize("NFC").trim();
   return length(s) <= CHAMPION_MAX && CHAMPION.test(s) && /\p{L}/u.test(s) && !SILENT_MARK.test(s) ? s : null;
+}
+
+/** An item or rune name in the client's language: any script, a closed punctuation set, a letter at least. */
+export function cleanGameName(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > GAME_NAME_MAX * BUDGET || REFUSED.test(raw)) return null;
+  const s = raw.normalize("NFC").trim();
+  return length(s) <= GAME_NAME_MAX && GAME_NAME.test(s) && /\p{L}/u.test(s) && !SILENT_MARK.test(s) ? s : null;
 }
 
 /**
