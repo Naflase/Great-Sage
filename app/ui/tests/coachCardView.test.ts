@@ -70,6 +70,32 @@ describe("coach card view", () => {
     expect(html).toContain('<script src="coachCard.js"></script>');
   });
 
+  it("sets the rune-offer row (and the import's outcome in its place) apart from the facts above it, in fr and en", () => {
+    const offer = (rows: string[]) => {
+      showCard(document.body, { kind: "plan", rows });
+      return Array.from(plan().children).map((c) => c.classList.contains("offer"));
+    };
+    const facts = ["Face à Darius : 46 % sur 52 parties", "Objectif : 7 sbires/min", "Runes : Conquérant · Poigne de l'immortel"];
+    expect(offer([...facts, "« oui » importe Conquérant"])).toEqual([false, false, false, true]);
+    expect(offer([...facts, "Runes importées : Conquérant"])).toEqual([false, false, false, true]);
+    expect(offer([...facts, "Aucune page de runes libre : le Sage n'en supprime aucune"])).toEqual([false, false, false, true]);
+    expect(offer([...facts, "Import des runes impossible"])).toEqual([false, false, false, true]);
+    expect(offer(["Against Darius: 46% over 52 games", "Runes: Conquerer · Grasp", "“yes” imports Conquerer"])).toEqual([false, false, true]);
+    expect(offer(["Runes imported: Conquerer", "No free rune page: the Sage deletes none", "Could not import the runes"])).toEqual([true, true, true]);
+    expect(offer(facts)).toEqual([false, false, false]);   // no offer: nothing set apart
+    expect(html).toMatch(/\.offer\s*\{[^}]*color:\s*var\(--ink\)/);
+  });
+
+  it("the dark background wraps the rows it holds, never the whole window", () => {
+    const rule = (sel: string) => new RegExp(`${sel}\\s*\\{([^}]*)\\}`).exec(html)?.[1] ?? "";
+    const box = rule("#plan, #loading");
+    expect(box).toMatch(/background: var\(--pill\)/);
+    expect(box).toMatch(/width: fit-content/);
+    expect(box).toMatch(/max-width: 100%/);
+    expect(box).not.toMatch(/(^|[^-])height: 100%/);
+    expect(rule("html, body")).toMatch(/background: transparent/);
+  });
+
   it("clips rows with an ellipsis instead of wrapping", () => {
     expect(html).toMatch(/white-space: nowrap/);
     expect(html).toMatch(/text-overflow: ellipsis/);
