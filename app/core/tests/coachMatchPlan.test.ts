@@ -87,8 +87,15 @@ describe("strong and weak moments", () => {
     expect(planOf(view(), lists(), withLengths([{ games: 50, wins: 26 }, { games: 50, wins: 25 }, { games: 50, wins: 24 }]))).toMatchObject({ strong: "early", weak: "late" });
     expect(planOf(view(), lists(), withLengths([{ games: 100, wins: 51 }, { games: 100, wins: 50 }, { games: 100, wins: 49 }]))).toMatchObject({ strong: null, weak: null });
   });
-  it("the weak length is never the strong one", () => {
-    const p = planOf(view(), lists(), withLengths([{ games: 50, wins: 60 - 30 }, { games: 50, wins: 30 }, { games: 50, wins: 30 }]))!;
+  it("one bucket strong and another weak: both are named, the middle one is neither", () => {
+    const p = planOf(view(), lists(), withLengths([{ games: 50, wins: 30 }, { games: 50, wins: 25 }, { games: 50, wins: 20 }]))!;
+    expect(p.strong).toBe("early");   // 60 %
+    expect(p.weak).toBe("late");      // 40 %
+    const q = planOf(view(), lists(), withLengths([{ games: 50, wins: 20 }, { games: 50, wins: 25 }, { games: 50, wins: 30 }]))!;
+    expect([q.strong, q.weak]).toEqual(["late", "early"]);
+  });
+  it("when every bucket is above 52 % there is a strong length and no weak one", () => {
+    const p = planOf(view(), lists(), withLengths([{ games: 50, wins: 30 }, { games: 50, wins: 30 }, { games: 50, wins: 30 }]))!;
     expect(p.strong).toBe("early");
     expect(p.weak).toBeNull();
   });
@@ -173,6 +180,46 @@ describe("the opponent", () => {
     const b = testBuilds();
     const thin = { ...b, share: (c: string, p: any) => Math.min(0.05, b.share(c, p)) };
     expect(opponentOf(finalization([SETT, LEE, AHRI, JINX, THRESH]), "TOP", known, thin)).toBeNull();
+  });
+});
+
+describe("the opponent's thresholds at their exact values", () => {
+  const known = lists();
+  const shares = (table: Record<string, number>) => ({ ...testBuilds(), share: (c: string, p: string) => table[`${c}:${p}`] ?? 0 });
+  it("a share of exactly 0.75 is sure while every other enemy is under 0.25, just under 0.75 is not", () => {
+    const v = { ...view(), enemies: [DARIUS, SETT] };
+    expect(opponentOf(v, "TOP", known, shares({ "Darius:TOP": 0.75, "Sett:TOP": 0.2499 }) as any)).toEqual({ champion: "Darius", name: "Darius", sure: true });
+    expect(opponentOf(v, "TOP", known, shares({ "Darius:TOP": 0.7499, "Sett:TOP": 0.2499 }) as any)).toBeNull();
+  });
+  it("another enemy at exactly 0.25 makes it not sure", () => {
+    const v = { ...view(), enemies: [DARIUS, SETT] };
+    expect(opponentOf(v, "TOP", known, shares({ "Darius:TOP": 0.9, "Sett:TOP": 0.25 }) as any)).toBeNull();
+  });
+  it("at finalization exactly 0.10 names the enemy, just under does not", () => {
+    const rest = { "LeeSin:JUNGLE": 0.97, "Ahri:MIDDLE": 0.95, "Jinx:BOTTOM": 0.98, "Thresh:UTILITY": 0.96 };
+    const v = finalization([SETT, LEE, AHRI, JINX, THRESH]);
+    expect(opponentOf(v, "TOP", known, shares({ ...rest, "Sett:TOP": 0.10 }) as any)).toEqual({ champion: "Sett", name: "Sett", sure: false });
+    expect(opponentOf(v, "TOP", known, shares({ ...rest, "Sett:TOP": 0.0999 }) as any)).toBeNull();
+  });
+});
+
+describe("choices of the table", () => {
+  const withEntry = (patch: Record<string, unknown>) => {
+    const b = testBuilds();
+    return { ...b, entry: (c: string, p: any) => { const e = b.entry(c, p); return e && c === "Garen" ? { ...e, ...patch } : e; } };
+  };
+  it("two items of equal price name the set after the lower id, whatever their order", () => {
+    const p = planOf(view(), lists(), withEntry({ starts: [{ items: [1055, 1054], games: 20 }, { items: [1054, 1055], games: 10 }] }))!;
+    expect(p.starts).toEqual(["Bouclier de Doran"]);   // 1054 < 1055, both 450
+  });
+  it("four rune pages and four start sets give three choices each, the first three", () => {
+    const page = (key: number) => ({ primary: 8000, sub: 8400, perks: [key, 9111, 9104, 8014, 8444, 8242, 5005, 5008, 5001], games: 20, wins: 10 });
+    const p = planOf(view(), lists(), withEntry({
+      runes: [page(8010), page(8437), page(8008), page(8010)],
+      starts: [{ items: [1054], games: 20 }, { items: [1055], games: 15 }, { items: [3057], games: 10 }, { items: [6631], games: 5 }],
+    }))!;
+    expect(p.runes.map((r) => r.keystone)).toEqual(["Conquérant", "Poigne de l'immortel", "Rythme fatal"]);
+    expect(p.starts).toEqual(["Bouclier de Doran", "Lame de Doran", "Brillance"]);
   });
 });
 
