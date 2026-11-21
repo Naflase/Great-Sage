@@ -17,6 +17,7 @@
     "coach:record-lcu": "tsx scripts/coach-record-lcu.ts",
     "coach:anonymise-lcu": "tsx scripts/coach-anonymise-lcu.ts",
     "coach:matches": "tsx scripts/coach-matches.ts",
+    "coach:builds": "tsx scripts/coach-builds.ts",
     "coach:train": "tsx scripts/coach-train.ts"
   },
   "dependencies": {

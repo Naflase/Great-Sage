@@ -9,6 +9,16 @@ export const PRICES: ReadonlyMap<number, number> = new Map([[1055, 450], [2003, 
 
 // The plan 21 roster, as match-v5 spells championName; participants 1..5 are team 100, 6..10 team 200.
 const CHAMPIONS = ["Garen", "LeeSin", "Ahri", "Jinx", "Thresh", "Darius", "Vi", "Zed", "Kaisa", "Nautilus"];
+/** Each player has its own role, as in a real ranked game: participant k and k + 5 share one. */
+export const POSITIONS = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"] as const;
+/** The rune page of match-v5's `perks`: four primary and two secondary selections, then the three stat shards (to confirm (T20)). */
+export const rawPerks = (): Record<string, unknown> => ({
+  statPerks: { offense: 5005, flex: 5008, defense: 5001 },
+  styles: [
+    { description: "primaryStyle", style: 8000, selections: [8010, 9111, 9104, 8014].map((perk) => ({ perk, var1: 0, var2: 0, var3: 0 })) },
+    { description: "subStyle", style: 8400, selections: [8444, 8242].map((perk) => ({ perk, var1: 0, var2: 0, var3: 0 })) },
+  ],
+});
 const MINUTE = 60_000;
 const FRAMES = 10;   // frames at 0, 1:00 … 10:00
 
@@ -17,8 +27,8 @@ export function rawParticipant(id: number, over: Record<string, unknown> = {}): 
   return {
     participantId: id, teamId: id <= 5 ? 100 : 200, championName: CHAMPIONS[(id - 1) % 10], win: id <= 5,
     puuid: `SECRET-PUUID-${id}`, riotIdGameName: `Joueur${id}`, riotIdTagline: "TEST", summonerName: `Joueur${id}`,
-    summonerId: `SECRET-SUMMONER-${id}`, summoner1Id: 4, summoner2Id: 14, teamPosition: "TOP", individualPosition: "TOP",
-    perks: { styles: [] }, kills: 1, deaths: 1, assists: 0,
+    summonerId: `SECRET-SUMMONER-${id}`, summoner1Id: 4, summoner2Id: 14, teamPosition: POSITIONS[(id - 1) % 5], individualPosition: POSITIONS[(id - 1) % 5],
+    perks: rawPerks(), totalMinionsKilled: 150, neutralMinionsKilled: 10, kills: 1, deaths: 1, assists: 0,
     item0: id === 1 ? 1055 : 1036, item1: id === 1 ? 2003 : 0, item2: 0, item3: 0, item4: 0, item5: 0, item6: 3340,
     ...over,
   };

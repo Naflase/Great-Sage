@@ -4,6 +4,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { isBuildRow, type BuildRow } from "../../core/coach/buildData.js";
 import type { StoredMatch } from "../../core/coach/matchData.js";
 import { PLATFORMS, TIERS } from "./riotFetch.js";
 
@@ -15,9 +16,10 @@ const PATCH = /^\d{1,3}\.\d{1,3}$/;
 const META_TEXT = /^[\w.:-]{1,40}$/;
 
 export interface Manifest { v: 1; platform: string; tier: string; patch: string; count: number; fetchedAt: string }
-export interface Prices { patch: string; prices: Record<string, number>; consumables: number[] }
+export interface Prices { patch: string; prices: Record<string, number>; consumables: number[]; completed?: number[] }
 
 export const dataDir = (root: string): string => join(root, "data/coach/matchs");
+export const buildsDir = (root: string): string => join(root, "data/coach/builds");
 
 export function ensureDir(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: DIR_MODE });
@@ -109,4 +111,55 @@ export function readMatches(dir: string): { matches: StoredMatch[]; unreadable: 
     }
   }
   return { matches, unreadable };
+}
+
+// ---- the build rows ---------------------------------------------------------------------------------------
+
+const ROWS_PER_GAME = 10;
+
+/**
+ * The ten rows of one game as <id>.json.gz, mode 0600. An empty list is allowed: it says « seen, no row to keep »
+ * (the game's rows could not be built), so the game is not fetched again for nothing.
+ */
+export function saveBuildRows(dir: string, id: string, rows: readonly BuildRow[]): void {
+  const name = `${id}.json.gz`;
+  if (!MATCH_FILE.test(name)) throw new Error("saveBuildRows: the match id is not a match id");
+  if (rows.length !== 0 && rows.length !== ROWS_PER_GAME) throw new Error("saveBuildRows: a game has ten rows or none");
+  writeWhole(join(dir, name), gzipSync(JSON.stringify({ v: 1, id, rows })));
+}
+
+/** The ids of the games whose build rows (or the mark that there are none) are in the folder. */
+export const savedBuildIds = (dir: string): Set<string> => savedIds(dir);
+
+/** Every readable row of the folder, and how many files were not (corrupt, oversized, inflating past the bound, off-shape). */
+export function readBuildRows(dir: string): { rows: BuildRow[]; unreadable: number } {
+  const rows: BuildRow[] = [];
+  let unreadable = 0;
+  for (const f of readdirSync(dir).sort()) {
+    const name = MATCH_FILE.exec(f);
+    if (!name) continue;
+    try {
+      if (statSync(join(dir, f)).size > FILE_BYTES_MAX) { unreadable++; continue; }
+      const file: unknown = JSON.parse(gunzipSync(readFileSync(join(dir, f)), { maxOutputLength: JSON_BYTES_MAX }).toString("utf8"));
+      if (isObj(file) && Reflect.ownKeys(file).length === 3 && file.v === 1 && file.id === name[1] && Array.isArray(file.rows)
+        && (file.rows.length === 0 || file.rows.length === ROWS_PER_GAME) && file.rows.every(isBuildRow)) rows.push(...file.rows);
+      else unreadable++;
+    } catch {
+      unreadable++;
+    }
+  }
+  return { rows, unreadable };
+}
+
+/** The completed items the prices file of `patch` lists, or null when it is absent, off-shape or written before the list existed. */
+export function readCompleted(dir: string, patch: string): Set<number> | null {
+  if (!PATCH.test(patch)) return null;
+  const f = readJson(join(dir, `items-${patch}.json`));
+  if (!isObj(f) || f.patch !== patch || !Array.isArray(f.completed)) return null;
+  const ids = new Set<number>();
+  for (const id of f.completed) {
+    if (!Number.isSafeInteger(id) || (id as number) < 1 || (id as number) > 999_999) return null;
+    ids.add(id as number);
+  }
+  return ids;
 }

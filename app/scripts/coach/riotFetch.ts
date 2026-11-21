@@ -5,6 +5,7 @@
 // The developer key travels only in the X-Riot-Token header, only to a *.api.riotgames.com address, and is
 // never written or logged. PUUIDs are lookup keys held in memory for the length of one walk: no PUUID, Riot ID
 // or name is ever logged or stored, and only the output of inspectMatch (identity-free) is handed to `save`.
+import { buildRowsOf, COMPLETED_MIN_GOLD, type BuildRow } from "../../core/coach/buildData.js";
 import { inspectMatch, REFUSALS, type StoredMatch } from "../../core/coach/matchData.js";
 
 export const PLATFORMS = { euw1: "europe", eun1: "europe", na1: "americas", kr: "asia" } as const;
@@ -180,16 +181,22 @@ export function pickPatch(patches: ReadonlyArray<string | null>): string | null 
 
 export interface Tally {
   patch: string | null; players: number; candidates: number; kept: number; existing: number; unavailable: number; otherPatch: number;
+  noBuild: number;                                     // kept games whose build rows could not be built (a role missing, a count off the rules)
   refused: Record<string, number>; skipped: Record<string, number>;
   wanted: number; total: number;                       // the games wanted in the folder, and the folder's count at the end
   pageErrors: number;                                  // league pages that got no answer (each is retried on the next round)
   ended: "full" | "interrupted" | "exhausted" | "stale" | "errors";   // why the walk stopped
 }
 
+/** The ids that have both their match and their build rows: the games the folder counts as done. A game saved before the build rows existed is not one. */
+export function completeIds(matches: ReadonlySet<string>, builds: ReadonlySet<string>): Set<string> {
+  return new Set([...matches].filter((id) => builds.has(id)));
+}
+
 /**
  * Walks the league lazily, page by page (the four divisions in turn) and player by player, and reads each player's
  * newest ranked games as they come: the match answer first (its patch), the timeline only for the chosen patch, then
- * `save` gets the identity-free StoredMatch. It stops as soon as the folder holds `games` (`already` + kept), `stop()`
+ * `save` gets the identity-free StoredMatch, then `saveBuild` (when given) the game's ten build rows, or an empty list when they cannot be built. It stops as soon as the folder holds `games` (`already` + kept), `stop()`
  * says so (Ctrl-C), or the league pages are exhausted (PAGES_MAX bounds it). A division closes only on an empty page; a
  * page with no answer is retried on the next round, and ERRORS_MAX of them in a row end the run ("errors"). STALE_AFTER
  * games in a row on another patch with none kept end it too ("stale": a pinned patch no longer played). An id seen in
@@ -198,10 +205,11 @@ export interface Tally {
  */
 export async function gather(o: {
   riot: Riot; urls: Urls; tier: string; games: number; already: number; have(id: string): boolean; save(m: StoredMatch): void;
+  saveBuild?(id: string, rows: BuildRow[]): void;
   patch?: string | null; stop?(): boolean; pagesMax?: number; log(line: string): void;
 }): Promise<Tally> {
   const t: Tally = {
-    patch: o.patch ?? null, players: 0, candidates: 0, kept: 0, existing: 0, unavailable: 0, otherPatch: 0, refused: {}, skipped: {},
+    patch: o.patch ?? null, players: 0, candidates: 0, kept: 0, existing: 0, unavailable: 0, otherPatch: 0, noBuild: 0, refused: {}, skipped: {},
     wanted: o.games, total: o.already, pageErrors: 0, ended: "exhausted",
   };
   let staleRun = 0;                         // games in a row on another patch, none kept in between
@@ -234,6 +242,11 @@ export async function gather(o: {
     }
     if (r.stored.patch !== t.patch) { otherPatch(); return; }
     o.save(r.stored);
+    if (o.saveBuild !== undefined) {
+      const rows = buildRowsOf(match, timeline);
+      if (rows === null) t.noBuild++;
+      o.saveBuild(id, rows ?? []);   // an empty list marks the game as seen, so a later run does not fetch it again for nothing
+    }
     t.kept++;
     staleRun = 0;
     for (const [k, n] of Object.entries(r.skipped)) t.skipped[k] = (t.skipped[k] ?? 0) + n;
@@ -297,6 +310,7 @@ export function summaryLines(t: Tally): string[] {
   if (t.existing > 0) lines.push(`already in the folder: ${t.existing} of the games seen`);
   if (t.otherPatch > 0) lines.push(`on another patch: ${t.otherPatch}`);
   if (t.unavailable > 0) lines.push(`unavailable: ${t.unavailable}`);
+  if (t.noBuild > 0) lines.push(`games kept without build rows: ${t.noBuild}`);
   const refused = REFUSALS.filter((r) => (t.refused[r] ?? 0) > 0);
   lines.push(refused.length === 0 ? "refused: none" : `refused: ${refused.map((r) => `${r} ${t.refused[r]}`).join(", ")}`);
   const skipped = Object.entries(t.skipped).filter(([, n]) => n > 0);
@@ -312,11 +326,19 @@ export function summaryLines(t: Tally): string[] {
 
 // ---- Data Dragon -----------------------------------------------------------------------------------------
 
-export interface ItemPrices { patch: string; version: string; prices: Record<string, number>; consumables: number[] }
+export interface ItemPrices { patch: string; version: string; prices: Record<string, number>; consumables: number[]; completed: number[] }
 const DD_VERSION = /^\d{1,3}(\.\d{1,3}){1,3}$/;
 const ITEM_ID = /^\d{1,6}$/;
 
-/** Data Dragon's item.json of `patch`: gold.total of each item, and the ids flagged `consumed`. Fetched without the key. */
+/** A finished item of Summoner's Rift: for sale, built into nothing, at least COMPLETED_MIN_GOLD, neither used up nor a trinket. To confirm (T20): no real item.json has been read. */
+function isCompleted(item: unknown, total: number): boolean {
+  const into = own(item, "into"), tags = own(item, "tags");
+  return own(own(item, "gold"), "purchasable") === true && own(own(item, "maps"), "11") === true
+    && (into === undefined || (Array.isArray(into) && into.length === 0)) && total >= COMPLETED_MIN_GOLD && own(item, "consumed") !== true
+    && !(Array.isArray(tags) && tags.some((t) => t === "Consumable" || t === "Trinket"));
+}
+
+/** Data Dragon's item.json of `patch`: gold.total of each item, the ids flagged `consumed`, and the completed items. Fetched without the key. */
 export async function fetchItemPrices(http: Http, patch: string): Promise<ItemPrices> {
   const get = async (url: string): Promise<unknown> => {
     const r = await http.get(url, {});
@@ -329,14 +351,15 @@ export async function fetchItemPrices(http: Http, patch: string): Promise<ItemPr
   const data = own(await get(`${DDRAGON}/cdn/${version}/data/en_US/item.json`), "data");
   if (typeof data !== "object" || data === null) throw new Error("Data Dragon's item.json has no data");
   const prices: Record<string, number> = {};
-  const consumables: number[] = [];
+  const consumables: number[] = [], completed: number[] = [];
   for (const [id, item] of Object.entries(data)) {
     if (!ITEM_ID.test(id)) continue;
     const total = own(own(item, "gold"), "total");
     if (typeof total !== "number" || !Number.isFinite(total) || total < 0) continue;
     prices[id] = total;
     if (own(item, "consumed") === true) consumables.push(Number(id));
+    if (isCompleted(item, total)) completed.push(Number(id));
   }
   if (Object.keys(prices).length === 0) throw new Error("Data Dragon's item.json holds no price");
-  return { patch, version, prices, consumables };
+  return { patch, version, prices, consumables, completed };
 }

@@ -8,12 +8,17 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { inspectMatch } from "../../core/coach/matchData.js";
-import { rawMatch, rawTimeline } from "../../core/tests/coachMatchFixture.js";
+import { buildRowsOf, type BuildRow } from "../../core/coach/buildData.js";
+import { loadBuilds } from "../../core/coach/buildTable.js";
+import { rawMatch, rawParticipant, rawTimeline } from "../../core/tests/coachMatchFixture.js";
 import {
-  createFetchHttp, createLimiter, createRiot, DDRAGON, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, ERRORS_MAX, LIMITS, matchesArgs, PAGES_MAX, PER_PLAYER, STALE_AFTER, STALE_LOG_EVERY,
+  completeIds, createFetchHttp, createLimiter, createRiot, DDRAGON, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, ERRORS_MAX, LIMITS, matchesArgs, PAGES_MAX, PER_PLAYER, STALE_AFTER, STALE_LOG_EVERY,
   patchOf, pickPatch, PLATFORMS, riotUrls, summaryLines, TIERS, DIVISIONS, type Http, type HttpAnswer, type Riot,
 } from "../coach/riotFetch.js";
-import { dataDir, DIR_MODE, ensureDir, FILE_BYTES_MAX, FILE_MODE, JSON_BYTES_MAX, readManifest, readMatches, readPrices, saveManifest, saveMatch, savePrices, savedIds } from "../coach/store.js";
+import {
+  buildsDir, dataDir, DIR_MODE, ensureDir, FILE_BYTES_MAX, FILE_MODE, JSON_BYTES_MAX, readBuildRows, readCompleted, readManifest, readMatches, readPrices,
+  saveBuildRows, savedBuildIds, saveManifest, saveMatch, savePrices, savedIds,
+} from "../coach/store.js";
 
 const KEY = "RGAPI-12345678-abcd-ef01-2345-6789abcdef01";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -442,6 +447,76 @@ describe("gathering games", () => {
     expect(lines.join("\n")).not.toMatch(/SECRET|Joueur|https?:/);
     expect(lines).toContain("refused: surrender 1");
   });
+
+  describe("build rows", () => {
+    const withBuilds = (w: ReturnType<typeof world>, order: string[] = []) => {
+      const builds: Array<{ id: string; rows: BuildRow[] }> = [];
+      return {
+        builds, order,
+        over: {
+          save: (m: { id: string }) => { w.saved.push(JSON.stringify(m)); order.push(`save:${m.id}`); },
+          saveBuild: (id: string, rows: BuildRow[]) => { builds.push({ id, rows }); order.push(`build:${id}`); },
+        },
+      };
+    };
+
+    it("gather calls saveBuild once per kept game, right after save, with ten identity-free rows", async () => {
+      const w = world();
+      const b = withBuilds(w);
+      const t = await run(w, b.over);
+      expect(t.kept).toBe(2);
+      expect(t.noBuild).toBe(0);
+      expect(b.order).toEqual(["save:EUW1_1", "build:EUW1_1", "save:EUW1_2", "build:EUW1_2"]);
+      expect(b.builds.map((x) => x.id)).toEqual(["EUW1_1", "EUW1_2"]);
+      for (const { rows } of b.builds) {
+        expect(rows).toHaveLength(10);
+        expect(JSON.stringify(rows)).not.toMatch(/SECRET|Joueur|puuid|riotId|summoner/i);
+      }
+      expect(b.builds[0].rows).toEqual(buildRowsOf(rawMatch(), rawTimeline()));
+    });
+
+    it("a game stored without its build rows is fetched again, and counted once", async () => {
+      const stored = new Set(["EUW1_1", "EUW1_2"]), built = new Set(["EUW1_1"]);
+      const done = completeIds(stored, built);
+      expect([...done]).toEqual(["EUW1_1"]);
+      const w = world();
+      const b = withBuilds(w);
+      const t = await run(w, { ...b.over, patch: "14.23", have: (id) => done.has(id), already: done.size, games: 2 });
+      expect(t.existing).toBe(1);                                                   // EUW1_1 has both
+      expect(w.riot.asked).not.toContain(urls.match("EUW1_1"));
+      expect(w.riot.asked).toContain(urls.match("EUW1_2"));                         // saved before this plan: fetched again for its rows
+      expect(b.builds.map((x) => x.id)).toEqual(["EUW1_2"]);
+      expect(t.kept).toBe(1);
+      expect(t.total).toBe(2);                                                      // 1 complete + 1 refetched, not 3
+      expect(t.ended).toBe("full");
+      expect(w.riot.asked).not.toContain(urls.match("EUW1_3"));
+    });
+
+    it("completeIds is the intersection, and a build file with no match file is not a game", () => {
+      expect([...completeIds(new Set(["A_1", "A_2"]), new Set(["A_2", "A_3"]))]).toEqual(["A_2"]);
+      expect(completeIds(new Set(), new Set(["A_1"])).size).toBe(0);
+    });
+
+    it("a game the training set keeps but whose rows cannot be built counts as noBuild and is marked as checked", async () => {
+      const noRole = matchOf("EUW1_2", { participants: Array.from({ length: 10 }, (_, i) => rawParticipant(i + 1, i === 3 ? { teamPosition: "" } : {})) });
+      const w = world({ [urls.match("EUW1_2")]: noRole });
+      const b = withBuilds(w);
+      const t = await run(w, b.over);
+      expect(t.kept).toBe(2);
+      expect(t.noBuild).toBe(1);
+      expect(b.builds.map((x) => [x.id, x.rows.length])).toEqual([["EUW1_1", 10], ["EUW1_2", 0]]);   // the empty list says « seen, nothing to keep »
+      expect(summaryLines(t)).toContain("games kept without build rows: 1");
+      const clean = world();
+      expect(summaryLines(await run(clean, withBuilds(clean).over)).join("\n")).not.toContain("without build rows");
+    });
+
+    it("without saveBuild the walk reads no build row and counts no noBuild", async () => {
+      const w = world();
+      const t = await run(w);
+      expect(t.kept).toBe(2);
+      expect(t.noBuild).toBe(0);
+    });
+  });
 });
 
 // ---- Data Dragon ------------------------------------------------------------------------------------------
@@ -684,9 +759,35 @@ describe("Data Dragon prices", () => {
   it("reads gold.total and the consumed flag, with no header, from the newest version of the patch", async () => {
     const f = dd();
     const p = await fetchItemPrices(f.http, "14.23");
-    expect(p).toEqual({ patch: "14.23", version: "14.23.1", prices: { "1055": 450, "2003": 50, "3340": 0 }, consumables: [2003] });
+    expect(p).toEqual({ patch: "14.23", version: "14.23.1", prices: { "1055": 450, "2003": 50, "3340": 0 }, consumables: [2003], completed: [] });
     expect(f.seen.map((s) => s.url)).toEqual([`${DDRAGON}/api/versions.json`, `${DDRAGON}/cdn/14.23.1/data/en_US/item.json`]);
     for (const s of f.seen) expect(s.headers).toEqual({});
+  });
+
+  it("marks 3078 completed, 1055 and 2003 and a trinket not", async () => {
+    const rift = { "11": true }, gold = (total: number, purchasable = true) => ({ total, purchasable });
+    const data = {
+      "3078": { gold: gold(3333), maps: rift, tags: ["Damage"] },
+      "1055": { gold: gold(450), maps: rift, into: ["3078"] },
+      "2003": { gold: gold(50), maps: rift, consumed: true, tags: ["Consumable"] },
+      "3340": { gold: gold(0), maps: rift, tags: ["Trinket"] },
+      "3363": { gold: gold(0), maps: rift, tags: ["Trinket", "Vision"] },
+      "6631": { gold: gold(3300), maps: rift, into: [] },                            // an empty `into` is no `into`
+      "3001": { gold: gold(2000), maps: rift },                                      // exactly COMPLETED_MIN_GOLD
+      "1999": { gold: gold(1999), maps: rift },                                      // one gold short
+      "3100": { gold: gold(3000), maps: rift, into: ["3101"] },                      // builds into something
+      "3101": { gold: gold(3000, false), maps: rift },                               // not purchasable
+      "3102": { gold: gold(3000), maps: { "11": false, "12": true } },               // not on the Rift
+      "3103": { gold: gold(3000) },                                                  // no maps at all
+      "3104": { gold: gold(3000), maps: rift, consumed: true },                      // consumed
+      "3105": { gold: gold(2500), maps: rift, tags: ["Consumable"] },                // a consumable by tag
+      "3106": { gold: { total: 3000 }, maps: rift },                                 // no purchasable flag
+    };
+    const f = fakeHttp((u) => u.endsWith("versions.json") ? ok(["14.23.1"]) : ok({ data }));
+    const p = await fetchItemPrices(f.http, "14.23");
+    expect([...p.completed].sort((a, b) => a - b)).toEqual([3001, 3078, 6631]);
+    expect(p.consumables).toEqual([2003, 3104]);                                     // plan 22's list is unchanged
+    expect(p.prices["3078"]).toBe(3333);
   });
 
   it("fails clearly for a patch Data Dragon does not know, or an answer that is not a price list", async () => {
@@ -768,6 +869,76 @@ describe("the data folder", () => {
   });
 });
 
+describe("the builds folder", () => {
+  const made: string[] = [];
+  afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }); });
+  const tmp = () => { const d = mkdtempSync(join(tmpdir(), "coach-builds-")); made.push(d); return d; };
+  const rows = buildRowsOf(rawMatch(), rawTimeline())!;
+
+  it("sits next to the matches folder, under data/", () => {
+    expect(buildsDir("/r")).toBe("/r/data/coach/builds");
+  });
+
+  it("writes gzipped identity-free rows with mode 0600 and reads them back", () => {
+    const dir = join(tmp(), "data/coach/builds");
+    ensureDir(dir);
+    saveBuildRows(dir, "EUW1_7000000001", rows);
+    const file = join(dir, "EUW1_7000000001.json.gz");
+    expect(statSync(file).mode & 0o777).toBe(FILE_MODE);
+    expect(gunzipSync(readFileSync(file)).toString()).not.toMatch(/SECRET|Joueur|puuid|riotId|summoner/i);
+    expect(readdirSync(dir)).toEqual(["EUW1_7000000001.json.gz"]);   // no temporary file left
+    expect(savedBuildIds(dir)).toEqual(new Set(["EUW1_7000000001"]));
+    expect(readBuildRows(dir)).toEqual({ rows, unreadable: 0 });
+  });
+
+  it("refuses an id that is not a match id, and a row list that is neither empty nor ten rows", () => {
+    const dir = tmp();
+    expect(() => saveBuildRows(dir, "../../x", rows)).toThrow();
+    expect(() => saveBuildRows(dir, "EUW1_1", rows.slice(0, 9))).toThrow();
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("an empty list is a game seen with nothing to keep: it counts as saved and reads as no row", () => {
+    const dir = tmp();
+    saveBuildRows(dir, "EUW1_1", []);
+    expect(savedBuildIds(dir)).toEqual(new Set(["EUW1_1"]));
+    expect(readBuildRows(dir)).toEqual({ rows: [], unreadable: 0 });
+  });
+
+  it("counts a corrupt, oversized, bomb or off-shape file as unreadable, and keeps the readable ones", () => {
+    const dir = tmp();
+    saveBuildRows(dir, "EUW1_1", rows);
+    saveBuildRows(dir, "EUW1_2", rows);
+    writeFileSync(join(dir, "EUW1_3.json.gz"), "not gzip");
+    writeFileSync(join(dir, "EUW1_4.json.gz"), gzipSync(JSON.stringify({ v: 1, id: "EUW1_4", rows: [{ champion: "Garen" }] })));            // a row off-shape
+    writeFileSync(join(dir, "EUW1_5.json.gz"), gzipSync(JSON.stringify({ v: 1, id: "EUW1_9", rows })));                                        // the id of another file
+    writeFileSync(join(dir, "EUW1_6.json.gz"), gzipSync(JSON.stringify({ v: 1, id: "EUW1_6", rows: rows.map((r) => ({ ...r, puuid: "SECRET" })) })));   // an extra key
+    writeFileSync(join(dir, "EUW1_7.json.gz"), gzipSync(JSON.stringify({ v: 1, id: "EUW1_7", rows }) + " ".repeat(JSON_BYTES_MAX)));         // inflates past the bound
+    writeFileSync(join(dir, "EUW1_9.json.gz"), gzipSync(JSON.stringify({ v: 1, id: "EUW1_9", rows, puuid: "SECRET" })));                   // an extra key on the file
+    writeFileSync(join(dir, "EUW1_8.json.gz"), randomBytes(FILE_BYTES_MAX + 1));                                                              // too large
+    writeFileSync(join(dir, "notes.txt"), "ignored");
+    const r = readBuildRows(dir);
+    expect(r.rows).toHaveLength(20);
+    expect(r.unreadable).toBe(7);
+  });
+
+  it("reads the completed items of a patch, and nothing from an old prices file or an off-shape one", () => {
+    const dir = tmp();
+    expect(readCompleted(dir, "14.23")).toBeNull();
+    savePrices(dir, { patch: "14.23", prices: { "3078": 3333 }, consumables: [], completed: [3078] });
+    expect(readCompleted(dir, "14.23")).toEqual(new Set([3078]));
+    expect(readCompleted(dir, "14.22")).toBeNull();
+    expect(readCompleted(dir, "../x")).toBeNull();
+    savePrices(dir, { patch: "14.23", prices: { "3078": 3333 }, consumables: [] });            // a plan 22 file: no list
+    expect(readCompleted(dir, "14.23")).toBeNull();
+    expect(readPrices(dir, "14.23")!.prices.get(3078)).toBe(3333);                              // its readers do not care
+    writeFileSync(join(dir, "items-14.23.json"), JSON.stringify({ patch: "14.23", prices: {}, consumables: [], completed: [3078, "x"] }));
+    expect(readCompleted(dir, "14.23")).toBeNull();
+    writeFileSync(join(dir, "items-14.23.json"), JSON.stringify({ patch: "14.23", prices: { "3078": 1 }, consumables: [], completed: [3078] }));
+    expect(readPrices(dir, "14.23")).not.toBeNull();                                            // plan 22's reader ignores the new field
+  });
+});
+
 // ---- the shells -------------------------------------------------------------------------------------------
 
 describe("the scripts' --help", () => {
@@ -789,6 +960,82 @@ describe("the scripts' --help", () => {
       }
     });
   }
+
+  describe("coach-builds.ts", () => {
+    const tsx = join(appDir, "node_modules/.bin/tsx");
+    const script = join(appDir, "scripts/coach-builds.ts");
+    const made: string[] = [];
+    afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }); });
+    const sandbox = (): { root: string; out: string } => { const d = mkdtempSync(join(tmpdir(), "coach-builds-run-")); made.push(d); return { root: join(d, "root"), out: join(d, "builds.ts") }; };
+    const exec = (root: string, args: string[]) => spawnSync(tsx, [script, ...args], {
+      cwd: dirname(root), encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH, HOME: dirname(root), SAGE_ROOT: root },   // no RIOT_API_KEY
+    });
+    /** `games` games of the fixture, 10 rows each, with their manifest and prices. */
+    function fill(root: string, games: number, completed: number[] | null = [3078]): void {
+      const builds = buildsDir(root), matchs = dataDir(root);
+      ensureDir(builds); ensureDir(matchs);
+      const rows = buildRowsOf(rawMatch(), rawTimeline())!;
+      for (let i = 0; i < games; i++) saveBuildRows(builds, `EUW1_${i + 1}`, rows);
+      saveManifest(matchs, { v: 1, platform: "euw1", tier: "EMERALD", patch: "14.23", count: games, fetchedAt: "2026-11-21T10:00:00.000Z" });
+      savePrices(matchs, { patch: "14.23", prices: { "3078": 3333, "1055": 450 }, consumables: [], ...(completed === null ? {} : { completed }) });
+    }
+
+    it("--help prints its use and reads nothing", () => {
+      const { root } = sandbox();
+      const r = exec(root, ["--help"]);
+      expect(r.status).toBe(0);
+      for (const word of ["coach:builds", "core/coach/builds.ts", "coach:matches", "--out"]) expect(r.stdout).toContain(word);
+      expect(existsSync(root)).toBe(false);
+    });
+
+    it("with no data folder says to run coach:matches, exits 1 and creates nothing", () => {
+      const { root, out } = sandbox();
+      const r = exec(root, ["--out", out]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("coach:matches");
+      expect(existsSync(root)).toBe(false);
+      expect(existsSync(out)).toBe(false);
+    });
+
+    it("without a completed list in the prices file asks to run coach:matches again and writes nothing", () => {
+      const { root, out } = sandbox();
+      fill(root, 25, null);
+      const r = exec(root, ["--out", out]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("coach:matches");
+      expect(existsSync(out)).toBe(false);
+    });
+
+    it("with no entry (too few games) writes nothing and exits 1", () => {
+      const { root, out } = sandbox();
+      fill(root, 3);
+      writeFileSync(out, "// the old table\n");
+      const r = exec(root, ["--out", out]);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("0 entries");
+      expect(readFileSync(out, "utf8")).toBe("// the old table\n");
+    });
+
+    it("with enough games prints the counts and writes a module whose table loads", () => {
+      const { root, out } = sandbox();
+      fill(root, 30);
+      const r = exec(root, ["--out", out]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("30 games, 10 entries, 10 matchups");   // ten champion-and-position pairs, ten duels, in each of the 30 games
+      expect(r.stdout + r.stderr).not.toMatch(/RGAPI|SECRET|Joueur/);
+      const text = readFileSync(out, "utf8");
+      expect(text.startsWith("// Generated by scripts/coach-builds.ts on ")).toBe(true);
+      expect(text).toContain("30 ranked games, euw1, EMERALD, patch 14.23.");
+      expect(text).not.toMatch(/SECRET|Joueur|puuid/);
+      const json = JSON.parse(text.slice(text.indexOf("export const BUILDS: unknown = ") + "export const BUILDS: unknown = ".length, text.length - ";\n".length));
+      const b = loadBuilds(json)!;
+      expect(b).not.toBeNull();
+      expect(b.entry("Garen", "TOP")).toMatchObject({ games: 30, wins: 30, core: [], positionShare: 1 });
+      expect(b.entry("Garen", "TOP")!.starts).toEqual([{ items: [1055, 2003, 2003], games: 30 }]);
+      expect(b.matchup("Garen", "TOP", "Darius")).toEqual({ games: 30, wins: 30 });
+      expect(b.meta).toMatchObject({ games: 30, patch: "14.23", platform: "euw1", tier: "EMERALD" });
+    });
+  });
 
   it("coach-train.ts with no data folder says to run coach:matches, exits 1, and creates nothing", () => {
     const empty = mkdtempSync(join(tmpdir(), "coach-train-"));

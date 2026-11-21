@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { buildsDir } from "../../scripts/coach/store.js";
 
 const appDir = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const repoRoot = join(appDir, "..");
@@ -59,6 +60,12 @@ describe("the maintainer data stays out of git", () => {
     expect(ignored("data/coach/matchs/x.json.gz")).toBe(0);
     expect(ignored("data/coach/matchs/manifest.json")).toBe(0);
     expect(ignored("data/coach/matchs/items-14.23.json")).toBe(0);
+  });
+
+  it("the builds folder the scripts write to is ignored too, wherever the constant puts it", () => {
+    const folder = relative(repoRoot, buildsDir(repoRoot));
+    expect(folder).toBe(join("data", "coach", "builds"));
+    expect(ignored(`${folder}/EUW1_1.json.gz`)).toBe(0);
   });
 
   it("the check is not vacuous: a tracked source file is not ignored", () => {
