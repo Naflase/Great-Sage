@@ -833,23 +833,17 @@ async function main(): Promise<void> {
   const pregame = lcuWatcher ? makePregame({ settings: () => coachNow, watcher: lcuWatcher, coach, card: cardWindow, builds, model: winModel,
     speak: coachSpeak, writer: runeWriter, profiles, riotKey: riotKeys, announce: noticeLine, log: coachLog }) : null;
   pregameRef = pregame;
-  // The key is read once from the Keychain when the coach is on (no network): known after a relaunch.
-  let keyRead = false;
-  const readKeyOnce = () => {
-    if (keyRead || !coachNow.actif) return;
-    keyRead = true;
-    void riotKeys.get().catch(() => null).then(() => tray?.refreshMenu());
-  };
-  readKeyOnce();
+  // The tray's Riot key; the key read once from the Keychain when the coach is on (no network): known after a relaunch.
   const riotKeyMenu = riotKeyActions({ store: riotKeys, clipboard: () => clipboard.readText(), profiles,
-    announce: (l) => orch.announce(l), changed: () => tray?.refreshMenu() });
+    announce: (l) => orch.announce(l), changed: () => tray?.refreshMenu(), settings: () => coachNow });
+  riotKeyMenu.readOnce();
   // the chip feed is unsubscribed by coach.dispose(); the curve's own dispose runs at quit
   const { curve } = attachWinModel(coach, winModel, { curveOn: () => effective(coachNow, "apresPartie"), log: coachLog });
   const coachChanged = () => {
     coachNow = loadAppSettings(settingsFile).coach;
     coach?.settingsChanged();
     pregame?.settingsChanged();
-    readKeyOnce();
+    riotKeyMenu.readOnce();
     tray?.refreshMenu();
     orch.refresh(); // the ring menu's coach page shows the same switches as the tray
   };
@@ -882,7 +876,7 @@ async function main(): Promise<void> {
     setFunction: (f, on) => { setCoachFunction(f, on); },
     setPersonnel: (on) => void setCoachPersonnel(on),
     move: (dir) => coachSave(() => saveCoachPosition(dir === "reset" ? DEFAULT_POSITION : nudge(coachNow.position, dir), settingsFile)),
-  }, coachListed(), { stored: riotKeys.stored(), paste: riotKeyMenu.paste, clear: riotKeyMenu.clear });
+  }, coachListed(), riotKeyMenu.menu());
   if (FAKE) (globalThis as { __sageCoach?: unknown }).__sageCoach = { // e2e only
     lines: fakeCoachLines, phase: () => coachWatcher?.phase() ?? "idle", setPersonnel: setCoachPersonnel,
     curve: () => curve?.last() ?? null,

@@ -317,16 +317,19 @@ export function riotKeyNotice(o: NoticePorts): () => void {
  * The tray's « Clé Riot » actions. « paste » reads the clipboard once, only on its click; a key saved resets the profiles'
  * « off » (a development key expires every 24 h: a new one brings them back without a relaunch). « clear » says
  * saveFailed when the Keychain kept the key. The key itself is never said, logged or returned.
+ * `readOnce` (R2): the key read from the store once, the first time it is called with the coach on (no network), so a key
+ * saved before is known after a relaunch. `menu()`: the submenu's state, its delete entry following `stored()`.
  */
 export function riotKeyActions(o: {
-  store: Pick<RiotKeyStore, "set" | "clear">; clipboard(): unknown; profiles: Pick<ProfilesFetch, "reset"> | null;
-  announce(line: Line): void; changed(): void;
-}): { paste(): void; clear(): void } {
+  store: Pick<RiotKeyStore, "get" | "set" | "clear" | "stored">; clipboard(): unknown; profiles: Pick<ProfilesFetch, "reset"> | null;
+  announce(line: Line): void; changed(): void; settings(): Pick<CoachSettings, "actif">;
+}): { paste(): void; clear(): void; readOnce(): void; menu(): { stored: boolean; paste(): void; clear(): void } } {
+  let read = false;
   const say = (ok: boolean, key: MessageKey): void => {
     try { o.announce({ jp: ok ? "了。" : "告。", fr: t(key) }); } catch { /* nothing more to say */ }
   };
   const after = (): void => { try { o.changed(); } catch { /* the menu is rebuilt at the next open */ } };
-  return {
+  const actions = {
     paste() {
       let text: unknown = null;
       try { text = o.clipboard(); } catch { text = null; }
@@ -344,6 +347,21 @@ export function riotKeyActions(o: {
         say(ok, ok ? "coach.riotKey.deleted" : "coach.riotKey.saveFailed");
         after();
       });
+    },
+  };
+  return {
+    ...actions,
+    readOnce() {
+      let on = false;
+      try { on = o.settings().actif === true; } catch { on = false; }
+      if (read || !on) return;
+      read = true;
+      void Promise.resolve().then(() => o.store.get()).catch(() => null).then(() => after());
+    },
+    menu() {
+      let stored = false;
+      try { stored = o.store.stored() === true; } catch { stored = false; }
+      return { stored, paste: actions.paste, clear: actions.clear };
     },
   };
 }
@@ -420,7 +438,9 @@ export function makePregame(d: {
       if (state.stage !== before || i.type === "gone" || i.type === "ended") run++;
       if ("card" in r) send(r.card ?? null);
       apply();
-      if (r.say && actif()) speak(COACH_JP[r.say]);
+      // A phrase only with its card in view (R32): hidden by « cache » or behind another app, the coach is silent, and the
+      // session counts the moment as passed (« montre » shows the card without it).
+      if (r.say && shown) speak(COACH_JP[r.say]);
       if (before === "select" && state.stage === "loading") fetchProfiles(run);
     } catch {
       fail();

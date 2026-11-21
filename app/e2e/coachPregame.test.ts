@@ -51,7 +51,8 @@ async function rig(resources: Resources, o: { state?: Partial<FakeLcuState>; for
   const live = await startFakeLive({ dir: certsDir, lines: scripted([{ t: LIVE_AT, raw: rawGame({ time: 5 }) }]) });
   const certs = o.foreignCa ? undefined
     : { ca: live.ca, cert: readFileSync(join(certsDir, "leaf.pem"), "utf8"), key: readFileSync(join(certsDir, "leaf.key"), "utf8") };
-  const lcu = await startFakeLcu({ dir: o.foreignCa ? resources.tempDir("sage-pregame-other-ca-") : certsDir, state: o.state, certs });
+  // each answer 0-300 ms late: the app's polls never meet a perfectly regular client
+  const lcu = await startFakeLcu({ dir: o.foreignCa ? resources.tempDir("sage-pregame-other-ca-") : certsDir, state: o.state, certs, latency: { seed: 17 } });
   return { dir, ud: join(dir, "ud"), live, lcu, certsDir };
 }
 

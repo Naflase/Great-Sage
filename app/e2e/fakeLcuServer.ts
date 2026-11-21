@@ -43,7 +43,15 @@ function defaults(): FakeLcuState {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuState>; certs?: TestCerts }): Promise<FakeLcu> {
+/** Each answer 0 to 300 ms late, from a seeded generator so a failure replays: a real client never answers like a clock. */
+export const LATENCY_MAX_MS = 300;
+function latencyFrom(seed: number): () => number {
+  let x = seed;
+  return () => { x = (x * 1103515245 + 12345) % 2147483648; return x % (LATENCY_MAX_MS + 1); };
+}
+
+export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuState>; certs?: TestCerts; latency?: { seed: number } }): Promise<FakeLcu> {
+  const delay = o.latency ? latencyFrom(o.latency.seed) : () => 0;
   const certs = o.certs ?? makeTestCerts(o.dir);
   const state: FakeLcuState = { ...defaults(), ...o.state };
   const sockets = new Set<Socket>();
@@ -68,7 +76,11 @@ export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuStat
       const send = (status: number, body?: unknown): void => {
         if (entry) entry.status = status;
         const text = body === undefined ? "" : JSON.stringify(body);
-        res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) }).end(text);
+        const answer = (): void => {
+          if (!res.destroyed) res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) }).end(text);
+        };
+        const ms = delay();
+        if (ms > 0) setTimeout(answer, ms); else answer();
       };
       let body: unknown;
       if (method !== "GET") {

@@ -27,6 +27,21 @@ const ok = (r: { kind: string }): { kind: "ok"; status: number; body: string } =
 };
 
 describe("fake LCU", () => {
+  it("with a latency seed, answers come 0 to 300 ms late, not all alike", async () => {
+    const fake = await startFakeLcu({ dir: tmp(), latency: { seed: 3 } });
+    const client = createLcuClient({ ca: fake.ca, auth: { port: fake.port, password: fake.password } });
+    open.push({ fake, client });
+    await client.get("phase");   // the connection made once
+    const took: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const t0 = performance.now();
+      expect(ok(await client.get("phase")).status).toBe(200);
+      took.push(performance.now() - t0);
+    }
+    expect(Math.max(...took)).toBeLessThan(300 + 150);
+    expect(Math.max(...took) - Math.min(...took)).toBeGreaterThan(40);
+  });
+
   it("GET phase answers \"None\", then \"ChampSelect\" after set", async () => {
     const { fake, client } = await boot();
     expect(ok(await client.get("phase")).body).toBe('"None"');

@@ -40,7 +40,7 @@ interface Statics {
 const STATIC_READS = ["champions", "items", "perks", "styles", "summoner", "region"] as const satisfies readonly LcuRead[];
 
 type Stage = "idle" | "ignored" | "select" | "loading";
-type Got = { kind: "body"; body: string } | { kind: "big" } | { kind: "none" };
+type Got = { kind: "body"; body: string } | { kind: "big" } | { kind: "missing" } | { kind: "none" };
 /** Thrown inside a round when the watcher was stopped meanwhile: the answer is dropped. */
 const STALE = Symbol("stale");
 
@@ -63,6 +63,7 @@ export function createLcuWatcher(o: {
   let authRun = 0;
   let shapeRun = 0;
   let shapeTold = false;
+  let downRun = 0;   // reads that found no client, in a row
   let lastCode: string | null = null;
   const listeners = new Set<(i: PregameInput) => void>();
 
@@ -133,12 +134,17 @@ export function createLcuWatcher(o: {
     }
     tlsRun = 0;
     if (r.kind === "down") {
+      downRun++;
       logCode(`down ${codeOf(r.code)}`);
       drop();
-      if (stage === "select") leave();
+      // One failed read (a timeout, a reset connection) does not end a select (R31): the next round reads the lockfile
+      // and the phase again, and ends it if either is gone; LCU_FAILURES_MAX failures in a row end it too.
+      if (stage === "select" && downRun >= LCU_FAILURES_MAX) leave();
+      if (stage === "loading") stage = "idle";   // the game goes on without the client: nothing more to follow, nothing to say
       if (stage === "ignored") stage = "idle";
       return { kind: "none" };
     }
+    downRun = 0;
     if (r.kind === "tooBig") return { kind: "big" };
     if (r.status === 401 || r.status === 403) {
       authRun++;
@@ -147,7 +153,7 @@ export function createLcuWatcher(o: {
       return { kind: "none" };
     }
     authRun = 0;
-    if (r.status !== 200) { logCode(`status ${r.status}`); return { kind: "none" }; }
+    if (r.status !== 200) { logCode(`status ${r.status}`); return { kind: r.status === 404 ? "missing" : "none" }; }
     lastCode = null;
     return { kind: "body", body: r.body };
   }
@@ -180,6 +186,7 @@ export function createLcuWatcher(o: {
       if (g.kind !== "body") return false;
       const flow = parseGameflow(g.body);
       if (flow === null) { shape(); return false; }
+      shapeRun = 0;
       if (!RIFT_QUEUES.has(flow.queue) || flow.map !== RIFT_MAP) {
         stage = "ignored";   // ARAM, Arena, a custom map: this select shows nothing
         log("lcu select ignored");
@@ -202,25 +209,36 @@ export function createLcuWatcher(o: {
     return stage === "select";   // a phase read as other inside a select (to confirm (T19)): the select goes on
   }
 
+  /** Reads the phase and acts on it; true when the select is followed and its session is to be read now. */
+  async function readPhase(c: LcuClient, mine: number): Promise<boolean> {
+    const g = await get(c, "phase", mine);
+    if (g.kind === "big") { shape(); return false; }
+    if (g.kind !== "body") return false;
+    phaseAt = o.now();
+    const p = parsePhase(g.body);
+    if (p === null) { shape(); return false; }
+    shapeRun = 0;
+    if (p !== phase) log(`lcu phase ${p}`);
+    phase = p;
+    return onPhase(c, p, mine);
+  }
+
   async function round(mine: number): Promise<void> {
     const c = client ?? connect();
-    if (!c) return;
+    if (!c) {
+      if (stage === "select") leave();   // the lockfile is gone: so is the client, and the select with it
+      return;
+    }
     if (stage !== "select" || o.now() - phaseAt >= LCU_POLL_IDLE_MS) {
-      const g = await get(c, "phase", mine);
-      if (g.kind === "big") { shape(); return; }
-      if (g.kind !== "body") return;
-      phaseAt = o.now();
-      const p = parsePhase(g.body);
-      if (p === null) { shape(); return; }
-      if (p !== phase) log(`lcu phase ${p}`);
-      phase = p;
-      if (!(await onPhase(c, p, mine))) return;
+      if (!(await readPhase(c, mine))) return;
     }
     if (stage !== "select" || client !== c) return;
     await loadStatics(c, mine);   // a new connection inside a select reads them again
     if (client !== c) return;
     const g = await get(c, "champSelect", mine);
     if (g.kind === "big") { shape(); return; }
+    // No session any more (a dodge, the select over): the phase at once, not at its next 3 s check (R33).
+    if (g.kind === "missing" && stage === "select" && client === c) { await readPhase(c, mine); return; }
     if (g.kind !== "body" || stage !== "select") return;
     const view = parseChampSelect(g.body);
     if (view === null) { shape(); return; }

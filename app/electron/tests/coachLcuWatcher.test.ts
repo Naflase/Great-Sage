@@ -241,7 +241,126 @@ describe("createLcuWatcher", () => {
     expect(s.kinds().at(-1)).toBe("gone");
   });
 
-  it("a client gone mid-select gives gone and the lockfile is read again", async () => {
+  it("one timeout mid-select: no gone, the select goes on (R31)", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    const n = s.inputs.length;
+    let once = true;
+    s.fake.answer = (read) => (read === "champSelect" && once ? ((once = false), { kind: "down", code: "timeout" }) : null);
+    await advance(6_000);
+    expect(once).toBe(false);
+    expect(s.closed.n).toBe(1);             // the connection was dropped and made again
+    expect(s.lockReads.n).toBe(2);
+    expect(s.kinds().slice(n)).not.toContain("gone");
+    expect(s.kinds().slice(n).filter((k) => k === "select").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("two failed reads in a row mid-select, then answers: no gone", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    const n = s.inputs.length;
+    let left = LCU_FAILURES_MAX - 1;
+    s.fake.answer = () => (left > 0 ? (left--, { kind: "down", code: "ECONNRESET" }) : null);
+    await advance(8_000);
+    expect(s.kinds().slice(n)).not.toContain("gone");
+    expect(s.kinds().at(-1)).toBe("select");
+  });
+
+  it("failed reads mid-select between good answers never add up to an end", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    const n = s.inputs.length;
+    let k = 0;
+    s.fake.answer = (read) => (read === "champSelect" && ++k % 2 === 0 ? { kind: "down", code: "timeout" } : null);
+    await advance(20_000);
+    expect(k).toBeGreaterThan(2 * LCU_FAILURES_MAX);
+    expect(s.kinds().slice(n)).not.toContain("gone");
+  });
+
+  it("a failed read mid-select and the lockfile gone: gone at the next read", async () => {
+    let lock: LcuAuth | null = AUTH;
+    const s = setup({ lockfile: () => lock });
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.fake.answer = () => ({ kind: "down", code: "ECONNREFUSED" });
+    lock = null;
+    await advance(2_500);
+    expect(s.kinds().at(-1)).toBe("gone");
+  });
+
+  it("a failed read mid-select and the phase no longer champion select: gone", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    let once = true;
+    s.fake.answer = (read) => (read === "champSelect" && once ? ((once = false), { kind: "down", code: "timeout" }) : null);
+    s.fake.phase = "Lobby";
+    await advance(2_500);
+    expect(s.kinds().at(-1)).toBe("gone");
+  });
+
+  it("a client gone during the loading screen: back to idle, no gone, nothing read while the front is elsewhere", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.fake.phase = "InProgress";
+    await advance(4_000);
+    expect(s.kinds().at(-1)).toBe("loading");
+    const n = s.inputs.length;
+    s.fake.answer = () => ({ kind: "down", code: "ECONNREFUSED" });
+    await advance(4_000);
+    expect(s.inputs).toHaveLength(n);
+    s.w.setFront("code");
+    const reads = s.lockReads.n;
+    await advance(20_000);
+    expect(s.lockReads.n).toBe(reads);
+    expect(s.inputs).toHaveLength(n);
+  });
+
+  it("a champion select read « not found »: the phase is read at once, a dodge seen within one poll (R33)", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    let armed = true;
+    s.fake.answer = (read) => {
+      if (read === "phase" && armed) {   // right after a phase read: the next one is 3 s away
+        armed = false;
+        // between this round (its select read ends within 300 ms) and the next (1 s after it)
+        setTimeout(() => { s.fake.phase = "Lobby"; s.fake.select = null; }, 700);
+      }
+      if (read === "champSelect" && s.fake.select === null) return { kind: "ok", status: 404, body: "" };
+      return null;
+    };
+    await advance(1_300);
+    expect(armed).toBe(false);
+    expect(s.fake.select).toBeNull();
+    const n = s.inputs.length;
+    expect(s.kinds().at(-1)).toBe("select");
+    await advance(1_400);   // one select poll, well before the phase's own 3 s check
+    expect(s.kinds().slice(n)).toEqual(["gone"]);
+  });
+
+  it("unreadable answers counted only in a row: any answer read well starts the count again", async () => {
+    const s = setup();
+    let n = 0;
+    s.fake.answer = (read) => (read === "phase" ? (++n % 3 === 0 ? null : { kind: "ok", status: 200, body: "42" }) : null);
+    s.w.start();
+    await advance(40_000);
+    expect(n).toBeGreaterThan(9);
+    expect(s.notices).toEqual([]);
+  });
+
+  it("a client gone mid-select gives gone after LCU_FAILURES_MAX failed reads and the lockfile is read again", async () => {
     const s = setup();
     s.fake.phase = "ChampSelect";
     s.w.start();
@@ -249,9 +368,11 @@ describe("createLcuWatcher", () => {
     const reads = s.lockReads.n;
     expect(reads).toBe(1);
     s.fake.answer = () => ({ kind: "down", code: "ECONNREFUSED" });
-    await advance(2_000);
+    await advance(1_000);
+    expect(s.kinds().at(-1)).toBe("select");   // one refused read is not the end
+    await advance(4_000);
     expect(s.kinds().at(-1)).toBe("gone");
-    expect(s.closed.n).toBe(1);
+    expect(s.closed.n).toBeGreaterThanOrEqual(LCU_FAILURES_MAX);
     s.fake.answer = undefined;
     await advance(8_000);
     expect(s.lockReads.n).toBeGreaterThan(reads);
