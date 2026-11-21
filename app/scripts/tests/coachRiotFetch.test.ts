@@ -1,18 +1,19 @@
 // The maintainer's Riot client, tested with a fake Http and a fake clock: nothing here reaches Riot or Data Dragon.
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { inspectMatch } from "../../core/coach/matchData.js";
 import { rawMatch, rawTimeline } from "../../core/tests/coachMatchFixture.js";
 import {
-  createFetchHttp, createLimiter, createRiot, DDRAGON, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, LIMITS, leaguePuuids, matchesArgs,
+  createFetchHttp, createLimiter, createRiot, DDRAGON, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, LIMITS, matchesArgs, PAGES_MAX, PER_PLAYER,
   patchOf, pickPatch, PLATFORMS, riotUrls, summaryLines, TIERS, DIVISIONS, type Http, type HttpAnswer, type Riot,
 } from "../coach/riotFetch.js";
-import { dataDir, DIR_MODE, ensureDir, FILE_MODE, readManifest, readMatches, readPrices, saveManifest, saveMatch, savePrices, savedIds } from "../coach/store.js";
+import { dataDir, DIR_MODE, ensureDir, FILE_BYTES_MAX, FILE_MODE, JSON_BYTES_MAX, readManifest, readMatches, readPrices, saveManifest, saveMatch, savePrices, savedIds } from "../coach/store.js";
 
 const KEY = "RGAPI-12345678-abcd-ef01-2345-6789abcdef01";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,6 +53,9 @@ function riotWith(script: HttpAnswer[] | ((url: string) => HttpAnswer | Error), 
 }
 
 const urls = riotUrls("euw1");
+/** How far over `count` the fullest window [t, t + ms) starting at a call goes: > 0 means the limit was broken. */
+const worst = (times: number[], { count, ms }: { count: number; ms: number }): number =>
+  Math.max(...times.map((t) => times.filter((x) => x >= t && x < t + ms).length)) - count;
 
 describe("the limiter", () => {
   it("never lets 21 calls through in one second, nor 101 in two minutes", async () => {
@@ -67,6 +71,44 @@ describe("the limiter", () => {
     expect(times[20]).toBeGreaterThanOrEqual(1000);    // the 21st call waits for the first second to pass
     expect(times[100]).toBeGreaterThanOrEqual(120_000); // the 101st waits for the two minutes
   });
+
+  /** A deliberately wrong limiter: fixed buckets that reset at the window's end. It lets a burst straddling the reset through. */
+  function fixedBucketLimiter(c: ReturnType<typeof clock>, { count, ms }: { count: number; ms: number }) {
+    let start = -Infinity, n = 0;
+    return {
+      async wait(): Promise<void> {
+        if (c.now() - start >= ms) { start = c.now(); n = 0; }
+        if (n >= count) { await c.sleep(start + ms - c.now()); start = c.now(); n = 0; }
+        n++;
+      },
+    };
+  }
+  /** `count - 1` calls at t = 0, one at `ms - 10`, then `count + 5` more from t = `ms`: the times of every call. */
+  async function straddle(limiter: { wait(): Promise<void> }, c: ReturnType<typeof clock>, { count, ms }: { count: number; ms: number }): Promise<number[]> {
+    const times: number[] = [];
+    for (let i = 0; i < count - 1; i++) { await limiter.wait(); times.push(c.now()); }
+    c.set(ms - 10);
+    await limiter.wait(); times.push(c.now());
+    c.set(ms);
+    for (let i = 0; i < count + 5; i++) { await limiter.wait(); times.push(c.now()); }
+    return times;
+  }
+
+  for (const limit of [LIMITS[0], { count: 100, ms: 120_000 }]) {
+    it(`is a sliding window, not a bucket: ${limit.count - 1} calls at 0, one at ${limit.ms - 10}, then the next waits for the earliest to leave (${limit.ms} ms window)`, async () => {
+      const c = clock();
+      const times = await straddle(createLimiter(c, [limit]), c, limit);
+      expect(times.slice(0, limit.count)).toEqual([...Array(limit.count - 1).fill(0), limit.ms - 10]);   // nothing waited yet
+      expect(times[limit.count]).toBeGreaterThanOrEqual(limit.ms);     // the first call after the limit waits for the call at 0 to leave
+      expect(worst(times, limit)).toBeLessThanOrEqual(0);              // no window [t, t + ms) ever holds count + 1 calls
+    });
+
+    it(`the same scenario breaks a fixed-bucket limiter (${limit.ms} ms window), so the test above can tell the two apart`, async () => {
+      const c = clock();
+      const times = await straddle(fixedBucketLimiter(c, limit), c, limit);
+      expect(worst(times, limit)).toBeGreaterThan(0);
+    });
+  }
 
   it("lets a call through at once when the windows are empty, and again after a long pause", async () => {
     const c = clock(5000);
@@ -100,10 +142,15 @@ describe("the client", () => {
 
   it("never sends the key to an address that is not Riot's API", async () => {
     const { riot, seen } = riotWith(() => ok({}));
-    for (const u of ["https://example.com/x", "http://euw1.api.riotgames.com/x", "https://euw1.api.riotgames.com.evil.com/x", "https://ddragon.leagueoflegends.com/api/versions.json"]) {
+    for (const u of [
+      "https://example.com/x", "http://euw1.api.riotgames.com/x", "https://euw1.api.riotgames.com.evil.com/x", "https://ddragon.leagueoflegends.com/api/versions.json",
+      "https://evil.com/.api.riotgames.com/x", "https://api.riotgames.com.evil.com/x", "https://euw1.api.riotgames.com@evil.com/x",
+      "https://euw1.api.riotgames.com:443/x", "https://EUW1.api.riotgames.com/x", "//euw1.api.riotgames.com/x", " https://euw1.api.riotgames.com/x",
+    ]) {
       await expect(riot.json(u)).rejects.toThrow("not Riot's API");
     }
-    expect(seen).toEqual([]);
+    expect(seen).toEqual([]);   // nothing was sent, so the key is in no recorded call
+    expect(JSON.stringify(seen)).not.toContain(KEY);
   });
 
   it("nothing logged holds the key, a PUUID or a URL", async () => {
@@ -238,6 +285,16 @@ describe("the options", () => {
     }
   });
   it("--help wins", () => { expect(matchesArgs(["--games", "x", "--help"])).toEqual({ kind: "help" }); });
+  it("never echoes an option it does not know: a key pasted as an argument stays out of the message", () => {
+    const pasted = "RGAPI-00000000-0000-0000-0000-000000000000";
+    for (const argv of [["--games", "5", pasted], [pasted], ["--platform", "euw1", pasted, "x"], [`--${pasted}`, "1"]]) {
+      const r = matchesArgs(argv);
+      expect(r.kind).toBe("error");
+      expect(JSON.stringify(r)).not.toContain("RGAPI");
+      expect(JSON.stringify(r)).not.toContain("0000");
+    }
+    expect(matchesArgs(["--games", "5", pasted])).toEqual({ kind: "error", message: "unknown option at position 3" });
+  });
 });
 
 // ---- the walk ---------------------------------------------------------------------------------------------
@@ -247,38 +304,6 @@ function fakeRiot(table: Record<string, unknown>): Riot & { asked: string[] } {
   const asked: string[] = [];
   return { asked, async json(url) { asked.push(url); return Object.hasOwn(table, url) ? table[url] : null; } };
 }
-
-describe("the league walk", () => {
-  const entries = (...puuids: string[]) => puuids.map((puuid) => ({ puuid, leaguePoints: 10, summonerName: "NeverUsed" }));
-
-  it("walks pages until an empty one, keeps PUUIDs distinct, a quarter of the want per division", async () => {
-    const table: Record<string, unknown> = {
-      [urls.entries("EMERALD", "I", 1)]: entries("p1", "p2", "p2"),
-      [urls.entries("EMERALD", "I", 2)]: entries("p3"),
-      [urls.entries("EMERALD", "I", 3)]: [],
-      [urls.entries("EMERALD", "II", 1)]: entries("q1", "p1"),
-      [urls.entries("EMERALD", "III", 1)]: entries("r1"),
-    };
-    const riot = fakeRiot(table);
-    const got = await leaguePuuids(riot, urls, { tier: "EMERALD", want: 100 });
-    expect(got).toEqual(["p1", "p2", "p3", "q1", "r1"]);
-    expect(riot.asked).toContain(urls.entries("EMERALD", "I", 3));
-    expect(riot.asked).not.toContain(urls.entries("EMERALD", "I", 4));
-    expect(riot.asked).toContain(urls.entries("EMERALD", "IV", 1));   // an unanswered page is the end of a division
-  });
-
-  it("stops a division at its quarter of the want", async () => {
-    const riot = fakeRiot({ [urls.entries("GOLD", "I", 1)]: entries("a", "b", "c", "d", "e", "f"), [urls.entries("GOLD", "I", 2)]: entries("g") });
-    const got = await leaguePuuids(riot, urls, { tier: "GOLD", want: 8 });
-    expect(got).toEqual(["a", "b"]);
-    expect(riot.asked).not.toContain(urls.entries("GOLD", "I", 2));
-  });
-
-  it("ignores an entry without a usable puuid", async () => {
-    const riot = fakeRiot({ [urls.entries("GOLD", "I", 1)]: [{ summonerId: "old" }, { puuid: 5 }, { puuid: "bad id!" }, { puuid: "ok-1" }, null, "x"] });
-    expect(await leaguePuuids(riot, urls, { tier: "GOLD", want: 40 })).toEqual(["ok-1"]);
-  });
-});
 
 describe("the patch", () => {
   it("is read from gameVersion", () => {
@@ -370,7 +395,7 @@ describe("gathering games", () => {
     expect(t.existing).toBe(1);
     expect(w.riot.asked).not.toContain(urls.match("EUW1_1"));
     const w2 = world();
-    const t2 = await run(w2, { games: 3, already: 2 });
+    const t2 = await run(w2, { games: 3, already: 2, patch: "14.23" });   // the folder's patch is known: the first good game fills it
     expect(t2.kept).toBe(1);
     expect(w2.riot.asked).not.toContain(urls.match("EUW1_3"));
     const w3 = world();
@@ -419,6 +444,146 @@ describe("gathering games", () => {
 });
 
 // ---- Data Dragon ------------------------------------------------------------------------------------------
+
+// ---- the lazy walk ---------------------------------------------------------------------------------------
+
+describe("walking the league lazily", () => {
+  const matchFor = (id: string, over: Record<string, unknown> = {}) => { const m = rawMatch(over); m.metadata.matchId = id; return m; };
+  const timelineFor = (id: string) => { const t = rawTimeline(); t.metadata.matchId = id; return t; };
+  const idOf = (k: number): string => `EUW1_${1000 + k}`;
+
+  /**
+   * Division I holds `players` players on pages of 100; player j's newest games are j × PER_PLAYER + 0..PER_PLAYER-1;
+   * `good(k)` says whether game k is a kept one (30 % by default: 3 of 10), the others are refused (queue 450).
+   */
+  function league(o: { players: number; good?: (k: number) => boolean; share?: boolean }) {
+    const good = o.good ?? ((k: number) => [1, 4, 8].includes(k % PER_PLAYER));
+    const gameOf = (j: number, i: number): number => (o.share ? i : j * PER_PLAYER + i);
+    const answer = (url: string): unknown => {
+      let m: RegExpExecArray | null;
+      if ((m = /entries\/RANKED_SOLO_5x5\/EMERALD\/I\?page=(\d+)$/.exec(url))) {
+        const from = (Number(m[1]) - 1) * 100;
+        return Array.from({ length: Math.max(0, Math.min(100, o.players - from)) }, (_, i) => ({ puuid: `P${from + i}` }));
+      }
+      if (/entries\//.test(url)) return [];
+      if ((m = /by-puuid\/P(\d+)\/ids/.exec(url))) return Array.from({ length: PER_PLAYER }, (_, i) => idOf(gameOf(Number(m![1]), i)));
+      if ((m = /matches\/EUW1_(\d+)\/timeline$/.exec(url))) return timelineFor(`EUW1_${m[1]}`);
+      if ((m = /matches\/EUW1_(\d+)$/.exec(url))) return matchFor(`EUW1_${m[1]}`, good(Number(m[1]) - 1000) ? {} : { queueId: 450 });
+      return null;
+    };
+    const asked: string[] = [];
+    const riot: Riot = { async json(url) { asked.push(url); return answer(url) ?? null; } };
+    return { riot, asked, answer };
+  }
+  const walk = (riot: Riot, over: Partial<Parameters<typeof gather>[0]> = {}) => {
+    const saved: string[] = [];
+    const run = gather({ riot, urls, tier: "EMERALD", games: 15, already: 0, have: () => false, save: (m) => saved.push(m.id), log: () => {}, ...over });
+    return run.then((t) => ({ t, saved }));
+  };
+  const matchCalls = (asked: string[]): string[] => asked.filter((u) => /matches\/EUW1_\d+$/.test(u));
+
+  it("a yield of 30 % still reaches the target while pages remain, and stops as soon as it does", async () => {
+    const w = league({ players: 300 });
+    const { t, saved } = await walk(w.riot);
+    expect(t.kept).toBe(15);
+    expect(saved).toHaveLength(15);
+    expect(t.ended).toBe("full");
+    expect(t.total).toBe(15);
+    expect(t.players).toBeLessThan(10);                                              // not the whole page, not the whole league
+    expect(w.asked.filter((u) => u.includes("by-puuid"))).toHaveLength(t.players);
+    expect(w.asked.some((u) => u.includes("/P20/"))).toBe(false);
+    expect(summaryLines(t).at(-1)).toBe("done: 15 games in the folder");
+  });
+
+  it("reads more pages when one is not enough", async () => {
+    const w = league({ players: 300, good: (k) => k % PER_PLAYER === 3 });   // 10 %: 150 games need 150 players, 2 pages
+    const { t } = await walk(w.riot, { games: 150 });
+    expect(t.kept).toBe(150);
+    expect(w.asked).toContain(urls.entries("EMERALD", "I", 2));
+  });
+
+  it("never fetches an id twice in a run, refused or not, even when two players share it", async () => {
+    const w = league({ players: 20, share: true, good: (k) => k === 1 });
+    const { t } = await walk(w.riot, { games: 5 });
+    const calls = matchCalls(w.asked);
+    expect(new Set(calls).size).toBe(calls.length);
+    expect(calls).toHaveLength(PER_PLAYER);
+    expect(t.candidates).toBe(PER_PLAYER);
+    expect(t.kept).toBe(1);
+  });
+
+  it("a relaunch with a partly filled folder skips what is saved without fetching it, and continues to the target", async () => {
+    const first = league({ players: 300 });
+    const a = await walk(first.riot, { games: 6 });
+    expect(a.t.kept).toBe(6);
+    const folder = new Set(a.saved);
+    const second = league({ players: 300 });
+    const b = await walk(second.riot, { games: 15, already: folder.size, have: (id) => folder.has(id), patch: a.t.patch });
+    expect(b.t.kept).toBe(9);
+    expect(b.t.total).toBe(15);
+    expect(b.t.existing).toBe(6);
+    expect(b.t.ended).toBe("full");
+    for (const id of folder) {
+      expect(second.asked).not.toContain(urls.match(id));
+      expect(second.asked).not.toContain(urls.timeline(id));
+      expect(b.saved).not.toContain(id);
+    }
+  });
+
+  it("exhausted pages end cleanly, under the target, with a clear final line", async () => {
+    const w = league({ players: 12 });   // 120 games, 36 good
+    const { t } = await walk(w.riot, { games: 50 });
+    expect(t.kept).toBe(36);
+    expect(t.ended).toBe("exhausted");
+    expect(t.total).toBe(36);
+    expect(w.asked).toContain(urls.entries("EMERALD", "I", 2));   // the empty page that says it is over
+    expect(w.asked).not.toContain(urls.entries("EMERALD", "I", 3));
+    expect(summaryLines(t).at(-1)).toBe("the league pages are exhausted: 36 of the 50 games wanted are in the folder; run it again later for newer games");
+  });
+
+  it("an interrupted run says so", async () => {
+    const w = league({ players: 300 });
+    const saved: string[] = [];
+    const t = await gather({ riot: w.riot, urls, tier: "EMERALD", games: 50, already: 0, have: () => false, save: (m) => saved.push(m.id), log: () => {}, stop: () => saved.length >= 3 });
+    expect(t.kept).toBe(3);
+    expect(t.ended).toBe("interrupted");
+    expect(summaryLines(t).at(-1)).toBe("interrupted: 3 of the 50 games wanted are in the folder");
+  });
+
+  it("PAGES_MAX bounds the walk of an endless league", async () => {
+    expect(PAGES_MAX).toBe(50);
+    const asked: string[] = [];
+    let n = 0;
+    const riot: Riot = {
+      async json(url) {
+        asked.push(url);
+        if (url.includes("entries/") && url.includes("/I?")) return [{ puuid: `E${n++}` }];
+        if (url.includes("entries/")) return [];
+        return null;
+      },
+    };
+    const { t } = await walk(riot, { games: 5, pagesMax: 3 });
+    expect(asked.filter((u) => /\/I\?page=/.test(u))).toHaveLength(3);
+    expect(t.players).toBe(3);
+    expect(t.ended).toBe("exhausted");
+  });
+
+  it("the limiter is awaited before every call, the league pages and the by-puuid lists included", async () => {
+    const w = league({ players: 300 });
+    const c = clock();
+    const f = fakeHttp((url) => { const a = w.answer(url); return a === undefined ? status(404) : ok(a); });
+    const times: number[] = [];
+    const inner = createLimiter(c);
+    const riot = createRiot({ key: KEY, http: f.http, limiter: { wait: async () => { await inner.wait(); times.push(c.now()); } }, sleep: c.sleep, log: () => {} });
+    const { t } = await walk(riot);
+    expect(t.kept).toBe(15);
+    expect(f.seen.length).toBeGreaterThan(40);
+    expect(times).toHaveLength(f.seen.length);
+    expect(f.seen.every((s) => s.headers["X-Riot-Token"] === KEY)).toBe(true);
+    expect(worst(times, LIMITS[0])).toBeLessThanOrEqual(0);   // the real limiter held: never 21 calls in a second of fake time
+    expect(c.now()).toBeGreaterThan(1000);
+  });
+});
 
 describe("Data Dragon prices", () => {
   const item = { data: { "1055": { gold: { total: 450 } }, "2003": { gold: { total: 50 }, consumed: true }, "3340": { gold: { total: 0 } }, x: { gold: { total: 1 } }, "1001": { gold: {} }, "1002": {} } };
@@ -474,6 +639,20 @@ describe("the data folder", () => {
     expect(r.unreadable).toBe(2);
   });
 
+  it("skips and counts a file that is too large, and a gzip bomb that inflates past the bound", () => {
+    const dir = tmp();
+    const stored = inspectMatch(rawMatch(), rawTimeline()).stored!;
+    saveMatch(dir, stored);
+    // both are otherwise valid stored matches, so only the bounds can refuse them
+    const big = gzipSync(JSON.stringify({ ...stored, id: "EUW1_5", pad: randomBytes(FILE_BYTES_MAX).toString("hex") }));   // incompressible: over the file bound
+    expect(big.length).toBeGreaterThan(FILE_BYTES_MAX);
+    writeFileSync(join(dir, "EUW1_5.json.gz"), big);
+    const bomb = gzipSync(JSON.stringify({ ...stored, id: "EUW1_6" }) + " ".repeat(JSON_BYTES_MAX));   // a few kilobytes that inflate past the bound
+    expect(bomb.length).toBeLessThan(FILE_BYTES_MAX);
+    writeFileSync(join(dir, "EUW1_6.json.gz"), bomb);
+    expect(readMatches(dir)).toEqual({ matches: [stored], unreadable: 2 });
+  });
+
   it("round-trips the manifest and the prices, and refuses off-shape files", () => {
     const dir = tmp();
     expect(readManifest(dir)).toBeNull();
@@ -487,6 +666,12 @@ describe("the data folder", () => {
     expect([...p.consumables]).toEqual([2003]);
     expect(readPrices(dir, "14.22")).toBeNull();
     expect(statSync(join(dir, "manifest.json")).mode & 0o777).toBe(FILE_MODE);
+    for (const bad of [{ tier: "CHALLENGER_X" }, { tier: "emerald" }, { platform: "euw1 " }, { platform: "xx9" }, { platform: "__proto__" }, { tier: "constructor" }]) {
+      saveManifest(dir, { ...manifest, ...bad });
+      expect(readManifest(dir)).toBeNull();
+    }
+    saveManifest(dir, { ...manifest, platform: "kr", tier: "DIAMOND" });
+    expect(readManifest(dir)).toMatchObject({ platform: "kr", tier: "DIAMOND" });
     expect(() => savePrices(dir, { patch: "../x", prices: {}, consumables: [] })).toThrow();
   });
 });

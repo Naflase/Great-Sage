@@ -1,13 +1,16 @@
 // The maintainer's data folder, data/coach/matchs/ (ignored by data/.gitignore): one identity-free StoredMatch per
 // <id>.json.gz, the item prices of the patch, and a manifest. Written by coach-matches.ts, read by coach-train.ts.
 // Directory 0o700, files 0o600, each written whole (temporary file, then rename) so an interrupted run leaves no half file.
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { StoredMatch } from "../../core/coach/matchData.js";
+import { PLATFORMS, TIERS } from "./riotFetch.js";
 
 export const DIR_MODE = 0o700; export const FILE_MODE = 0o600;
 export const MATCH_FILE = /^([A-Z0-9]{2,6}_\d{1,15})\.json\.gz$/;
+export const FILE_BYTES_MAX = 5 * 1024 * 1024;    // a gzipped stored match is tens of kilobytes; a larger file is not one
+export const JSON_BYTES_MAX = 16 * 1024 * 1024;   // what a file may inflate to (matchData bounds a match to 20 000 events)
 const PATCH = /^\d{1,3}\.\d{1,3}$/;
 const META_TEXT = /^[\w.:-]{1,40}$/;
 
@@ -55,7 +58,7 @@ export function readManifest(dir: string): Manifest | null {
   const m = readJson(join(dir, "manifest.json"));
   if (!isObj(m) || m.v !== 1 || !Number.isSafeInteger(m.count) || (m.count as number) < 0) return null;
   const { platform, tier, patch, fetchedAt } = m;
-  if (typeof platform !== "string" || !META_TEXT.test(platform) || typeof tier !== "string" || !META_TEXT.test(tier)
+  if (typeof platform !== "string" || !Object.hasOwn(PLATFORMS, platform) || typeof tier !== "string" || !(TIERS as readonly string[]).includes(tier)
     || typeof patch !== "string" || !PATCH.test(patch) || typeof fetchedAt !== "string" || !META_TEXT.test(fetchedAt)) return null;
   return { v: 1, platform, tier, patch, count: m.count as number, fetchedAt };
 }
@@ -90,7 +93,7 @@ export function looksStored(v: unknown): v is StoredMatch {
     && v.frames.every((f) => isObj(f) && Number.isFinite(f.at) && isNumbers(f.levels));
 }
 
-/** Every readable stored match of the folder, and how many files were not. */
+/** Every readable stored match of the folder, and how many files were not (corrupt, oversized, or inflating past the bound). */
 export function readMatches(dir: string): { matches: StoredMatch[]; unreadable: number } {
   const matches: StoredMatch[] = [];
   let unreadable = 0;
@@ -98,7 +101,8 @@ export function readMatches(dir: string): { matches: StoredMatch[]; unreadable: 
     const name = MATCH_FILE.exec(f);
     if (!name) continue;
     try {
-      const m: unknown = JSON.parse(gunzipSync(readFileSync(join(dir, f))).toString("utf8"));
+      if (statSync(join(dir, f)).size > FILE_BYTES_MAX) { unreadable++; continue; }
+      const m: unknown = JSON.parse(gunzipSync(readFileSync(join(dir, f)), { maxOutputLength: JSON_BYTES_MAX }).toString("utf8"));
       if (looksStored(m) && m.id === name[1]) matches.push(m); else unreadable++;
     } catch {
       unreadable++;

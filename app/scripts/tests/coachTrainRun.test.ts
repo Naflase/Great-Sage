@@ -1,9 +1,10 @@
 // The training run of scripts/coach-train.ts on synthetic stored games: no disk, no network, no real game.
 import { describe, expect, it } from "vitest";
-import type { StoredEvent, StoredMatch } from "../../core/coach/matchData.js";
+import { inventoryAgrees, snapshotsOf, type StoredEvent, type StoredMatch } from "../../core/coach/matchData.js";
 import { loadWinModel, SHIP } from "../../core/coach/winModel.js";
 import { heldOut } from "../../core/coach/winTrain.js";
 import { PRICES } from "../../core/tests/coachMatchFixture.js";
+import { looksStored } from "../coach/store.js";
 import { agreementPrices, calibrationTable, shipMisses, trainArgs, trainModel, TRAIN_HELP } from "../coach/trainRun.js";
 
 function mulberry32(seed: number): () => number {
@@ -50,6 +51,12 @@ describe("the arguments", () => {
     expect(trainArgs(["--nope", "--help"])).toEqual({ kind: "help" });
     expect(trainArgs(["--nope"]).kind).toBe("error");
     expect(TRAIN_HELP).toContain("--agree-without-consumables");
+  });
+  it("never echoes an option it does not know", () => {
+    const pasted = "RGAPI-00000000-0000-0000-0000-000000000000";
+    const r = trainArgs(["--agree-without-consumables", pasted]);
+    expect(r).toEqual({ kind: "error", message: "unknown option at position 2" });
+    expect(JSON.stringify(trainArgs([pasted]))).not.toContain("RGAPI");
   });
 });
 
@@ -145,6 +152,50 @@ describe("the inventory check", () => {
     const free = agreementPrices(full, new Set([2003]), true);
     expect([...free]).toEqual([[1055, 450], [2003, 0]]);
     expect([...full]).toEqual([[1055, 450], [2003, 50]]);
+  });
+});
+
+describe("a malformed game", () => {
+  it("that passes looksStored but breaks snapshotsOf is dropped and counted, not a crash", () => {
+    const rnd = mulberry32(11);
+    // the last frame is early, so inventoryAgrees stops before the bad event that snapshotsOf, reading every frame, reaches
+    const bad: StoredMatch = { ...game(1, rnd, { events: [{ at: 300, kind: "buy", player: 99, item: 1055 }] }), frames: [{ at: 600, levels: TEAMS.map(() => 5) }, { at: 60, levels: TEAMS.map(() => 5) }] };
+    expect(looksStored(bad)).toBe(true);
+    expect(() => inventoryAgrees(bad, PRICES)).not.toThrow();
+    expect(() => snapshotsOf(bad, PRICES)).toThrow();
+    const r = run([bad, game(2, rnd), game(3, rnd)]);
+    expect(r.dropped).toBe(1);
+    expect(r.games).toBe(2);
+  });
+  it("that breaks inventoryAgrees is dropped too", () => {
+    const rnd = mulberry32(12);
+    const bad: StoredMatch = { ...game(1, rnd, { events: [{ at: 70, kind: "buy", player: 99, item: 1055 }] }) };
+    expect(run([bad, game(2, rnd)]).dropped).toBe(1);
+  });
+});
+
+describe("the consumables flag", () => {
+  /** ORDER's first player keeps 1 to 5 potions to the end, so the item lead depends on the potions' price; no game is refused either way. */
+  const potionGame = (n: number, rnd: () => number): StoredMatch => {
+    const g = game(n, rnd);
+    const potions = 1 + Math.floor(rnd() * 5);
+    const buys: StoredEvent[] = [{ at: 61, kind: "buy", player: 0, item: 1055 }, ...Array.from({ length: potions }, (): StoredEvent => ({ at: 62, kind: "buy", player: 0, item: 2003 }))];
+    return { ...g, events: [...buys, ...g.events], finalItems: TEAMS.map((_, i) => (i === 0 ? [1055, ...Array(potions).fill(2003)] : [])) };
+  };
+  const rnd = mulberry32(21);
+  const games = Array.from({ length: 400 }, (_, n) => potionGame(n, rnd));
+
+  it("gives strictly equal calibrations on or off when no game is dropped: the snapshots always carry the full prices", () => {
+    const off = run(games, { agreeWithoutConsumables: false });
+    const on = run(games, { agreeWithoutConsumables: true });
+    expect(off.dropped).toBe(0);
+    expect(on.dropped).toBe(0);
+    expect(off.calibration).not.toBeNull();
+    expect(on.calibration).toEqual(off.calibration);
+    expect(on.trainRows).toBe(off.trainRows);
+    // and the potions do reach the rows: priced 0 everywhere, the calibration would not be the same
+    const free = run(games, { prices: new Map([...PRICES].map(([id, p]) => [id, id === 2003 ? 0 : p])) });
+    expect(free.calibration).not.toEqual(off.calibration);
   });
 });
 

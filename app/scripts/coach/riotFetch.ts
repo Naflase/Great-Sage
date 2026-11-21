@@ -20,9 +20,8 @@ export const RETRY_AFTER_DEFAULT_S = 10;  // when Riot sends no Retry-After
 export const RETRY_AFTER_MAX_S = 120;     // a longer pause than the longest window is never useful
 export const MARGIN_MS = 50;              // added to each window, so clock jitter never lets one call too many through
 export const PER_PLAYER = 10;             // newest ranked games taken from one player's list
-export const OVERSAMPLE = 2;              // candidate games per game wanted: some are refused or on another patch
 export const PATCH_SAMPLE = 40;           // matches read before the most frequent patch is chosen
-export const PAGES_MAX = 50;              // league pages read per division
+export const PAGES_MAX = 50;              // league pages read per division: the bound of a walk
 export const DDRAGON = "https://ddragon.leagueoflegends.com";   // the only address that is not Riot's API, fetched without the key
 
 export class KeyRefused extends Error {}
@@ -140,7 +139,7 @@ export function matchesArgs(argv: readonly string[]): MatchesArgs {
   let platform: string = DEFAULTS.platform, tier: string = DEFAULTS.tier, games: number = DEFAULTS.games;
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i], value = argv[i + 1];
-    if (flag !== "--platform" && flag !== "--tier" && flag !== "--games") return { kind: "error", message: `unknown option ${JSON.stringify(flag)}` };
+    if (flag !== "--platform" && flag !== "--tier" && flag !== "--games") return { kind: "error", message: `unknown option at position ${i + 1}` };   // never echo it: it could be a key pasted by mistake
     if (value === undefined) return { kind: "error", message: `${flag} needs a value` };
     if (flag === "--platform") platform = value;
     else if (flag === "--tier") tier = value.toUpperCase();
@@ -158,26 +157,6 @@ const PUUID = /^[\w-]{1,100}$/;
 const MATCH_ID = /^[A-Z0-9]{2,6}_\d{1,15}$/;
 const VERSION = /^(\d{1,3})\.(\d{1,3})(\.|$)/;
 const own = (o: unknown, k: string): unknown => (typeof o === "object" && o !== null && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined);
-
-/** League-v4 entries of one tier, division by division, page by page, until `want` distinct PUUIDs (a quarter of them per division). */
-export async function leaguePuuids(riot: Riot, urls: Urls, o: { tier: string; want: number; divisions?: readonly string[]; pagesMax?: number }): Promise<string[]> {
-  const divisions = o.divisions ?? DIVISIONS;
-  const quota = Math.ceil(o.want / divisions.length);
-  const all = new Set<string>();
-  for (const division of divisions) {
-    const got = new Set<string>();
-    for (let page = 1; page <= (o.pagesMax ?? PAGES_MAX) && got.size < quota; page++) {
-      const entries = await riot.json(urls.entries(o.tier, division, page));
-      if (!Array.isArray(entries) || entries.length === 0) break;
-      for (const e of entries) {
-        const puuid = own(e, "puuid");
-        if (typeof puuid === "string" && PUUID.test(puuid) && got.size < quota) got.add(puuid);
-      }
-    }
-    for (const p of got) all.add(p);
-  }
-  return [...all];
-}
 
 /** `14.23` from a match-v5 answer's gameVersion, or null. */
 export function patchOf(match: unknown): string | null {
@@ -199,36 +178,34 @@ export function pickPatch(patches: ReadonlyArray<string | null>): string | null 
 export interface Tally {
   patch: string | null; players: number; candidates: number; kept: number; existing: number; unavailable: number; otherPatch: number;
   refused: Record<string, number>; skipped: Record<string, number>;
+  wanted: number; total: number;                       // the games wanted in the folder, and the folder's count at the end
+  ended: "full" | "interrupted" | "exhausted";         // why the walk stopped
 }
 
 /**
- * Collects candidate match ids from the players' newest ranked games (deduplicated, in memory), then reads each:
- * the match answer first (its patch), the timeline only for the chosen patch, and hands `save` the identity-free
- * StoredMatch. `already` games are in the folder already; `have(id)` says whether an id is; `patch` pins the patch of a
- * folder that has a manifest. `stop()` is polled between calls (Ctrl-C). A KeyRefused thrown by `riot` is not caught.
+ * Walks the league lazily, page by page (the four divisions in turn) and player by player, and reads each player's
+ * newest ranked games as they come: the match answer first (its patch), the timeline only for the chosen patch, then
+ * `save` gets the identity-free StoredMatch. It stops as soon as the folder holds `games` (`already` + kept), `stop()`
+ * says so (Ctrl-C), or the league pages are exhausted (PAGES_MAX bounds it). An id seen in this run, saved, refused or
+ * on another patch, is never fetched twice. `have(id)` says whether an id is in the folder already; `patch` pins the
+ * patch of a folder that has a manifest. A KeyRefused thrown by `riot` is not caught.
  */
 export async function gather(o: {
   riot: Riot; urls: Urls; tier: string; games: number; already: number; have(id: string): boolean; save(m: StoredMatch): void;
-  patch?: string | null; stop?(): boolean; log(line: string): void;
+  patch?: string | null; stop?(): boolean; pagesMax?: number; log(line: string): void;
 }): Promise<Tally> {
-  const t: Tally = { patch: o.patch ?? null, players: 0, candidates: 0, kept: 0, existing: 0, unavailable: 0, otherPatch: 0, refused: {}, skipped: {} };
-  const stop = (): boolean => o.stop?.() === true;
+  const t: Tally = {
+    patch: o.patch ?? null, players: 0, candidates: 0, kept: 0, existing: 0, unavailable: 0, otherPatch: 0, refused: {}, skipped: {},
+    wanted: o.games, total: o.already, ended: "exhausted",
+  };
+  const stopped = (): boolean => o.stop?.() === true;
   const full = (): boolean => o.already + t.kept >= o.games;
-  const missing = Math.max(0, o.games - o.already);
-  if (missing === 0) return t;
-
-  const puuids = await leaguePuuids(o.riot, o.urls, { tier: o.tier, want: Math.ceil((missing * OVERSAMPLE) / PER_PLAYER) });
-  t.players = puuids.length;
-  o.log(`${t.players} players`);
-  const ids = new Set<string>();
-  for (const puuid of puuids) {
-    if (stop() || ids.size >= missing * OVERSAMPLE) break;
-    const list = await o.riot.json(o.urls.ids(puuid, 0));
-    if (!Array.isArray(list)) continue;
-    for (const id of list.slice(0, PER_PLAYER)) if (typeof id === "string" && MATCH_ID.test(id)) ids.add(id);
-  }
-  t.candidates = ids.size;
-  o.log(`${t.candidates} candidate games`);
+  const done = (): boolean => full() || stopped();
+  const finish = (): Tally => {
+    t.total = o.already + t.kept;
+    t.ended = full() ? "full" : stopped() ? "interrupted" : "exhausted";
+    return t;
+  };
 
   const take = async (id: string, match: unknown): Promise<void> => {
     if (t.patch === null) { t.refused.version = (t.refused.version ?? 0) + 1; return; }   // no readable version in the sample
@@ -248,25 +225,49 @@ export async function gather(o: {
     if (t.kept % 25 === 0) o.log(`${t.kept} games kept`);
   };
 
-  const held: Array<{ id: string; match: unknown }> = [];
+  const held: Array<{ id: string; match: unknown }> = [];   // the sample read before the patch is chosen
   const release = async (): Promise<void> => {
     t.patch = pickPatch(held.map((h) => patchOf(h.match)));
-    for (const h of held.splice(0)) { if (full() || stop()) break; await take(h.id, h.match); }
+    for (const h of held.splice(0)) { if (done()) break; await take(h.id, h.match); }
   };
-  for (const id of ids) {
-    if (full() || stop()) break;
-    if (o.have(id)) { t.existing++; continue; }
+  const seen = new Set<string>(), players = new Set<string>();
+  const visit = async (id: string): Promise<void> => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    t.candidates++;
+    if (o.have(id)) { t.existing++; return; }
     const match = await o.riot.json(o.urls.match(id));
-    if (match === null) { t.unavailable++; continue; }
-    if (t.patch === null) {
-      held.push({ id, match });
-      if (held.length >= PATCH_SAMPLE) await release();
-    } else {
-      await take(id, match);
+    if (match === null) { t.unavailable++; return; }
+    if (t.patch !== null) { await take(id, match); return; }
+    held.push({ id, match });
+    if (held.length >= PATCH_SAMPLE) await release();
+  };
+
+  const open = new Set<string>(DIVISIONS);
+  walk: for (let page = 1; page <= (o.pagesMax ?? PAGES_MAX) && open.size > 0; page++) {
+    for (const division of DIVISIONS) {
+      if (!open.has(division)) continue;
+      if (done()) break walk;
+      const entries = await o.riot.json(o.urls.entries(o.tier, division, page));
+      if (!Array.isArray(entries) || entries.length === 0) { open.delete(division); continue; }
+      for (const e of entries) {
+        if (done()) break walk;
+        const puuid = own(e, "puuid");
+        if (typeof puuid !== "string" || !PUUID.test(puuid) || players.has(puuid)) continue;
+        players.add(puuid);
+        t.players++;
+        const list = await o.riot.json(o.urls.ids(puuid, 0));
+        if (!Array.isArray(list)) continue;
+        for (const id of list.slice(0, PER_PLAYER)) {
+          if (done()) break walk;
+          if (typeof id === "string" && MATCH_ID.test(id)) await visit(id);
+        }
+      }
     }
   }
-  if (t.patch === null && held.length > 0 && !stop()) await release();
-  return t;
+  if (held.length > 0 && !stopped()) await release();
+  o.log(`${t.players} players, ${t.candidates} games seen`);
+  return finish();
 }
 
 const KEY_OK = /^[A-Za-z0-9_:.-]{1,60}$/;
@@ -274,13 +275,16 @@ const KEY_OK = /^[A-Za-z0-9_:.-]{1,60}$/;
 /** What the run prints at the end: counts and reason codes only. */
 export function summaryLines(t: Tally): string[] {
   const lines = [`kept ${t.kept} games${t.patch === null ? "" : `, patch ${t.patch}`}`];
-  if (t.existing > 0) lines.push(`already in the folder: ${t.existing} of the candidates`);
+  if (t.existing > 0) lines.push(`already in the folder: ${t.existing} of the games seen`);
   if (t.otherPatch > 0) lines.push(`on another patch: ${t.otherPatch}`);
   if (t.unavailable > 0) lines.push(`unavailable: ${t.unavailable}`);
   const refused = REFUSALS.filter((r) => (t.refused[r] ?? 0) > 0);
   lines.push(refused.length === 0 ? "refused: none" : `refused: ${refused.map((r) => `${r} ${t.refused[r]}`).join(", ")}`);
   const skipped = Object.entries(t.skipped).filter(([, n]) => n > 0);
   if (skipped.length > 0) lines.push(`skipped events in the kept games: ${skipped.map(([k, n]) => `${KEY_OK.test(k) ? k : "other"} ${n}`).join(", ")}`);
+  if (t.ended === "exhausted") lines.push(`the league pages are exhausted: ${t.total} of the ${t.wanted} games wanted are in the folder; run it again later for newer games`);
+  else if (t.ended === "interrupted") lines.push(`interrupted: ${t.total} of the ${t.wanted} games wanted are in the folder`);
+  else lines.push(`done: ${t.total} games in the folder`);
   return lines;
 }
 

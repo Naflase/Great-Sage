@@ -1,5 +1,6 @@
 // The training run of scripts/coach-train.ts as a function of stored matches, so the tests drive it without a disk.
 // Reads no network and no environment. The weights module text comes back only when the held-out calibration ships.
+import type { GameSnapshot } from "../../core/coach/liveData.js";
 import type { StoredMatch } from "../../core/coach/matchData.js";
 import { inventoryAgrees, snapshotsOf } from "../../core/coach/matchData.js";
 import {
@@ -23,9 +24,9 @@ export type TrainArgs = { kind: "help" } | { kind: "error"; message: string } | 
 export function trainArgs(argv: readonly string[]): TrainArgs {
   if (argv.includes("--help") || argv.includes("-h")) return { kind: "help" };
   let agree = false;
-  for (const a of argv) {
+  for (const [i, a] of argv.entries()) {
     if (a === "--agree-without-consumables") agree = true;
-    else return { kind: "error", message: `unknown option ${JSON.stringify(a)}` };
+    else return { kind: "error", message: `unknown option at position ${i + 1}` };   // never echo it: it could be a key pasted by mistake
   }
   return { kind: "run", agreeWithoutConsumables: agree };
 }
@@ -53,28 +54,29 @@ export function trainModel(o: {
     ({ games: 0, dropped: 0, heldGames: 0, heldRows: 0, trainRows: 0, calibration: null, misses: [], problem, module: null, ...extra });
   const agreePrices = agreementPrices(o.prices, o.consumables, o.agreeWithoutConsumables);
 
-  const kept: StoredMatch[] = [];
-  let dropped = 0;
-  for (const m of o.matches) {
-    let agrees = false;
-    try { agrees = inventoryAgrees(m, agreePrices); } catch { agrees = false; }
-    if (agrees) kept.push(m); else dropped++;
-  }
-  if (kept.length === 0) return none("no game left after the inventory check", { dropped });
-
+  // A game that cannot be checked or replayed (a malformed file) is dropped and counted, never a crash.
+  // Snapshots are turned into rows one game at a time, so they never pile up in memory.
   const trainRows: Float64Array[] = [], trainY: Array<0 | 1> = [];
-  const held: Array<{ snapshot: ReturnType<typeof snapshotsOf>[number]["snapshot"]; y: 0 | 1 }> = [];
-  let heldGames = 0;
-  for (const m of kept) {
-    const isHeld = heldOut(m.id);
-    if (isHeld) heldGames++;
-    for (const { snapshot, win } of snapshotsOf(m, o.prices)) {
-      const y: 0 | 1 = win ? 1 : 0;
-      if (isHeld) held.push({ snapshot, y });
-      else { trainRows.push(designRow(winFeatures(snapshot), snapshot.time, TRAIN_KNOTS)); trainY.push(y); }
+  const held: Array<{ snapshot: GameSnapshot; y: 0 | 1 }> = [];
+  let games = 0, dropped = 0, heldGames = 0;
+  for (const m of o.matches) {
+    try {
+      if (!inventoryAgrees(m, agreePrices)) { dropped++; continue; }
+      const snaps = snapshotsOf(m, o.prices).map(({ snapshot, win }) => ({ snapshot, y: (win ? 1 : 0) as 0 | 1, x: winFeatures(snapshot) }));
+      const isHeld = heldOut(m.id);
+      games++;
+      if (isHeld) heldGames++;
+      for (const { snapshot, y, x } of snaps) {
+        if (isHeld) held.push({ snapshot, y });
+        else { trainRows.push(designRow(x, snapshot.time, TRAIN_KNOTS)); trainY.push(y); }
+      }
+    } catch {
+      dropped++;
     }
   }
-  const base = { games: kept.length, dropped, heldGames, heldRows: held.length, trainRows: trainRows.length };
+  if (games === 0) return none("no game left after the inventory check", { dropped });
+
+  const base = { games, dropped, heldGames, heldRows: held.length, trainRows: trainRows.length };
   if (trainRows.length === 0) return none("no training row", base);
   if (!held.some((h) => h.snapshot.time < EARLY_S)) return none(`no held-out row before ${EARLY_S / 60}:00, so the early-game calibration cannot be measured`, base);
   if (!held.some((h) => h.snapshot.time >= LATE_S)) return none(`no held-out row from ${LATE_S / 60}:00, so the late-game accuracy cannot be measured`, base);
@@ -88,7 +90,7 @@ export function trainModel(o: {
   function fitAndMeasure(): TrainReport {
     const theta = fitLogistic(trainRows, trainY, { l2: L2, iters: ITERS });
     const file: WinWeightsFile = {
-      v: 1, placeholder: true, meta: { ...o.meta, games: kept.length, trainedAt: o.now().toISOString() },
+      v: 1, placeholder: true, meta: { ...o.meta, games, trainedAt: o.now().toISOString() },
       knots: [...TRAIN_KNOTS], features: [...FEATURES], weights: toWeights(theta, TRAIN_KNOTS), calibration: null,
     };
     const candidate = loadWinModel(file);   // placeholder here only so that it loads before it has a calibration
