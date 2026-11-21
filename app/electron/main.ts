@@ -808,6 +808,7 @@ async function main(): Promise<void> {
     lockfile: lcuLockfile ? () => readLockfile(undefined, lcuLockfile) : () => readLockfile(),
     connect: (auth) => createLcuClient({ ca: lcuCa, auth }),
     wanted: () => coachNow.actif && (["plan", "runes", "profils", "pourcentage"] as const).some((f) => effective(coachNow, f)),
+    wantsIdentity: () => effective(coachNow, "profils"), // the puuid and the region: only for the profiles
     now: Date.now, onNotice: lcuNotice({ announce: noticeLine, log }), log: coachLog,
   }) : null;
   // The user's Riot key: the Keychain in the real app, memory only in a fake run (the real Keychain is never touched there).

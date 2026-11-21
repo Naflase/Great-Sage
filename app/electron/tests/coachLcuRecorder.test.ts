@@ -5,13 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
-import { LCU_HOST, LCU_PATHS, type LcuRead } from "../../core/coach/lcuData.js";
+import { LCU_HOST, LCU_PATHS, STATIC_READS, type LcuRead } from "../../core/coach/lcuData.js";
 import { rawChampSelect, rawStatics } from "../../core/tests/coachLcuFixture.js";
 import { makeTestCerts } from "../../e2e/testCerts.js";
 import { createLcuClient } from "../coach/lcuClient.js";
 import type { LiveResponse } from "../coach/pinnedHttps.js";
 import {
-  createLcuRecorder, LCU_RECORD_EVERY_MS, LIVE_READS, readLcuRecording, recordRound, STATIC_READS, writeLcuRecording, type LcuRecordedLine,
+  createLcuRecorder, LCU_RECORD_EVERY_MS, LIVE_READS, readLcuRecording, recordRound, writeLcuRecording, type LcuRecordedLine,
 } from "../coach/lcuRecorder.js";
 
 const dirs: string[] = [];

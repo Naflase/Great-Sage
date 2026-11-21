@@ -126,12 +126,32 @@ describe("parseChampSelect", () => {
     expect(view(raw)?.champion).toBeNull();
   });
 
-  it("the last of my completed picks wins, a ban or an enemy's pick never counts", () => {
+  it("my cell showing no champion: the last of my completed picks wins, a ban or an enemy's pick never counts", () => {
     const raw = rawChampSelect();
+    raw.myTeam[2].championId = 0;   // the cell's own id goes first once locked (B-I1): here it gives none
     raw.actions.push([{ actorCellId: 2, championId: 75, completed: true, type: "pick" }], [{ actorCellId: 2, championId: 99, completed: true, type: "ban" }]);
     expect(view(raw)?.champion).toBe(75);
     expect(view(rawChampSelect())?.allies).not.toContain(122);
     expect(view(rawChampSelect())?.champion).not.toBe(555);
+  });
+
+  it("a trade in finalization (actions unchanged, the cells swapped): my new champion and my ally's (B-I1)", () => {
+    const raw = fullChampSelect();
+    raw.myTeam[1].championId = 86;    // cell 1 locked Ahri (103) and traded with me
+    raw.myTeam[2].championId = 103;   // I locked Garen (86): my cell now shows Ahri
+    const before = J(raw.actions);
+    expect(view(raw)).toEqual({
+      timer: "finalization", side: "ORDER", position: "TOP", champion: 103, allies: [64, 86, 222, 412], enemies: [122, 62, 1, 22, 875],
+    });
+    expect(J(raw.actions)).toBe(before);
+    // a cell's id that is not a champion id: the locked pick stands
+    const odd = fullChampSelect();
+    odd.myTeam[2].championId = 0;
+    odd.myTeam[0].championId = "103";
+    expect(view(odd)).toMatchObject({ champion: 86, allies: [64, 103, 222, 412] });
+    // still nothing of identity or spells comes out of a traded body
+    const out = J(view(raw));
+    for (const leak of ["SECRET", "Joueur", "777", "spell", "EUW", "puuid", "summoner"]) expect(out).not.toContain(leak);
   });
 
   it("a cell without a cellId matches no action", () => {

@@ -20,6 +20,8 @@ export const LCU_PATHS = Object.freeze({
   perks: "/lol-perks/v1/perks", styles: "/lol-perks/v1/styles", pages: "/lol-perks/v1/pages", inventory: "/lol-perks/v1/inventory",
 } as const);
 export type LcuRead = keyof typeof LCU_PATHS;
+/** The client's own lists and the player's lookup key and region, read once per client (watcher and recorder). */
+export const STATIC_READS = ["champions", "items", "perks", "styles", "summoner", "region"] as const satisfies readonly LcuRead[];
 /** One rune page, the target of the only write (PUT). To confirm (T19). */
 export const pagePath = (id: number): string => `/lol-perks/v1/pages/${id}`;
 // to confirm (T19): 400 draft, 420 solo/duo, 430 blind, 440 flex, 490 quickplay.
@@ -140,7 +142,7 @@ export function parseGameflow(body: string): { queue: number; map: number } | nu
 }
 
 /**
- * to confirm (T19): isSpectating, localPlayerCellId, myTeam[].{cellId, team, assignedPosition},
+ * to confirm (T19): isSpectating, localPlayerCellId, myTeam[].{cellId, team, assignedPosition, championId},
  * theirTeam[].championId, actions[][].{actorCellId, championId, completed, type}, timer.phase.
  * Nothing else of the session is read.
  */
@@ -171,10 +173,20 @@ export function parseChampSelect(body: string): ChampSelectView | null {
       const id = own(last, "championId");
       return isId(id) ? id : null;
     };
+    /**
+     * A cell's champion once its pick is locked: the cell's own championId, which follows a trade in finalization (a
+     * trade changes myTeam but not the actions), else the locked pick. Before the lock the cell shows a hover: none.
+     * to confirm (T19): that a trade shows in myTeam[].championId and never in actions.
+     */
+    const championOf = (cell: Obj): number | null => {
+      const locked = lockedBy(own(cell, "cellId"));
+      if (locked === null) return null;
+      const shown = own(cell, "championId");
+      return isId(shown) ? shown : locked;
+    };
     const allies: number[] = [];
     for (const c of myTeam) {
-      const cellId = own(c, "cellId");
-      const id = cellId === me ? null : lockedBy(cellId);
+      const id = own(c, "cellId") === me ? null : championOf(c);
       if (id !== null) allies.push(id);
     }
     const enemies = theirTeam.map((c) => own(c, "championId")).filter(isId);
@@ -182,7 +194,7 @@ export function parseChampSelect(body: string): ChampSelectView | null {
       timer: TIMERS.get(own(own(s, "timer"), "phase")) ?? "other",
       side: SIDES.get(own(mine, "team")) ?? null,
       position: POSITIONS.get(own(mine, "assignedPosition")) ?? null,
-      champion: lockedBy(me),
+      champion: championOf(mine),
       allies,
       enemies,
     };

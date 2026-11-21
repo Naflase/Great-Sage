@@ -8,14 +8,12 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { parsePhase, type ClientPhase, type LcuRead } from "../../core/coach/lcuData.js";
+import { parsePhase, STATIC_READS, type ClientPhase, type LcuRead } from "../../core/coach/lcuData.js";
 import type { LcuClient } from "./lcuClient.js";
 import type { LiveResponse, PeerInfo } from "./pinnedHttps.js";
 
 export const LCU_RECORD_EVERY_MS = 2000;
 export const LCU_MAX_RECORD_BYTES = 200 * 1024 * 1024;
-/** Read once per run, while the client is in champion select or loading. */
-export const STATIC_READS: readonly LcuRead[] = ["champions", "items", "perks", "styles", "summoner", "region"];
 /** Read each round while the client is in champion select or loading. */
 export const LIVE_READS: readonly LcuRead[] = ["gameflow", "champSelect", "pages", "inventory"];
 const RECORDED_PHASES: ReadonlySet<ClientPhase> = new Set(["champSelect", "gameStart", "inProgress"]);
