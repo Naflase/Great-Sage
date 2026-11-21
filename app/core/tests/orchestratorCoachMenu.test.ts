@@ -34,10 +34,11 @@ const menu = (t: T) => t.views.at(-1)!.menu;
 const keys = (t: T) => menu(t)?.items.map((i) => i.key) ?? [];
 const item = (t: T, key: string) => menu(t)?.items.find((i) => i.key === key);
 const subtitles = (t: T) => t.views.map((v) => v.subtitle?.fr).filter(Boolean);
-/** Plan 21's page, coach on: the « courant » functions only. */
-const PLAN21 = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coachPersonnel", "retour"];
-const ALL_SIX = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coachPersonnel",
-  "coach:pourcentage", "coach:surnombre", "retour"];
+/** The page, coach on, personal level off: the « courant » functions only (plan 21's four, then plan 23's three). */
+const COURANT = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coach:plan", "coach:runes",
+  "coach:profils", "coachPersonnel", "retour"];
+const ALL_NINE = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coach:plan", "coach:runes",
+  "coach:profils", "coachPersonnel", "coach:pourcentage", "coach:surnombre", "retour"];
 const openPage = (t: T) => { t.orch.dispatch({ type: "menuOpen" }); t.orch.dispatch({ type: "menuPick", key: "coach" }); };
 
 describe("the coach page of the ring menu", () => {
@@ -65,7 +66,7 @@ describe("the coach page of the ring menu", () => {
   it("coach on: « Activé », each « courant » function, « Usage personnel », « Retour »", () => {
     const t = setup({ coach: switches({ start: { actif: true } }).port });
     openPage(t);
-    expect(keys(t)).toEqual(PLAN21);
+    expect(keys(t)).toEqual(COURANT);
     expect(item(t, "coachActif")).toMatchObject({ v: tr("menu.on"), on: true });
     expect(item(t, "coach:duel")).toMatchObject({ fr: tr("tray.coach.fn.duel"), v: tr("menu.on"), on: true });
     expect(item(t, "coachPersonnel")).toMatchObject({ fr: tr("tray.coach.personal"), v: tr("menu.off") });
@@ -80,7 +81,7 @@ describe("the coach page of the ring menu", () => {
     await tick();
     expect(s.written).toEqual(["actif:true"]);
     expect(menu(t)?.page).toBe("coach");
-    expect(keys(t)).toEqual(PLAN21);
+    expect(keys(t)).toEqual(COURANT);
     expect(new Set(subtitles(t)).size).toBe(before); // no new line said
     expect(subtitles(t)).not.toContain(tr("coach.enabled"));
     expect(t.task.runs).toBe(0);
@@ -100,24 +101,24 @@ describe("the coach page of the ring menu", () => {
     expect(subtitles(t)).not.toContain(tr("coach.disabled"));
   });
 
-  it("personal level on, six listed: the « personnel » switches come after « Usage personnel », with their kanji", () => {
+  it("personal level on, nine listed: the « personnel » switches come after « Usage personnel », with their kanji", () => {
     const t = setup({ coach: switches({ start: { actif: true, personnel: true }, listed: (c) => listedFunctions(c, { modelReady: true }) }).port });
     openPage(t);
-    expect(keys(t)).toEqual(ALL_SIX);
+    expect(keys(t)).toEqual(ALL_NINE);
     expect(item(t, "coach:pourcentage")).toMatchObject({ k: "勝率", fr: tr("tray.coach.fn.pourcentage"), v: tr("menu.on"), on: true });
     expect(item(t, "coach:surnombre")).toMatchObject({ k: "数的", fr: tr("tray.coach.fn.surnombre"), v: tr("menu.on"), on: true });
   });
 
-  it("personal level on, no listed(): plan 21's page", () => {
+  it("personal level on, no listed(): the « courant » functions only", () => {
     const t = setup({ coach: switches({ start: { actif: true, personnel: true } }).port });
     openPage(t);
-    expect(keys(t)).toEqual(PLAN21);
+    expect(keys(t)).toEqual(COURANT);
   });
 
   it("a listed « personnel » function is shown only while the personal level is on", () => {
     const t = setup({ coach: switches({ start: { actif: true }, listed: () => COACH_AVAILABLE }).port });
     openPage(t);
-    expect(keys(t)).toEqual(PLAN21);
+    expect(keys(t)).toEqual(COURANT);
   });
 
   it("listed « personnel » switches flip and stay on the page", () => {
@@ -150,11 +151,37 @@ describe("the coach page of the ring menu", () => {
     expect(t.task.runs).toBe(0);
   });
 
-  it.each([["coach:plan"], ["coach:pourcentage"]] as const)("a key outside the list is never written: %s", (key) => {
+  it.each([["coach:apresPartie"], ["coach:pourcentage"]] as const)("a key outside the list is never written: %s", (key) => {
     const s = switches({ start: { actif: true } });
     const t = setup({ coach: s.port });
     openPage(t);
     t.orch.dispatch({ type: "menuPick", key: key as never });
+    expect(s.written).toEqual([]);
+  });
+
+  it("the three pre-game switches show with their kanji, flip by click and by voice, and stay on the page", () => {
+    const s = switches({ start: { actif: true } });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    expect(item(t, "coach:plan")).toMatchObject({ k: "作戦", fr: tr("tray.coach.fn.plan"), v: tr("menu.on"), on: true });
+    expect(item(t, "coach:runes")).toMatchObject({ k: "符文", fr: tr("tray.coach.fn.runes"), v: tr("menu.on"), on: true });
+    expect(item(t, "coach:profils")).toMatchObject({ k: "戦歴", fr: tr("tray.coach.fn.profils"), v: tr("menu.on"), on: true });
+    t.orch.dispatch({ type: "menuPick", key: "coach:plan" });
+    t.hear({ text: "désactive les runes" });
+    t.hear({ text: "coupe les profils" });
+    t.hear({ text: "active le plan" });
+    expect(s.written).toEqual(["plan:false", "runes:false", "profils:false", "plan:true"]);
+    expect(item(t, "coach:runes")).toMatchObject({ v: tr("menu.off"), on: false });
+    expect(menu(t)?.page).toBe("coach");
+  });
+
+  it("a pre-game switch withdrawn from the list is not shown, and neither a click nor a word writes it", () => {
+    const s = switches({ start: { actif: true }, listed: (c) => listedFunctions(c, { modelReady: true, withdrawn: new Set(["runes"]) }) });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    expect(keys(t)).toEqual(COURANT.filter((k) => k !== "coach:runes"));
+    t.orch.dispatch({ type: "menuPick", key: "coach:runes" });
+    t.hear({ text: "désactive les runes" });
     expect(s.written).toEqual([]);
   });
 

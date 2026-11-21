@@ -23,6 +23,10 @@ describe("the coach page words (ring menu)", () => {
     ["duel", "coach:duel", true], ["lane opponent", "coach:duel", true],
     ["objets", "coach:objets", true], ["item choices", "coach:objets", true],
     ["bilans", "coach:bilans", true], ["checks", "coach:bilans", true],
+    ["désactive le plan", "coach:plan", false], ["plan", "coach:plan", true], ["pre-game plan", "coach:plan", true],
+    ["active les runes", "coach:runes", true], ["rune", "coach:runes", true], ["pas d'import des runes", "coach:runes", false],
+    ["coupe les profils", "coach:profils", false], ["profil", "coach:profils", true], ["player profiles", "coach:profils", true],
+    ["profile", "coach:profils", true],
     ["pourcentage", "coach:pourcentage", true], ["désactive le pourcentage", "coach:pourcentage", false],
     ["win percentage", "coach:pourcentage", true],
     ["active le surnombre", "coach:surnombre", true], ["surnombre", "coach:surnombre", true], ["numbers advantage", "coach:surnombre", true],
@@ -33,7 +37,7 @@ describe("the coach page words (ring menu)", () => {
     expect(coachPageSpoken(phrase)).toEqual({ key, on });
   });
 
-  it.each(["retour", "bonjour", "plan", "runes"])("not a coach switch: %s", (phrase) => {
+  it.each(["retour", "bonjour", "planning", "runesque", "profilage"])("not a coach switch: %s", (phrase) => {
     expect(coachPageSpoken(phrase)).toBeNull();
   });
 });

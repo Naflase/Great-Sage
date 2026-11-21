@@ -138,6 +138,7 @@ export function spokenCoach(text: string): boolean | null {
 const COACH_WORDS: Array<[CoachKey, RegExp]> = [
   ["coach:objectifs", /\bobjecti(?:fs?|ves?)\b/], ["coach:duel", /\b(?:duel|adversaire|opponent)\b/],
   ["coach:objets", /\b(?:objets?|items?)\b/], ["coach:bilans", /\b(?:bilans?|checks?)\b/],
+  ["coach:plan", /\bplan\b/], ["coach:runes", /\brunes?\b/], ["coach:profils", /\b(?:profils?|profiles?)\b/],
   ["coachPersonnel", /\b(?:personnel|personal)\b/], // before « advantage »: « personal advantage » is the personal switch
   ["coach:pourcentage", /\b(?:pourcentage|percentage)\b/], ["coach:surnombre", /\b(?:surnombre|outnumber(?:ed)?|advantage)\b/],
   ["coachActif", /^(?:(?:des)?active|on|off|enabled?|disable)$/],

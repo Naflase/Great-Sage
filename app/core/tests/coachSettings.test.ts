@@ -48,9 +48,25 @@ it("effective: off for all when the coach is off, courant on, personnel needs th
   expect(effective(on({ fonctions: { ...COACH_DEFAULTS.fonctions, objectifs: false } }), "objectifs")).toBe(false);
 });
 
-it("COACH_AVAILABLE ends with the two personal functions; nothing is withdrawn today", () => {
+it("COACH_AVAILABLE lists the nine functions and ends with the two personal ones; nothing is withdrawn today", () => {
+  expect([...COACH_AVAILABLE]).toEqual(["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "pourcentage", "surnombre"]);
   expect(COACH_AVAILABLE.slice(-2)).toEqual(["pourcentage", "surnombre"]);
   expect([...WITHDRAWN]).toEqual([]);
+});
+
+it("the three pre-game functions are « courant »: on with the coach, without the personal level", () => {
+  for (const f of ["plan", "runes", "profils"] as const) {
+    expect(COACH_FUNCTIONS[f]).toBe("courant");
+    expect(effective(on(), f)).toBe(true);
+    expect(effective(COACH_DEFAULTS, f)).toBe(false);
+  }
+  expect(effective(on(), "runes", new Set(["runes"]))).toBe(false);
+  expect(effective(on(), "plan", new Set(["runes"]))).toBe(true);
+});
+
+it("the stored shape is unchanged: the same ten switches, all on by default", () => {
+  expect(Object.keys(COACH_DEFAULTS.fonctions)).toEqual(["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils",
+    "apresPartie", "pourcentage", "surnombre"]);
 });
 
 it("effective: a withdrawn function is off even with the personal level on", () => {
@@ -60,15 +76,17 @@ it("effective: a withdrawn function is off even with the personal level on", () 
 });
 
 it("listedFunctions: courant always, personnel only with the level, pourcentage only with a model, nothing withdrawn", () => {
-  expect(listedFunctions(on(), { modelReady: true })).toEqual(["objectifs", "duel", "objets", "bilans"]);
-  expect(listedFunctions(on({ personnel: true }), { modelReady: true }))
-    .toEqual(["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"]);
-  expect(listedFunctions(on({ personnel: true }), { modelReady: false }))
-    .toEqual(["objectifs", "duel", "objets", "bilans", "surnombre"]);
+  const courant = ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils"];
+  expect(listedFunctions(on(), { modelReady: true })).toEqual(courant);
+  expect(listedFunctions(on(), { modelReady: false })).toEqual(courant);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: true })).toEqual([...courant, "pourcentage", "surnombre"]);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: false })).toEqual([...courant, "surnombre"]);
   expect(listedFunctions(on({ personnel: true }), { modelReady: true, withdrawn: new Set(["surnombre"]) }))
-    .toEqual(["objectifs", "duel", "objets", "bilans", "pourcentage"]);
+    .toEqual([...courant, "pourcentage"]);
   expect(listedFunctions(on({ personnel: true }), { modelReady: true, withdrawn: new Set(["duel"]) }))
-    .toEqual(["objectifs", "objets", "bilans", "pourcentage", "surnombre"]);
+    .toEqual(["objectifs", "objets", "bilans", "plan", "runes", "profils", "pourcentage", "surnombre"]);
+  expect(listedFunctions(on(), { modelReady: true, withdrawn: new Set(["runes"]) }))
+    .toEqual(["objectifs", "duel", "objets", "bilans", "plan", "profils"]);
 });
 
 it("hostile input gives the defaults", () => {

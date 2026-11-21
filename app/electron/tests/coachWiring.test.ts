@@ -485,20 +485,22 @@ describe("the win model in the app (plan 22, 8)", () => {
   });
 
   it("a switch not listed right now writes nothing (a stale tray menu after the personal level went off)", () => {
-    let listed: readonly CoachAvailable[] = ["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"];
+    let listed: readonly CoachAvailable[] = ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "pourcentage", "surnombre"];
     const save = vi.fn<(f: CoachAvailable, on: boolean) => void>();
     const set = listedOnly({ listed: () => listed, save, current: (f) => f === "pourcentage" });
     expect(set("pourcentage", false)).toBe(true);
-    expect(save.mock.calls).toEqual([["pourcentage", false]]);
-    listed = ["objectifs", "duel", "objets", "bilans"];
+    expect(set("plan", false)).toBe(false);
+    expect(save.mock.calls).toEqual([["pourcentage", false], ["plan", false]]);
+    listed = ["objectifs", "duel", "objets", "bilans", "runes", "profils"];
     expect(set("pourcentage", false)).toBe(true);
     expect(set("surnombre", false)).toBe(false);
     expect(set("plan", false)).toBe(false);
+    expect(set("apresPartie", false)).toBe(false);
     expect(set("duel", false)).toBe(false);
-    expect(save.mock.calls).toEqual([["pourcentage", false], ["duel", false]]);
+    expect(save.mock.calls).toEqual([["pourcentage", false], ["plan", false], ["duel", false]]);
     const broken = listedOnly({ listed: () => { throw new Error("x"); }, save, current: () => false });
     expect(() => broken("duel", true)).not.toThrow();
-    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -573,27 +575,46 @@ describe("the tray's coach item", () => {
     const on = items.find((i) => i.label === t("tray.coach.on"))!;
     expect(on.checked).toBe(false);
     expect(on.enabled).not.toBe(false);
-    for (const f of ["objectifs", "duel", "objets", "bilans"]) expect(items.find((i) => i.label === t(`tray.coach.fn.${f}` as "tray.coach.fn.duel"))!.enabled).toBe(false);
+    for (const f of ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils"]) expect(items.find((i) => i.label === t(`tray.coach.fn.${f}` as "tray.coach.fn.duel"))!.enabled).toBe(false);
     expect(items.find((i) => i.label === t("tray.coach.personal"))!.enabled).toBe(false);
   });
 
-  const PLAN21 = () => [t("tray.coach.on"), t("tray.coach.fn.objectifs"), t("tray.coach.fn.duel"), t("tray.coach.fn.objets"),
-    t("tray.coach.fn.bilans"), t("tray.coach.personal"), t("tray.coach.position")];
+  /** Coach on, personal level off: the « courant » functions (plan 21's four, then plan 23's three), the level, the position. */
+  const COURANT = () => [t("tray.coach.on"), t("tray.coach.fn.objectifs"), t("tray.coach.fn.duel"), t("tray.coach.fn.objets"),
+    t("tray.coach.fn.bilans"), t("tray.coach.fn.plan"), t("tray.coach.fn.runes"), t("tray.coach.fn.profils"),
+    t("tray.coach.personal"), t("tray.coach.position")];
 
-  it("personal level off: no pourcentage, no surnombre, no plan", () => {
+  it("the three pre-game labels come right after « Bilans à 10 et 20 minutes », and their clicks reach setFunction", () => {
+    const a = acts();
     const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
-    expect(labels(sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true }))))).toEqual(PLAN21());
-    expect(labels(sub(coachMenuItem(now, acts())))).toEqual(PLAN21());
+    const items = sub(coachMenuItem(now, a, listedFunctions(now, { modelReady: true })));
+    const l = labels(items);
+    expect(l.slice(l.indexOf("Bilans à 10 et 20 minutes"), l.indexOf("Bilans à 10 et 20 minutes") + 4))
+      .toEqual(["Bilans à 10 et 20 minutes", "Plan d'avant-partie", "Import des runes", "Profils des joueurs"]);
+    for (const [label, f] of [["Plan d'avant-partie", "plan"], ["Import des runes", "runes"], ["Profils des joueurs", "profils"]] as const) {
+      const entry = items.find((i) => i.label === label)!;
+      expect(entry).toMatchObject({ type: "checkbox", checked: true, enabled: true });
+      click(entry, false);
+      expect(a.setFunction.mock.calls.at(-1)).toEqual([f, false]);
+    }
+    const withdrawn = labels(sub(coachMenuItem(now, a, listedFunctions(now, { modelReady: true, withdrawn: new Set(["runes"]) }))));
+    expect(withdrawn).toEqual(COURANT().filter((x) => x !== "Import des runes"));
   });
 
-  it("personal level off and a listed that wrongly holds all six: plan 21's labels only", () => {
+  it("personal level off: no pourcentage, no surnombre", () => {
     const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
-    const all = ["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"] as const;
-    expect(labels(sub(coachMenuItem(now, acts(), all)))).toEqual(PLAN21());
+    expect(labels(sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true }))))).toEqual(COURANT());
+    expect(labels(sub(coachMenuItem(now, acts())))).toEqual(COURANT());
+  });
+
+  it("personal level off and a listed that wrongly holds all nine: the « courant » labels only", () => {
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
+    const all = ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "pourcentage", "surnombre"] as const;
+    expect(labels(sub(coachMenuItem(now, acts(), all)))).toEqual(COURANT());
   });
 
   it("no listed: the « courant » functions only, even with the personal level on", () => {
-    expect(labels(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true, personnel: true }, acts())))).toEqual(PLAN21());
+    expect(labels(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true, personnel: true }, acts())))).toEqual(COURANT());
   });
 
   it("personal level on: « Pourcentage de victoire en direct » and « Surnombre » come right after « Usage personnel »", () => {
@@ -603,7 +624,7 @@ describe("the tray's coach item", () => {
     const l = labels(items);
     expect(l.slice(l.indexOf("Usage personnel (zone grise)"), l.indexOf("Usage personnel (zone grise)") + 3))
       .toEqual(["Usage personnel (zone grise)", "Pourcentage de victoire en direct", "Surnombre"]);
-    expect(l).toEqual([...PLAN21().slice(0, -1), "Pourcentage de victoire en direct", "Surnombre", t("tray.coach.position")]);
+    expect(l).toEqual([...COURANT().slice(0, -1), "Pourcentage de victoire en direct", "Surnombre", t("tray.coach.position")]);
     const pct = items.find((i) => i.label === "Pourcentage de victoire en direct")!;
     expect(pct).toMatchObject({ type: "checkbox", checked: true, enabled: true });
     click(pct, false);
@@ -615,7 +636,7 @@ describe("the tray's coach item", () => {
 
   it("coach off: the two personal functions are disabled", () => {
     const now: CoachSettings = { ...COACH_DEFAULTS, personnel: true };
-    const items = sub(coachMenuItem(now, acts(), ["objectifs", "duel", "objets", "bilans", "pourcentage", "surnombre"]));
+    const items = sub(coachMenuItem(now, acts(), ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "pourcentage", "surnombre"]));
     expect(items.find((i) => i.label === "Pourcentage de victoire en direct")!.enabled).toBe(false);
     expect(items.find((i) => i.label === "Surnombre")!.enabled).toBe(false);
   });
@@ -653,9 +674,9 @@ describe("the tray's coach item", () => {
     const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
     const items = sub(coachMenuItem(now, acts(), undefined, k));
     const l = labels(items);
-    expect(l).toEqual([...PLAN21().slice(0, 5), t("tray.coach.riotKey"), ...PLAN21().slice(5)]);
+    expect(l).toEqual([...COURANT().slice(0, 8), t("tray.coach.riotKey"), ...COURANT().slice(8)]);
     const at = items.findIndex((i) => i.label === t("tray.coach.riotKey"));
-    expect(items[at - 1].label).toBe(t("tray.coach.fn.bilans"));
+    expect(items[at - 1].label).toBe(t("tray.coach.fn.profils"));
     expect(items[at + 1].type).toBe("separator");
     const key = sub(items[at]);
     expect(labels(key)).toEqual([t("tray.coach.riotKey.paste"), t("tray.coach.riotKey.delete")]);
@@ -672,7 +693,7 @@ describe("the tray's coach item", () => {
   it("riotKey given with the listed functions: still right after the last « courant » one", () => {
     const now: CoachSettings = { ...COACH_DEFAULTS, actif: true, personnel: true };
     const l = labels(sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true }), riotKey(false))));
-    expect(l.indexOf(t("tray.coach.riotKey"))).toBe(l.indexOf(t("tray.coach.fn.bilans")) + 1);
+    expect(l.indexOf(t("tray.coach.riotKey"))).toBe(l.indexOf(t("tray.coach.fn.profils")) + 1);
     expect(l.indexOf(t("tray.coach.riotKey"))).toBeLessThan(l.indexOf(t("tray.coach.personal")));
   });
 
