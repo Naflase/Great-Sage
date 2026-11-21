@@ -2,14 +2,20 @@
 // The plan comes from plan 23; without one, n° 5 is silent.
 import { formatNumber, t } from "../i18n.js";
 import { cleanShort } from "../untrusted.js";
+import { buildKey } from "./buildTable.js";
 import { COACH_JP } from "./lines.js";
-import type { CoachContext, MessageDef, PlannedItem } from "./messages.js";
+import type { CoachContext, MatchPlan, MessageDef, PlannedItem } from "./messages.js";
 
 export const CHECK_AT_S = [600, 1200]; export const CHECK_WINDOW_S = 30;
 const ITEM_NAME_MAX = 30;
 const ITEM_VALID_S = 60;
 
 const mineOf = (ctx: CoachContext) => ctx.snapshot.players[ctx.snapshot.me];
+/** The plan of a champion select, only while it is for the champion actually played (a dodge may leave another's). */
+const planOf = (ctx: CoachContext): MatchPlan | null => {
+  const plan = ctx.plan;
+  return plan && (plan.champion === undefined || buildKey(plan.champion) === buildKey(mineOf(ctx).champion)) ? plan : null;
+};
 const owns = (ctx: CoachContext, id: number): boolean => mineOf(ctx).items.some((i) => i.id === id);
 /** What the item still costs: its price minus the owned components (each owned copy once), never below 0. */
 const goldLeft = (ctx: CoachContext, item: PlannedItem): number =>
@@ -19,7 +25,7 @@ export const itemMessage: MessageDef<{ told: number[] }> = {
   id: 5,
   init: () => ({ told: [] }),
   step(state, ctx) {
-    const item = ctx.plan?.items.find((i) => !owns(ctx, i.id));
+    const item = planOf(ctx)?.items.find((i) => !owns(ctx, i.id));
     const name = item ? cleanShort(item.name, ITEM_NAME_MAX) : null;
     if (!item || name === null || state.told.includes(item.id) || ctx.snapshot.gold < goldLeft(ctx, item)) return { state, pending: [] };
     return {
@@ -46,7 +52,7 @@ export const checkMessage: MessageDef<{ told: number[] }> = {
         key: `check:${mark}`, until: mark + CHECK_WINDOW_S, valid: () => true,
         line: (c) => {
           const rate = formatNumber(mineOf(c).cs / (c.snapshot.time / 60), undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-          const target = c.plan?.csPerMin;
+          const target = planOf(c)?.csPerMin;
           const jp = mark === CHECK_AT_S[0] ? COACH_JP.check10 : COACH_JP.check20;
           return { jp, fr: target == null ? t("coach.msg.check", { rate }) : t("coach.msg.checkPlan", { rate, target: formatNumber(target) }) };
         },

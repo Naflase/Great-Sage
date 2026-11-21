@@ -8,7 +8,8 @@ import { snapshot } from "./coachFixture.js";
 
 const TRINITY: PlannedItem = { id: 3078, name: "Trinité", price: 3333, components: [3057, 3067] };
 const OTHER: PlannedItem = { id: 6333, name: "Danse de mort", price: 3300, components: [] };
-const plan = (items: PlannedItem[], csPerMin: number | null = null): MatchPlan => ({ items, csPerMin });
+const plan = (items: PlannedItem[], csPerMin: number | null = null, champion?: string): MatchPlan =>
+  champion === undefined ? { items, csPerMin } : { items, csPerMin, champion };
 const mine = (gold: number, owned: Array<[number, number]> = [], time = 700, cs = 62): GameSnapshot => {
   const s = snapshot({ time, gold, events: [] });
   s.players = s.players.map((p, i) => i === s.me
@@ -60,6 +61,26 @@ describe("message 5: next planned item", () => {
     }
     const none = step5(mine(4000), plan([{ ...TRINITY, name: "‮\u0000" }]));
     expect(none.pending).toEqual([]);
+  });
+});
+
+describe("a plan for another champion is no plan", () => {
+  // The active player of the fixture plays Garen.
+  it("message 5 never pends with the plan of Darius, and does with Garen in any case", () => {
+    expect(step5(mine(99_999), plan([TRINITY], 7, "Darius")).pending).toEqual([]);
+    expect(step5(mine(99_999), plan([TRINITY], 7, "Garen")).pending).toHaveLength(1);
+    expect(step5(mine(99_999), plan([TRINITY], 7, "garen")).pending).toHaveLength(1);
+  });
+  it("message 8 reads no target from the plan of Darius, and the target with garen (case)", () => {
+    const s = mine(0, [], 600, 62);
+    const check = (p: MatchPlan) => checkMessage.step(checkMessage.init(), ctx(s, p)).pending[0].line(ctx(s, p)).fr;
+    expect(check(plan([TRINITY], 7, "Darius"))).toBe("Sbires 6,2/min");
+    expect(check(plan([TRINITY], 7, "garen"))).toBe("Sbires 6,2/min · plan : 7");
+  });
+  it("a plan that changes champion between the pending and the saying is not read", () => {
+    const s = mine(0, [], 600, 62);
+    const [pend] = checkMessage.step(checkMessage.init(), ctx(s, plan([], 7, "Garen"))).pending;
+    expect(pend.line(ctx(s, plan([], 7, "Darius"))).fr).toBe("Sbires 6,2/min");
   });
 });
 

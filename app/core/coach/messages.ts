@@ -10,7 +10,7 @@ export const PRIORITY: Record<MessageId, number> = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 
 export const MESSAGE_FUNCTION: Record<MessageId, CoachFunction> =
   { 1: "objectifs", 2: "pourcentage", 3: "pourcentage", 4: "surnombre", 5: "objets", 6: "duel", 7: "objets", 8: "bilans" };
 export interface PlannedItem { id: number; name: string; price: number; components: readonly number[] }
-export interface MatchPlan { items: readonly PlannedItem[]; csPerMin: number | null }   // supplied by plan 23
+export interface MatchPlan { items: readonly PlannedItem[]; csPerMin: number | null; champion?: string }   // supplied by plan 23; champion: the key the plan was made for
 export interface CoachContext { snapshot: GameSnapshot; fresh: readonly LiveEvent[]; plan: MatchPlan | null }
 export interface Pending {
   key: string;                          // one per fact: the same key is never queued twice in a game
