@@ -1,0 +1,316 @@
+// Maintainer-side client of Riot's public ranked data (league-v4, match-v5) and of Data Dragon's item prices.
+// Run by hand through scripts/coach-matches.ts, never by the app, never shipped. Everything with a side effect
+// (the clock, the network, the disk) is handed in, so the tests drive it with fakes and never touch Riot.
+//
+// The developer key travels only in the X-Riot-Token header, only to a *.api.riotgames.com address, and is
+// never written or logged. PUUIDs are lookup keys held in memory for the length of one walk: no PUUID, Riot ID
+// or name is ever logged or stored, and only the output of inspectMatch (identity-free) is handed to `save`.
+import { inspectMatch, REFUSALS, type StoredMatch } from "../../core/coach/matchData.js";
+
+export const PLATFORMS = { euw1: "europe", eun1: "europe", na1: "americas", kr: "asia" } as const;
+export type Platform = keyof typeof PLATFORMS;
+export const TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND"] as const;
+export const DIVISIONS = ["I", "II", "III", "IV"] as const;
+export const LIMITS = [{ count: 20, ms: 1000 }, { count: 100, ms: 120_000 }] as const;  // a developer key's limits
+export const KEY_SHAPE = /^RGAPI-[0-9a-f-]{36}$/;
+export const DEFAULTS = { platform: "euw1", tier: "EMERALD", games: 2000 } as const;
+export const GAMES_MAX = 20_000;
+export const RETRIES = 3;                 // after the first try, on a 429
+export const RETRY_AFTER_DEFAULT_S = 10;  // when Riot sends no Retry-After
+export const RETRY_AFTER_MAX_S = 120;     // a longer pause than the longest window is never useful
+export const MARGIN_MS = 50;              // added to each window, so clock jitter never lets one call too many through
+export const PER_PLAYER = 10;             // newest ranked games taken from one player's list
+export const OVERSAMPLE = 2;              // candidate games per game wanted: some are refused or on another patch
+export const PATCH_SAMPLE = 40;           // matches read before the most frequent patch is chosen
+export const PAGES_MAX = 50;              // league pages read per division
+export const DDRAGON = "https://ddragon.leagueoflegends.com";   // the only address that is not Riot's API, fetched without the key
+
+export class KeyRefused extends Error {}
+
+export interface HttpAnswer { status: number; body: string; retryAfter: number | null }   // retryAfter: seconds
+export interface Http { get(url: string, headers: Record<string, string>): Promise<HttpAnswer> }
+export interface Clock { now(): number; sleep(ms: number): Promise<void> }
+export interface Limiter { wait(): Promise<void> }
+export interface Riot { json(url: string): Promise<unknown | null> }
+export type Urls = ReturnType<typeof riotUrls>;
+
+/** Sliding windows: a call goes out only when every window holds fewer than `count` calls. */
+export function createLimiter(o: Clock, limits: ReadonlyArray<{ count: number; ms: number }> = LIMITS): Limiter {
+  const sent: number[] = [];   // times of the calls still inside the longest window, oldest first
+  const longest = Math.max(...limits.map((l) => l.ms)) + MARGIN_MS;
+  return {
+    async wait(): Promise<void> {
+      for (;;) {
+        const t = o.now();
+        while (sent.length > 0 && sent[0] <= t - longest) sent.shift();
+        let until = t;
+        for (const { count, ms } of limits) {
+          const recent = sent.filter((s) => s > t - ms - MARGIN_MS);
+          if (recent.length >= count) until = Math.max(until, recent[recent.length - count] + ms + MARGIN_MS);
+        }
+        if (until <= t) break;
+        await o.sleep(until - t);
+      }
+      sent.push(o.now());
+    },
+  };
+}
+
+export function riotUrls(p: Platform) {
+  const platform = `https://${p}.api.riotgames.com`;
+  const region = `https://${PLATFORMS[p]}.api.riotgames.com`;
+  const id = (s: string): string => encodeURIComponent(s);
+  return {
+    entries: (tier: string, division: string, page: number): string =>
+      `${platform}/lol/league/v4/entries/RANKED_SOLO_5x5/${id(tier)}/${id(division)}?page=${page}`,
+    ids: (puuid: string, start: number): string =>
+      `${region}/lol/match/v5/matches/by-puuid/${id(puuid)}/ids?queue=420&type=ranked&start=${start}&count=100`,
+    match: (matchId: string): string => `${region}/lol/match/v5/matches/${id(matchId)}`,
+    timeline: (matchId: string): string => `${region}/lol/match/v5/matches/${id(matchId)}/timeline`,
+  };
+}
+
+const RIOT_HOST = /^https:\/\/[a-z0-9]+\.api\.riotgames\.com\//;
+
+/** The key leaves this function only in the X-Riot-Token header of a Riot API address; `log` receives a status and a count only. */
+export function createRiot(o: { key: string; http: Http; limiter: Limiter; sleep(ms: number): Promise<void>; log(line: string): void }): Riot {
+  if (!KEY_SHAPE.test(o.key)) throw new KeyRefused("the developer key does not have the shape RGAPI-<uuid>");
+  return {
+    async json(url: string): Promise<unknown | null> {
+      if (!RIOT_HOST.test(url)) throw new Error("refusing to send the developer key to an address that is not Riot's API");
+      for (let attempt = 0; ; attempt++) {
+        await o.limiter.wait();
+        let answer: HttpAnswer;
+        try {
+          answer = await o.http.get(url, { "X-Riot-Token": o.key });
+        } catch {
+          o.log("error skip");
+          return null;
+        }
+        if (answer.status === 401 || answer.status === 403) throw new KeyRefused(`Riot refused the developer key (${answer.status})`);
+        if (answer.status === 429) {
+          if (attempt >= RETRIES) { o.log("429 skip"); return null; }
+          const wait = Math.min(RETRY_AFTER_MAX_S, answer.retryAfter ?? RETRY_AFTER_DEFAULT_S);
+          o.log(`429 wait ${wait}s`);
+          await o.sleep(wait * 1000);
+          continue;
+        }
+        if (answer.status !== 200) { o.log(`${answer.status} skip`); return null; }
+        try {
+          return JSON.parse(answer.body);
+        } catch {
+          o.log("200 unreadable skip");
+          return null;
+        }
+      }
+    },
+  };
+}
+
+/** The real transport over fetch. A redirect is an error: a custom header must never follow one to another host. */
+export function createFetchHttp(fetchImpl: typeof fetch = fetch, timeoutMs = 30_000): Http {
+  return {
+    async get(url, headers): Promise<HttpAnswer> {
+      const r = await fetchImpl(url, { headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+      const ra = Number(r.headers.get("retry-after"));
+      return { status: r.status, body: await r.text(), retryAfter: r.headers.get("retry-after") !== null && Number.isFinite(ra) && ra >= 0 ? ra : null };
+    },
+  };
+}
+
+// ---- options ---------------------------------------------------------------------------------------------
+
+export const MATCHES_HELP = `usage: npm run coach:matches -- [--platform euw1|eun1|na1|kr] [--tier IRON..DIAMOND] [--games N]
+  Fetches public ranked solo games (league-v4, match-v5 and timeline) with a Riot developer key and saves each one,
+  identity-free, as data/coach/matchs/<id>.json.gz, next to the item prices of the patch and a manifest.json.
+  --platform  default ${DEFAULTS.platform}
+  --tier      default ${DEFAULTS.tier} (divisions I to IV)
+  --games     games to have in the folder, default ${DEFAULTS.games}, at most ${GAMES_MAX}
+  --help      print this and exit
+  The key is read from RIOT_API_KEY (RGAPI-...), sent only in the X-Riot-Token header, never written or logged.
+  About two calls per game: 2000 games take about 90 minutes at a developer key's limits. Ctrl-C keeps what is saved.`;
+
+export type MatchesArgs =
+  | { kind: "help" } | { kind: "error"; message: string }
+  | { kind: "run"; platform: Platform; tier: (typeof TIERS)[number]; games: number };
+
+/** Pure: reads no environment, no disk, no network. */
+export function matchesArgs(argv: readonly string[]): MatchesArgs {
+  if (argv.includes("--help") || argv.includes("-h")) return { kind: "help" };
+  let platform: string = DEFAULTS.platform, tier: string = DEFAULTS.tier, games: number = DEFAULTS.games;
+  for (let i = 0; i < argv.length; i += 2) {
+    const flag = argv[i], value = argv[i + 1];
+    if (flag !== "--platform" && flag !== "--tier" && flag !== "--games") return { kind: "error", message: `unknown option ${JSON.stringify(flag)}` };
+    if (value === undefined) return { kind: "error", message: `${flag} needs a value` };
+    if (flag === "--platform") platform = value;
+    else if (flag === "--tier") tier = value.toUpperCase();
+    else games = /^\d{1,6}$/.test(value) ? Number(value) : NaN;
+  }
+  if (!Object.hasOwn(PLATFORMS, platform)) return { kind: "error", message: `--platform must be one of ${Object.keys(PLATFORMS).join(", ")}` };
+  if (!(TIERS as readonly string[]).includes(tier)) return { kind: "error", message: `--tier must be one of ${TIERS.join(", ")}` };
+  if (!Number.isSafeInteger(games) || games < 1 || games > GAMES_MAX) return { kind: "error", message: `--games must be a whole number from 1 to ${GAMES_MAX}` };
+  return { kind: "run", platform: platform as Platform, tier: tier as (typeof TIERS)[number], games };
+}
+
+// ---- the walk --------------------------------------------------------------------------------------------
+
+const PUUID = /^[\w-]{1,100}$/;
+const MATCH_ID = /^[A-Z0-9]{2,6}_\d{1,15}$/;
+const VERSION = /^(\d{1,3})\.(\d{1,3})(\.|$)/;
+const own = (o: unknown, k: string): unknown => (typeof o === "object" && o !== null && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined);
+
+/** League-v4 entries of one tier, division by division, page by page, until `want` distinct PUUIDs (a quarter of them per division). */
+export async function leaguePuuids(riot: Riot, urls: Urls, o: { tier: string; want: number; divisions?: readonly string[]; pagesMax?: number }): Promise<string[]> {
+  const divisions = o.divisions ?? DIVISIONS;
+  const quota = Math.ceil(o.want / divisions.length);
+  const all = new Set<string>();
+  for (const division of divisions) {
+    const got = new Set<string>();
+    for (let page = 1; page <= (o.pagesMax ?? PAGES_MAX) && got.size < quota; page++) {
+      const entries = await riot.json(urls.entries(o.tier, division, page));
+      if (!Array.isArray(entries) || entries.length === 0) break;
+      for (const e of entries) {
+        const puuid = own(e, "puuid");
+        if (typeof puuid === "string" && PUUID.test(puuid) && got.size < quota) got.add(puuid);
+      }
+    }
+    for (const p of got) all.add(p);
+  }
+  return [...all];
+}
+
+/** `14.23` from a match-v5 answer's gameVersion, or null. */
+export function patchOf(match: unknown): string | null {
+  const v = own(own(match, "info"), "gameVersion");
+  const m = typeof v === "string" ? VERSION.exec(v) : null;
+  return m === null ? null : `${m[1]}.${m[2]}`;
+}
+
+/** The most frequent patch; a tie goes to the newer one. null for none. */
+export function pickPatch(patches: ReadonlyArray<string | null>): string | null {
+  const n = new Map<string, number>();
+  for (const p of patches) if (p !== null) n.set(p, (n.get(p) ?? 0) + 1);
+  const key = (p: string): number => { const [a, b] = p.split(".").map(Number); return a * 1000 + b; };
+  let best: string | null = null;
+  for (const [p, c] of n) if (best === null || c > n.get(best)! || (c === n.get(best)! && key(p) > key(best))) best = p;
+  return best;
+}
+
+export interface Tally {
+  patch: string | null; players: number; candidates: number; kept: number; existing: number; unavailable: number; otherPatch: number;
+  refused: Record<string, number>; skipped: Record<string, number>;
+}
+
+/**
+ * Collects candidate match ids from the players' newest ranked games (deduplicated, in memory), then reads each:
+ * the match answer first (its patch), the timeline only for the chosen patch, and hands `save` the identity-free
+ * StoredMatch. `already` games are in the folder already; `have(id)` says whether an id is; `patch` pins the patch of a
+ * folder that has a manifest. `stop()` is polled between calls (Ctrl-C). A KeyRefused thrown by `riot` is not caught.
+ */
+export async function gather(o: {
+  riot: Riot; urls: Urls; tier: string; games: number; already: number; have(id: string): boolean; save(m: StoredMatch): void;
+  patch?: string | null; stop?(): boolean; log(line: string): void;
+}): Promise<Tally> {
+  const t: Tally = { patch: o.patch ?? null, players: 0, candidates: 0, kept: 0, existing: 0, unavailable: 0, otherPatch: 0, refused: {}, skipped: {} };
+  const stop = (): boolean => o.stop?.() === true;
+  const full = (): boolean => o.already + t.kept >= o.games;
+  const missing = Math.max(0, o.games - o.already);
+  if (missing === 0) return t;
+
+  const puuids = await leaguePuuids(o.riot, o.urls, { tier: o.tier, want: Math.ceil((missing * OVERSAMPLE) / PER_PLAYER) });
+  t.players = puuids.length;
+  o.log(`${t.players} players`);
+  const ids = new Set<string>();
+  for (const puuid of puuids) {
+    if (stop() || ids.size >= missing * OVERSAMPLE) break;
+    const list = await o.riot.json(o.urls.ids(puuid, 0));
+    if (!Array.isArray(list)) continue;
+    for (const id of list.slice(0, PER_PLAYER)) if (typeof id === "string" && MATCH_ID.test(id)) ids.add(id);
+  }
+  t.candidates = ids.size;
+  o.log(`${t.candidates} candidate games`);
+
+  const take = async (id: string, match: unknown): Promise<void> => {
+    if (t.patch === null) { t.refused.version = (t.refused.version ?? 0) + 1; return; }   // no readable version in the sample
+    if (patchOf(match) !== t.patch) { t.otherPatch++; return; }
+    const timeline = await o.riot.json(o.urls.timeline(id));
+    if (timeline === null) { t.unavailable++; return; }
+    const r = inspectMatch(match, timeline);
+    if (r.stored === null) {
+      const code = r.refused ?? "shape";
+      t.refused[code] = (t.refused[code] ?? 0) + 1;
+      return;
+    }
+    if (r.stored.patch !== t.patch) { t.otherPatch++; return; }
+    o.save(r.stored);
+    t.kept++;
+    for (const [k, n] of Object.entries(r.skipped)) t.skipped[k] = (t.skipped[k] ?? 0) + n;
+    if (t.kept % 25 === 0) o.log(`${t.kept} games kept`);
+  };
+
+  const held: Array<{ id: string; match: unknown }> = [];
+  const release = async (): Promise<void> => {
+    t.patch = pickPatch(held.map((h) => patchOf(h.match)));
+    for (const h of held.splice(0)) { if (full() || stop()) break; await take(h.id, h.match); }
+  };
+  for (const id of ids) {
+    if (full() || stop()) break;
+    if (o.have(id)) { t.existing++; continue; }
+    const match = await o.riot.json(o.urls.match(id));
+    if (match === null) { t.unavailable++; continue; }
+    if (t.patch === null) {
+      held.push({ id, match });
+      if (held.length >= PATCH_SAMPLE) await release();
+    } else {
+      await take(id, match);
+    }
+  }
+  if (t.patch === null && held.length > 0 && !stop()) await release();
+  return t;
+}
+
+const KEY_OK = /^[A-Za-z0-9_:.-]{1,60}$/;
+
+/** What the run prints at the end: counts and reason codes only. */
+export function summaryLines(t: Tally): string[] {
+  const lines = [`kept ${t.kept} games${t.patch === null ? "" : `, patch ${t.patch}`}`];
+  if (t.existing > 0) lines.push(`already in the folder: ${t.existing} of the candidates`);
+  if (t.otherPatch > 0) lines.push(`on another patch: ${t.otherPatch}`);
+  if (t.unavailable > 0) lines.push(`unavailable: ${t.unavailable}`);
+  const refused = REFUSALS.filter((r) => (t.refused[r] ?? 0) > 0);
+  lines.push(refused.length === 0 ? "refused: none" : `refused: ${refused.map((r) => `${r} ${t.refused[r]}`).join(", ")}`);
+  const skipped = Object.entries(t.skipped).filter(([, n]) => n > 0);
+  if (skipped.length > 0) lines.push(`skipped events in the kept games: ${skipped.map(([k, n]) => `${KEY_OK.test(k) ? k : "other"} ${n}`).join(", ")}`);
+  return lines;
+}
+
+// ---- Data Dragon -----------------------------------------------------------------------------------------
+
+export interface ItemPrices { patch: string; version: string; prices: Record<string, number>; consumables: number[] }
+const DD_VERSION = /^\d{1,3}(\.\d{1,3}){1,3}$/;
+const ITEM_ID = /^\d{1,6}$/;
+
+/** Data Dragon's item.json of `patch`: gold.total of each item, and the ids flagged `consumed`. Fetched without the key. */
+export async function fetchItemPrices(http: Http, patch: string): Promise<ItemPrices> {
+  const get = async (url: string): Promise<unknown> => {
+    const r = await http.get(url, {});
+    if (r.status !== 200) throw new Error(`Data Dragon answered ${r.status}`);
+    return JSON.parse(r.body);
+  };
+  const versions = await get(`${DDRAGON}/api/versions.json`);
+  const version = Array.isArray(versions) ? versions.find((v): v is string => typeof v === "string" && DD_VERSION.test(v) && v.startsWith(`${patch}.`)) : undefined;
+  if (version === undefined) throw new Error(`Data Dragon has no version for patch ${patch}`);
+  const data = own(await get(`${DDRAGON}/cdn/${version}/data/en_US/item.json`), "data");
+  if (typeof data !== "object" || data === null) throw new Error("Data Dragon's item.json has no data");
+  const prices: Record<string, number> = {};
+  const consumables: number[] = [];
+  for (const [id, item] of Object.entries(data)) {
+    if (!ITEM_ID.test(id)) continue;
+    const total = own(own(item, "gold"), "total");
+    if (typeof total !== "number" || !Number.isFinite(total) || total < 0) continue;
+    prices[id] = total;
+    if (own(item, "consumed") === true) consumables.push(Number(id));
+  }
+  if (Object.keys(prices).length === 0) throw new Error("Data Dragon's item.json holds no price");
+  return { patch, version, prices, consumables };
+}
