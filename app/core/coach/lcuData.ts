@@ -68,6 +68,8 @@ const PAGE_NAME_MAX = 40;
 const PAGE_PERKS_MAX = 12;
 const OWNED_PAGES_MAX = 100;
 const PUUID = /^[A-Za-z0-9_-]{40,100}$/;                     // to confirm (T19)
+/** The one definition of a puuid's shape: an opaque lookup key, checked before it is read or placed in a path. */
+export const isPuuid = (v: unknown): v is string => typeof v === "string" && PUUID.test(v);
 
 // to confirm (T19): the gameflow-phase values.
 const PHASES = new Map<string, ClientPhase>([
@@ -281,7 +283,7 @@ export function parseInventory(body: string): number | null {
 /** to confirm (T19): current-summoner → puuid, an opaque lookup key held in memory only. */
 export function parseSummoner(body: string): string | null {
   const p = own(json(body), "puuid");
-  return typeof p === "string" && PUUID.test(p) ? p : null;
+  return isPuuid(p) ? p : null;
 }
 
 /** to confirm (T19): region-locale → region. */
