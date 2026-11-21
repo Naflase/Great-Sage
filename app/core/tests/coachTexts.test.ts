@@ -9,7 +9,7 @@ const CARD_ROW_MAX = 60;
 const PROFILE_ROW_MAX = 56;
 
 const KEYS = ["coach.msg.dragonSoul","coach.msg.baron","coach.msg.elder","coach.msg.inhibAlly","coach.msg.inhibEnemy","coach.msg.itemAffordable","coach.msg.goldAhead","coach.msg.goldBehind","coach.msg.csAhead","coach.msg.csBehind","coach.opponent","coach.msg.threatMagic","coach.msg.threatPhysical","coach.choice.magic.front","coach.choice.magic.mage","coach.choice.magic.carry","coach.choice.physical.front","coach.choice.physical.mage","coach.choice.physical.carry","coach.msg.check","coach.msg.checkPlan","coach.hidden","coach.shown","coach.enabled","coach.notice.fullscreen","coach.notice.tls","tray.coach","tray.coach.on","tray.coach.fn.objectifs","tray.coach.fn.duel","tray.coach.fn.objets","tray.coach.fn.bilans","tray.coach.personal","tray.coach.position","tray.coach.position.up","tray.coach.position.down","tray.coach.position.left","tray.coach.position.right","tray.coach.position.reset","dialog.coach.personal.message","dialog.coach.personal.detail","dialog.coach.personal.keepOff","dialog.coach.personal.enable","coach.chip","coach.msg.swingUp","coach.msg.swingDown","coach.msg.swingUpBare","coach.msg.swingDownBare","coach.msg.death","coach.msg.outnumber","coach.cause.elder.ours","coach.cause.elder.theirs","coach.cause.baron.ours","coach.cause.baron.theirs","coach.cause.soul.ours","coach.cause.soul.theirs","coach.cause.atakhan.ours","coach.cause.atakhan.theirs","coach.cause.inhib.ours","coach.cause.inhib.theirs","coach.cause.ace.ours","coach.cause.ace.theirs","coach.cause.fight.ours","coach.cause.fight.theirs","coach.cause.dragon.ours","coach.cause.dragon.theirs","coach.cause.herald.ours","coach.cause.herald.theirs","coach.cause.grubs.ours","coach.cause.grubs.theirs","coach.cause.turret.ours","coach.cause.turret.theirs","tray.coach.fn.pourcentage","tray.coach.fn.surnombre",
-  "coach.plan.matchup","coach.plan.matchupLikely","coach.plan.opponent","coach.plan.opponentLikely","coach.plan.two","coach.plan.three","coach.plan.starts","coach.plan.curve","coach.plan.strong","coach.plan.weak","coach.length.early","coach.length.mid","coach.length.late","coach.plan.cs","coach.plan.runes","coach.plan.runesOffer","coach.plan.runesImported","coach.plan.runesNoSlot","coach.plan.runesFailed","coach.loading.first","coach.profile.row","coach.profile.favs","coach.profile.unranked","coach.rank","coach.tier.IRON","coach.tier.BRONZE","coach.tier.SILVER","coach.tier.GOLD","coach.tier.PLATINUM","coach.tier.EMERALD","coach.tier.DIAMOND","coach.tier.MASTER","coach.tier.GRANDMASTER","coach.tier.CHALLENGER","coach.notice.lcu","coach.notice.riotKey","coach.riotKey.saved","coach.riotKey.notFound","coach.riotKey.saveFailed","coach.riotKey.deleted","tray.coach.fn.plan","tray.coach.fn.runes","tray.coach.fn.profils","tray.coach.riotKey","tray.coach.paste","tray.coach.delete"] as MessageKey[];
+  "coach.plan.matchup","coach.plan.matchupLikely","coach.plan.opponent","coach.plan.opponentLikely","coach.plan.two","coach.plan.three","coach.plan.starts","coach.plan.curve","coach.plan.strong","coach.plan.weak","coach.length.early","coach.length.mid","coach.length.late","coach.plan.cs","coach.plan.runes","coach.plan.runesOffer","coach.plan.runesImported","coach.plan.runesNoSlot","coach.plan.runesFailed","coach.loading.first","coach.profile.row","coach.profile.favs","coach.profile.unranked","coach.rank","coach.tier.IRON","coach.tier.BRONZE","coach.tier.SILVER","coach.tier.GOLD","coach.tier.PLATINUM","coach.tier.EMERALD","coach.tier.DIAMOND","coach.tier.MASTER","coach.tier.GRANDMASTER","coach.tier.CHALLENGER","coach.notice.lcu","coach.notice.riotKey","coach.riotKey.saved","coach.riotKey.notFound","coach.riotKey.saveFailed","coach.riotKey.deleted","tray.coach.fn.plan","tray.coach.fn.runes","tray.coach.fn.profils","tray.coach.riotKey","tray.coach.riotKey.paste","tray.coach.riotKey.delete"] as MessageKey[];
 const LANGS = ["fr", "en"] as const;
 const causes = KEYS.filter((k) => k.startsWith("coach.cause."));
 const CARD_PREFIXES = ["coach.plan.", "coach.length.", "coach.loading.", "coach.profile."];
@@ -60,9 +60,19 @@ it("every card text fits", () => {
   for (const lang of LANGS) {
     const longestLength = longestWith(lang, "coach.length.");
     const params = { champion: "Nunu & Willump", rate: 100, games: 9999, choices: "x".repeat(30), keystone: "x".repeat(24), n: "10,5", strong: longestLength, weak: longestLength, p: 99 };
-    for (const k of KEYS.filter((k) => k.startsWith("coach.plan.") || k === "coach.loading.first")) {
+    // coach.plan.two and .three are joiners: the card builder drops the last choice when a row would exceed the limit (ruling R19), so they are checked on their own below
+    for (const k of KEYS.filter((k) => (k.startsWith("coach.plan.") && k !== "coach.plan.two" && k !== "coach.plan.three") || k === "coach.loading.first")) {
       expect([...translate(lang, k, params)].length, `${lang} ${k}`).toBeLessThanOrEqual(CARD_ROW_MAX);
     }
+    // two 20-character names fit one row
+    const two = translate(lang, "coach.plan.two", { a: "Gueule de Malmortius", b: "Coques en acier fine" });
+    expect([...two].length, `${lang} coach.plan.two`).toBeLessThanOrEqual(CARD_ROW_MAX);
+    // three 14-character names fit one row
+    const three = translate(lang, "coach.plan.three", { a: "Sablier Zhonya", b: "Voile banshees", c: "Cœur gelé neuf" });
+    expect([...three].length, `${lang} coach.plan.three`).toBeLessThanOrEqual(CARD_ROW_MAX);
+    // fact measured under R19: three 20-character names overflow the row, so the card builder drops the third choice (it never clips a name)
+    const threeLong = translate(lang, "coach.plan.three", { a: "Gueule de Malmortius", b: "Coques en acier fine", c: "Sablier de Zhonya" });
+    expect([...threeLong].length, `${lang} coach.plan.three, long names`).toBeGreaterThan(CARD_ROW_MAX);
   }
 });
 
