@@ -18,7 +18,7 @@ export interface FakeLcu {
   readonly port: number; readonly ca: string; readonly password: string;
   lockfile(dir: string): string;
   set(p: Partial<FakeLcuState>): void;
-  readonly writes: Array<{ method: string; path: string; body: unknown }>;
+  readonly writes: Array<{ method: string; path: string; body: unknown; status: number }>;
   hits: number; refusedAuth: number;
   close(): Promise<void>;
 }
@@ -64,7 +64,9 @@ export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuStat
     req.on("end", () => {
       const method = req.method ?? "";
       const path = req.url ?? "";
+      let entry: FakeLcu["writes"][number] | null = null;
       const send = (status: number, body?: unknown): void => {
+        if (entry) entry.status = status;
         const text = body === undefined ? "" : JSON.stringify(body);
         res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) }).end(text);
       };
@@ -72,7 +74,8 @@ export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuStat
       if (method !== "GET") {
         const raw = Buffer.concat(chunks).toString("utf8");
         try { body = raw === "" ? undefined : JSON.parse(raw); } catch { body = raw; }
-        writes.push({ method, path, body });
+        entry = { method, path, body, status: 0 };
+        writes.push(entry);
       }
       fake.hits++;
       if (req.headers.authorization !== expected) { fake.refusedAuth++; send(401); return; }

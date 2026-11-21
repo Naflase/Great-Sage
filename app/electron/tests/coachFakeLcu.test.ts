@@ -50,7 +50,7 @@ describe("fake LCU", () => {
     expect(made).toMatchObject({ id: 6, isEditable: true, name: SAGE_PAGE_NAME });
     const list = JSON.parse(ok(await client.get("pages")).body) as Array<{ id: number }>;
     expect(list.map((p) => p.id)).toContain(6);
-    expect(fake.writes).toEqual([{ method: "POST", path: LCU_PATHS.pages, body: page() }]);
+    expect(fake.writes).toEqual([{ method: "POST", path: LCU_PATHS.pages, body: page(), status: 200 }]);
   });
 
   it("POST past ownedPageCount answers 400", async () => {
@@ -71,6 +71,7 @@ describe("fake LCU", () => {
     expect(list.find((p) => p.id === 5)?.name).toBe(SAGE_PAGE_NAME);
     expect(list.find((p) => p.id === 1)?.name).toBe("Précision");
     expect(fake.writes.map((w) => w.path)).toEqual([pagePath(1), pagePath(99), pagePath(5)]);
+    expect(fake.writes.map((w) => w.status)).toEqual([400, 400, 200]);
   });
 
   it("a DELETE sent by a raw https.request is recorded and answered 405", async () => {
@@ -84,7 +85,7 @@ describe("fake LCU", () => {
       req.end();
     });
     expect(status).toBe(405);
-    expect(fake.writes).toEqual([{ method: "DELETE", path: pagePath(5), body: undefined }]);
+    expect(fake.writes).toEqual([{ method: "DELETE", path: pagePath(5), body: undefined, status: 405 }]);
   });
 
   it("the lockfile line parses with parseLockfile", async () => {
@@ -92,5 +93,34 @@ describe("fake LCU", () => {
     const path = fake.lockfile(tmp());
     expect(readFileSync(path, "utf8")).toBe(`LeagueClient:1:${fake.port}:${fake.password}:https`);
     expect(parseLockfile(readFileSync(path, "utf8"))).toEqual({ port: fake.port, password: fake.password });
+  });
+
+  it("writes record the status answered: 401 leaves the pages unchanged, 400 on a full book, 2xx accepted", async () => {
+    const { fake, client } = await boot("WrongPassword_1");
+    const good = createLcuClient({ ca: fake.ca, auth: { port: fake.port, password: fake.password } });
+    open.push({ fake, client: good });
+    expect(ok(await client.createPage(page())).status).toBe(401);
+    expect(JSON.parse(ok(await good.get("pages")).body)).toHaveLength(3);
+    fake.set({ ownedPageCount: 1 });
+    expect(ok(await good.createPage(page())).status).toBe(400);
+    fake.set({ ownedPageCount: 3 });
+    expect(ok(await good.createPage(page())).status).toBe(200);
+    expect(ok(await good.updatePage(5, page())).status).toBe(200);
+    expect(fake.writes.map((w) => [w.method, w.status])).toEqual([["POST", 401], ["POST", 400], ["POST", 200], ["PUT", 200]]);
+  });
+
+  it("an unknown GET path and an unknown POST path answer 404", async () => {
+    const { fake, client } = await boot();
+    const raw = (method: string, path: string): Promise<number> => new Promise((resolve, reject) => {
+      const req = request({ host: LCU_HOST, port: fake.port, path, method, ca: fake.ca,
+        headers: { authorization: `Basic ${Buffer.from(`riot:${fake.password}`).toString("base64")}` } },
+      (res) => { res.resume(); res.on("end", () => resolve(res.statusCode ?? 0)); });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(await raw("GET", "/lol-nothing/v1/here")).toBe(404);
+    expect(await raw("POST", "/lol-nothing/v1/here")).toBe(404);
+    expect(fake.writes).toEqual([{ method: "POST", path: "/lol-nothing/v1/here", body: undefined, status: 404 }]);
+    void client;
   });
 });
