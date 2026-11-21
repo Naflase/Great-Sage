@@ -221,16 +221,23 @@ describe("the rune writer against the fake client", () => {
   });
 
   it("an unsaved id is the Sage's only while its page still holds the name and is editable", async () => {
-    const s = stub({ reads: { pages: { kind: "ok", status: 200, body: JSON.stringify(rawPages([{ id: 5, name: "Ma page" }])) } } });
-    const owned = memoryFile(null, { saves: false });
-    const w = createRuneWriterForTests({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
-    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("imported");   // created as 77, not saved
-    expect(s.writes.map((x) => x.method)).toEqual(["POST"]);
-    // the user renamed page 77: theirs, never written
-    const renamed = stub({ reads: { pages: { kind: "ok", status: 200, body: JSON.stringify(rawPages([{ id: 77, name: "Rush top" }])) } } });
-    s.client.get = renamed.client.get;
-    expect(await w.writeUnofferedForTests(POIGNE)).toBe("imported");
-    expect(s.writes.map((x) => `${x.method} ${x.id ?? ""}`)).toEqual(["POST ", "POST "]);
+    const pagesBody = (pages: Array<Record<string, unknown>>): LiveResponse => ({ kind: "ok", status: 200, body: JSON.stringify(rawPages(pages)) });
+    // the control: page 77 as created, the next import replaces it
+    // then the user renamed page 77, or the client no longer lets it be edited: theirs, never written
+    for (const [later, expected] of [
+      [{ id: 77, name: "Grand Sage" }, ["POST ", "PUT 77"]],
+      [{ id: 77, name: "Rush top" }, ["POST ", "POST "]],
+      [{ id: 77, name: "Grand Sage", isEditable: false }, ["POST ", "POST "]],
+    ] as Array<[Record<string, unknown>, string[]]>) {
+      const s = stub({ reads: { pages: pagesBody([{ id: 5, name: "Ma page" }]) } });
+      const owned = memoryFile(null, { saves: false });
+      const w = createRuneWriterForTests({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
+      expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("imported");   // created as 77, not saved
+      const after = stub({ reads: { pages: pagesBody([{ id: 5, name: "Ma page" }, later]) } });
+      s.client.get = after.client.get;
+      expect(await w.writeUnofferedForTests(POIGNE)).toBe("imported");
+      expect(s.writes.map((x) => `${x.method} ${x.id ?? ""}`)).toEqual(expected);
+    }
   });
 
   it("two writes at once send one request", async () => {
