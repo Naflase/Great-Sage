@@ -6,7 +6,7 @@ import type { CoachFunction } from "../coach/settings.js";
 import type { GameSnapshot, LiveEvent } from "../coach/liveData.js";
 import { LINE_MAX } from "../coach/lines.js";
 import { PRIORITY } from "../coach/messages.js";
-import { outnumberMessage } from "../coach/msgOutnumber.js";
+import { OUTNUMBER_VALID_S, outnumberMessage } from "../coach/msgOutnumber.js";
 import { deathMessage, swingMessage } from "../coach/msgWin.js";
 import { at, goldModel } from "./coachWinFixture.js";
 import { snapshot } from "./coachFixture.js";
@@ -201,6 +201,19 @@ describe("coach engine", () => {
       expect(e.handle(fiveVsThree(1005, []), 5000)?.fr).toBe("5 contre 3 pendant 23 s");
     });
 
+    it("at real poll pace (1050 ms ticks, fractional game times) the outnumber is said on the first free tick", () => {
+      expect(OUTNUMBER_VALID_S).toBe(7);
+      const e = engine([reminder, outnumberMessage]);
+      e.handle(start({ time: 999 }), 0);
+      const said: Array<[number, string]> = [];
+      for (let k = 0; k <= 8; k++) {
+        const l = e.handle(fiveVsThree(1000 + k * 1.05, k === 0 ? [killEnemy] : []), k * 1050);
+        if (l) said.push([k, l.fr]);
+      }
+      // the reminder at tick 0 takes 4.5 s: ticks 1..4 (up to 4200 ms) are busy, tick 5 (5250 ms, game time 1005.25) is the first free one
+      expect(said).toEqual([[0, "reminder"], [5, "5 contre 3 pendant 23 s"]]);
+    });
+
     it("an outnumber over before its turn is never said", () => {
       const e = engine([reminder, outnumberMessage]);
       e.handle(start({ time: 999 }), 0);
@@ -213,20 +226,60 @@ describe("coach engine", () => {
       const e = engine([reminder, outnumberMessage]);
       e.handle(start({ time: 999 }), 0);
       expect(e.handle(fiveVsThree(1000, [killEnemy]), 0)?.fr).toBe("reminder");
-      expect(e.handle(fiveVsThree(1006, []), 6000)).toBeNull();
+      expect(e.handle(fiveVsThree(1000 + OUTNUMBER_VALID_S + 1, []), 4500)).toBeNull();
+      expect(e.handle(fiveVsThree(1000 + OUTNUMBER_VALID_S + 2, []), 5500)).toBeNull();
     });
   });
 
-  it("a swing goes before a death of the same tick", () => {
+  describe("a swing and the player's death on the same tick", () => {
     const M = goldModel();
-    const e = engine([deathMessage(M), swingMessage(M)]);
-    e.handle({ type: "start", snapshot: at(58, 1000), resumed: false }, 0);
     const died: LiveEvent = { id: 400, at: 1001, kind: "ChampionKill", killer: 5, victim: 0, assists: 0 };
-    const s = at(44, 1001, [died]);
-    const dead = { ...s, players: s.players.map((p, i) => (i === s.me ? { ...p, dead: true, respawnIn: 20, deaths: 3 } : p)) };
-    const first = e.handle({ type: "tick", snapshot: dead, fresh: [died] }, 1000);
-    expect(first?.fr).toMatch(/^44 % ▼ 14/);
-    expect(e.handle({ type: "tick", snapshot: { ...dead, time: 1002 }, fresh: [] }, 2000)).toBeNull();
-    expect(e.handle({ type: "tick", snapshot: { ...dead, time: 1006 }, fresh: [] }, 5500)?.fr).toBe("Mort n° 3 · 58 → 44 %");
+    const allyDied: LiveEvent = { id: 401, at: 1001, kind: "ChampionKill", killer: 5, victim: 1, assists: 0 };
+    /** `p` % at `time`; the player (me) is dead when `meDead`. */
+    const state = (p: number, time: number, evs: LiveEvent[], meDead: boolean) => {
+      const s = at(p, time, evs);
+      return meDead ? { ...s, players: s.players.map((x, i) => (i === s.me ? { ...x, dead: true, respawnIn: 20, deaths: 3 } : x)) } : s;
+    };
+    const game = () => {
+      const e = engine([deathMessage(M), swingMessage(M)]);
+      e.handle({ type: "start", snapshot: at(58, 1000), resumed: false }, 0);
+      return e;
+    };
+
+    it("a death of the same tick is said alone, and the next swing is measured from the new value", () => {
+      const e = game();
+      const first = e.handle({ type: "tick", snapshot: state(44, 1001, [died], true), fresh: [died] }, 1000);
+      expect(first?.fr).toBe("Mort n° 3 · 58 → 44 %");
+      const lines: string[] = [];
+      for (let k = 2; k <= 70; k++) {   // 44 % for a minute, no other line
+        const l = e.handle({ type: "tick", snapshot: state(44, 1000 + k, [died], true), fresh: [] }, 1000 * k);
+        if (l) lines.push(l.fr);
+      }
+      expect(lines).toEqual([]);
+      // 5 points up from 44 (not from 58), after the 60 s gap: said once
+      const up = e.handle({ type: "tick", snapshot: state(49, 1062, [died], false), fresh: [] }, 80_000);
+      expect(up?.fr).toMatch(/^49 % ▲ 5/);
+      expect(e.handle({ type: "tick", snapshot: state(49, 1063, [died], false), fresh: [] }, 90_000)).toBeNull();
+    });
+
+    it("the 60 s gap runs from the death's tick", () => {
+      const e = game();
+      e.handle({ type: "tick", snapshot: state(44, 1001, [died], true), fresh: [died] }, 1000);
+      expect(e.handle({ type: "tick", snapshot: state(50, 1030, [died], false), fresh: [] }, 10_000)).toBeNull();   // 29 s later
+      expect(e.handle({ type: "tick", snapshot: state(50, 1062, [died], false), fresh: [] }, 20_000)?.fr).toMatch(/^50 % ▲ 6/);
+    });
+
+    it("an ally's death with a 5-point move still gives the swing line", () => {
+      const e = game();
+      const l = e.handle({ type: "tick", snapshot: state(44, 1001, [allyDied], false), fresh: [allyDied] }, 1000);
+      expect(l?.fr).toMatch(/^44 % ▼ 14/);
+    });
+
+    it("a death with a move under 5 points gives only the death line", () => {
+      const e = game();
+      const l = e.handle({ type: "tick", snapshot: state(55, 1001, [died], true), fresh: [died] }, 1000);
+      expect(l?.fr).toBe("Mort n° 3 · 58 → 55 %");
+      for (let k = 2; k <= 12; k++) expect(e.handle({ type: "tick", snapshot: state(55, 1000 + k, [died], true), fresh: [] }, 1000 * k)).toBeNull();
+    });
   });
 });

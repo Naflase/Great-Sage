@@ -11,10 +11,10 @@ import type { ChipView } from "../../core/coach/view.js";
 import { snapshot } from "../../core/tests/coachFixture.js";
 import type { CoachWindowPort } from "../coachWindow.js";
 import type { Watcher } from "../coach/watcher.js";
-import { at, goldModel, placeholderModel } from "../../core/tests/coachWinFixture.js";
+import { at, goldModel, PLACEHOLDER_FILE, placeholderModel } from "../../core/tests/coachWinFixture.js";
 import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winModel.js";
 import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
-import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, placeholderAllowed, recordCurve, tlsNotice } from "../coachWiring.js";
+import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, recordCurve, tlsNotice, winModelOf } from "../coachWiring.js";
 
 const LINE: Line = { jp: "告。一分後、バロン。", fr: "Baron 0:59" };
 const snap = snapshot({ time: 1141 });
@@ -354,6 +354,74 @@ describe("the win model in the app (plan 22, 8)", () => {
     const ids = coachDefs(usableModel(loadWinModel(WIN_WEIGHTS), { allowPlaceholder: false })).map((d) => d.id);
     expect(ids).not.toContain(2);
     expect(ids).not.toContain(3);
+  });
+
+  describe("the model wiring of main.ts", () => {
+    const wire = (o: { fake: boolean; packaged: boolean }) => {
+      const log = vi.fn<(line: string) => void>();
+      const model = winModelOf({ weights: PLACEHOLDER_FILE, ...o, log });
+      const s = setup({ settings: { personnel: true } });
+      const { curve } = attachWinModel(s.coach, model, { curveOn: () => true, log });
+      s.coach.onCategory("jeu");
+      s.emit({ type: "start", snapshot: at(58, 1000), resumed: true });
+      s.emit({ type: "tick", snapshot: at(58, 1060), fresh: [] });
+      s.emit({ type: "end", result: "Win", last: at(58, 1100) });
+      return { model, log, s, curve, chips: s.win.chip.mock.calls.filter(([v]) => v !== null) };
+    };
+
+    it("packaged with fake on: no model, nothing subscribed, model-refused logged once", () => {
+      const r = wire({ fake: true, packaged: true });
+      expect(r.model).toBeNull();
+      expect(r.curve).toBeNull();
+      expect(r.chips).toEqual([]);
+      expect(r.log.mock.calls).toEqual([["model-refused"]]);
+    });
+
+    it("not fake (packaged or not): the same", () => {
+      for (const packaged of [true, false]) {
+        const r = wire({ fake: false, packaged });
+        expect(r.model).toBeNull();
+        expect(r.curve).toBeNull();
+        expect(r.chips).toEqual([]);
+        expect(r.log.mock.calls).toEqual([["model-refused"]]);
+      }
+    });
+
+    it("fake and not packaged: the model is there, the chip is fed and the curve recorded, nothing logged", () => {
+      const r = wire({ fake: true, packaged: false });
+      expect(r.model?.placeholder).toBe(true);
+      expect(r.chips).toHaveLength(1);
+      expect(r.curve?.last()?.points.length).toBeGreaterThan(0);
+      expect(r.log).not.toHaveBeenCalled();
+      r.curve?.dispose();
+      expect(r.curve?.last()).toBeNull();
+    });
+
+    it("weights that load to nothing: no model, in fake mode too, and nothing logged there (a development run)", () => {
+      const log = vi.fn<(line: string) => void>();
+      expect(winModelOf({ weights: { v: 2 }, fake: true, packaged: false, log })).toBeNull();
+      expect(log).not.toHaveBeenCalled();
+      expect(winModelOf({ weights: { v: 2 }, fake: false, packaged: true, log })).toBeNull();
+      expect(log).toHaveBeenCalledTimes(1);
+    });
+
+    it("a null coach: nothing subscribed and no throw", () => {
+      const log = vi.fn<(line: string) => void>();
+      const model = winModelOf({ weights: PLACEHOLDER_FILE, fake: true, packaged: false, log });
+      expect(model).not.toBeNull();
+      expect(() => attachWinModel(null, model, { curveOn: () => true, log })).not.toThrow();
+      expect(attachWinModel(null, model, { curveOn: () => true, log }).curve).toBeNull();
+    });
+
+    it("the curve follows curveOn at the end of the game", () => {
+      const log = vi.fn<(line: string) => void>();
+      const model = winModelOf({ weights: PLACEHOLDER_FILE, fake: true, packaged: false, log });
+      const s = setup();
+      const { curve } = attachWinModel(s.coach, model, { curveOn: () => false, log });
+      s.emit({ type: "start", snapshot: at(58, 1000), resumed: true });
+      s.emit({ type: "end", result: "Win", last: at(58, 1100) });
+      expect(curve?.last()).toBeNull();
+    });
   });
 
   /** A coach stand-in: only what recordCurve listens to. */

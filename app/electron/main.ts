@@ -76,12 +76,11 @@ import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
 import { createWatcher } from "./coach/watcher.js";
 import { readWindowMode } from "./coach/windowMode.js";
 import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
-import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, listedOnly, makeCoach, makePersonalGate, placeholderAllowed, recordCurve, tlsNotice, type Coach } from "./coachWiring.js";
+import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, listedOnly, makeCoach, makePersonalGate, tlsNotice, winModelOf, type Coach } from "./coachWiring.js";
 import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
 import { createEngine, type Engine } from "../core/coach/engine.js";
 import { DEFAULT_POSITION, nudge } from "../core/coach/placement.js";
 import { effective, listedFunctions } from "../core/coach/settings.js";
-import { loadWinModel, usableModel } from "../core/coach/winModel.js";
 import { WIN_WEIGHTS } from "../core/coach/winWeights.js";
 import { fakeFrontEntry, loadLatch, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
@@ -760,8 +759,7 @@ async function main(): Promise<void> {
     onTlsFailure: tlsNotice({ announce: (l) => orch.announce(l), log }), log: coachLog }) : null;
   const fakeCoachLines: string[] = [];
   // Plan 22: the win model. The placeholder weights are « no model » outside fake mode: no chip, no message 2 or 3, no curve.
-  const winModel = usableModel(loadWinModel(WIN_WEIGHTS), { allowPlaceholder: placeholderAllowed(FAKE, app.isPackaged) });
-  if (winModel === null && !FAKE) coachLog("model-refused");
+  const winModel = winModelOf({ weights: WIN_WEIGHTS, fake: FAKE, packaged: app.isPackaged, log: coachLog });
   const coachListed = () => listedFunctions(coachNow, { modelReady: winModel !== null });
   const realEngine = createEngine({ defs: coachDefs(winModel),
     enabled: (f) => effective(coachNow, f), plan: () => null, log: coachLog }); // plan 23 brings the match plan
@@ -773,8 +771,8 @@ async function main(): Promise<void> {
     speak: (jp) => void orch.coachSpeak(jp).catch(() => undefined), announce: (l) => orch.announce(l),
     windowMode: FAKE ? () => null : () => readWindowMode(), now: Date.now }) : null;
   coachRef = coach;
-  if (coach && winModel) feedChip(coach, winModel, coachLog); // unsubscribed by coach.dispose()
-  const curve = coach && winModel ? recordCurve(coach, winModel, () => effective(coachNow, "apresPartie"), coachLog) : null;
+  // the chip feed is unsubscribed by coach.dispose(); the curve's own dispose runs at quit
+  const { curve } = attachWinModel(coach, winModel, { curveOn: () => effective(coachNow, "apresPartie"), log: coachLog });
   const coachChanged = () => {
     coachNow = loadAppSettings(settingsFile).coach;
     coach?.settingsChanged();

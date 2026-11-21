@@ -12,7 +12,7 @@ export const SWING_POINTS = 5; export const SWING_GAP_S = 60; export const SWING
 export interface SwingState { ref: number | null; refAt: number; lastAt: number; n: number }   // ref: the percentage last told (or seen at start)
 export interface DeathState { last: number | null }                                              // the percentage of the previous poll
 
-/** Message n° 2: the percentage differs from the last one told by SWING_POINTS or more, at most one line a minute. */
+/** Message n° 2: the percentage differs from the last one told by SWING_POINTS or more, at most one line a minute; never on the tick of the player's own death (message 3 says it). */
 export function swingMessage(model: WinModel): MessageDef<SwingState> {
   return {
     id: 2,
@@ -24,6 +24,10 @@ export function swingMessage(model: WinModel): MessageDef<SwingState> {
       if (Math.abs(pct - state.ref) < SWING_POINTS || s.time - state.lastAt < SWING_GAP_S) return { state, pending: [] };
       const { ref, refAt } = state;
       const up = pct > ref;
+      const next: SwingState = { ref: pct, refAt: s.time, lastAt: s.time, n: state.n + 1 };
+      // The player's own death on this tick: message 3 says it with the percentage before and after (both are the
+      // « pourcentage » function and read the same model), so the swing is moved on as if told but not said twice.
+      if (ctx.fresh.some((e) => e.kind === "ChampionKill" && e.victim === s.me)) return { state: next, pending: [] };
       const pending: Pending = {
         key: `swing:${state.n + 1}`,
         until: s.time + SWING_VALID_S,
@@ -41,7 +45,7 @@ export function swingMessage(model: WinModel): MessageDef<SwingState> {
           return { jp: up ? COACH_JP.swingUp : COACH_JP.swingDown, fr };
         },
       };
-      return { state: { ref: pct, refAt: s.time, lastAt: s.time, n: state.n + 1 }, pending: [pending] };
+      return { state: next, pending: [pending] };
     },
   };
 }

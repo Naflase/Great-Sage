@@ -5,7 +5,7 @@ import { COACH_JP } from "./lines.js";
 import type { GameSnapshot } from "./liveData.js";
 import type { MessageDef, Pending } from "./messages.js";
 
-export const OUTNUMBER_MIN = 2; export const OUTNUMBER_MIN_S = 10; export const OUTNUMBER_VALID_S = 5;
+export const OUTNUMBER_MIN = 2; export const OUTNUMBER_MIN_S = 10; export const OUTNUMBER_VALID_S = 7;   // a line takes 4.5 s; at real poll pace (1 s + latency) the first free tick is just past 5 s
 
 export interface Outnumber { us: number; them: number; seconds: number }
 

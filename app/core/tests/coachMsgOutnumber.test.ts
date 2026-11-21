@@ -21,7 +21,7 @@ beforeEach(() => setLanguage("fr"));
 
 describe("outnumber", () => {
   it("constants", () => {
-    expect([OUTNUMBER_MIN, OUTNUMBER_MIN_S, OUTNUMBER_VALID_S]).toEqual([2, 10, 5]);
+    expect([OUTNUMBER_MIN, OUTNUMBER_MIN_S, OUTNUMBER_VALID_S]).toEqual([2, 10, 7]);
   });
 
   it("5 v 3: the advantage lasts until the first of the two is back", () => {
@@ -59,7 +59,7 @@ describe("numbers advantage message (4)", () => {
     expect(r.pending).toHaveLength(1);
     const p = r.pending[0];
     expect(p.key).toBe("outnumber:300");
-    expect(p.until).toBe(1005);
+    expect(p.until).toBe(1007);
     expect(p.valid(ctx(first))).toBe(true);
     expect(p.line(ctx(first))).toEqual({ jp: "告。数的優位。", fr: "5 contre 3 pendant 28 s" });
     setLanguage("en");

@@ -16,7 +16,7 @@ import { shouldShow } from "../core/coach/placement.js";
 import type { CoachEvent } from "../core/coach/session.js";
 import { COACH_FUNCTIONS, effective, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../core/coach/settings.js";
 import type { ChipView } from "../core/coach/view.js";
-import type { WinModel } from "../core/coach/winModel.js";
+import { loadWinModel, usableModel, type WinModel } from "../core/coach/winModel.js";
 import type { PeerInfo } from "./coach/liveClient.js";
 import type { Watcher } from "./coach/watcher.js";
 import type { CoachWindowPort } from "./coachWindow.js";
@@ -32,6 +32,28 @@ export const TLS_NOTICE_JP = "告。証明書を確認できません。";
 
 /** Placeholder win weights are accepted only by the fake (e2e) run of a development build, never by the installed app. */
 export const placeholderAllowed = (fake: boolean, packaged: boolean): boolean => fake && !packaged;
+
+/**
+ * Plan 22: the win model of this run. Null for no model: broken weights, or the placeholder outside a development fake run
+ * (the installed app never accepts it, whatever the environment says). A refusal that matters, outside fake mode or in a
+ * packaged app, is logged once as model-refused.
+ */
+export function winModelOf(o: { weights: unknown; fake: boolean; packaged: boolean; log(line: string): void }): WinModel | null {
+  const model = usableModel(loadWinModel(o.weights), { allowPlaceholder: placeholderAllowed(o.fake, o.packaged) });
+  if (model === null && (!o.fake || o.packaged)) o.log("model-refused");
+  return model;
+}
+
+/**
+ * Plan 22: the chip feed and the curve recorder, attached only when both a coach and a model exist. The chip feed is
+ * unsubscribed by coach.dispose(); the curve's own dispose is the caller's (null when nothing was attached).
+ */
+export function attachWinModel(coach: Coach | null, model: WinModel | null, o: { curveOn(): boolean; log(line: string): void }):
+  { curve: { last(): Curve | null; dispose(): void } | null } {
+  if (!coach || !model) return { curve: null };
+  feedChip(coach, model, o.log);
+  return { curve: recordCurve(coach, model, o.curveOn, o.log) };
+}
 
 export interface Coach {
   onCategory(c: Category): void;
