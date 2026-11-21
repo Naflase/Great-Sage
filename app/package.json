@@ -14,6 +14,8 @@
     "package": "npm run build && tsx scripts/package.ts",
     "coach:record": "tsx scripts/coach-record.ts",
     "coach:anonymise": "tsx scripts/coach-anonymise.ts",
+    "coach:record-lcu": "tsx scripts/coach-record-lcu.ts",
+    "coach:anonymise-lcu": "tsx scripts/coach-anonymise-lcu.ts",
     "coach:matches": "tsx scripts/coach-matches.ts",
     "coach:train": "tsx scripts/coach-train.ts"
   },
