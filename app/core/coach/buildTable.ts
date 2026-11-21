@@ -23,6 +23,7 @@ export interface Builds {
 
 export const buildKey = (champion: string): string => champion.toLowerCase();   // « FiddleSticks » and « Fiddlesticks » meet
 
+const COUNT_MAX = 1e9;   // sanity cap on any count, far above any real number of games
 const ENTRIES_MAX = 2000; const MATCHUPS_MAX = 20_000; const PERKS = 9; const START_ITEMS_MAX = 6; const CORE_MAX = 3; const CS_MAX = 15;
 const META_TEXT = /^[\w.:-]{1,40}$/;
 const ENTRY_KEY = /^[a-z0-9]{1,30}:(TOP|JUNGLE|MIDDLE|BOTTOM|UTILITY)$/;
@@ -32,7 +33,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2}))?$/;
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o: Obj, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
-const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= COUNT_MAX;
 const id = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const metaText = (v: unknown): v is string | null => v === null || (typeof v === "string" && META_TEXT.test(v));
 /** Exactly these own keys, no more (a « __proto__ » own key is an extra key), none missing. */
@@ -47,6 +48,15 @@ const ids = (v: unknown, min: number, max: number): number[] | null => {
 };
 const list = (v: unknown, max: number): unknown[] | null => (Array.isArray(v) && v.length <= max ? [...v] : null);
 const record = (o: unknown): Obj | null => (isObj(o) && Reflect.ownKeys(o).every((k) => typeof k === "string") ? o : null);
+
+/** What the loader returns is shared by every consumer: nobody can change it in place. */
+function deepFreeze<T>(o: T): T {
+  if (typeof o === "object" && o !== null) {
+    for (const v of Object.values(o)) deepFreeze(v);
+    Object.freeze(o);
+  }
+  return o;
+}
 
 function readRate(v: unknown, min: number): { games: number; wins: number } | null {
   if (!isObj(v) || !shaped(v, ["games", "wins"])) return null;
@@ -78,8 +88,8 @@ function readEntry(v: unknown): BuildEntry | null {
   const core = ids(own(v, "core"), 0, CORE_MAX), rawLengths = list(own(v, "lengths"), LENGTH_BUCKETS.length);
   if (rawRunes === null || rawStarts === null || core === null || rawLengths === null || rawLengths.length !== LENGTH_BUCKETS.length) return null;
   const runes: RuneChoice[] = [], starts: StartChoice[] = [], lengths: Array<{ games: number; wins: number }> = [];
-  for (const r of rawRunes) { const x = readRune(r); if (x === null) return null; runes.push(x); }
-  for (const s of rawStarts) { const x = readStart(s); if (x === null) return null; starts.push(x); }
+  for (const r of rawRunes) { const x = readRune(r); if (x === null || x.games > games) return null; runes.push(x); }
+  for (const s of rawStarts) { const x = readStart(s); if (x === null || x.games > games) return null; starts.push(x); }
   for (const l of rawLengths) { const x = readRate(l, 0); if (x === null) return null; lengths.push(x); }
   return { games, wins, positionShare: share, runes, starts, core, csPerMin: cs, lengths };
 }
@@ -104,20 +114,20 @@ function read(raw: unknown): Builds | null {
   for (const k of entryKeys) {
     const entry = ENTRY_KEY.test(k) ? readEntry(own(rawEntries, k)) : null;
     if (entry === null) return null;
-    entries.set(k, entry);
+    entries.set(k, deepFreeze(entry));
   }
   for (const k of matchupKeys) {
     const matchup = MATCHUP_KEY.test(k) ? readRate(own(rawMatchups, k), MATCHUP_MIN_GAMES) : null;
     if (matchup === null) return null;
-    matchups.set(k, matchup);
+    matchups.set(k, deepFreeze(matchup));
   }
   const entry = (champion: string, position: Position): BuildEntry | null => entries.get(`${buildKey(champion)}:${position}`) ?? null;
-  return {
-    meta,
+  return Object.freeze({
+    meta: deepFreeze(meta),
     entry,
-    matchup: (champion, position, opponent) => matchups.get(`${buildKey(champion)}:${position}:${buildKey(opponent)}`) ?? null,
-    share: (champion, position) => entry(champion, position)?.positionShare ?? 0,
-  };
+    matchup: (champion: string, position: Position, opponent: string) => matchups.get(`${buildKey(champion)}:${position}:${buildKey(opponent)}`) ?? null,
+    share: (champion: string, position: Position) => entry(champion, position)?.positionShare ?? 0,
+  });
 }
 
 /** A checked table, or null for anything off-shape; never throws. */
@@ -129,9 +139,9 @@ export function loadBuilds(raw: unknown): Builds | null {
   }
 }
 
-export const EMPTY_BUILDS: Builds = {
+export const EMPTY_BUILDS: Builds = deepFreeze({
   meta: { patch: null, platform: null, tier: null, games: 0, builtAt: null },
   entry: () => null,
   matchup: () => null,
   share: () => 0,
-};
+});

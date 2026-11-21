@@ -57,14 +57,6 @@ describe("the builds table", () => {
     expect(buildKey("FiddleSticks")).toBe(buildKey("Fiddlesticks"));
   });
 
-  it("a champion name that is a property name finds nothing and does not throw", () => {
-    const b = testBuilds();
-    expect(b.entry("__proto__", "TOP")).toBeNull();
-    expect(b.entry("constructor", "TOP")).toBeNull();
-    expect(b.share("toString", "TOP")).toBe(0);
-    expect(b.matchup("garen", "TOP", "__proto__")).toBeNull();
-  });
-
   it("the loader keeps a copy: changing the raw table afterwards changes nothing", () => {
     const o = copy();
     const b = loadBuilds(o)!;
@@ -76,10 +68,73 @@ describe("the builds table", () => {
 
   it("the loader accepts the edges", () => {
     const o = copy();
-    garen(o).games = BUILD_MIN_GAMES; garen(o).wins = BUILD_MIN_GAMES; garen(o).csPerMin = 15; garen(o).positionShare = 1;
+    o.entries["sett:TOP"].games = BUILD_MIN_GAMES; o.entries["sett:TOP"].wins = BUILD_MIN_GAMES;
+    garen(o).csPerMin = 15; garen(o).positionShare = 1;
     o.matchups["garen:TOP:darius"] = { games: MATCHUP_MIN_GAMES, wins: 0 };
     garen(o).starts[0].items = [1, 2, 3, 4, 5, 6];
     expect(loadBuilds(o)).not.toBeNull();
+  });
+
+  it("the loader accepts exactly at its boundaries", () => {
+    const o = copy();
+    garen(o).positionShare = 0; garen(o).csPerMin = 15;
+    garen(o).runes[0].games = 1; garen(o).runes[0].wins = 1;   // one game
+    garen(o).starts[0].games = 1;
+    garen(o).runes[1].games = 120; garen(o).runes[1].wins = 0;   // as many games as its entry
+    garen(o).starts[1].games = 120;
+    o.entries[`${"a".repeat(30)}:TOP`] = structuredClone(o.entries["sett:TOP"]);
+    o.matchups[`garen:TOP:${"a".repeat(30)}`] = { games: 30, wins: 30 };
+    o.matchups[`${"a".repeat(30)}:TOP:garen`] = { games: 30, wins: 0 };
+    o.meta.games = 1e9;
+    garen(o).lengths[0] = { games: 1e9, wins: 1e9 };
+    const b = loadBuilds(o)!;
+    expect(b).not.toBeNull();
+    expect(b.share("Garen", "TOP")).toBe(0);
+    expect(b.entry("a".repeat(30), "TOP")).not.toBeNull();
+    expect(b.matchup("Garen", "TOP", "a".repeat(30))).toEqual({ games: 30, wins: 30 });
+  });
+
+  it("an entry of 1e9 games with 1e9 wins loads", () => {
+    const o = copy();
+    o.entries["sett:TOP"].games = 1e9; o.entries["sett:TOP"].wins = 1e9;
+    expect(loadBuilds(o)).not.toBeNull();
+  });
+
+  it("a champion called like a property of Object finds only what the table holds", () => {
+    const o = copy();
+    o.entries["constructor:TOP"] = structuredClone(o.entries["sett:TOP"]);
+    o.entries["constructor:TOP"].positionShare = 0.33;
+    o.matchups["constructor:TOP:valueof"] = { games: 31, wins: 1 };
+    const b = loadBuilds(o)!;
+    expect(b.share("Constructor", "TOP")).toBe(0.33);
+    expect(b.matchup("constructor", "TOP", "valueOf")).toEqual({ games: 31, wins: 1 });
+    for (const name of ["toString", "tostring", "hasOwnProperty", "hasownproperty", "__proto__", "valueOf"]) {
+      expect(b.entry(name, "TOP")).toBeNull();
+      expect(b.share(name, "TOP")).toBe(0);
+      expect(b.matchup("garen", "TOP", name)).toBeNull();
+    }
+  });
+
+  it("what the loader returns cannot be changed in place", () => {
+    const b = testBuilds();
+    const e = b.entry("Garen", "TOP")!;
+    expect(() => e.core.sort()).toThrow();
+    expect(() => e.core.push(1)).toThrow();
+    expect(() => { e.games = 1; }).toThrow();
+    expect(() => { e.runes[0].perks[0] = 1; }).toThrow();
+    expect(() => { e.starts[0].items.reverse(); }).toThrow();
+    expect(() => { e.lengths[0].wins = 99; }).toThrow();
+    expect(() => { b.meta.patch = "x"; }).toThrow();
+    expect(() => { b.matchup("Garen", "TOP", "Darius")!.wins = 99; }).toThrow();
+    expect(() => { (b as { entry: unknown }).entry = () => null; }).toThrow();
+    expect(b.entry("Garen", "TOP")!.core).toEqual([3078, 6631, 3053]);
+    expect(b.matchup("Garen", "TOP", "Darius")).toEqual({ games: 52, wins: 24 });
+  });
+
+  it("the empty table cannot be changed either", () => {
+    expect(() => { EMPTY_BUILDS.meta.games = 5; }).toThrow();
+    expect(() => { (EMPTY_BUILDS as { entry: unknown }).entry = () => null; }).toThrow();
+    expect(EMPTY_BUILDS.meta.games).toBe(0);
   });
 
   describe("the loader refuses", () => {
@@ -99,7 +154,7 @@ describe("the builds table", () => {
       ["a fractional perk", (o) => { garen(o).runes[0].perks[2] = 9104.5; }],
       ["equal rune styles", (o) => { garen(o).runes[0].sub = garen(o).runes[0].primary; }],
       ["a style of 0", (o) => { garen(o).runes[0].sub = 0; }],
-      ["a rune page of 0 games", (o) => { garen(o).runes[0].games = 0; }],
+      ["a rune page of 0 games", (o) => { garen(o).runes[0].games = 0; garen(o).runes[0].wins = 0; }],
       ["a rune page with more wins than games", (o) => { garen(o).runes[0].wins = 91; }],
       ["four runes", (o) => { garen(o).runes.push({ ...garen(o).runes[0] }); }],
       ["a start of 7 items", (o) => { garen(o).starts[0].items = [1, 2, 3, 4, 5, 6, 7]; }],
@@ -108,6 +163,16 @@ describe("the builds table", () => {
       ["four core items", (o) => { garen(o).core = [1, 2, 3, 4]; }],
       ["a core item of 0", (o) => { garen(o).core = [0]; }],
       ["csPerMin 40", (o) => { garen(o).csPerMin = 40; }],
+      ["a csPerMin just above its maximum", (o) => { garen(o).csPerMin = 15.01; }],
+      ["a position share just above 1", (o) => { garen(o).positionShare = 1.0000001; }],
+      ["a start of 0 games", (o) => { garen(o).starts[0].games = 0; }],
+      ["a start with more games than its entry", (o) => { garen(o).starts[0].games = 121; }],
+      ["a rune page with more games than its entry", (o) => { garen(o).runes[0].games = 121; }],
+      ["an entry of more than 1e9 games", (o) => { garen(o).games = 1e9 + 1; garen(o).wins = 0; }],
+      ["an entry of more than 1e9 wins", (o) => { garen(o).games = 1e9 + 1; garen(o).wins = 1e9 + 1; }],
+      ["a meta of more than 1e9 games", (o) => { o.meta.games = 1e9 + 1; }],
+      ["a matchup of more than 1e9 games", (o) => { o.matchups["garen:TOP:darius"] = { games: 1e9 + 1, wins: 0 }; }],
+      ["a length of more than 1e9 games", (o) => { garen(o).lengths[0] = { games: 1e9 + 1, wins: 0 }; }],
       ["a negative csPerMin", (o) => { garen(o).csPerMin = -1; }],
       ["a string csPerMin", (o) => { garen(o).csPerMin = "7"; }],
       ["two lengths", (o) => { garen(o).lengths.pop(); }],
@@ -119,6 +184,8 @@ describe("the builds table", () => {
       ["the position ADC", (o) => { o.entries["garen:ADC"] = o.entries["garen:TOP"]; }],
       ["an entry key of 31 letters", (o) => { o.entries[`${"a".repeat(31)}:TOP`] = o.entries["garen:TOP"]; }],
       ["an entry key with an apostrophe", (o) => { o.entries["kai'sa:BOTTOM"] = o.entries["jinx:BOTTOM"]; }],
+      ["a matchup opponent of 31 letters", (o) => { o.matchups[`garen:TOP:${"a".repeat(31)}`] = { games: 40, wins: 20 }; }],
+      ["a matchup champion of 31 letters", (o) => { o.matchups[`${"a".repeat(31)}:TOP:darius`] = { games: 40, wins: 20 }; }],
       ["an upper-case matchup key", (o) => { o.matchups["garen:TOP:Darius"] = { games: 40, wins: 20 }; }],
       ["a matchup key with a wrong position", (o) => { o.matchups["garen:ADC:darius"] = { games: 40, wins: 20 }; }],
       ["a matchup key without opponent", (o) => { o.matchups["garen:TOP"] = { games: 40, wins: 20 }; }],
@@ -159,31 +226,25 @@ describe("the builds table", () => {
       expect(loadBuilds(inEntry)).toBeNull();
     });
 
-    it("more than 2000 entries, or 20 000 matchups", () => {
-      const many = copy();
-      for (let i = 0; i < 2000; i++) many.entries[`c${i}:TOP`] = structuredClone(many.entries["sett:TOP"]);
-      expect(Object.keys(many.entries).length).toBeGreaterThan(2000);
-      expect(loadBuilds(many)).toBeNull();
-      const edge = copy();
-      for (let i = Object.keys(edge.entries).length; i < 2000; i++) edge.entries[`c${i}:TOP`] = structuredClone(edge.entries["sett:TOP"]);
-      expect(Object.keys(edge.entries)).toHaveLength(2000);
-      expect(loadBuilds(edge)).not.toBeNull();
-      const matchups = copy();
-      for (let i = 0; i < 20_000; i++) matchups.matchups[`garen:TOP:c${i}`] = { games: 30, wins: 15 };
-      expect(loadBuilds(matchups)).toBeNull();
-      const matchupsEdge = copy();
-      for (let i = 1; i < 20_000; i++) matchupsEdge.matchups[`garen:TOP:c${i}`] = { games: 30, wins: 15 };
-      expect(Object.keys(matchupsEdge.matchups)).toHaveLength(20_000);
-      expect(loadBuilds(matchupsEdge)).not.toBeNull();
-    });
-
-    it("a hidden own key among the entries or the matchups", () => {
-      const e = copy();
-      Object.defineProperty(e.entries, "zzz:TOP", { value: structuredClone(e.entries["sett:TOP"]), enumerable: false });
-      expect(loadBuilds(e)).toBeNull();
-      const m = copy();
-      Object.defineProperty(m.matchups, "garen:TOP:zzz", { value: { games: 40, wins: 20 }, enumerable: false });
-      expect(loadBuilds(m)).toBeNull();
+    it("2001 entries, or 20 001 matchups, and exactly 2000 and 20 000 are accepted", () => {
+      const withEntries = (n: number): Obj => {
+        const o = copy();
+        for (let i = Object.keys(o.entries).length; i < n; i++) o.entries[`c${i}:TOP`] = structuredClone(o.entries["sett:TOP"]);
+        return o;
+      };
+      const withMatchups = (n: number): Obj => {
+        const o = copy();
+        for (let i = Object.keys(o.matchups).length; i < n; i++) o.matchups[`garen:TOP:c${i}`] = { games: 30, wins: 15 };
+        return o;
+      };
+      expect(Object.keys(withEntries(2000).entries)).toHaveLength(2000);
+      expect(loadBuilds(withEntries(2000))).not.toBeNull();
+      expect(Object.keys(withEntries(2001).entries)).toHaveLength(2001);
+      expect(loadBuilds(withEntries(2001))).toBeNull();
+      expect(Object.keys(withMatchups(20_000).matchups)).toHaveLength(20_000);
+      expect(loadBuilds(withMatchups(20_000))).not.toBeNull();
+      expect(Object.keys(withMatchups(20_001).matchups)).toHaveLength(20_001);
+      expect(loadBuilds(withMatchups(20_001))).toBeNull();
     });
 
     it("a sparse array", () => {
