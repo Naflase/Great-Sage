@@ -12,7 +12,7 @@ export const RIOT_KEY_SHAPE = /^RGAPI-[0-9a-f-]{36}$/;
 // `miniSeries`, `leagueId`. A profile holds exactly: tier and division, wins and losses, three champion ids.
 // A puuid is an opaque lookup key: it lives in memory only, never in a row, a log or an object that reaches a window.
 import { formatNumber, t } from "../i18n.js";
-import { cleanShort } from "../untrusted.js";
+import { cleanShort, textLength } from "../untrusted.js";
 import { CARD_ROW_MAX, PROFILE_ROW_MAX, TEAM_ROWS, type ProfileRows } from "./card.js";
 import { isPuuid } from "./lcuData.js";
 import type { Team } from "./liveData.js";
@@ -104,7 +104,6 @@ export function parseTopMastery(body: unknown): number[] {
   }
 }
 
-const length = (s: string): number => Array.from(s).length;
 
 function profileRow(p: Profile): string | null {
   const champion = cleanShort(p.champion, CARD_ROW_MAX);
@@ -126,7 +125,7 @@ function profileRow(p: Profile): string | null {
   const names = p.favourites.flatMap((n) => { const c = cleanShort(n, CARD_ROW_MAX); return c === null ? [] : [c]; }).slice(0, FAVOURITES);
   if (names.length > 0) {
     const withFavourites = t("coach.profile.favs", { row, names: names.join(", ") });
-    if (length(withFavourites) <= PROFILE_ROW_MAX) row = withFavourites;
+    if (textLength(withFavourites) <= PROFILE_ROW_MAX) row = withFavourites;
   }
   return row;
 }

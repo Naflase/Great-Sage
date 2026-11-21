@@ -42,7 +42,7 @@ describe("coach card window", () => {
     expect(h.opts).toHaveLength(0);
     h.port.hide();
     expect(h.opts).toHaveLength(0);
-    h.port.card({ kind: "plan", rows: ["a"] });
+    h.port.card({ kind: "plan", rows: ["a"], offer: null });
     h.port.show();
     expect(h.opts).toHaveLength(1);
   });
@@ -64,7 +64,7 @@ describe("coach card window", () => {
 
   it("is click-through for good: setIgnoreMouseEvents([true]) once", () => {
     const h = harness();
-    h.port.show(); h.port.hide(); h.port.show(); h.port.card({ kind: "plan", rows: ["a"] });
+    h.port.show(); h.port.hide(); h.port.show(); h.port.card({ kind: "plan", rows: ["a"], offer: null });
     expect(h.calls.filter((c) => c[0] === "setIgnoreMouseEvents")).toEqual([["setIgnoreMouseEvents", true]]);
   });
 
@@ -90,20 +90,25 @@ describe("coach card window", () => {
     expect(h.calls.filter((c) => c[0] === "setBounds").at(-1)).toEqual(["setBounds", { x: 553, y: 39, width: 622, height: 145 }]);
   });
 
-  it("sends on coach-card only what cardViewOf accepts", () => {
+  it("sends on coach-card only what cardViewOf accepts; a refused view clears the page (A-M5)", () => {
     const h = harness();
-    h.port.card({ kind: "plan", rows: ["a"] });
-    h.port.card({ kind: "plan", rows: Array(7).fill("x") });
+    h.port.card({ kind: "plan", rows: ["a", "« oui » importe Conquérant"], offer: 1 });
+    h.port.card({ kind: "plan", rows: Array(7).fill("x"), offer: null });
     h.port.card({ kind: "nope" } as never);
     h.port.card({ kind: "loading", head: null, allies: [], enemies: [] });
     h.port.card({ kind: "loading", head: "h", allies: ["a"], enemies: [] });
-    expect(h.sent).toEqual([["coach-card", { kind: "plan", rows: ["a"] }], ["coach-card", { kind: "loading", head: "h", allies: ["a"], enemies: [] }]]);
+    expect(h.sent).toEqual([
+      ["coach-card", { kind: "plan", rows: ["a", "« oui » importe Conquérant"], offer: 1 }],
+      // never the last good card (an old rune offer) left painted
+      ["coach-card", null], ["coach-card", null], ["coach-card", null],
+      ["coach-card", { kind: "loading", head: "h", allies: ["a"], enemies: [] }],
+    ]);
   });
 
   it("sends what the validator cleaned, not the raw value", () => {
     const h = harness();
-    h.port.card({ kind: "plan", rows: ["a‮b"] });
-    expect(h.sent).toEqual([["coach-card", { kind: "plan", rows: ["ab"] }]]);
+    h.port.card({ kind: "plan", rows: ["a‮b"], offer: null });
+    expect(h.sent).toEqual([["coach-card", { kind: "plan", rows: ["ab"], offer: null }]]);
   });
 
   it("null clears the card", () => {
@@ -114,10 +119,10 @@ describe("coach card window", () => {
 
   it("holds a card until the page has loaded", () => {
     const h = harness(true);
-    h.port.card({ kind: "plan", rows: ["a"] });
+    h.port.card({ kind: "plan", rows: ["a"], offer: null });
     expect(h.sent).toEqual([]);
     h.finishLoad();
-    expect(h.sent).toEqual([["coach-card", { kind: "plan", rows: ["a"] }]]);
+    expect(h.sent).toEqual([["coach-card", { kind: "plan", rows: ["a"], offer: null }]]);
   });
 
   it("hide hides, and nothing works after destroy", () => {
@@ -125,7 +130,7 @@ describe("coach card window", () => {
     h.port.show(); h.port.hide();
     expect(h.calls).toContainEqual(["hide"]);
     h.port.destroy();
-    h.port.card({ kind: "plan", rows: ["a"] });
+    h.port.card({ kind: "plan", rows: ["a"], offer: null });
     h.port.show();
     expect(h.sent).toEqual([]);
     expect(h.opts).toHaveLength(1);

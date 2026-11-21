@@ -1,21 +1,12 @@
 import type { CardView } from "../core/coach/card.js";
-import { LANGUAGES, translate } from "../core/i18n.js";
 
-// The rune offer's row and the import's outcome in its place, in every language: set apart from the facts above them.
-const MARK = "\u0000";
-const OFFER_FORMS: ReadonlyArray<readonly string[]> = LANGUAGES.flatMap((lang) =>
-  (["coach.plan.runesOffer", "coach.plan.runesImported", "coach.plan.runesNoSlot", "coach.plan.runesFailed"] as const)
-    .map((key) => translate(lang, key, { keystone: MARK }).split(MARK)));
-/** A row the offer's templates make: their fixed text, the keystone in its place. */
-const isOffer = (row: string): boolean =>
-  OFFER_FORMS.some(([pre, post]) => (post === undefined ? row === pre : row.length > pre.length + post.length && row.startsWith(pre) && row.endsWith(post)));
-
-const fill = (el: HTMLElement | null, rows: readonly string[], mark?: (row: string) => boolean): void => {
+const fill = (el: HTMLElement | null, rows: readonly string[], offer: number | null = null): void => {
   if (!el) return;
-  el.replaceChildren(...rows.map((text) => {
+  el.replaceChildren(...rows.map((text, i) => {
     const d = document.createElement("div");
     d.textContent = text;
-    if (mark?.(text)) d.className = "offer";
+    // The rune offer's row, or the import's outcome in its place, as the card view names it: set apart from the facts.
+    if (i === offer) d.className = "offer";
     return d;
   }));
 };
@@ -25,7 +16,7 @@ export function showCard(root: HTMLElement, v: CardView | null): void {
   const plan = root.querySelector<HTMLElement>("#plan");
   const loading = root.querySelector<HTMLElement>("#loading");
   const head = root.querySelector<HTMLElement>("#head");
-  fill(plan, v?.kind === "plan" ? v.rows : [], isOffer);
+  fill(plan, v?.kind === "plan" ? v.rows : [], v?.kind === "plan" ? v.offer : null);
   if (head) head.textContent = v?.kind === "loading" ? v.head ?? "" : "";
   fill(root.querySelector<HTMLElement>("#allies"), v?.kind === "loading" ? v.allies : []);
   fill(root.querySelector<HTMLElement>("#enemies"), v?.kind === "loading" ? v.enemies : []);

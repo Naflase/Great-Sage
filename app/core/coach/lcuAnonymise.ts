@@ -18,7 +18,7 @@ const DROPPED_KEY = "chatDetails";
 const CREDENTIAL_KEY = /password|token|jwt|secret/i;
 const isDropped = (k: string): boolean => k === DROPPED_KEY || CREDENTIAL_KEY.test(k);
 // A numeric id of at least this many digits is also searched, as a whole token, in the output.
-const NUMBER_MIN_DIGITS = 6;
+const NUMBER_MIN_DIGITS = 6;   // to confirm (T19): the shortest id of a real recording worth searching for
 const TAG_KEY = "tagLine";
 const TAG = "TEST";
 const CUT_READS: ReadonlySet<LcuRead> = new Set<LcuRead>(["champions", "items", "perks", "styles"]);

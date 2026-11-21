@@ -7,11 +7,12 @@
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
 import { parseInventory, parsePages, type OwnedPage } from "../../core/coach/lcuData.js";
 import type { RunePick } from "../../core/coach/matchPlan.js";
-import { offeredPick, type ImportResult as SessionResult, type PregameState } from "../../core/coach/pregame.js";
+import { offeredPick, type ImportResult, type PregameState } from "../../core/coach/pregame.js";
 import { pageBodyOk, SAGE_PAGE_NAME, type LcuClient, type PageBody } from "./lcuClient.js";
 import type { LiveResponse } from "./pinnedHttps.js";
 
-export type ImportResult = "imported" | "already" | "noSlot" | "failed";
+/** What one write ended in, as the writer sees it; the session is told an ImportResult (offerOf). */
+export type WriteOutcome = "imported" | "already" | "noSlot" | "failed";
 export interface OwnedPageFile {
   read(): number | null;
   /** Whether the id of a page about to be created could be saved: checked before the POST (R28). */
@@ -19,7 +20,7 @@ export interface OwnedPageFile {
   write(id: number): void;
 }
 /** What the session is told: the outcome for the page written (R21); never "open". */
-export interface OfferReport { type: "offer"; result: SessionResult; pick: RunePick }
+export interface OfferReport { type: "offer"; result: ImportResult; pick: RunePick }
 type WriterClient = Pick<LcuClient, "get" | "createPage" | "updatePage">;
 export interface RuneWriter {
   /** At the « oui » moment: the page the session offers, written; null when no offer is open (nothing read or written). */
@@ -28,10 +29,10 @@ export interface RuneWriter {
 /** Tests only: the same writer with a bare write of a page the session did not offer. Never wired (R21). */
 export interface RuneWriterForTests extends RuneWriter {
   /** Writes `pick` into the Sage's page; null when the runes switch was off when the write was due (nothing written). */
-  writeUnofferedForTests(pick: RunePick): Promise<ImportResult | null>;
+  writeUnofferedForTests(pick: RunePick): Promise<WriteOutcome | null>;
 }
 
-export const offerOf = (r: ImportResult): SessionResult => (r === "already" ? "imported" : r);
+export const offerOf = (r: WriteOutcome): ImportResult => (r === "already" ? "imported" : r);
 
 const FILE_MAX_BYTES = 64;
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
@@ -132,17 +133,17 @@ export function createRuneWriter(o: RuneWriterPorts): RuneWriter {
 }
 
 export function createRuneWriterForTests(o: RuneWriterPorts): RuneWriterForTests {
-  let running: { result: Promise<ImportResult | null>; report: Promise<OfferReport | null> } | null = null;
+  let running: { result: Promise<WriteOutcome | null>; report: Promise<OfferReport | null> } | null = null;
   // A page created whose id could not be saved: the Sage's for the rest of the launch, never adopted from its name (R28).
   let unsaved: number | null = null;
 
   const on = (): boolean => { try { return o.runesOn() === true; } catch { return false; } };
-  const done = (result: ImportResult, status: string): ImportResult => {
+  const done = (result: WriteOutcome, status: string): WriteOutcome => {
     try { o.log(`runes ${result} ${status}`); } catch { /* the log never stops the import */ }
     return result;
   };
 
-  async function attempt(pick: RunePick): Promise<ImportResult | null> {
+  async function attempt(pick: RunePick): Promise<WriteOutcome | null> {
     if (!on()) return null;
     const client = o.client();
     if (client === null) return done("failed", "none");
@@ -183,9 +184,9 @@ export function createRuneWriterForTests(o: RuneWriterPorts): RuneWriterForTests
     return done("imported", statusOf(post));
   }
 
-  function write(pick: RunePick): Promise<ImportResult | null> {
+  function write(pick: RunePick): Promise<WriteOutcome | null> {
     if (running) return running.result;   // one at a time: a call during a write gets the running one
-    const current: { result: Promise<ImportResult | null>; report: Promise<OfferReport | null> } = { result: Promise.resolve(null), report: Promise.resolve(null) };
+    const current: { result: Promise<WriteOutcome | null>; report: Promise<OfferReport | null> } = { result: Promise.resolve(null), report: Promise.resolve(null) };
     // Cleared before anyone awaiting the write sees its result: the next « oui » then reads the client again.
     current.result = attempt(pick).catch(() => done("failed", "error")).finally(() => { if (running === current) running = null; });
     current.report = current.result.then((r): OfferReport | null => (r === null ? null : { type: "offer", result: offerOf(r), pick }));

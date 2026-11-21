@@ -129,7 +129,33 @@ describe("planCard", () => {
     const p = fixture(); p.opponent = null; p.matchup = null; p.starts = []; p.strong = null; p.weak = null; p.csPerMin = null; p.runes = [];
     expect(planCard(p, all)).toBeNull();
     expect(planCard(fixture(), { plan: true, runes: false, offer: null })!.kind).toBe("plan");
-    expect(planCard(fixture(), all)).toEqual({ kind: "plan", rows: planRows(fixture(), all) });
+    expect(planCard(fixture(), all)).toEqual({ kind: "plan", rows: planRows(fixture(), all), offer: 5 });
+  });
+
+  it("carries the index of the offer row, and of the import's outcome in its place (B-M6)", () => {
+    expect(planCard(fixture(), all)!).toMatchObject({ offer: 5 });
+    for (const offer of ["imported", "noSlot", "failed"] as const) {
+      const v = planCard(fixture(), { ...all, offer })!;
+      expect(v.kind === "plan" && v.offer).toBe(5);
+    }
+    expect(planCard(fixture(), { ...all, plan: false })).toEqual({ kind: "plan", rows: planRows(fixture(), { ...all, plan: false }), offer: 1 });
+    expect(planCard(fixture(), { ...all, offer: null })).toMatchObject({ offer: null });
+    expect(planCard(fixture(), { ...all, runes: false })).toMatchObject({ offer: null });
+  });
+
+  it("a plan whose only row is the « Face à » line, with nothing from the table, gives no card (B-M11)", () => {
+    const bare = (): PreGamePlan => ({ ...fixture(), matchup: null, starts: [], strong: null, weak: null, csPerMin: null, runes: [] });
+    expect(planRows(bare(), all)).toEqual(["Face à Darius"]);
+    expect(planCard(bare(), all)).toBeNull();
+    expect(planCard({ ...bare(), opponent: { ...bare().opponent!, sure: false } }, all)).toBeNull();
+    // one row from the table is enough, whichever
+    expect(planCard({ ...bare(), matchup: { rate: 46, games: 52 } }, all)).not.toBeNull();
+    expect(planCard({ ...bare(), csPerMin: 7 }, all)).not.toBeNull();
+    expect(planCard({ ...bare(), strong: "early" }, all)).not.toBeNull();
+    expect(planCard({ ...bare(), starts: fixture().starts }, all)).not.toBeNull();
+    expect(planCard({ ...bare(), runes: fixture().runes }, all)).not.toBeNull();
+    // the table's rows switched off: the « Face à » line alone again
+    expect(planCard({ ...bare(), runes: fixture().runes }, { ...all, runes: false })).toBeNull();
   });
 });
 
@@ -163,8 +189,8 @@ describe("cardViewOf", () => {
     expect(cardViewOf(loading)).toEqual(loading);
   });
   it("cuts a 200-character row", () => {
-    const v = cardViewOf({ kind: "plan", rows: ["x".repeat(200)] });
-    expect(v).toEqual({ kind: "plan", rows: ["x".repeat(CARD_ROW_MAX)] });
+    const v = cardViewOf({ kind: "plan", rows: ["x".repeat(200)], offer: null });
+    expect(v).toEqual({ kind: "plan", rows: ["x".repeat(CARD_ROW_MAX)], offer: null });
     const l = cardViewOf({ kind: "loading", head: null, allies: ["y".repeat(200)], enemies: [] });
     expect(l).toEqual({ kind: "loading", head: null, allies: ["y".repeat(PROFILE_ROW_MAX)], enemies: [] });
   });
@@ -184,7 +210,16 @@ describe("cardViewOf", () => {
     expect(cardViewOf({ kind: "loading", head: null, allies: "a", enemies: [] })).toBeNull();
     for (const bad of [null, undefined, 3, "plan", [], { rows: ["a"] }]) expect(cardViewOf(bad)).toBeNull();
   });
+  it("the offer index is an integer inside the rows, or null (B-M6)", () => {
+    expect(cardViewOf({ kind: "plan", rows: ["a", "b"], offer: 1 })).toEqual({ kind: "plan", rows: ["a", "b"], offer: 1 });
+    expect(cardViewOf({ kind: "plan", rows: ["a", "b"], offer: 0 })).toEqual({ kind: "plan", rows: ["a", "b"], offer: 0 });
+    expect(cardViewOf({ kind: "plan", rows: ["a", "b"], offer: null })).toEqual({ kind: "plan", rows: ["a", "b"], offer: null });
+    for (const offer of [2, -1, 0.5, "1", true, undefined, NaN, [1]]) {
+      expect(cardViewOf({ kind: "plan", rows: ["a", "b"], offer }), String(offer)).toBeNull();
+    }
+    expect(cardViewOf({ kind: "plan", rows: ["a", "b"] })).toBeNull();   // absent: not a card the builder made
+  });
   it("removes U+202E", () => {
-    expect(cardViewOf({ kind: "plan", rows: ["ab‮cd"] })).toEqual({ kind: "plan", rows: ["abcd"] });
+    expect(cardViewOf({ kind: "plan", rows: ["ab‮cd"], offer: null })).toEqual({ kind: "plan", rows: ["abcd"], offer: null });
   });
 });

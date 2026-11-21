@@ -14,14 +14,14 @@ describe("coach card view", () => {
   const texts = (el: Element) => Array.from(el.children).map((c) => c.textContent);
 
   it("a plan card shows one row per row, in order, and hides the loading block", () => {
-    showCard(document.body, { kind: "plan", rows: ["un", "deux", "trois"] });
+    showCard(document.body, { kind: "plan", rows: ["un", "deux", "trois"], offer: null });
     expect(texts(plan())).toEqual(["un", "deux", "trois"]);
     expect(plan().hidden).toBe(false);
     expect(loading().hidden).toBe(true);
   });
 
   it("a row is text, never HTML", () => {
-    showCard(document.body, { kind: "plan", rows: ["<img src=x onerror=alert(1)>"] });
+    showCard(document.body, { kind: "plan", rows: ["<img src=x onerror=alert(1)>"], offer: null });
     expect(document.querySelector("img")).toBeNull();
     expect(plan().textContent).toBe("<img src=x onerror=alert(1)>");
     showCard(document.body, { kind: "loading", head: "<b>x</b>", allies: ["<i>a</i>"], enemies: ["<u>e</u>"] });
@@ -40,8 +40,8 @@ describe("coach card view", () => {
   });
 
   it("a second card replaces the first, never adds to it", () => {
-    showCard(document.body, { kind: "plan", rows: ["un", "deux"] });
-    showCard(document.body, { kind: "plan", rows: ["trois"] });
+    showCard(document.body, { kind: "plan", rows: ["un", "deux"], offer: null });
+    showCard(document.body, { kind: "plan", rows: ["trois"], offer: null });
     expect(texts(plan())).toEqual(["trois"]);
     showCard(document.body, { kind: "loading", head: null, allies: ["a"], enemies: [] });
     showCard(document.body, { kind: "loading", head: null, allies: ["b"], enemies: [] });
@@ -49,7 +49,7 @@ describe("coach card view", () => {
   });
 
   it("null clears everything", () => {
-    showCard(document.body, { kind: "plan", rows: ["un"] });
+    showCard(document.body, { kind: "plan", rows: ["un"], offer: null });
     showCard(document.body, null);
     expect(plan().children).toHaveLength(0);
     showCard(document.body, { kind: "loading", head: "h", allies: ["a"], enemies: ["e"] });
@@ -71,18 +71,18 @@ describe("coach card view", () => {
   });
 
   it("sets the rune-offer row (and the import's outcome in its place) apart from the facts above it, in fr and en", () => {
-    const offer = (rows: string[]) => {
-      showCard(document.body, { kind: "plan", rows });
+    const offer = (rows: string[], at: number | null) => {
+      showCard(document.body, { kind: "plan", rows, offer: at });
       return Array.from(plan().children).map((c) => c.classList.contains("offer"));
     };
     const facts = ["Face à Darius : 46 % sur 52 parties", "Objectif : 7 sbires/min", "Runes : Conquérant · Poigne de l'immortel"];
-    expect(offer([...facts, "« oui » importe Conquérant"])).toEqual([false, false, false, true]);
-    expect(offer([...facts, "Runes importées : Conquérant"])).toEqual([false, false, false, true]);
-    expect(offer([...facts, "Aucune page de runes libre : le Sage n'en supprime aucune"])).toEqual([false, false, false, true]);
-    expect(offer([...facts, "Import des runes impossible"])).toEqual([false, false, false, true]);
-    expect(offer(["Against Darius: 46% over 52 games", "Runes: Conquerer · Grasp", "“yes” imports Conquerer"])).toEqual([false, false, true]);
-    expect(offer(["Runes imported: Conquerer", "No free rune page: the Sage deletes none", "Could not import the runes"])).toEqual([true, true, true]);
-    expect(offer(facts)).toEqual([false, false, false]);   // no offer: nothing set apart
+    // the row the card view names (B-M6), whatever its text: never re-derived from the translated templates
+    expect(offer([...facts, "« oui » importe Conquérant"], 3)).toEqual([false, false, false, true]);
+    expect(offer([...facts, "Import des runes impossible"], 3)).toEqual([false, false, false, true]);
+    expect(offer(["Against Darius: 46% over 52 games", "Runes: Conquerer · Grasp", "“yes” imports Conquerer"], 2)).toEqual([false, false, true]);
+    expect(offer([...facts, "« oui » importe Conquérant"], null)).toEqual([false, false, false, false]);   // no index: nothing set apart
+    expect(offer(["Runes importées : Conquérant", "x"], 1)).toEqual([false, true]);
+    expect(offer(facts, null)).toEqual([false, false, false]);
     expect(html).toMatch(/\.offer\s*\{[^}]*color:\s*var\(--ink\)/);
   });
 

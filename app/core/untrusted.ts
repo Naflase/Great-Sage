@@ -49,7 +49,9 @@ function tidy(s: string): string {
   return s.replace(LONE_SURROGATE, "").replace(INVISIBLE, "").normalize("NFC").trim();
 }
 
-const length = (s: string): number => Array.from(s).length;
+/** A text's length in characters (code points), as the cleaners count it. */
+export const textLength = (s: string): number => Array.from(s).length;
+const length = textLength;
 const inherited = (s: string): boolean => s in Object.prototype;
 
 export function cleanAppName(raw: unknown): string | null {

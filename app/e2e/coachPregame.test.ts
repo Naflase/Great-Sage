@@ -18,7 +18,13 @@ import { fakeEnv, it, type Resources } from "./resources.js";
 
 const APP = join(import.meta.dirname, "..");
 const ROOT_SETTINGS = join(APP, "..", "settings.json");
-const SHOTS = join(APP, "..", ".superpowers", "sdd", "2026-11-21-plan-23-coach-lol-avant-partie", "shots");
+// Screenshots only when asked for: SAGE_E2E_SHOTS=<dir> (B-M9); without it nothing is written.
+const SHOTS = process.env.SAGE_E2E_SHOTS || null;
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS === null) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: join(SHOTS, name) });
+}
 const SIX_ROWS = [
   "Face à Darius : 46 % sur 52 parties", "Départ : Lame de Doran ou Bouclier de Doran", "Fort avant 25 min · faible après 35 min",
   "Objectif : 7 sbires/min", "Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant",
@@ -108,10 +114,9 @@ describe.skipIf(!process.env.RUN_E2E)("League coach before the game (fake League
       expect(await page.locator("#loading").isHidden()).toBe(true);
       await new Promise((ok) => setTimeout(ok, 3_000));   // more polls: still one phrase
       expect(await saidOf(app)).toEqual([PLAN_READY]);
-      expect(await cardOf(app)).toEqual({ kind: "plan", rows: SIX_ROWS });
+      expect(await cardOf(app)).toEqual({ kind: "plan", rows: SIX_ROWS, offer: 5 });
       expect(r.lcu.writes).toEqual([]);
-      mkdirSync(SHOTS, { recursive: true });
-      await page.screenshot({ path: join(SHOTS, "plan-card.png") });
+      await shot(page, "plan-card.png");
       await hidden(app);
       await resources.close(app);
     } finally { await r.lcu.close(); await r.live.close(); }
@@ -181,7 +186,7 @@ describe.skipIf(!process.env.RUN_E2E)("League coach before the game (fake League
       await expect.poll(() => page.textContent("#head"), { timeout: 5_000, interval: 100 }).toBe("Départ estimé : 51 %");
       expect(await page.locator("#plan").isHidden()).toBe(true);
       await expect.poll(() => saidOf(app), { timeout: 5_000, interval: 100 }).toEqual([PLAN_READY, "告。予測勝率。"]);
-      await page.screenshot({ path: join(SHOTS, "loading-card.png") });
+      await shot(page, "loading-card.png");
       // the game clock runs: the in-game coach takes over, the card goes
       r.live.setTime(LIVE_AT);
       await expect.poll(() => cardOf(app), { timeout: 15_000, interval: 200 }).toBeNull();

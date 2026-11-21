@@ -3,25 +3,23 @@
 // (the client shows them). Every string is cleaned again by `cardViewOf`, the validator both the window and the
 // page apply, because the page must not trust what reaches it.
 import { formatNumber, t } from "../i18n.js";
-import { cleanShort } from "../untrusted.js";
+import { cleanShort, textLength } from "../untrusted.js";
 import type { PreGamePlan } from "./matchPlan.js";
 import type { Length } from "./buildTable.js";
 
 export const CARD_ROWS = 6; export const CARD_ROW_MAX = 60; export const PROFILE_ROW_MAX = 56; export const TEAM_ROWS = 5;
 export type Offer = "open" | "imported" | "noSlot" | "failed";
 export type CardView =
-  | { kind: "plan"; rows: string[] }                                                // 1..CARD_ROWS
+  | { kind: "plan"; rows: string[]; offer: number | null }                          // 1..CARD_ROWS; offer: the offer row's index
   | { kind: "loading"; head: string | null; allies: string[]; enemies: string[] };  // 0..TEAM_ROWS each; something present
 export interface ProfileRows { allies: string[]; enemies: string[] }
 interface Options { plan: boolean; runes: boolean; offer: Offer | null }
-
-const length = (s: string): number => Array.from(s).length;
 
 /** The row of a list of choices: the last choice goes while the row is too long, a name is never clipped, and under two choices there is no row. */
 function choiceRow(choices: readonly string[], make: (list: string[]) => string): string | null {
   for (let n = choices.length; n >= 2; n--) {
     const row = make(choices.slice(0, n));
-    if (length(row) <= CARD_ROW_MAX) return row;
+    if (textLength(row) <= CARD_ROW_MAX) return row;
   }
   return null;
 }
@@ -31,44 +29,56 @@ const oneDecimal = (n: number): string => formatNumber(n, undefined, { maximumFr
 const list = (names: string[]): string =>
   names.length === 2 ? t("coach.plan.two", { a: names[0], b: names[1] }) : t("coach.plan.three", { a: names[0], b: names[1], c: names[2] });
 
-export function planRows(p: PreGamePlan, o: Options): string[] {
-  const rows: Array<string | null> = [];
+/** One row before cleaning: `table` when the builds table backs it (all but the bare « Face à X » line). */
+interface Row { text: string | null; table: boolean; offer?: true }
+
+/** The rows as shown, the index of the offer row (or of the import's outcome in its place), and whether the table backs one. */
+function planLayout(p: PreGamePlan, o: Options): { rows: string[]; offer: number | null; table: boolean } {
+  const rows: Row[] = [];
   if (o.plan) {
     if (p.opponent) {
       const champion = p.opponent.name ?? p.opponent.champion;
       const likely = !p.opponent.sure;
       rows.push(p.matchup
-        ? t(likely ? "coach.plan.matchupLikely" : "coach.plan.matchup", { champion, rate: p.matchup.rate, games: p.matchup.games })
-        : t(likely ? "coach.plan.opponentLikely" : "coach.plan.opponent", { champion }));
+        ? { text: t(likely ? "coach.plan.matchupLikely" : "coach.plan.matchup", { champion, rate: p.matchup.rate, games: p.matchup.games }), table: true }
+        : { text: t(likely ? "coach.plan.opponentLikely" : "coach.plan.opponent", { champion }), table: false });
     }
-    rows.push(choiceRow(p.starts, (names) => t("coach.plan.starts", { choices: list(names) })));
-    if (p.strong && p.weak) rows.push(t("coach.plan.curve", { strong: lengthText(p.strong), weak: lengthText(p.weak) }));
-    else if (p.strong) rows.push(t("coach.plan.strong", { strong: lengthText(p.strong) }));
-    else if (p.weak) rows.push(t("coach.plan.weak", { weak: lengthText(p.weak) }));
-    if (p.csPerMin !== null) rows.push(t("coach.plan.cs", { n: oneDecimal(p.csPerMin) }));
+    rows.push({ text: choiceRow(p.starts, (names) => t("coach.plan.starts", { choices: list(names) })), table: true });
+    if (p.strong && p.weak) rows.push({ text: t("coach.plan.curve", { strong: lengthText(p.strong), weak: lengthText(p.weak) }), table: true });
+    else if (p.strong) rows.push({ text: t("coach.plan.strong", { strong: lengthText(p.strong) }), table: true });
+    else if (p.weak) rows.push({ text: t("coach.plan.weak", { weak: lengthText(p.weak) }), table: true });
+    if (p.csPerMin !== null) rows.push({ text: t("coach.plan.cs", { n: oneDecimal(p.csPerMin) }), table: true });
   }
   if (o.runes && p.runes.length >= 2) {
-    rows.push(choiceRow(p.runes.map((r) => r.keystone), (names) => t("coach.plan.runes", { choices: names.join(" · ") })));
+    rows.push({ text: choiceRow(p.runes.map((r) => r.keystone), (names) => t("coach.plan.runes", { choices: names.join(" · ") })), table: true });
     const keystone = p.runes[0].keystone;
     const offer = o.offer;
-    if (offer === "open") rows.push(t("coach.plan.runesOffer", { keystone }));
-    else if (offer === "imported") rows.push(t("coach.plan.runesImported", { keystone }));
-    else if (offer === "noSlot") rows.push(t("coach.plan.runesNoSlot"));
-    else if (offer === "failed") rows.push(t("coach.plan.runesFailed"));
+    const text = offer === "open" ? t("coach.plan.runesOffer", { keystone }) : offer === "imported" ? t("coach.plan.runesImported", { keystone })
+      : offer === "noSlot" ? t("coach.plan.runesNoSlot") : offer === "failed" ? t("coach.plan.runesFailed") : null;
+    if (text !== null) rows.push({ text, table: true, offer: true });
   }
-  const out: string[] = [];
+  const out: Array<{ text: string; table: boolean; offer?: true }> = [];
   for (const r of rows) {
-    const clean = r === null ? null : cleanShort(r, CARD_ROW_MAX);
-    if (clean !== null) out.push(clean);
+    const clean = r.text === null ? null : cleanShort(r.text, CARD_ROW_MAX);
+    if (clean !== null) out.push({ ...r, text: clean });
   }
-  return out.slice(0, CARD_ROWS);
+  const shown = out.slice(0, CARD_ROWS);
+  const at = shown.findIndex((r) => r.offer === true);   // cut by the six-row limit: no offer (fail-closed, R23)
+  return { rows: shown.map((r) => r.text), offer: at < 0 ? null : at, table: shown.some((r) => r.table) };
 }
 
-/** null when the plan gives no row at all. */
+export function planRows(p: PreGamePlan, o: Options): string[] {
+  return planLayout(p, o).rows;
+}
+
+/**
+ * null when the plan gives no row backed by the builds table (matchup rate, starts, curve, CS target or runes): a bare
+ * « Face à X » line is no plan (B-M11). The card names its offer row by index (B-M6).
+ */
 export function planCard(p: PreGamePlan | null, o: Options): CardView | null {
   if (p === null) return null;
-  const rows = planRows(p, o);
-  return rows.length === 0 ? null : { kind: "plan", rows };
+  const { rows, offer, table } = planLayout(p, o);
+  return rows.length === 0 || !table ? null : { kind: "plan", rows, offer };
 }
 
 const cleanRows = (rows: readonly unknown[], max: number): string[] =>
@@ -103,7 +113,10 @@ export function cardViewOf(raw: unknown): CardView | null {
   if (!r) return null;
   if (r.kind === "plan") {
     const rows = strings(r.rows, CARD_ROW_MAX, CARD_ROWS);
-    return rows !== null && rows.length >= 1 ? { kind: "plan", rows } : null;
+    if (rows === null || rows.length < 1) return null;
+    // The offer row's index: an integer inside the rows, or null; anything else is not a card the builder made.
+    const offer = r.offer === null ? null : Number.isInteger(r.offer) && (r.offer as number) >= 0 && (r.offer as number) < rows.length ? (r.offer as number) : undefined;
+    return offer === undefined ? null : { kind: "plan", rows, offer };
   }
   if (r.kind === "loading") {
     const allies = strings(r.allies, PROFILE_ROW_MAX, TEAM_ROWS), enemies = strings(r.enemies, PROFILE_ROW_MAX, TEAM_ROWS);

@@ -95,7 +95,7 @@ beforeEach(() => setLanguage("fr"));
 describe("champion select", () => {
   it("bans then the opponent is known: the plan card and one phrase; the same view again sends and says nothing", () => {
     const first = one(PREGAME_START, select());
-    expect(first.card).toEqual({ kind: "plan", rows: GAREN_ROWS });
+    expect(first.card).toEqual({ kind: "plan", rows: GAREN_ROWS, offer: 5 });
     expect(first.say).toBe("planReady");
     expect(first.state.stage).toBe("select");
     const again = one(first.state, select());
@@ -105,7 +105,7 @@ describe("champion select", () => {
 
   it("twelve polls of bans with Darius known: one card, one phrase", () => {
     const r = play(at(pollTimes(12), select()));
-    expect(r.cards).toEqual([{ kind: "plan", rows: GAREN_ROWS }]);
+    expect(r.cards).toEqual([{ kind: "plan", rows: GAREN_ROWS, offer: 5 }]);
     expect(r.says).toEqual(["planReady"]);
   });
 
@@ -265,7 +265,7 @@ describe("the rune offer", () => {
 
   it("a card whose offer row the six-row limit cut is not open (fail-closed)", () => {
     // Today's rows never exceed six; this card stands for one where the offer row fell past the limit.
-    vi.mocked(planCard).mockImplementationOnce((p, o) => ({ kind: "plan", rows: planRows(p!, o).slice(0, 5) }));
+    vi.mocked(planCard).mockImplementationOnce((p, o) => ({ kind: "plan", rows: planRows(p!, o).slice(0, 5), offer: null }));
     const s = one(PREGAME_START, select()).state;
     expect(rowsOf(s.card)).toEqual(GAREN_ROWS.slice(0, 5));
     expect(s.offer).toBe("open");
@@ -546,7 +546,7 @@ describe("a dodge", () => {
     expect(first.says).toEqual(["planReady", "runesImported", "firstPercent"]);
     const again = play(at(times.slice(4, 6), select()), ctx(), first.state);
     expect(again.says).toEqual(["planReady"]);
-    expect(again.cards).toEqual([{ kind: "plan", rows: GAREN_ROWS }]);
+    expect(again.cards).toEqual([{ kind: "plan", rows: GAREN_ROWS, offer: 5 }]);
     expect(again.state.said).toEqual(["planReady"]);
     expect(again.state.first).toBeNull();
     const game = one(again.state, { type: "live", champion: "Garen" }).state;
@@ -566,7 +566,7 @@ describe("switches", () => {
 
   it("plan off: the card keeps only the two rune rows; runes off too: no card; silent", () => {
     const a = one(shown(), { type: "settings" }, ctx({}, ["plan"]));
-    expect(a.card).toEqual({ kind: "plan", rows: ["Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant"] });
+    expect(a.card).toEqual({ kind: "plan", rows: ["Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant"], offer: 1 });
     expect(a.say).toBeUndefined();
     const b = one(a.state, { type: "settings" }, ctx({}, ["plan", "runes"]));
     expect(b.card).toBeNull();

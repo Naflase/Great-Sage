@@ -2,10 +2,8 @@
 // pure step over the League client's polls and the coach's own events. No clock or I/O of its own. One phrase
 // per moment: the plan the first time it shows in a run, the rune import's outcome when it changes, the first
 // percentage at the loading screen. A swap, a profile or a switch only updates the card, and silently.
-import { t } from "../i18n.js";
-import { cleanShort } from "../untrusted.js";
 import { buildKey, type Builds } from "./buildTable.js";
-import { CARD_ROW_MAX, loadingCard, planCard, type CardView, type Offer, type ProfileRows } from "./card.js";
+import { loadingCard, planCard, type CardView, type Offer, type ProfileRows } from "./card.js";
 import { firstPercent } from "./firstPercent.js";
 import type { ChampSelectView } from "./lcuData.js";
 import type { CoachJpKey } from "./lines.js";
@@ -74,12 +72,11 @@ const firstOf = (view: ChampSelectView | null, ctx: PregameCtx): number | null =
 
 const loadCard = (s: PregameState, ctx: PregameCtx): CardView | null => loadingCard(s.first, ctx.on("profils") ? s.profiles : null);
 
-/** Whether a card just built carries the offer row of the page offered, in the language it was built in (R23). */
+/** Whether a card just built carries the offer row, as its builder marked it (R23, B-M6): fail-closed when the row was cut. */
 function offerRowOn(s: PregameState, card: CardView | null): boolean {
   // No plan, no card (selectCard): the flag is false while the plan is missing (R25).
   if (s.stage !== "select" || s.offer !== "open" || s.offered === null || card?.kind !== "plan") return false;
-  const row = cleanShort(t("coach.plan.runesOffer", { keystone: s.offered.keystone }), CARD_ROW_MAX);
-  return row !== null && card.rows.includes(row);
+  return typeof card.offer === "number" && card.offer >= 0 && card.offer < card.rows.length;
 }
 
 /** The step's answer: the card only when it differs from the one last sent, the phrase recorded in the run. */

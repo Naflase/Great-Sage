@@ -20,7 +20,6 @@ export function loadingSnapshot(view: ChampSelectView, champions: ReadonlyMap<nu
   return { time: 0, me: 0, opponent: null, gold: 0, players, events: [] };
 }
 
-// A champion the model's table does not know counts as zero in the features (no family, no damage): the number is still given.
 // A champion the model's table does not know counts as zero in the features (no family, no damage): a number is still given.
 /** The active player's win estimate at 0:00, in percent; null when the teams are not complete. */
 export function firstPercent(model: WinModel, view: ChampSelectView, champions: ReadonlyMap<number, ChampionInfo>): number | null {
