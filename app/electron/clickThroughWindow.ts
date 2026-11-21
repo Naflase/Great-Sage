@@ -10,7 +10,12 @@ export interface CoachBrowserWindow {
   showInactive(): void;
   hide(): void;
   destroy(): void;
-  webContents: { send(channel: string, value: unknown): void; once(event: string, listener: () => void): unknown };
+  webContents: {
+    send(channel: string, value: unknown): void;
+    once(event: string, listener: () => void): unknown;
+    on(event: "will-navigate", listener: (e: { preventDefault(): void }) => void): unknown;
+    setWindowOpenHandler(handler: () => { action: "deny" }): unknown;
+  };
 }
 export type BrowserWindowCtor = new (options: Record<string, unknown>) => CoachBrowserWindow;
 
@@ -39,6 +44,9 @@ export function clickThroughWindow(d: { BrowserWindow: BrowserWindowCtor; preloa
     w.setAlwaysOnTop(true, "screen-saver");
     w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     w.setIgnoreMouseEvents(true);
+    // The page is ours and static: it opens no window and goes nowhere else.
+    w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    w.webContents.on("will-navigate", (e) => e.preventDefault());
     loaded = false;
     queue = [];
     w.webContents.once("did-finish-load", () => { loaded = true; queue.splice(0).forEach((f) => f()); });

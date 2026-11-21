@@ -1,7 +1,6 @@
 import { cardViewOf, type CardView } from "../core/coach/card.js";
 import { cardBounds, type Rect } from "../core/coach/placement.js";
-import { clickThroughWindow } from "./clickThroughWindow.js";
-import type { BrowserWindowCtor } from "./coachWindow.js";
+import { clickThroughWindow, type BrowserWindowCtor } from "./clickThroughWindow.js";
 
 export interface CoachCardPort { show(): void; hide(): void; card(v: CardView | null): void; destroy(): void }
 

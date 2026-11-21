@@ -8,8 +8,12 @@ function harness(late = false) {
   const calls: Call[] = [];
   const sent: Array<[string, unknown]> = [];
   const opts: Array<Record<string, unknown>> = [];
+  const handlers: Array<() => { action: string }> = [];
+  const listeners: Array<[string, (ev: { preventDefault(): void }) => void]> = [];
   class FakeWindow {
     webContents = {
+      setWindowOpenHandler: (h: unknown) => { handlers.push(h as () => { action: string }); },
+      on: (e: string, cb: (ev: { preventDefault(): void }) => void) => { listeners.push([e, cb]); },
       send: (ch: string, v: unknown) => { calls.push(["send", ch, v]); sent.push([ch, v]); },
       once: (_e: string, cb: () => void) => { if (late) loadDone = cb; else cb(); },
     };
@@ -29,7 +33,7 @@ function harness(late = false) {
   }
   const display = { x: 0, y: 0, width: 1920, height: 1080 };
   const port = createCoachWindow({ BrowserWindow: FakeWindow, display: () => display, preload: "/p.js", page: "/coach.html" });
-  return { calls, sent, opts, port, display, finishLoad: () => loadDone() };
+  return { calls, sent, opts, handlers, listeners, port, display, finishLoad: () => loadDone() };
 }
 
 describe("coach window", () => {
@@ -120,5 +124,16 @@ describe("coach window", () => {
     h.port.show();
     expect(h.sent).toEqual([]);
     expect(h.opts).toHaveLength(1);
+  });
+  it("denies every new window and prevents every navigation", () => {
+    const h = harness();
+    h.port.show();
+    expect(h.handlers).toHaveLength(1);
+    expect(h.handlers[0]()).toEqual({ action: "deny" });
+    const nav = h.listeners.filter(([e]) => e === "will-navigate");
+    expect(nav).toHaveLength(1);
+    let prevented = false;
+    nav[0][1]({ preventDefault: () => { prevented = true; } });
+    expect(prevented).toBe(true);
   });
 });

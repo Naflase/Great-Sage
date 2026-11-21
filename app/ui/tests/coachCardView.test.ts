@@ -62,7 +62,10 @@ describe("coach card view", () => {
   });
 
   it("the page loads nothing remote and carries coach.html's policy", () => {
-    expect(html).toContain(`content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'"`);
+    const policy = (page: string) => /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(page)?.[1];
+    const coach = readFileSync(join(import.meta.dirname, "../coach.html"), "utf8");
+    expect(policy(coach)).toBeTruthy();
+    expect(policy(html)).toBe(policy(coach));
     expect(html).not.toMatch(/https?:\/\//);
     expect(html).toContain('<script src="coachCard.js"></script>');
   });
