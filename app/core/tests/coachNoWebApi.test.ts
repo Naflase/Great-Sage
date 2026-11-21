@@ -1,5 +1,6 @@
-// The app reads game data only from the local Live Client Data API. Riot's web API, its developer key and Data
-// Dragon belong to the maintainer scripts (app/scripts/), run by hand: no source the app ships names them.
+// Riot's web API is named by one runtime module only, electron/coach/riotWeb.ts, which sends the user's own key
+// (Keychain) for the players' profiles. The maintainer's key variable and Data Dragon belong to the scripts
+// (app/scripts/), run by hand: no source the app ships names them.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -10,7 +11,10 @@ import { buildsDir } from "../../scripts/coach/store.js";
 const appDir = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const repoRoot = join(appDir, "..");
 const SHIPPED = ["brain", "core", "electron", "ui"];
-const FORBIDDEN = ["api.riotgames.com", "X-Riot-Token", "RIOT_API_KEY", "ddragon.leagueoflegends.com"];
+const WEB_API_MODULE = "electron/coach/riotWeb.ts";                    // the one runtime module allowed to name the host and the header
+const FORBIDDEN_OUTSIDE = ["api.riotgames.com", "X-Riot-Token"];      // forbidden in every shipped source but WEB_API_MODULE
+const FORBIDDEN_EVERYWHERE = ["RIOT_API_KEY", "ddragon.leagueoflegends.com"];   // the maintainer's key variable and Data Dragon: never in the app
+const WEB_API_IMPORTERS = ["electron/coach/profiles.ts", "electron/main.ts"];   // the only shipped sources allowed to import it
 
 /** Every .ts / .cts under the shipped folders, outside tests/ (and node_modules, dist, generated output). */
 function shippedSources(dir = appDir, out: string[] = []): string[] {
@@ -25,11 +29,14 @@ function shippedSources(dir = appDir, out: string[] = []): string[] {
   return out;
 }
 
+const IMPORTS_WEB_API = /from\s+["'][^"']*\/riotWeb\.js["']|import\(\s*["'][^"']*\/riotWeb\.js["']/;
+
 const offenders = (term: string, files: string[], read: (f: string) => string): string[] =>
   files.filter((f) => read(f).toLowerCase().includes(term.toLowerCase())).map((f) => relative(appDir, f));
 
-describe("the app never names Riot's web API", () => {
+describe("the app names Riot's web API in one module only", () => {
   const files = shippedSources();
+  const read = (f: string) => readFileSync(f, "utf8");
 
   it("scans the shipped sources, not nothing", () => {
     expect(files.length).toBeGreaterThan(100);
@@ -39,16 +46,39 @@ describe("the app never names Riot's web API", () => {
     expect(files.some((f) => f.includes("scripts"))).toBe(false);
   });
 
-  for (const term of FORBIDDEN) {
+  for (const term of FORBIDDEN_EVERYWHERE) {
     it(`no source of app/{brain,core,electron,ui} outside tests/ contains ${term}`, () => {
-      expect(offenders(term, files, (f) => readFileSync(f, "utf8"))).toEqual([]);
+      expect(offenders(term, files, read)).toEqual([]);
     });
   }
+
+  for (const term of FORBIDDEN_OUTSIDE) {
+    it(`no source of app/{brain,core,electron,ui} outside tests/ but ${WEB_API_MODULE} contains ${term}`, () => {
+      expect(offenders(term, files, read).filter((f) => f !== WEB_API_MODULE)).toEqual([]);
+    });
+  }
+
+  it(`${WEB_API_MODULE} exists and names both the host and the header: the exemption is not stale`, () => {
+    const module = files.find((f) => relative(appDir, f) === WEB_API_MODULE);
+    expect(module).toBeDefined();
+    for (const term of FORBIDDEN_OUTSIDE) expect(offenders(term, [module!], read)).toEqual([WEB_API_MODULE]);
+  });
+
+  it(`only ${WEB_API_IMPORTERS.join(" and ")} import riotWeb.js`, () => {
+    const importers = files.filter((f) => IMPORTS_WEB_API.test(read(f))).map((f) => relative(appDir, f));
+    expect(importers.filter((f) => !WEB_API_IMPORTERS.includes(f))).toEqual([]);
+  });
 
   it("the scan would catch a mention", () => {
     const planted = new Map([["a.ts", "fetch('https://euw1.api.riotgames.com/x')"], ["b.ts", "const h = { 'x-riot-token': k }"], ["c.ts", "// fine"]]);
     expect(offenders("api.riotgames.com", [...planted.keys()], (f) => planted.get(f)!)).toEqual(["a.ts"]);
     expect(offenders("X-Riot-Token", [...planted.keys()], (f) => planted.get(f)!)).toEqual(["b.ts"]);
+  });
+
+  it("the import scan would catch an importer, static or dynamic, and not riotWebData.js", () => {
+    expect(IMPORTS_WEB_API.test('import { createRiotWeb } from "./coach/riotWeb.js";')).toBe(true);
+    expect(IMPORTS_WEB_API.test("const m = await import( '../coach/riotWeb.js' );")).toBe(true);
+    expect(IMPORTS_WEB_API.test('import { RIOT_KEY_SHAPE } from "../core/coach/riotWebData.js";')).toBe(false);
   });
 });
 

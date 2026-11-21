@@ -305,7 +305,7 @@ const MOVES: readonly Move[] = ["up", "down", "left", "right"];
 export function coachMenuItem(now: CoachSettings, act: {
   setActif(on: boolean): void; setFunction(f: CoachFunction, on: boolean): void;
   setPersonnel(on: boolean): void; move(dir: Move): void;
-}, listed?: readonly CoachAvailable[]): MenuItemConstructorOptions {
+}, listed?: readonly CoachAvailable[], riotKey?: { known: boolean; paste(): void; clear(): void }): MenuItemConstructorOptions {
   const allowed = listedFunctions(now, { modelReady: true });
   const shown = allowed.filter((f) => (listed ? listed.includes(f) : COACH_FUNCTIONS[f] === "courant"));
   const fn = (f: CoachAvailable): MenuItemConstructorOptions => ({
@@ -316,6 +316,11 @@ export function coachMenuItem(now: CoachSettings, act: {
     { label: t("tray.coach.on"), type: "checkbox", checked: now.actif, click: (item) => act.setActif(item.checked) },
     { type: "separator" },
     ...shown.filter((f) => COACH_FUNCTIONS[f] === "courant").map(fn),
+    // The user's Riot key (profiles): main.ts reads the clipboard only on the « paste » click.
+    ...(riotKey ? [{ label: t("tray.coach.riotKey"), submenu: [
+      { label: t("tray.coach.riotKey.paste"), enabled: now.actif, click: () => riotKey.paste() },
+      { label: t("tray.coach.riotKey.delete"), enabled: riotKey.known, click: () => riotKey.clear() },
+    ] } satisfies MenuItemConstructorOptions] : []),
     { type: "separator" },
     { label: t("tray.coach.personal"), type: "checkbox", checked: now.personnel, enabled: now.actif, click: (item) => act.setPersonnel(item.checked) },
     ...shown.filter((f) => COACH_FUNCTIONS[f] === "personnel").map(fn),

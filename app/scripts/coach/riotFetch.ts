@@ -7,19 +7,22 @@
 // or name is ever logged or stored, and only the output of inspectMatch (identity-free) is handed to `save`.
 import { buildRowsOf, COMPLETED_MIN_GOLD, type BuildRow } from "../../core/coach/buildData.js";
 import { inspectMatch, REFUSALS, type StoredMatch } from "../../core/coach/matchData.js";
+import { type Limiter } from "../../core/coach/limiter.js";
+import { RIOT_KEY_SHAPE } from "../../core/coach/riotWebData.js";
+
+// The limiter and the key shape moved to core/coach (the app's profiles use them too); re-exported under their old names.
+export { createLimiter, LIMITS, MARGIN_MS, type Clock, type Limiter } from "../../core/coach/limiter.js";
+export { RIOT_KEY_SHAPE as KEY_SHAPE } from "../../core/coach/riotWebData.js";
 
 export const PLATFORMS = { euw1: "europe", eun1: "europe", na1: "americas", kr: "asia" } as const;
 export type Platform = keyof typeof PLATFORMS;
 export const TIERS = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND"] as const;
 export const DIVISIONS = ["I", "II", "III", "IV"] as const;
-export const LIMITS = [{ count: 20, ms: 1000 }, { count: 100, ms: 120_000 }] as const;  // a developer key's limits
-export const KEY_SHAPE = /^RGAPI-[0-9a-f-]{36}$/;
 export const DEFAULTS = { platform: "euw1", tier: "EMERALD", games: 2000 } as const;
 export const GAMES_MAX = 20_000;
 export const RETRIES = 3;                 // after the first try, on a 429
 export const RETRY_AFTER_DEFAULT_S = 10;  // when Riot sends no Retry-After
 export const RETRY_AFTER_MAX_S = 120;     // a longer pause than the longest window is never useful
-export const MARGIN_MS = 50;              // added to each window, so clock jitter never lets one call too many through
 export const PER_PLAYER = 10;             // newest ranked games taken from one player's list
 export const PATCH_SAMPLE = 40;           // matches read before the most frequent patch is chosen
 export const PAGES_MAX = 50;              // league pages read per division: the bound of a walk
@@ -32,32 +35,8 @@ export class KeyRefused extends Error {}
 
 export interface HttpAnswer { status: number; body: string; retryAfter: number | null }   // retryAfter: seconds
 export interface Http { get(url: string, headers: Record<string, string>): Promise<HttpAnswer> }
-export interface Clock { now(): number; sleep(ms: number): Promise<void> }
-export interface Limiter { wait(): Promise<void> }
 export interface Riot { json(url: string): Promise<unknown | null> }
 export type Urls = ReturnType<typeof riotUrls>;
-
-/** Sliding windows: a call goes out only when every window holds fewer than `count` calls. */
-export function createLimiter(o: Clock, limits: ReadonlyArray<{ count: number; ms: number }> = LIMITS): Limiter {
-  const sent: number[] = [];   // times of the calls still inside the longest window, oldest first
-  const longest = Math.max(...limits.map((l) => l.ms)) + MARGIN_MS;
-  return {
-    async wait(): Promise<void> {
-      for (;;) {
-        const t = o.now();
-        while (sent.length > 0 && sent[0] <= t - longest) sent.shift();
-        let until = t;
-        for (const { count, ms } of limits) {
-          const recent = sent.filter((s) => s > t - ms - MARGIN_MS);
-          if (recent.length >= count) until = Math.max(until, recent[recent.length - count] + ms + MARGIN_MS);
-        }
-        if (until <= t) break;
-        await o.sleep(until - t);
-      }
-      sent.push(o.now());
-    },
-  };
-}
 
 export function riotUrls(p: Platform) {
   const platform = `https://${p}.api.riotgames.com`;
@@ -77,7 +56,7 @@ const RIOT_HOST = /^https:\/\/[a-z0-9]+\.api\.riotgames\.com\//;
 
 /** The key leaves this function only in the X-Riot-Token header of a Riot API address; `log` receives a status and a count only. */
 export function createRiot(o: { key: string; http: Http; limiter: Limiter; sleep(ms: number): Promise<void>; log(line: string): void }): Riot {
-  if (!KEY_SHAPE.test(o.key)) throw new KeyRefused("the developer key does not have the shape RGAPI-<uuid>");
+  if (!RIOT_KEY_SHAPE.test(o.key)) throw new KeyRefused("the developer key does not have the shape RGAPI-<uuid>");
   return {
     async json(url: string): Promise<unknown | null> {
       if (!RIOT_HOST.test(url)) throw new Error("refusing to send the developer key to an address that is not Riot's API");

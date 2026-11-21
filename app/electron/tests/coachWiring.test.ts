@@ -645,6 +645,62 @@ describe("the tray's coach item", () => {
     expect(a.setPersonnel.mock.calls).toEqual([[false]]);
     expect(a.move.mock.calls).toEqual([["up"], ["down"], ["left"], ["right"], ["reset"]]);
   });
+
+  const riotKey = (known: boolean) => ({ known, paste: vi.fn(), clear: vi.fn() });
+
+  it("riotKey given: the submenu sits after the « courant » functions", () => {
+    const k = riotKey(true);
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
+    const items = sub(coachMenuItem(now, acts(), undefined, k));
+    const l = labels(items);
+    expect(l).toEqual([...PLAN21().slice(0, 5), t("tray.coach.riotKey"), ...PLAN21().slice(5)]);
+    const at = items.findIndex((i) => i.label === t("tray.coach.riotKey"));
+    expect(items[at - 1].label).toBe(t("tray.coach.fn.bilans"));
+    expect(items[at + 1].type).toBe("separator");
+    const key = sub(items[at]);
+    expect(labels(key)).toEqual([t("tray.coach.riotKey.paste"), t("tray.coach.riotKey.delete")]);
+    expect(labels(key)).toEqual(["Coller depuis le presse-papiers", "Supprimer la clé"]);
+    expect(key.map((i) => i.enabled)).toEqual([true, true]);
+    (key[0].click as () => void)();
+    expect(k.paste).toHaveBeenCalledTimes(1);
+    expect(k.clear).not.toHaveBeenCalled();
+    (key[1].click as () => void)();
+    expect(k.clear).toHaveBeenCalledTimes(1);
+    expect(k.paste).toHaveBeenCalledTimes(1);
+  });
+
+  it("riotKey given with the listed functions: still right after the last « courant » one", () => {
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true, personnel: true };
+    const l = labels(sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true }), riotKey(false))));
+    expect(l.indexOf(t("tray.coach.riotKey"))).toBe(l.indexOf(t("tray.coach.fn.bilans")) + 1);
+    expect(l.indexOf(t("tray.coach.riotKey"))).toBeLessThan(l.indexOf(t("tray.coach.personal")));
+  });
+
+  it("« Supprimer la clé » disabled when not known", () => {
+    const key = sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, riotKey(false)))
+      .find((i) => i.label === t("tray.coach.riotKey"))!);
+    expect(key.map((i) => [i.label, i.enabled])).toEqual([[t("tray.coach.riotKey.paste"), true], [t("tray.coach.riotKey.delete"), false]]);
+  });
+
+  it("coach off: « Coller depuis le presse-papiers » disabled, « Supprimer la clé » follows known", () => {
+    const key = sub(sub(coachMenuItem(COACH_DEFAULTS, acts(), undefined, riotKey(true)))
+      .find((i) => i.label === t("tray.coach.riotKey"))!);
+    expect(key.map((i) => i.enabled)).toEqual([false, true]);
+  });
+
+  it("absent: no submenu", () => {
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
+    for (const items of [sub(coachMenuItem(now, acts())), sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true })))]) {
+      expect(items.some((i) => i.label === t("tray.coach.riotKey"))).toBe(false);
+    }
+  });
+
+  it("the submenu is in English too", () => {
+    setLanguage("en");
+    const items = sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, riotKey(true)));
+    const key = items.find((i) => i.label === "Riot key")!;
+    expect(labels(sub(key))).toEqual(["Paste from the clipboard", "Delete the key"]);
+  });
 });
 
 describe("coach-ended from the screen", () => {
