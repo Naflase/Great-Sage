@@ -68,7 +68,7 @@ import { PENDING_MS, RitualRunner, type RitualPorts, type RoutineQuestion } from
 import type { HabitQuestion } from "./rituals.js";
 import { LearnRunner, type LearnHost, type LearnPorts } from "./learnRunner.js";
 import { matchLearnCommand } from "./learnWords.js";
-import { coachWord } from "./coach/words.js";
+import { coachWord, coachYes } from "./coach/words.js";
 
 export interface VoicePort {
   speak(id: string, text: string, voice?: "world"): Promise<{ path: string; duration: number } | null>;
@@ -325,8 +325,9 @@ export interface OrchestratorOptions {
   rituals?: RitualPorts;
   /** The learn mode (plan 18): announce on /projet, the editor's long wait, explanations; absent: none of it. */
   learn?: LearnPorts;
-  /** The League of Legends coach (plan 21): « cache » / « montre » hide or show its overlay while it is active; absent: no coach. */
-  coach?: { active(): boolean; setHidden(on: boolean): void; switches?: CoachSwitches };
+  /** The League of Legends coach (plan 21): « cache » / « montre » hide or show its overlay while it is active; absent: no coach.
+   * `runes` (plan 23): a spoken « oui » while the card offers a rune page accepts it; absent: « oui » is never taken. */
+  coach?: { active(): boolean; setHidden(on: boolean): void; switches?: CoachSwitches; runes?: { offered(): boolean; accept(): void } };
 }
 
 /** A run waiting for rest; a routine's keeps its mode, never starts during a video and is dropped after PENDING_MS, like a ritual. */
@@ -1986,6 +1987,24 @@ export class Orchestrator {
     return true;
   }
 
+  /**
+   * « oui » to the card's rune offer (with the wake word, or while listening), only at rest or listening: a « oui » that answers
+   * the Sage's own confirmation, or said in the ring menu, is never taken. No answer here: the card and the coach's phrase say the
+   * outcome. Without an open offer the phrase goes on exactly as before.
+   */
+  private coachYesHeard(h: Heard): boolean {
+    const runes = this.opts.coach?.runes;
+    const phase = this.state.phase;
+    if (!runes || h.stop || !(h.wake || phase === "ecoute") || (phase !== "veille" && phase !== "ecoute")) return false;
+    if (!coachYes(h.wake ? h.command : h.text)) return false;
+    let offered = false;
+    safely(() => { offered = runes.offered() === true; });
+    if (!offered) return false;
+    if (phase === "ecoute") this.dispatch({ type: "escape" }); // answered: the Sage stops listening
+    safely(() => runes.accept());
+    return true;
+  }
+
   /** A coach phrase that may not be spoken now: muted by hand, a video, the Sage speaking or listening, no coach channel. */
   private get coachBlocked(): boolean {
     return this.output.manual || this.silent || this.speaking !== null || this.state.phase === "ecoute" || !this.ui.coachPlay;
@@ -2021,6 +2040,7 @@ export class Orchestrator {
 
   dispatch(input: Input): void {
     if (input.type === "heard" && this.coachWordHeard(input.heard)) { this.refresh(); return; }
+    if (input.type === "heard" && this.coachYesHeard(input.heard)) { this.refresh(); return; }
     if (input.type === "heard" && input.heard.wake && !input.heard.stop) {
       const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.command));
       if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COACH_SPEECH_GRACE_MS, COACH_VOICE_LATE_MS } from "../orchestrator.js";
-import { endSpeech, finishTask, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
+import { askConfirm, endSpeech, finishTask, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
 
 const LINE = "告。一分後、バロン。";
 afterEach(() => { vi.useRealTimers(); });
@@ -229,5 +229,145 @@ describe("« cache » / « montre » hide or show the coach", () => {
     await finishTask(t);
     await endSpeech(t);
     expect(subtitles(t)).toContain("Coach masqué.");
+  });
+});
+
+describe("« oui » imports the rune page the card offers", () => {
+  /** A coach whose rune offer is open (or not, or throws), counting each accept. */
+  const runesOf = (offered: () => boolean = () => true) => {
+    const r = { accepted: 0, asked: 0 };
+    const port = { active: () => true, setHidden: () => {}, runes: { offered: () => { r.asked++; return offered(); }, accept: () => { r.accepted++; } } };
+    return { r, port };
+  };
+  /** What a phrase did, compared between a Sage with that coach and one without a coach. */
+  const outcome = async (phrase: string, coach?: ReturnType<typeof runesOf>["port"]) => {
+    const t = setup(coach ? { coach } : {});
+    await say(t, phrase);
+    return { runs: t.task.runs, command: t.task.command, phases: t.phases, opened: t.opened, spoken: t.spoken, views: t.views.map((v) => v.phase) };
+  };
+
+  it("with an offer, « Grand Sage, oui » accepts once and dispatches nothing else", async () => {
+    const c = runesOf();
+    const t = setup({ coach: c.port });
+    await say(t, "oui");
+    expect(c.r.accepted).toBe(1);
+    expect(t.orch.phase).toBe("veille");
+    expect(t.phases).toEqual([]);
+    expect(t.spoken).toEqual([]);   // no answer: the card and the coach's phrase say the outcome
+    expect(t.plays).toEqual([]);
+    expect(t.task.runs).toBe(0);
+  });
+
+  it.each(["ouais", "yes", "importe les runes", "Import the runes."])("« %s » accepts too", async (phrase) => {
+    const c = runesOf();
+    const t = setup({ coach: c.port });
+    await say(t, phrase);
+    expect(c.r.accepted).toBe(1);
+    expect(t.task.runs).toBe(0);
+  });
+
+  it("while listening, « oui » accepts and the Sage stops listening", async () => {
+    const c = runesOf();
+    const t = setup({ coach: c.port, listenTimeoutMs: 10_000 });
+    t.hear({ wake: true, command: "" });
+    expect(t.orch.phase).toBe("ecoute");
+    t.hear({ text: "oui", confirm: "yes" });
+    await tick();
+    expect(c.r.accepted).toBe(1);
+    expect(t.orch.phase).toBe("veille");
+    expect(t.task.runs).toBe(0);
+    expect(t.spoken).toEqual([]);
+    t.orch.dispose();
+  });
+
+  it("without the wake word, at rest, « oui » is not taken", async () => {
+    const c = runesOf();
+    const t = setup({ coach: c.port });
+    t.hear({ text: "oui", confirm: "yes" });
+    await tick();
+    expect(c.r.accepted).toBe(0);
+  });
+
+  it("no offer: « oui » goes on as today", async () => {
+    const c = runesOf(() => false);
+    expect(await outcome("oui", c.port)).toEqual(await outcome("oui"));
+    expect(c.r.accepted).toBe(0);
+    expect(c.r.asked).toBe(1);
+  });
+
+  it("an offered() that throws: as no offer", async () => {
+    const c = runesOf(() => { throw new Error("boom"); });
+    expect(await outcome("oui", c.port)).toEqual(await outcome("oui"));
+    expect(c.r.accepted).toBe(0);
+  });
+
+  it("an accept() that throws: still handled, nothing else dispatched", async () => {
+    const port = { active: () => true, setHidden: () => {}, runes: { offered: () => true, accept: () => { throw new Error("boom"); } } };
+    const t = setup({ coach: port });
+    await say(t, "oui");
+    expect(t.task.runs).toBe(0);
+    expect(t.orch.phase).toBe("veille");
+  });
+
+  it.each(["oui oui", "oui mais non", "yes please do it"])("« %s » is not the offer's yes", async (phrase) => {
+    const c = runesOf();
+    expect(await outcome(phrase, c.port)).toEqual(await outcome(phrase));
+    expect(c.r.accepted).toBe(0);
+  });
+
+  it("during a confirmation, « oui » answers the confirmation and accept is never called", async () => {
+    const c = runesOf();
+    const t = setup({ coach: c.port });
+    t.hear({ wake: true, command: "corrige les tests" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    const answer = askConfirm(t, "c1", { tool: "Bash", detail: "Bash git push", reason: "git" });
+    await tick();
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    expect(t.orch.phase).toBe("confirmation");
+    t.hear({ wake: true, command: "oui", text: "Grand Sage oui", confirm: "yes" });   // with the wake word too
+    expect(await answer).toBe(true);
+    expect(t.orch.phase).toBe("travail");
+    expect(c.r.accepted).toBe(0);
+  });
+
+  it("in the ring menu, « oui » is not taken", async () => {
+    const c = runesOf();
+    const t = setup({ coach: c.port, listenTimeoutMs: 10_000 });
+    t.orch.dispatch({ type: "menuOpen" });
+    expect(t.orch.phase).toBe("menu");
+    t.hear({ text: "oui", confirm: "yes" });
+    t.hear({ wake: true, command: "oui", text: "Grand Sage oui", confirm: "yes" });
+    await tick();
+    expect(c.r.accepted).toBe(0);
+    t.orch.dispose();
+  });
+
+  it("while the Sage works or speaks, « Grand Sage, oui » is not taken", async () => {
+    const c = runesOf();
+    const t = setup({ coach: c.port });
+    await say(t, "combien de fichiers");
+    await say(t, "oui");
+    expect(c.r.accepted).toBe(0);
+    await finishTask(t);
+    expect(t.orch.phase).toBe("annonce");
+    await say(t, "oui");
+    expect(c.r.accepted).toBe(0);
+  });
+
+  it("« Grand Sage, stop »: never an import", async () => {
+    const c = runesOf();
+    const t = setup({ coach: c.port });
+    t.hear({ wake: true, stop: true, command: "oui" });
+    await tick();
+    expect(c.r.accepted).toBe(0);
+  });
+
+  it("a coach without the rune port: « oui » goes on as today", async () => {
+    const t = setup({ coach: coachOf().port });
+    await say(t, "oui");
+    const plain = setup();
+    await say(plain, "oui");
+    expect(t.task.runs).toBe(plain.task.runs);
+    expect(t.task.command).toBe(plain.task.command);
   });
 });

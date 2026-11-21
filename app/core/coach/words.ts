@@ -13,3 +13,11 @@ const WORDS: ReadonlyMap<string, CoachWord> = new Map([
 export function coachWord(text: string): CoachWord | null {
   return WORDS.get(norm(text)) ?? null;
 }
+
+/** The answers to the card's rune offer, as whole phrases: « oui oui » or "yes please do it" are not one of them. */
+const YES: ReadonlySet<string> = new Set(["oui", "ouais", "yes", "importe les runes", "import the runes"]);
+
+/** Whether the whole phrase accepts the rune offer. The orchestrator takes it only while the offer is on the card. */
+export function coachYes(text: string): boolean {
+  return YES.has(norm(text));
+}
