@@ -13,12 +13,12 @@ export const LCU_LOCKFILE = "/Applications/League of Legends.app/Contents/LoL/lo
 export const LCU_USER = "riot";                                                       // to confirm (T19): the Basic user
 export const LOCKFILE_MAX_BYTES = 256;
 // to confirm (T19): every path and the shape of its answer.
-export const LCU_PATHS = {
+export const LCU_PATHS = Object.freeze({
   phase: "/lol-gameflow/v1/gameflow-phase", gameflow: "/lol-gameflow/v1/session", champSelect: "/lol-champ-select/v1/session",
   summoner: "/lol-summoner/v1/current-summoner", region: "/riotclient/region-locale",
   champions: "/lol-game-data/assets/v1/champion-summary.json", items: "/lol-game-data/assets/v1/items.json",
   perks: "/lol-perks/v1/perks", styles: "/lol-perks/v1/styles", pages: "/lol-perks/v1/pages", inventory: "/lol-perks/v1/inventory",
-} as const;
+} as const);
 export type LcuRead = keyof typeof LCU_PATHS;
 /** One rune page, the target of the only write (PUT). To confirm (T19). */
 export const pagePath = (id: number): string => `/lol-perks/v1/pages/${id}`;

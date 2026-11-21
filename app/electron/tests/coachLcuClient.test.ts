@@ -11,7 +11,7 @@ import { makeTestCerts } from "../../e2e/testCerts.js";
 import {
   createLcuClient, LCU_MAX_BYTES, LCU_TIMEOUT_MS, pageBodyOk, readLockfile, SAGE_PAGE_NAME, type LcuClient, type PageBody,
 } from "../coach/lcuClient.js";
-import { createPinnedHttps, type PinnedHttps } from "../coach/pinnedHttps.js";
+import { createPinnedHttps, type PinnedHttps, type PinnedRequest } from "../coach/pinnedHttps.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LOCK = "LeagueClient:12345:54321:AbCdEf_-1234:https";
@@ -186,6 +186,100 @@ describe("coach LCU client", () => {
     } finally {
       i18n.setLanguage("fr");
     }
+  });
+
+  it("a request's method is read once", async () => {
+    const certs = makeTestCerts(tmp());
+    const { port, seen } = await serve(certs, ok);
+    let reads = 0;
+    const forged = { get method() { reads++; return reads === 1 ? "GET" : "DELETE"; }, path: "/lol-perks/v1/pages/1" };
+    const r = await pinned(certs.ca, port).request(forged as unknown as PinnedRequest);
+    expect(r).toMatchObject({ kind: "ok", status: 200 });
+    expect(reads).toBe(1);
+    expect(seen.map((s) => s.method)).toEqual(["GET"]);
+  });
+
+  it("a request's body is read once", async () => {
+    const certs = makeTestCerts(tmp());
+    const { port, seen } = await serve(certs, ok);
+    let reads = 0;
+    const smuggled = "x\r\n\r\nPUT /lol-perks/v1/pages/1 HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: 2\r\n\r\n{}";
+    const forged = { method: "POST", path: "/lol-perks/v1/pages", get body() { reads++; return reads === 1 ? "x" : smuggled; } };
+    const r = await pinned(certs.ca, port).request(forged as unknown as PinnedRequest);
+    expect(r).toMatchObject({ kind: "ok", status: 200 });
+    await new Promise((res) => setTimeout(res, 50));
+    expect(reads).toBe(1);
+    expect(seen.map((s) => [s.method, s.body])).toEqual([["POST", "x"]]);
+  });
+
+  it("a request with a field of the wrong type or a throwing field sends nothing", async () => {
+    const certs = makeTestCerts(tmp());
+    const { port, seen, sockets } = await serve(certs, ok);
+    const p = pinned(certs.ca, port);
+    expect(await p.request({ method: "POST", path: "/x", body: 5 } as unknown as PinnedRequest)).toEqual({ kind: "down", code: "refused-body" });
+    expect(await p.request({ method: "GET", path: 5 } as unknown as PinnedRequest)).toEqual({ kind: "down", code: "refused-path" });
+    expect(await p.request({ method: ["GET"], path: "/x" } as unknown as PinnedRequest)).toEqual({ kind: "down", code: "refused-method" });
+    const throwing = { get method(): string { throw new Error("trap"); }, path: "/x" };
+    expect(await p.request(throwing as unknown as PinnedRequest)).toEqual({ kind: "down", code: "refused-request" });
+    expect(seen).toHaveLength(0);
+    expect(sockets).toHaveLength(0);
+  });
+
+  it("a rune page that changes under the check is refused", async () => {
+    const certs = makeTestCerts(tmp());
+    const { port, seen } = await serve(certs, ok);
+    const c = lcu(certs.ca, port);
+    let reads = 0;
+    const turning = { ...valid() } as Record<string, unknown>;
+    Object.defineProperty(turning, "name", { enumerable: true, get: () => (reads++ === 0 ? SAGE_PAGE_NAME : "Ma page") });
+    const throwing = { ...valid() } as Record<string, unknown>;
+    Object.defineProperty(throwing, "subStyleId", { enumerable: true, get: () => { throw new Error("trap"); } });
+    const trap = new Proxy(valid(), { getOwnPropertyDescriptor: () => { throw new Error("trap"); } });
+    let lengths = 0;
+    const growing = { ...valid(), selectedPerkIds: new Proxy(valid().selectedPerkIds, { get: (t, k) => (k === "length" ? (lengths++ === 0 ? 9 : 12) : Reflect.get(t, k)) }) };
+    for (const [why, body] of [["turning name", turning], ["throwing getter", throwing], ["throwing trap", trap], ["growing perks", growing]] as const) {
+      expect(() => pageBodyOk(body as unknown as PageBody), why).not.toThrow();
+      expect(await c.createPage(body as unknown as PageBody), why).toEqual({ kind: "down", code: "refused-body" });
+      expect(await c.updatePage(3, body as unknown as PageBody), why).toEqual({ kind: "down", code: "refused-body" });
+    }
+    expect(seen).toHaveLength(0);
+    // A fresh turning page per call, sent before anything else reads it: the accessor is refused unread.
+    const fresh = (): { body: PageBody; reads: () => number } => {
+      let n = 0;
+      const b = { ...valid() } as Record<string, unknown>;
+      Object.defineProperty(b, "name", { enumerable: true, get: () => (n++ === 0 ? SAGE_PAGE_NAME : "Ma page") });
+      return { body: b as unknown as PageBody, reads: () => n };
+    };
+    const a = fresh();
+    expect(await c.createPage(a.body)).toEqual({ kind: "down", code: "refused-body" });
+    const u = fresh();
+    expect(await c.updatePage(3, u.body)).toEqual({ kind: "down", code: "refused-body" });
+    const k = fresh();
+    expect(pageBodyOk(k.body)).toBe(false);
+    expect([a.reads(), u.reads(), k.reads()]).toEqual([0, 0, 0]);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("sends the checked copy, not the caller's object", async () => {
+    const certs = makeTestCerts(tmp());
+    const { port, seen } = await serve(certs, ok);
+    const c = lcu(certs.ca, port);
+    const evil = { name: "Ma page", primaryStyleId: 1, subStyleId: 2, selectedPerkIds: [1], current: false, id: 9 };
+    const inherited = Object.assign(Object.create({ toJSON: () => evil }), valid()) as PageBody;
+    const perks = valid().selectedPerkIds as number[] & { toJSON?: () => unknown };
+    perks.toJSON = () => [1, 2, 3];
+    const ownedJson = { ...valid(), selectedPerkIds: perks };
+    expect(await c.createPage(inherited)).toMatchObject({ kind: "ok" });
+    expect(await c.updatePage(4, ownedJson)).toMatchObject({ kind: "ok" });
+    expect(seen.map((s) => JSON.parse(s.body))).toEqual([valid(), valid()]);
+  });
+
+  it("LCU_PATHS cannot be rewritten", () => {
+    expect(Object.isFrozen(LCU_PATHS)).toBe(true);
+    expect(() => { (LCU_PATHS as Record<string, string>).phase = "/lol-perks/v1/pages/1"; }).toThrow(TypeError);
+    expect(() => { (LCU_PATHS as Record<string, string>).extra = "/x"; }).toThrow(TypeError);
+    expect(LCU_PATHS.phase).toBe("/lol-gameflow/v1/gameflow-phase");
+    expect(Object.hasOwn(LCU_PATHS, "extra")).toBe(false);
   });
 
   it("the client has five members", () => {

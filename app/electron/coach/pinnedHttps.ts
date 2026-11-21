@@ -48,7 +48,21 @@ export function createPinnedHttps(o: { ca: string; host: string; port: number; t
   const agent = new Agent({ keepAlive: true, maxSockets: 1, ca: [o.ca], checkServerIdentity: verifyIdentity });
 
   function request(r: PinnedRequest): Promise<LiveResponse> {
-    if (!METHODS.has(r.method)) return Promise.resolve({ kind: "down", code: "refused-method" });
+    const refused = (code: string): Promise<LiveResponse> => Promise.resolve({ kind: "down", code });
+    // Each field is read once, here: an accessor cannot answer one value to the checks and another
+    // to the send. Only these locals are used afterwards.
+    let method: unknown, path: unknown, body: unknown;
+    let headers: Record<string, string>;
+    try {
+      ({ method, path, body } = r);
+      headers = { ...r.headers };
+    } catch {
+      return refused("refused-request");
+    }
+    if (typeof method !== "string" || !METHODS.has(method)) return refused("refused-method");
+    if (typeof path !== "string") return refused("refused-path");
+    if (body !== undefined && typeof body !== "string") return refused("refused-body");
+    if (body !== undefined) headers["content-length"] = String(Buffer.byteLength(body));
     return new Promise((resolve) => {
       let done = false;
       let socket: Socket | null = null;
@@ -63,11 +77,9 @@ export function createPinnedHttps(o: { ca: string; host: string; port: number; t
         finish({ kind: "down", code: "timeout" });
         req?.destroy();
       }, timeoutMs);
-      const headers: Record<string, string> = { ...r.headers };
-      if (r.body !== undefined) headers["content-length"] = String(Buffer.byteLength(r.body));
       let req: ReturnType<typeof httpsRequest> | undefined;
       try {
-        req = httpsRequest({ host, port, path: r.path, method: r.method, agent, headers }, (res) => {
+        req = httpsRequest({ host, port, path, method, agent, headers }, (res) => {
           const declared = Number(res.headers["content-length"]);
           if (declared > maxBytes) {
             finish({ kind: "tooBig" });
@@ -104,7 +116,7 @@ export function createPinnedHttps(o: { ca: string; host: string; port: number; t
           finish({ kind: "down", code: err.code ?? "unknown" });
         }
       });
-      req.end(r.body);
+      req.end(body);
     });
   }
 

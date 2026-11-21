@@ -29,26 +29,47 @@ const PAGE_KEYS = ["current", "name", "primaryStyleId", "selectedPerkIds", "subS
 
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
-export function pageBodyOk(b: PageBody): boolean {
-  if (typeof b !== "object" || b === null || Array.isArray(b)) return false;
-  const keys = Reflect.ownKeys(b);
-  if (keys.length !== PAGE_KEYS.length || !PAGE_KEYS.every((k) => keys.includes(k))) return false;
-  const perks: unknown = b.selectedPerkIds;
-  return b.name === SAGE_PAGE_NAME && isId(b.primaryStyleId) && isId(b.subStyleId) && b.primaryStyleId !== b.subStyleId
-    && Array.isArray(perks) && perks.length === PAGE_PERKS && perks.every(isId) && b.current === true;
+/** The checks on a plain page whose fields are already read. */
+function fieldsOk(p: { name: unknown; primaryStyleId: unknown; subStyleId: unknown; selectedPerkIds: unknown[]; current: unknown }): p is PageBody {
+  return p.name === SAGE_PAGE_NAME && isId(p.primaryStyleId) && isId(p.subStyleId) && p.primaryStyleId !== p.subStyleId
+    && p.selectedPerkIds.length === PAGE_PERKS && p.selectedPerkIds.every(isId) && p.current === true;
 }
 
-/** A plain copy read once (no getter or prototype reaches the wire), or null when the body is not well formed. */
-function checkedPage(b: PageBody): PageBody | null {
-  if (!pageBodyOk(b)) return null;
-  const page: PageBody = { name: b.name, primaryStyleId: b.primaryStyleId, subStyleId: b.subStyleId, selectedPerkIds: Array.from(b.selectedPerkIds), current: true };
-  return pageBodyOk(page) ? page : null;
+/**
+ * A plain copy of the page, or null when it is not well formed. Each field is read once, from its own
+ * data descriptor: an accessor is refused unread, and no getter, prototype or toJSON reaches the wire.
+ * Only the copy is checked and sent. A throwing getter or Proxy trap gives null, never a throw.
+ */
+function checkedPage(b: unknown): PageBody | null {
+  try {
+    if (typeof b !== "object" || b === null || Array.isArray(b)) return null;
+    const keys = Reflect.ownKeys(b);
+    if (keys.length !== PAGE_KEYS.length || !PAGE_KEYS.every((k) => keys.includes(k))) return null;
+    const field = (k: string): unknown => {
+      const d = Reflect.getOwnPropertyDescriptor(b, k);
+      return d !== undefined && Object.hasOwn(d, "value") ? d.value : undefined;
+    };
+    const name = field("name");
+    const primaryStyleId = field("primaryStyleId");
+    const subStyleId = field("subStyleId");
+    const perks = field("selectedPerkIds");
+    const current = field("current");
+    if (!Array.isArray(perks) || perks.length !== PAGE_PERKS) return null;
+    const page = { name, primaryStyleId, subStyleId, selectedPerkIds: Array.from(perks) as unknown[], current };
+    return fieldsOk(page) ? page : null;
+  } catch {
+    return null;
+  }
+}
+
+export function pageBodyOk(b: PageBody): boolean {
+  return checkedPage(b) !== null;
 }
 
 /** At most maxBytes + 1 bytes of a regular file (never through a symlink), or null. */
 function readRegularFile(path: string, maxBytes: number): string | null {
   if (!lstatSync(path).isFile()) return null;
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     if (!fstatSync(fd).isFile()) return null;
     const buf = Buffer.alloc(maxBytes + 1);
