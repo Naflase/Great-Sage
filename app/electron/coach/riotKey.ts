@@ -17,10 +17,15 @@ export interface RiotKeyStore {
   get(): Promise<string | null>;
   /** Saves a well-shaped key; false for a malformed key (nothing run) or a Keychain refusal. */
   set(key: string): Promise<boolean>;
-  /** Deletes the Keychain item and forgets the memory copy; true when no key is left (deleted, or there was none). */
+  /**
+   * Forgets the memory copy, then deletes the Keychain item; true when no key is left (deleted, or there was none).
+   * After a refused delete the key is still withheld: get answers null without reading the Keychain until a new set.
+   */
   clear(): Promise<boolean>;
-  /** True after a successful get or set, false after clear. */
+  /** True after a successful get or set, false after clear: a key the profiles can use now. */
   known(): boolean;
+  /** True while the Keychain may still hold a key (after a successful get or set, and after a refused clear): the menu's « delete ». */
+  stored(): boolean;
 }
 
 const isKey = (v: unknown): v is string => typeof v === "string" && RIOT_KEY_SHAPE.test(v);
@@ -28,12 +33,15 @@ const isKey = (v: unknown): v is string => typeof v === "string" && RIOT_KEY_SHA
 export function createRiotKeyStore(o: { run: Runner } | { memory: true }): RiotKeyStore {
   let key: string | null = null;
   let generation = 0;   // bumped by set and clear: a Keychain read that started before them never overwrites their result
+  let stored = false;   // turns false only when a clear succeeds
+  let withheld = false; // a clear the Keychain refused: the item is still there, but the user asked for it gone
   if ("memory" in o && o.memory === true) {
     return {
       get: async () => key,
       set: async (k) => { if (!isKey(k)) return false; key = k; return true; },
       clear: async () => { key = null; return true; },
       known: () => key !== null,
+      stored: () => key !== null,
     };
   }
   const run = (o as { run: Runner }).run;
@@ -50,12 +58,14 @@ export function createRiotKeyStore(o: { run: Runner } | { memory: true }): RiotK
   return {
     async get() {
       if (key !== null) return key;
+      if (withheld) return null;
       const asked = generation;
       const r = await security(["find-generic-password", ...item, "-w"]);
       if (r === null || r.code !== 0 || asked !== generation) return key;
       const found = r.out.trim();
       if (!isKey(found)) return null;
       key = found;
+      stored = true;
       return key;
     },
     async set(k) {
@@ -63,16 +73,26 @@ export function createRiotKeyStore(o: { run: Runner } | { memory: true }): RiotK
       const mine = ++generation;
       const r = await security(["add-generic-password", "-U", ...item, "-w", k]);
       if (r === null || r.code !== 0) return false;
-      if (mine === generation) key = k;   // a clear or another set after this one has the last word in memory
+      if (mine === generation) {   // a clear or another set after this one has the last word in memory
+        key = k;   // a memory copy answers get before `withheld` is looked at
+        stored = true;
+      }
       return true;
     },
     async clear() {
       key = null;   // forgotten first: a key the user deleted is never sent again, even if the Keychain refuses
       generation++;
+      const mine = generation;
       const r = await security(["delete-generic-password", ...item]);
-      return r !== null && (r.code === 0 || r.code === NOT_FOUND);
+      const gone = r !== null && (r.code === 0 || r.code === NOT_FOUND);
+      if (mine === generation) {   // a set after this clear has the last word
+        stored = stored && !gone;
+        withheld = !gone;
+      }
+      return gone;
     },
     known: () => key !== null,
+    stored: () => stored,
   };
 }
 

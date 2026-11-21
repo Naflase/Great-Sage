@@ -29,7 +29,7 @@ function shippedSources(dir = appDir, out: string[] = []): string[] {
   return out;
 }
 
-const IMPORTS_WEB_API = /from\s+["'][^"']*\/riotWeb\.js["']|import\(\s*["'][^"']*\/riotWeb\.js["']/;
+const IMPORTS_WEB_API = /from\s+["'][^"']*\/riotWeb\.js["']|(?:import|require)\(\s*["'][^"']*\/riotWeb\.js["']/;
 
 const offenders = (term: string, files: string[], read: (f: string) => string): string[] =>
   files.filter((f) => read(f).toLowerCase().includes(term.toLowerCase())).map((f) => relative(appDir, f));
@@ -75,9 +75,12 @@ describe("the app names Riot's web API in one module only", () => {
     expect(offenders("X-Riot-Token", [...planted.keys()], (f) => planted.get(f)!)).toEqual(["b.ts"]);
   });
 
-  it("the import scan would catch an importer, static or dynamic, and not riotWebData.js", () => {
+  it("the import scan would catch an importer, static, dynamic or require, and not riotWebData.js", () => {
     expect(IMPORTS_WEB_API.test('import { createRiotWeb } from "./coach/riotWeb.js";')).toBe(true);
     expect(IMPORTS_WEB_API.test("const m = await import( '../coach/riotWeb.js' );")).toBe(true);
+    expect(IMPORTS_WEB_API.test('const { createRiotWeb } = require("./coach/riotWeb.js");')).toBe(true);
+    expect(IMPORTS_WEB_API.test("const w = require( '../electron/coach/riotWeb.js' );")).toBe(true);
+    expect(IMPORTS_WEB_API.test('const d = require("../core/coach/riotWebData.js");')).toBe(false);
     expect(IMPORTS_WEB_API.test('import { RIOT_KEY_SHAPE } from "../core/coach/riotWebData.js";')).toBe(false);
   });
 });

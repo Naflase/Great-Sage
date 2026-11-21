@@ -16,6 +16,8 @@ const KEY_HEADER = "X-Riot-Token";
 const PATH_SHAPE = /^\/lol\/[a-z0-9-]+\/v\d\/[A-Za-z0-9/_%?=&.-]{1,200}$/;
 /** Refused whatever the class allows: an empty segment, a dot segment, and its percent-encoded form the URL parser decodes. */
 const PATH_TRICKS = /\/\/|\.\.|%2e/i;
+/** A key, or a query parameter meant for one: a caller's mistake can never put the key in a URL. */
+const PATH_KEYS = /rgapi-|api_key/i;
 const RIOT_ORIGIN = /^[a-z0-9]+\.api\.riotgames\.com$/;
 
 export type WebAnswer = { kind: "ok"; body: unknown } | { kind: "refused" } | { kind: "none" } | { kind: "busy" } | { kind: "down" };
@@ -23,7 +25,7 @@ export interface RiotWebHttp { get(url: string, headers: Readonly<Record<string,
 export interface RiotWeb { get(platform: RiotPlatform, path: string): Promise<WebAnswer> }
 
 const isPlatform = (p: unknown): p is RiotPlatform => typeof p === "string" && (PLATFORMS as readonly string[]).includes(p);
-const pathOk = (p: unknown): p is string => typeof p === "string" && PATH_SHAPE.test(p) && !PATH_TRICKS.test(p);
+const pathOk = (p: unknown): p is string => typeof p === "string" && PATH_SHAPE.test(p) && !PATH_TRICKS.test(p) && !PATH_KEYS.test(p);
 
 const DOWN: WebAnswer = { kind: "down" };
 const REFUSED: WebAnswer = { kind: "refused" };

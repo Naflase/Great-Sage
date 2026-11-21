@@ -1,11 +1,22 @@
 // The user's Riot key: kept in the Keychain through a fake `security` runner (never the real Keychain), held in memory.
-import { describe, expect, it } from "vitest";
+import type { MenuItemConstructorOptions } from "electron";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { Runner } from "../../core/dataKey.js";
+import { setLanguage, t } from "../../core/i18n.js";
+import { COACH_DEFAULTS } from "../../core/coach/settings.js";
 import { RIOT_KEY_SHAPE } from "../../core/coach/riotWebData.js";
 import { createRiotKeyStore, keyFromClipboard, RIOT_KEY_ACCOUNT, RIOT_KEY_SERVICE } from "../coach/riotKey.js";
+import { createRiotWeb } from "../coach/riotWeb.js";
+import { coachMenuItem } from "../coachWiring.js";
 
 /** A marker key: if it shows anywhere it must not be, the test sees it. */
 const KEY = "RGAPI-0badc0de-7e57-4a11-9e1d-5ec12e7deadb";
+const KEY2 = "RGAPI-11111111-2222-4333-8444-555555555555";
+
+type Item = MenuItemConstructorOptions;
+const sub = (i: Item): Item[] => i.submenu as Item[];
+const MENU_ACTS = { setActif: () => {}, setFunction: () => {}, setPersonnel: () => {}, move: () => {} };
+beforeEach(() => setLanguage("fr"));
 
 function runner(answers: Array<{ code: number; out: string } | Error>) {
   const calls: Array<[string, string[]]> = [];
@@ -107,12 +118,61 @@ describe("the Riot key store in the Keychain", () => {
     expect(await createRiotKeyStore({ run: runner([new Error("no security")]).run }).clear()).toBe(false);
   });
 
-  it("a failed clear still forgets the memory copy: a deleted key is never sent again", async () => {
-    const r = runner([{ code: 0, out: "" }, { code: 1, out: "" }, { code: 44, out: "" }]);
+  it("a refused clear: false, the key is no longer sent, and the delete action is still offered; a second clear ends it", async () => {
+    // set, refused delete, then the item is still in the Keychain: a read would find the key again
+    const r = runner([{ code: 0, out: "" }, { code: 1, out: "" }, { code: 0, out: KEY }, { code: 0, out: "" }, { code: 44, out: "" }]);
     const store = createRiotKeyStore({ run: r.run });
     await store.set(KEY);
+    expect(store.stored()).toBe(true);
     expect(await store.clear()).toBe(false);
     expect(store.known()).toBe(false);
+    expect(store.stored()).toBe(true);
+    expect(await store.get()).toBeNull();   // the user asked for it gone: the Keychain is not read back
+    expect(r.calls.map((c) => c[1][0])).toEqual(["add-generic-password", "delete-generic-password"]);
+    const sent: string[] = [];
+    const web = createRiotWeb({ key: () => store.get(), http: { get: async (u, h) => { sent.push(u, ...Object.values(h)); return { status: 200, body: "{}" }; } }, limiter: { wait: async () => {} }, log: () => {} });
+    expect(await web.get("euw1", "/lol/league/v4/entries/by-puuid/abc")).toEqual({ kind: "refused" });
+    expect(sent).toEqual([]);
+    const deleteItem = () => sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, MENU_ACTS, undefined,
+      { known: store.stored(), paste: () => {}, clear: () => {} })).find((i) => i.label === t("tray.coach.riotKey"))!)
+      .find((i) => i.label === t("tray.coach.riotKey.delete"))!;
+    expect(deleteItem().enabled).toBe(true);
+    // the second clear succeeds: nothing left to delete
+    r.calls.length = 0;
+    expect(await store.clear()).toBe(true);
+    expect(r.calls).toEqual([["security", ["delete-generic-password", "-s", "Grand Sage — Riot", "-a", "cle-riot"]]]);
+    expect(store.stored()).toBe(false);
+    expect(deleteItem().enabled).toBe(false);
+  });
+
+  it("a refused clear by a security that cannot run: the same", async () => {
+    const r = runner([{ code: 0, out: KEY }, new Error("spawn security ENOENT")]);
+    const store = createRiotKeyStore({ run: r.run });
+    expect(await store.get()).toBe(KEY);
+    expect(await store.clear()).toBe(false);
+    expect(store.stored()).toBe(true);
+    expect(await store.get()).toBeNull();
+  });
+
+  it("a new key saved after a refused clear is used again", async () => {
+    const r = runner([{ code: 0, out: "" }, { code: 1, out: "" }, { code: 0, out: "" }]);
+    const store = createRiotKeyStore({ run: r.run });
+    await store.set(KEY);
+    await store.clear();
+    expect(await store.set(KEY2)).toBe(true);
+    expect(await store.get()).toBe(KEY2);
+    expect(store.known()).toBe(true);
+    expect(store.stored()).toBe(true);
+  });
+
+  it("stored follows a read and a save; nothing found, nothing stored", async () => {
+    expect(createRiotKeyStore({ run: runner([]).run }).stored()).toBe(false);
+    const found = createRiotKeyStore({ run: runner([{ code: 0, out: KEY }]).run });
+    await found.get();
+    expect(found.stored()).toBe(true);
+    const none = createRiotKeyStore({ run: runner([{ code: 44, out: "" }]).run });
+    await none.get();
+    expect(none.stored()).toBe(false);
   });
 
   it("a get still in flight when the key is cleared does not bring it back", async () => {
@@ -149,9 +209,11 @@ describe("the Riot key store in memory (fake mode and tests)", () => {
     expect(await store.set("RGAPI-nope")).toBe(false);
     expect(await store.set(KEY)).toBe(true);
     expect(store.known()).toBe(true);
+    expect(store.stored()).toBe(true);
     expect(await store.get()).toBe(KEY);
     expect(await store.clear()).toBe(true);
     expect(store.known()).toBe(false);
+    expect(store.stored()).toBe(false);
     expect(await store.get()).toBeNull();
   });
 

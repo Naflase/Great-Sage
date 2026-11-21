@@ -70,6 +70,18 @@ describe("the Riot web client", () => {
     expect(s.waits()).toBe(0);
   });
 
+  it("a path holding \"rgapi-\" or \"api_key\", in any case: down and no call (the key never rides in a URL)", async () => {
+    const s = setup();
+    for (const path of [
+      `/lol/league/v4/entries/by-puuid/x?k=${KEY}`, `/lol/league/v4/${KEY}`, "/lol/league/v4/entries/rgapi-x", "/lol/league/v4/entries/RgApI-x",
+      "/lol/league/v4/entries?api_key=abc", "/lol/league/v4/entries/x?API_KEY=1", "/lol/league/v4/Api_Key",
+    ]) {
+      expect(await s.web.get("euw1", path)).toEqual({ kind: "down" });
+    }
+    expect(s.seen).toEqual([]);
+    expect(s.waits()).toBe(0);
+  });
+
   it("the path check accepts what profiles need", async () => {
     const s = setup([{ status: 200, body: "{}" }, { status: 200, body: "{}" }]);
     expect((await s.web.get("euw1", "/lol/spectator/v5/active-games/by-summoner/a_b-C%3D")).kind).toBe("ok");
