@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ import { testBuilds } from "../../core/tests/coachBuildFixture.js";
 import { startFakeLcu, type FakeLcu, type FakeLcuState } from "../../e2e/fakeLcuServer.js";
 import { createLcuClient, SAGE_PAGE_NAME, type LcuClient, type PageBody } from "../coach/lcuClient.js";
 import type { LiveResponse } from "../coach/pinnedHttps.js";
-import { createRuneWriter, offerOf, ownedPageFile, type OwnedPageFile } from "../coach/runeWriter.js";
+import { createRuneWriter, createRuneWriterForTests, offerOf, ownedPageFile, type OwnedPageFile } from "../coach/runeWriter.js";
 
 // Claim under test: the Sage writes to the League client only into the one page it owns (its id saved, its name
 // « Grand Sage », editable), creates that page only when a slot is free, never deletes, never touches a user's page,
@@ -49,7 +49,7 @@ async function boot(o: { pages?: Array<Record<string, unknown>>; ownedPageCount?
   if (o.saved !== undefined) owned.write(o.saved);
   const logs: string[] = [];
   let runes = true;
-  const writer = createRuneWriter({ client: () => client, owned, log: (l) => logs.push(l), runesOn: () => runes });
+  const writer = createRuneWriterForTests({ client: () => client, owned, log: (l) => logs.push(l), runesOn: () => runes });
   return { fake, client, owned, path, logs, writer, runesOff: () => { runes = false; } };
 }
 
@@ -61,7 +61,7 @@ const pagesNow = async (client: LcuClient) => {
 describe("the rune writer against the fake client", () => {
   it("first import creates one page", async () => {
     const b = await boot();
-    expect(await b.writer.write(CONQUERANT)).toBe("imported");
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("imported");
     expect(b.fake.writes).toEqual([{ method: "POST", path: LCU_PATHS.pages, body: bodyOf(CONQUERANT), status: 200 }]);
     expect(b.fake.writes[0]!.body).toMatchObject({ name: "Grand Sage", current: true });
     expect((b.fake.writes[0]!.body as PageBody).selectedPerkIds).toHaveLength(9);
@@ -73,10 +73,10 @@ describe("the rune writer against the fake client", () => {
 
   it("second import replaces that page only", async () => {
     const b = await boot();
-    await b.writer.write(CONQUERANT);
+    await b.writer.writeUnofferedForTests(CONQUERANT);
     const id = b.owned.read()!;
     const before = (await pagesNow(b.client)).filter((p) => p.id !== id);
-    expect(await b.writer.write(POIGNE)).toBe("imported");
+    expect(await b.writer.writeUnofferedForTests(POIGNE)).toBe("imported");
     expect(b.fake.writes.map((w) => `${w.method} ${w.path} ${w.status}`)).toEqual([`POST ${LCU_PATHS.pages} 200`, `PUT ${pagePath(id)} 200`]);
     expect(b.fake.writes[1]!.body).toEqual(bodyOf(POIGNE));
     const after = await pagesNow(b.client);
@@ -87,21 +87,21 @@ describe("the rune writer against the fake client", () => {
 
   it("the same pick again: already, no write", async () => {
     const b = await boot();
-    await b.writer.write(CONQUERANT);
-    expect(await b.writer.write(CONQUERANT)).toBe("already");
+    await b.writer.writeUnofferedForTests(CONQUERANT);
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("already");
     expect(b.fake.writes).toHaveLength(1);
     expect(b.logs).toEqual(["runes imported 200", "runes already 200"]);
   });
 
   it("the same perks on a page that is no longer current: replaced, to select it", async () => {
     const b = await boot({ pages: [{ id: 5, name: "Ma page", current: true }, { id: 9, name: "Grand Sage", current: false }], ownedPageCount: 3, saved: 9 });
-    expect(await b.writer.write(CONQUERANT)).toBe("imported");
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("imported");
     expect(b.fake.writes.map((w) => `${w.method} ${w.path}`)).toEqual([`PUT ${pagePath(9)}`]);
   });
 
   it("a user page named « Grand Sage » the Sage did not create is never written", async () => {
     const b = await boot({ pages: [{ id: 5, name: "Ma page", current: true }, { id: 7, name: "Grand Sage", isEditable: true }], ownedPageCount: 3 });
-    expect(await b.writer.write(POIGNE)).toBe("imported");
+    expect(await b.writer.writeUnofferedForTests(POIGNE)).toBe("imported");
     expect(b.fake.writes.map((w) => w.method)).toEqual(["POST"]);
     expect(b.fake.writes.some((w) => w.path === pagePath(7))).toBe(false);
     expect(b.owned.read()).not.toBe(7);
@@ -109,13 +109,13 @@ describe("the rune writer against the fake client", () => {
 
   it("a user page named « Grand Sage » with another id than the saved one is never written", async () => {
     const b = await boot({ pages: [{ id: 7, name: "Grand Sage", isEditable: true }], ownedPageCount: 3, saved: 9 });
-    expect(await b.writer.write(POIGNE)).toBe("imported");
+    expect(await b.writer.writeUnofferedForTests(POIGNE)).toBe("imported");
     expect(b.fake.writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST ${LCU_PATHS.pages}`]);
   });
 
   it("the Sage's page renamed by the user is theirs", async () => {
     const b = await boot({ pages: [{ id: 5, name: "Ma page", current: true }, { id: 12, name: "Rush top" }], ownedPageCount: 3, saved: 12 });
-    expect(await b.writer.write(POIGNE)).toBe("imported");
+    expect(await b.writer.writeUnofferedForTests(POIGNE)).toBe("imported");
     expect(b.fake.writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST ${LCU_PATHS.pages}`]);
     expect(b.fake.writes.some((w) => w.path === pagePath(12))).toBe(false);
     expect((await pagesNow(b.client)).find((p) => p.id === 12)!.name).toBe("Rush top");
@@ -124,13 +124,13 @@ describe("the rune writer against the fake client", () => {
 
   it("the Sage's page the client no longer lets anyone edit is not written", async () => {
     const b = await boot({ pages: [{ id: 12, name: "Grand Sage", isEditable: false }], ownedPageCount: 3, saved: 12 });
-    expect(await b.writer.write(POIGNE)).toBe("imported");
+    expect(await b.writer.writeUnofferedForTests(POIGNE)).toBe("imported");
     expect(b.fake.writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST ${LCU_PATHS.pages}`]);
   });
 
   it("a full book: noSlot and no write at all", async () => {
     const b = await boot({ pages: [{ id: 5, name: "Ma page", current: true }, { id: 6, name: "Autre" }], ownedPageCount: 2 });
-    expect(await b.writer.write(CONQUERANT)).toBe("noSlot");
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("noSlot");
     expect(b.fake.writes).toEqual([]);
     expect(b.owned.read()).toBeNull();
     expect(b.logs).toEqual(["runes noSlot 200"]);
@@ -138,26 +138,26 @@ describe("the rune writer against the fake client", () => {
 
   it("a full book with the Sage's page renamed: noSlot, the user's page untouched", async () => {
     const b = await boot({ pages: [{ id: 12, name: "Rush top" }], ownedPageCount: 1, saved: 12 });
-    expect(await b.writer.write(CONQUERANT)).toBe("noSlot");
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("noSlot");
     expect(b.fake.writes).toEqual([]);
     expect(b.owned.read()).toBe(12);
   });
 
   it("an unknown page count: noSlot, no write", async () => {
     const b = await boot({ ownedPageCount: -1 });
-    expect(await b.writer.write(CONQUERANT)).toBe("noSlot");
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("noSlot");
     expect(b.fake.writes).toEqual([]);
   });
 
   it("a malformed page in the list: failed, no write", async () => {
     const b = await boot({ state: { pages: [...rawPages(), { id: "x", name: "Grand Sage" }] } });
-    expect(await b.writer.write(CONQUERANT)).toBe("failed");
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("failed");
     expect(b.fake.writes).toEqual([]);
   });
 
   it("a page the client would refuse (eight perks): failed, nothing sent", async () => {
     const b = await boot();
-    expect(await b.writer.write({ ...CONQUERANT, perks: CONQUERANT.perks.slice(0, 8) })).toBe("failed");
+    expect(await b.writer.writeUnofferedForTests({ ...CONQUERANT, perks: CONQUERANT.perks.slice(0, 8) })).toBe("failed");
     expect(b.fake.writes).toEqual([]);
   });
 
@@ -166,26 +166,87 @@ describe("the rune writer against the fake client", () => {
     const wrong = createLcuClient({ ca: b.fake.ca, auth: { port: b.fake.port, password: "WrongPassword_1" } });
     clients.push(wrong);
     const logs: string[] = [];
-    const w = createRuneWriter({ client: () => wrong, owned: b.owned, log: (l) => logs.push(l), runesOn: () => true });
-    expect(await w.write(CONQUERANT)).toBe("failed");
+    const w = createRuneWriterForTests({ client: () => wrong, owned: b.owned, log: (l) => logs.push(l), runesOn: () => true });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
     expect(b.fake.writes).toEqual([]);
     expect(logs).toEqual(["runes failed 401"]);
   });
 
+  it("the same trees with other perks: replaced", async () => {
+    for (const perks of [[8008, 9111, 9104, 8014, 8444, 8242, 5005, 5008, 5001], [8010, 9111, 9104, 8014, 8444, 8242, 5005, 5008]]) {
+      const b = await boot({ pages: [{ id: 9, name: "Grand Sage", current: true, primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: perks }], ownedPageCount: 3, saved: 9 });
+      expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("imported");
+      expect(b.fake.writes.map((w) => `${w.method} ${w.path}`)).toEqual([`PUT ${pagePath(9)}`]);
+      expect(b.fake.writes[0]!.body).toEqual(bodyOf(CONQUERANT));
+    }
+  });
+
+  it("an id file that cannot be written: failed and no page created, over three games in a row", async () => {
+    const dir = tmp();
+    const fake = await startFakeLcu({ dir });
+    fakes.push(fake);
+    const client = createLcuClient({ ca: fake.ca, auth: { port: fake.port, password: fake.password } });
+    clients.push(client);
+    const logs: string[] = [];
+    const owned = ownedPageFile(join(dir, "missing-folder", "coach-runes.json"));
+    expect(owned.writable()).toBe(false);
+    for (let game = 0; game < 3; game++) {
+      const w = createRuneWriterForTests({ client: () => client, owned, log: (l) => logs.push(l), runesOn: () => true });
+      expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
+    }
+    expect(fake.writes).toEqual([]);
+    expect(logs).toEqual(["runes failed file", "runes failed file", "runes failed file"]);
+  });
+
+  it("a save failing after the probe: imported, kept for the launch, the next import replaces that page", async () => {
+    const dir = tmp();
+    const fake = await startFakeLcu({ dir });
+    fakes.push(fake);
+    const client = createLcuClient({ ca: fake.ca, auth: { port: fake.port, password: fake.password } });
+    clients.push(client);
+    const path = join(dir, "coach-runes.json");
+    mkdirSync(path);   // the probe on <path>.tmp works, the rename onto a folder does not
+    const owned = ownedPageFile(path);
+    expect(owned.writable()).toBe(true);
+    const logs: string[] = [];
+    const w = createRuneWriterForTests({ client: () => client, owned, log: (l) => logs.push(l), runesOn: () => true });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("imported");
+    expect(owned.read()).toBeNull();
+    const id = (await pagesNow(client)).find((p) => p.name === SAGE_PAGE_NAME)!.id;
+    expect(logs).toEqual(["runes imported 200 unsaved"]);
+    expect(await w.writeUnofferedForTests(POIGNE)).toBe("imported");
+    expect(fake.writes.map((x) => `${x.method} ${x.path}`)).toEqual([`POST ${LCU_PATHS.pages}`, `PUT ${pagePath(id)}`]);
+    expect(await w.writeUnofferedForTests(POIGNE)).toBe("already");
+    expect(fake.writes).toHaveLength(2);
+  });
+
+  it("an unsaved id is the Sage's only while its page still holds the name and is editable", async () => {
+    const s = stub({ reads: { pages: { kind: "ok", status: 200, body: JSON.stringify(rawPages([{ id: 5, name: "Ma page" }])) } } });
+    const owned = memoryFile(null, { saves: false });
+    const w = createRuneWriterForTests({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("imported");   // created as 77, not saved
+    expect(s.writes.map((x) => x.method)).toEqual(["POST"]);
+    // the user renamed page 77: theirs, never written
+    const renamed = stub({ reads: { pages: { kind: "ok", status: 200, body: JSON.stringify(rawPages([{ id: 77, name: "Rush top" }])) } } });
+    s.client.get = renamed.client.get;
+    expect(await w.writeUnofferedForTests(POIGNE)).toBe("imported");
+    expect(s.writes.map((x) => `${x.method} ${x.id ?? ""}`)).toEqual(["POST ", "POST "]);
+  });
+
   it("two writes at once send one request", async () => {
     const b = await boot();
-    const first = b.writer.write(CONQUERANT);
-    const second = b.writer.write(CONQUERANT);
+    const first = b.writer.writeUnofferedForTests(CONQUERANT);
+    const second = b.writer.writeUnofferedForTests(CONQUERANT);
     expect(second).toBe(first);
     expect(await Promise.all([first, second])).toEqual(["imported", "imported"]);
     expect(b.fake.writes).toHaveLength(1);
-    expect(await b.writer.write(CONQUERANT)).toBe("already");   // the next one, once the first ended, reads the page
+    expect(await b.writer.writeUnofferedForTests(CONQUERANT)).toBe("already");   // the next one, once the first ended, reads the page
     expect(b.fake.writes).toHaveLength(1);
   });
 
   it("the runes switch turned off during the reads: nothing written, nothing reported", async () => {
     const b = await boot();
-    const p = b.writer.write(CONQUERANT);
+    const p = b.writer.writeUnofferedForTests(CONQUERANT);
     b.runesOff();
     expect(await p).toBeNull();
     expect(b.fake.writes).toEqual([]);
@@ -208,10 +269,16 @@ function stub(o: { reads?: Partial<Record<LcuRead, LiveResponse>>; create?: Live
     },
   };
 }
-function memoryFile(start: number | null = null): OwnedPageFile & { writes: number[] } {
+function memoryFile(start: number | null = null, o: { writable?: boolean; saves?: boolean } = {}): OwnedPageFile & { writes: number[]; probes: number } {
   let id = start;
   const writes: number[] = [];
-  return { writes, read: () => id, write: (n) => { writes.push(n); id = n; } };
+  const f = {
+    writes, probes: 0,
+    read: () => id,
+    writable: () => { f.probes++; return o.writable ?? true; },
+    write: (n: number) => { if (o.saves === false) throw new Error("disk"); writes.push(n); id = n; },
+  };
+  return f;
 }
 
 describe("the rune writer against a stubbed client", () => {
@@ -219,8 +286,8 @@ describe("the rune writer against a stubbed client", () => {
     const s = stub({ create: { kind: "ok", status: 500, body: "" } });
     const owned = memoryFile(3);
     const logs: string[] = [];
-    const w = createRuneWriter({ client: () => s.client, owned, log: (l) => logs.push(l), runesOn: () => true });
-    expect(await w.write(CONQUERANT)).toBe("failed");
+    const w = createRuneWriterForTests({ client: () => s.client, owned, log: (l) => logs.push(l), runesOn: () => true });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
     expect(s.writes.map((x) => x.method)).toEqual(["POST"]);
     expect(owned.writes).toEqual([]);
     expect(owned.read()).toBe(3);
@@ -230,8 +297,8 @@ describe("the rune writer against a stubbed client", () => {
   it("a 500 on PUT: failed, the file unchanged", async () => {
     const s = stub({ reads: { pages: { kind: "ok", status: 200, body: JSON.stringify(rawPages([{ id: 9, name: "Grand Sage" }])) } }, update: { kind: "ok", status: 500, body: "" } });
     const owned = memoryFile(9);
-    const w = createRuneWriter({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
-    expect(await w.write(POIGNE)).toBe("failed");
+    const w = createRuneWriterForTests({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
+    expect(await w.writeUnofferedForTests(POIGNE)).toBe("failed");
     expect(s.writes.map((x) => `${x.method} ${x.id}`)).toEqual(["PUT 9"]);
     expect(owned.writes).toEqual([]);
   });
@@ -240,8 +307,8 @@ describe("the rune writer against a stubbed client", () => {
     for (const body of ["{}", '{"id":"7"}', '{"id":0}', '{"id":1.5}', "[]", "not json", ""]) {
       const s = stub({ create: { kind: "ok", status: 200, body } });
       const owned = memoryFile();
-      const w = createRuneWriter({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
-      expect(await w.write(CONQUERANT)).toBe("failed");
+      const w = createRuneWriterForTests({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
+      expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
       expect(owned.writes).toEqual([]);
     }
   });
@@ -250,8 +317,8 @@ describe("the rune writer against a stubbed client", () => {
     for (const pages of [{ kind: "down", code: "timeout" }, { kind: "tooBig" }, { kind: "ok", status: 404, body: "" }, { kind: "ok", status: 200, body: "null" }] as LiveResponse[]) {
       const s = stub({ reads: { pages } });
       const logs: string[] = [];
-      const w = createRuneWriter({ client: () => s.client, owned: memoryFile(), log: (l) => logs.push(l), runesOn: () => true });
-      expect(await w.write(CONQUERANT)).toBe("failed");
+      const w = createRuneWriterForTests({ client: () => s.client, owned: memoryFile(), log: (l) => logs.push(l), runesOn: () => true });
+      expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
       expect(s.writes).toEqual([]);
       expect(logs).toHaveLength(1);
       expect(logs[0]).toMatch(/^runes failed (\d{3}|down|tooBig|tls)$/);
@@ -262,24 +329,63 @@ describe("the rune writer against a stubbed client", () => {
     for (const pick of [{ ...CONQUERANT, perks: CONQUERANT.perks.slice(0, 8) }, { ...CONQUERANT, sub: CONQUERANT.primary }, { ...CONQUERANT, perks: [...CONQUERANT.perks.slice(0, 8), -1] }]) {
       const s = stub({});
       const logs: string[] = [];
-      const w = createRuneWriter({ client: () => s.client, owned: memoryFile(), log: (l) => logs.push(l), runesOn: () => true });
-      expect(await w.write(pick)).toBe("failed");
+      const w = createRuneWriterForTests({ client: () => s.client, owned: memoryFile(), log: (l) => logs.push(l), runesOn: () => true });
+      expect(await w.writeUnofferedForTests(pick)).toBe("failed");
       expect(s.writes).toEqual([]);
       expect(logs).toEqual(["runes failed body"]);
     }
   });
 
+  it("an inventory that cannot be read: failed, no write; a full or countless book: noSlot", async () => {
+    const cases: Array<[LiveResponse, string]> = [
+      [{ kind: "down", code: "timeout" }, "runes failed down"], [{ kind: "ok", status: 401, body: "" }, "runes failed 401"],
+      [{ kind: "ok", status: 500, body: "" }, "runes failed 500"], [{ kind: "ok", status: 204, body: "" }, "runes failed 204"],
+      [{ kind: "tooBig" }, "runes failed tooBig"],
+      [{ kind: "ok", status: 200, body: JSON.stringify({ ownedPageCount: 1 }) }, "runes noSlot 200"],
+      [{ kind: "ok", status: 200, body: JSON.stringify({}) }, "runes noSlot 200"],
+      [{ kind: "ok", status: 200, body: "not json" }, "runes noSlot 200"],
+    ];
+    for (const [inventory, line] of cases) {
+      const s = stub({ reads: { inventory } });
+      const logs: string[] = [];
+      const w = createRuneWriterForTests({ client: () => s.client, owned: memoryFile(), log: (l) => logs.push(l), runesOn: () => true });
+      expect(await w.writeUnofferedForTests(CONQUERANT)).toBe(line.split(" ")[1]);
+      expect(s.writes).toEqual([]);
+      expect(logs).toEqual([line]);
+    }
+  });
+
+  it("the probe comes just before the POST, never for a PUT", async () => {
+    const s = stub({});
+    const owned = memoryFile(null, { writable: false });
+    const w = createRuneWriterForTests({ client: () => s.client, owned, log: () => {}, runesOn: () => true });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
+    expect(s.gets).toEqual(["pages", "inventory"]);
+    expect(s.writes).toEqual([]);
+    const put = stub({ reads: { pages: { kind: "ok", status: 200, body: JSON.stringify(rawPages([{ id: 9, name: "Grand Sage" }])) } } });
+    const mine = memoryFile(9, { writable: false });
+    const w2 = createRuneWriterForTests({ client: () => put.client, owned: mine, log: () => {}, runesOn: () => true });
+    expect(await w2.writeUnofferedForTests(POIGNE)).toBe("imported");
+    expect(put.writes.map((x) => `${x.method} ${x.id}`)).toEqual(["PUT 9"]);
+    expect(mine.probes).toBe(0);
+  });
+
+  it("the public writer has no bare write: only accept", () => {
+    const w = createRuneWriter({ client: () => null, owned: memoryFile(), log: () => {}, runesOn: () => true });
+    expect(Object.keys(w)).toEqual(["accept"]);
+  });
+
   it("no client: failed", async () => {
     const logs: string[] = [];
-    const w = createRuneWriter({ client: () => null, owned: memoryFile(), log: (l) => logs.push(l), runesOn: () => true });
-    expect(await w.write(CONQUERANT)).toBe("failed");
+    const w = createRuneWriterForTests({ client: () => null, owned: memoryFile(), log: (l) => logs.push(l), runesOn: () => true });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
     expect(logs).toEqual(["runes failed none"]);
   });
 
   it("the runes switch off: nothing read, nothing written", async () => {
     const s = stub({});
-    const w = createRuneWriter({ client: () => s.client, owned: memoryFile(), log: () => {}, runesOn: () => false });
-    expect(await w.write(CONQUERANT)).toBeNull();
+    const w = createRuneWriterForTests({ client: () => s.client, owned: memoryFile(), log: () => {}, runesOn: () => false });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBeNull();
     expect(s.gets).toEqual([]);
     expect(s.writes).toEqual([]);
   });
@@ -290,21 +396,21 @@ describe("the rune writer against a stubbed client", () => {
       const s = stub({ reads: during === "pages" ? { pages: { kind: "ok", status: 200, body: JSON.stringify(rawPages([{ id: 9, name: "Grand Sage" }])) } } : {} });
       const get = s.client.get;
       s.client.get = async (r: LcuRead) => { const a = await get(r); if (r === during) runes = false; return a; };
-      const w = createRuneWriter({ client: () => s.client, owned: memoryFile(during === "pages" ? 9 : null), log: () => {}, runesOn: () => runes });
-      expect(await w.write(POIGNE)).toBeNull();
+      const w = createRuneWriterForTests({ client: () => s.client, owned: memoryFile(during === "pages" ? 9 : null), log: () => {}, runesOn: () => runes });
+      expect(await w.writeUnofferedForTests(POIGNE)).toBeNull();
       expect(s.gets.at(-1)).toBe(during);
       expect(s.writes).toEqual([]);
     }
   });
 
   it("a throwing file or client: failed, never a throw", async () => {
-    const throwing: OwnedPageFile = { read: () => { throw new Error("disk"); }, write: () => { throw new Error("disk"); } };
+    const throwing: OwnedPageFile = { read: () => { throw new Error("disk"); }, writable: () => { throw new Error("disk"); }, write: () => { throw new Error("disk"); } };
     const s = stub({});
-    const w = createRuneWriter({ client: () => s.client, owned: throwing, log: () => {}, runesOn: () => true });
-    expect(await w.write(CONQUERANT)).toBe("failed");
+    const w = createRuneWriterForTests({ client: () => s.client, owned: throwing, log: () => {}, runesOn: () => true });
+    expect(await w.writeUnofferedForTests(CONQUERANT)).toBe("failed");
     expect(s.writes).toEqual([]);
-    const w2 = createRuneWriter({ client: () => { throw new Error("x"); }, owned: memoryFile(), log: () => {}, runesOn: () => true });
-    expect(await w2.write(CONQUERANT)).toBe("failed");
+    const w2 = createRuneWriterForTests({ client: () => { throw new Error("x"); }, owned: memoryFile(), log: () => {}, runesOn: () => true });
+    expect(await w2.writeUnofferedForTests(CONQUERANT)).toBe("failed");
   });
 
   it("offerOf: already reads as imported, never open", () => {
@@ -417,6 +523,30 @@ describe("ownedPageFile", () => {
     ownedPageFile(path).write(5);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(ownedPageFile(path).read()).toBe(5);
+  });
+
+  it("a .tmp that is a symlink to another file leaves that file untouched", () => {
+    const dir = tmp();
+    const other = join(dir, "other.txt");
+    writeFileSync(other, "keep me");
+    const path = join(dir, "coach-runes.json");
+    symlinkSync(other, `${path}.tmp`);
+    const f = ownedPageFile(path);
+    expect(f.writable()).toBe(true);
+    expect(readFileSync(other, "utf8")).toBe("keep me");
+    symlinkSync(other, `${path}.tmp`);
+    f.write(8);
+    expect(readFileSync(other, "utf8")).toBe("keep me");
+    expect(f.read()).toBe(8);
+    expect(lstatSync(path).isFile()).toBe(true);
+  });
+
+  it("writable: true in a folder the Sage can write, false otherwise, leaving no file behind", () => {
+    const dir = tmp();
+    const path = join(dir, "coach-runes.json");
+    expect(ownedPageFile(path).writable()).toBe(true);
+    expect(readdirSync(dir)).toEqual([]);
+    expect(ownedPageFile(join(dir, "nope", "coach-runes.json")).writable()).toBe(false);
   });
 
   it("a symlink or an oversized file reads null", () => {
