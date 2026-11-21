@@ -55,6 +55,7 @@ try {
   });
   patch = t.patch ?? patch;
   for (const line of summaryLines(t)) console.log(line);
+  if (t.ended === "stale" || t.ended === "errors") code = 1;   // the run did not end by itself: say so to the shell
 } catch (err) {
   code = 1;
   console.error(err instanceof KeyRefused ? `${err.message}: it is wrong, expired or revoked. Games already saved are kept.` : `stopped: ${err instanceof Error ? err.message : "unknown error"}`);

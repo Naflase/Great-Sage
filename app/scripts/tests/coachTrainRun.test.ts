@@ -1,11 +1,12 @@
 // The training run of scripts/coach-train.ts on synthetic stored games: no disk, no network, no real game.
 import { describe, expect, it } from "vitest";
 import { inventoryAgrees, snapshotsOf, type StoredEvent, type StoredMatch } from "../../core/coach/matchData.js";
-import { loadWinModel, SHIP } from "../../core/coach/winModel.js";
+import { loadWinModel, P_MAX, P_MIN, SHIP, winFeatures, winProbability } from "../../core/coach/winModel.js";
 import { heldOut } from "../../core/coach/winTrain.js";
 import { PRICES } from "../../core/tests/coachMatchFixture.js";
+import { at, goldModel, placeholderModel } from "../../core/tests/coachWinFixture.js";
 import { looksStored } from "../coach/store.js";
-import { agreementPrices, calibrationTable, shipMisses, trainArgs, trainModel, TRAIN_HELP } from "../coach/trainRun.js";
+import { agreementPrices, calibrationTable, probabilityOf, shipMisses, trainArgs, trainModel, TRAIN_HELP } from "../coach/trainRun.js";
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -196,6 +197,21 @@ describe("the consumables flag", () => {
     // and the potions do reach the rows: priced 0 everywhere, the calibration would not be the same
     const free = run(games, { prices: new Map([...PRICES].map(([id, p]) => [id, id === 2003 ? 0 : p])) });
     expect(free.calibration).not.toEqual(off.calibration);
+  });
+});
+
+describe("probabilityOf", () => {
+  it("gives exactly winProbability of the model on the snapshot, clamp included", () => {
+    for (const model of [placeholderModel(), goldModel()]) {
+      for (const [pct, time] of [[50, 0], [30, 90], [64, 600], [99.99, 1000], [0.01, 1500], [88, 1800], [12, 2400], [70, 3000]] as const) {
+        const s = at(pct, time);
+        expect(probabilityOf(model, winFeatures(s), s.time)).toBe(winProbability(model, s));
+      }
+    }
+    const s = at(99.99, 600);
+    expect(probabilityOf(goldModel(), winFeatures(s), s.time)).toBe(P_MAX);
+    const lo = at(0.01, 600);
+    expect(probabilityOf(goldModel(), winFeatures(lo), lo.time)).toBe(P_MIN);
   });
 });
 

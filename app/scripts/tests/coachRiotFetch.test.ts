@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { inspectMatch } from "../../core/coach/matchData.js";
 import { rawMatch, rawTimeline } from "../../core/tests/coachMatchFixture.js";
 import {
-  createFetchHttp, createLimiter, createRiot, DDRAGON, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, LIMITS, matchesArgs, PAGES_MAX, PER_PLAYER,
+  createFetchHttp, createLimiter, createRiot, DDRAGON, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, ERRORS_MAX, LIMITS, matchesArgs, PAGES_MAX, PER_PLAYER, STALE_AFTER, STALE_LOG_EVERY,
   patchOf, pickPatch, PLATFORMS, riotUrls, summaryLines, TIERS, DIVISIONS, type Http, type HttpAnswer, type Riot,
 } from "../coach/riotFetch.js";
 import { dataDir, DIR_MODE, ensureDir, FILE_BYTES_MAX, FILE_MODE, JSON_BYTES_MAX, readManifest, readMatches, readPrices, saveManifest, saveMatch, savePrices, savedIds } from "../coach/store.js";
@@ -334,6 +334,7 @@ describe("gathering games", () => {
   function world(extra: Record<string, unknown> = {}) {
     const table: Record<string, unknown> = {
       [urls.entries("EMERALD", "I", 1)]: [{ puuid: "SECRET-PUUID-A" }, { puuid: "SECRET-PUUID-B" }],
+      [urls.entries("EMERALD", "I", 2)]: [], [urls.entries("EMERALD", "II", 1)]: [], [urls.entries("EMERALD", "III", 1)]: [], [urls.entries("EMERALD", "IV", 1)]: [],
       [urls.ids("SECRET-PUUID-A", 0)]: ["EUW1_1", "EUW1_2", "bad id"],
       [urls.ids("SECRET-PUUID-B", 0)]: ["EUW1_1", "EUW1_3", "EUW1_4"],
       [urls.match("EUW1_1")]: matchOf("EUW1_1"),
@@ -456,7 +457,7 @@ describe("walking the league lazily", () => {
    * Division I holds `players` players on pages of 100; player j's newest games are j × PER_PLAYER + 0..PER_PLAYER-1;
    * `good(k)` says whether game k is a kept one (30 % by default: 3 of 10), the others are refused (queue 450).
    */
-  function league(o: { players: number; good?: (k: number) => boolean; share?: boolean }) {
+  function league(o: { players: number; good?: (k: number) => boolean; share?: boolean; version?: (k: number) => string | undefined }) {
     const good = o.good ?? ((k: number) => [1, 4, 8].includes(k % PER_PLAYER));
     const gameOf = (j: number, i: number): number => (o.share ? i : j * PER_PLAYER + i);
     const answer = (url: string): unknown => {
@@ -468,7 +469,9 @@ describe("walking the league lazily", () => {
       if (/entries\//.test(url)) return [];
       if ((m = /by-puuid\/P(\d+)\/ids/.exec(url))) return Array.from({ length: PER_PLAYER }, (_, i) => idOf(gameOf(Number(m![1]), i)));
       if ((m = /matches\/EUW1_(\d+)\/timeline$/.exec(url))) return timelineFor(`EUW1_${m[1]}`);
-      if ((m = /matches\/EUW1_(\d+)$/.exec(url))) return matchFor(`EUW1_${m[1]}`, good(Number(m[1]) - 1000) ? {} : { queueId: 450 });
+      if ((m = /matches\/EUW1_(\d+)$/.exec(url))) return matchFor(`EUW1_${m[1]}`, {
+        ...(good(Number(m[1]) - 1000) ? {} : { queueId: 450 }), ...(o.version?.(Number(m[1]) - 1000) === undefined ? {} : { gameVersion: o.version(Number(m[1]) - 1000) }),
+      });
       return null;
     };
     const asked: string[] = [];
@@ -565,6 +568,95 @@ describe("walking the league lazily", () => {
     const { t } = await walk(riot, { games: 5, pagesMax: 3 });
     expect(asked.filter((u) => /\/I\?page=/.test(u))).toHaveLength(3);
     expect(t.players).toBe(3);
+    expect(t.ended).toBe("exhausted");
+  });
+
+  it("a manifest on a patch that is no longer played ends as stale after exactly STALE_AFTER games, never a timeline, the limiter awaited before every call", async () => {
+    const w = league({ players: 300 });                       // every game is on 14.23
+    const c = clock();
+    const f = fakeHttp((url) => { const a = w.answer(url); return a === undefined ? status(404) : ok(a); });
+    const times: number[] = [], logs: string[] = [];
+    const inner = createLimiter(c);
+    const riot = createRiot({ key: KEY, http: f.http, limiter: { wait: async () => { await inner.wait(); times.push(c.now()); } }, sleep: c.sleep, log: () => {} });
+    const { t } = await walk(riot, { patch: "14.22", games: 100, log: (l) => logs.push(l) });
+    expect(t.ended).toBe("stale");
+    expect(t.otherPatch).toBe(STALE_AFTER);
+    expect(t.kept).toBe(0);
+    expect(matchCalls(f.seen.map((s) => s.url))).toHaveLength(STALE_AFTER);
+    expect(f.seen.some((s) => s.url.endsWith("/timeline"))).toBe(false);
+    expect(times).toHaveLength(f.seen.length);
+    const batches = logs.filter((l) => l.includes("in a row"));
+    expect(batches).toEqual(Array.from({ length: STALE_AFTER / STALE_LOG_EVERY - 1 }, (_, i) => `${(i + 1) * STALE_LOG_EVERY} games in a row on another patch, none kept`));
+    for (const l of logs) expect(l).not.toMatch(/https?:|P\d|EUW1_/);
+    const last = summaryLines(t).at(-1)!;
+    expect(last).toContain("the folder's patch (14.22) is no longer the one played");
+    expect(last).toContain(`${STALE_AFTER} games in a row`);
+    expect(last).toContain("empty data/coach/matchs folder");
+    expect(last).not.toContain("exhausted");
+  });
+
+  it("one kept game resets the count: the same league, with a good game every 200, is never stale", async () => {
+    const w = league({ players: 60, good: (k) => k % 200 === 199, version: (k) => (k % 200 === 199 ? undefined : "14.22.1.1") });
+    const { t } = await walk(w.riot, { patch: "14.23", games: 100 });
+    expect(t.kept).toBe(3);
+    expect(t.otherPatch).toBe(597);                            // far more than STALE_AFTER in all, never that many in a row
+    expect(t.ended).toBe("exhausted");
+  });
+
+  it("a page with no answer does not close its division: it is retried on the next round and its players are read", async () => {
+    let failedOnce = false;
+    const asked: string[] = [];
+    const ids: Record<string, string> = { A1: "EUW1_2001", B1: "EUW1_2002" };
+    const riot: Riot = {
+      async json(url) {
+        asked.push(url);
+        if (url === urls.entries("EMERALD", "II", 1)) { if (!failedOnce) { failedOnce = true; return null; } return [{ puuid: "B1" }]; }
+        if (url === urls.entries("EMERALD", "I", 1)) return [{ puuid: "A1" }];
+        if (url.includes("/entries/")) return [];
+        let m: RegExpExecArray | null;
+        if ((m = /by-puuid\/(\w+)\/ids/.exec(url))) return [ids[m[1]]];
+        if ((m = /matches\/(EUW1_\d+)\/timeline$/.exec(url))) return timelineFor(m[1]);
+        if ((m = /matches\/(EUW1_\d+)$/.exec(url))) return matchFor(m[1]);
+        return null;
+      },
+    };
+    const { t } = await walk(riot, { games: 5 });
+    expect(asked.filter((u) => u === urls.entries("EMERALD", "II", 1))).toHaveLength(2);
+    expect(asked).toContain(urls.entries("EMERALD", "II", 2));   // II went on to its next page: it was never closed by the failure
+    expect(t.players).toBe(2);
+    expect(t.kept).toBe(2);
+    expect(t.pageErrors).toBe(1);
+    expect(t.ended).toBe("exhausted");
+  });
+
+  it("ERRORS_MAX failures in a row end the run as errors, not as exhausted", async () => {
+    const asked: string[] = [];
+    const riot: Riot = { async json(url) { asked.push(url); return null; } };
+    const { t } = await walk(riot, { games: 5 });
+    expect(ERRORS_MAX).toBe(5);
+    expect(asked).toHaveLength(ERRORS_MAX);
+    expect(asked.every((u) => u.includes("/entries/"))).toBe(true);
+    expect(t.ended).toBe("errors");
+    expect(t.pageErrors).toBe(5);
+    const lines = summaryLines(t);
+    expect(lines.at(-1)).toContain("stopped after 5 league pages in a row got no answer");
+    expect(lines.join("\n")).not.toContain("exhausted");
+  });
+
+  it("failures that are not in a row do not end the run, even when they add up to ERRORS_MAX", async () => {
+    let n = 0;
+    const riot: Riot = { async json(url) { if (!url.includes("/entries/")) return null; const k = n++; return k < ERRORS_MAX - 1 || k === ERRORS_MAX ? null : []; } };
+    const { t } = await walk(riot, { games: 5 });    // four failures, one empty page that closes a division, a fifth failure, then empty pages
+    expect(t.pageErrors).toBe(ERRORS_MAX);
+    expect(t.ended).toBe("exhausted");
+  });
+
+  it("a genuinely empty page closes its division", async () => {
+    const asked: string[] = [];
+    const riot: Riot = { async json(url) { asked.push(url); return []; } };
+    const { t } = await walk(riot, { games: 5 });
+    expect(asked).toHaveLength(4);                             // one page per division, no retry
+    expect(t.pageErrors).toBe(0);
     expect(t.ended).toBe("exhausted");
   });
 

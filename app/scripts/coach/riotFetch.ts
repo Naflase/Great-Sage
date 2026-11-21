@@ -22,6 +22,9 @@ export const MARGIN_MS = 50;              // added to each window, so clock jitt
 export const PER_PLAYER = 10;             // newest ranked games taken from one player's list
 export const PATCH_SAMPLE = 40;           // matches read before the most frequent patch is chosen
 export const PAGES_MAX = 50;              // league pages read per division: the bound of a walk
+export const STALE_AFTER = 200;           // games in a row on another patch, none kept in between, after which the folder's patch is called stale
+export const STALE_LOG_EVERY = 50;        // progress line while only other-patch games are seen
+export const ERRORS_MAX = 5;              // league pages in a row that fail (no answer) before the run ends as errors
 export const DDRAGON = "https://ddragon.leagueoflegends.com";   // the only address that is not Riot's API, fetched without the key
 
 export class KeyRefused extends Error {}
@@ -179,15 +182,18 @@ export interface Tally {
   patch: string | null; players: number; candidates: number; kept: number; existing: number; unavailable: number; otherPatch: number;
   refused: Record<string, number>; skipped: Record<string, number>;
   wanted: number; total: number;                       // the games wanted in the folder, and the folder's count at the end
-  ended: "full" | "interrupted" | "exhausted";         // why the walk stopped
+  pageErrors: number;                                  // league pages that got no answer (each is retried on the next round)
+  ended: "full" | "interrupted" | "exhausted" | "stale" | "errors";   // why the walk stopped
 }
 
 /**
  * Walks the league lazily, page by page (the four divisions in turn) and player by player, and reads each player's
  * newest ranked games as they come: the match answer first (its patch), the timeline only for the chosen patch, then
  * `save` gets the identity-free StoredMatch. It stops as soon as the folder holds `games` (`already` + kept), `stop()`
- * says so (Ctrl-C), or the league pages are exhausted (PAGES_MAX bounds it). An id seen in this run, saved, refused or
- * on another patch, is never fetched twice. `have(id)` says whether an id is in the folder already; `patch` pins the
+ * says so (Ctrl-C), or the league pages are exhausted (PAGES_MAX bounds it). A division closes only on an empty page; a
+ * page with no answer is retried on the next round, and ERRORS_MAX of them in a row end the run ("errors"). STALE_AFTER
+ * games in a row on another patch with none kept end it too ("stale": a pinned patch no longer played). An id seen in
+ * this run, saved, refused or on another patch, is never fetched twice. `have(id)` says whether an id is in the folder already; `patch` pins the
  * patch of a folder that has a manifest. A KeyRefused thrown by `riot` is not caught.
  */
 export async function gather(o: {
@@ -196,20 +202,28 @@ export async function gather(o: {
 }): Promise<Tally> {
   const t: Tally = {
     patch: o.patch ?? null, players: 0, candidates: 0, kept: 0, existing: 0, unavailable: 0, otherPatch: 0, refused: {}, skipped: {},
-    wanted: o.games, total: o.already, ended: "exhausted",
+    wanted: o.games, total: o.already, pageErrors: 0, ended: "exhausted",
   };
+  let staleRun = 0;                         // games in a row on another patch, none kept in between
+  let failing = 0;                          // league pages in a row with no answer
   const stopped = (): boolean => o.stop?.() === true;
   const full = (): boolean => o.already + t.kept >= o.games;
-  const done = (): boolean => full() || stopped();
+  const stale = (): boolean => staleRun >= STALE_AFTER;
+  const broken = (): boolean => failing >= ERRORS_MAX;
+  const done = (): boolean => full() || stopped() || stale() || broken();
   const finish = (): Tally => {
     t.total = o.already + t.kept;
-    t.ended = full() ? "full" : stopped() ? "interrupted" : "exhausted";
+    t.ended = full() ? "full" : stopped() ? "interrupted" : stale() ? "stale" : broken() ? "errors" : "exhausted";
     return t;
+  };
+  const otherPatch = (): void => {
+    t.otherPatch++;
+    if (++staleRun % STALE_LOG_EVERY === 0 && !stale()) o.log(`${staleRun} games in a row on another patch, none kept`);
   };
 
   const take = async (id: string, match: unknown): Promise<void> => {
     if (t.patch === null) { t.refused.version = (t.refused.version ?? 0) + 1; return; }   // no readable version in the sample
-    if (patchOf(match) !== t.patch) { t.otherPatch++; return; }
+    if (patchOf(match) !== t.patch) { otherPatch(); return; }
     const timeline = await o.riot.json(o.urls.timeline(id));
     if (timeline === null) { t.unavailable++; return; }
     const r = inspectMatch(match, timeline);
@@ -218,9 +232,10 @@ export async function gather(o: {
       t.refused[code] = (t.refused[code] ?? 0) + 1;
       return;
     }
-    if (r.stored.patch !== t.patch) { t.otherPatch++; return; }
+    if (r.stored.patch !== t.patch) { otherPatch(); return; }
     o.save(r.stored);
     t.kept++;
+    staleRun = 0;
     for (const [k, n] of Object.entries(r.skipped)) t.skipped[k] = (t.skipped[k] ?? 0) + n;
     if (t.kept % 25 === 0) o.log(`${t.kept} games kept`);
   };
@@ -243,13 +258,17 @@ export async function gather(o: {
     if (held.length >= PATCH_SAMPLE) await release();
   };
 
-  const open = new Set<string>(DIVISIONS);
-  walk: for (let page = 1; page <= (o.pagesMax ?? PAGES_MAX) && open.size > 0; page++) {
-    for (const division of DIVISIONS) {
-      if (!open.has(division)) continue;
+  const pagesMax = o.pagesMax ?? PAGES_MAX;
+  const next = new Map<string, number>(DIVISIONS.map((d) => [d, 1]));   // the page each open division reads next
+  walk: while (next.size > 0) {
+    for (const division of [...next.keys()]) {
       if (done()) break walk;
+      const page = next.get(division)!;
       const entries = await o.riot.json(o.urls.entries(o.tier, division, page));
-      if (!Array.isArray(entries) || entries.length === 0) { open.delete(division); continue; }
+      if (entries === null) { t.pageErrors++; failing++; continue; }   // not closed: the same page is retried on the next round
+      failing = 0;
+      if (!Array.isArray(entries) || entries.length === 0) { next.delete(division); continue; }   // a genuinely empty page closes it
+      if (page >= pagesMax) next.delete(division); else next.set(division, page + 1);
       for (const e of entries) {
         if (done()) break walk;
         const puuid = own(e, "puuid");
@@ -282,7 +301,10 @@ export function summaryLines(t: Tally): string[] {
   lines.push(refused.length === 0 ? "refused: none" : `refused: ${refused.map((r) => `${r} ${t.refused[r]}`).join(", ")}`);
   const skipped = Object.entries(t.skipped).filter(([, n]) => n > 0);
   if (skipped.length > 0) lines.push(`skipped events in the kept games: ${skipped.map(([k, n]) => `${KEY_OK.test(k) ? k : "other"} ${n}`).join(", ")}`);
-  if (t.ended === "exhausted") lines.push(`the league pages are exhausted: ${t.total} of the ${t.wanted} games wanted are in the folder; run it again later for newer games`);
+  if (t.pageErrors > 0) lines.push(`league pages with no answer: ${t.pageErrors}`);
+  if (t.ended === "stale") lines.push(`the folder's patch${t.patch === null ? "" : ` (${t.patch})`} is no longer the one played: ${STALE_AFTER} games in a row were on another patch and none was kept. Start a new set in an empty data/coach/matchs folder (move or delete the old one), then run it again; ${t.total} of the ${t.wanted} games wanted are in the old one`);
+  else if (t.ended === "errors") lines.push(`stopped after ${ERRORS_MAX} league pages in a row got no answer (Riot unreachable, rate-limited or down): ${t.total} of the ${t.wanted} games wanted are in the folder; run it again later`);
+  else if (t.ended === "exhausted") lines.push(`the league pages are exhausted: ${t.total} of the ${t.wanted} games wanted are in the folder; run it again later for newer games`);
   else if (t.ended === "interrupted") lines.push(`interrupted: ${t.total} of the ${t.wanted} games wanted are in the folder`);
   else lines.push(`done: ${t.total} games in the folder`);
   return lines;

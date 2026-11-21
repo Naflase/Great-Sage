@@ -1,10 +1,9 @@
 // The training run of scripts/coach-train.ts as a function of stored matches, so the tests drive it without a disk.
 // Reads no network and no environment. The weights module text comes back only when the held-out calibration ships.
-import type { GameSnapshot } from "../../core/coach/liveData.js";
 import type { StoredMatch } from "../../core/coach/matchData.js";
 import { inventoryAgrees, snapshotsOf } from "../../core/coach/matchData.js";
 import {
-  FEATURES, loadWinModel, shippable, SHIP, winFeatures, winProbability, type Calibration, type WinWeightsFile,
+  FEATURES, loadWinModel, P_MAX, P_MIN, shippable, SHIP, weightAt, winFeatures, type Calibration, type WinModel, type WinWeightsFile,
 } from "../../core/coach/winModel.js";
 import { calibrationOf, designRow, EARLY_S, fitLogistic, heldOut, ITERS, L2, LATE_S, toWeights, weightsModule } from "../../core/coach/winTrain.js";
 
@@ -46,6 +45,13 @@ export function agreementPrices(prices: ReadonlyMap<number, number>, consumables
   return withoutConsumables ? new Map([...prices].map(([id, price]) => [id, consumables.has(id) ? 0 : price] as const)) : prices;
 }
 
+/** winProbability of a model for a snapshot whose features are `x` at `time`: the same sum, in the same order, with the same clamp. */
+export function probabilityOf(m: WinModel, x: readonly number[], time: number): number {
+  let z = 0;
+  for (let j = 0; j < x.length; j++) z += weightAt(m.rows[j], m.knots, time) * x[j];
+  return Math.min(P_MAX, Math.max(P_MIN, 1 / (1 + Math.exp(-z))));
+}
+
 export function trainModel(o: {
   matches: readonly StoredMatch[]; prices: ReadonlyMap<number, number>; consumables: ReadonlySet<number>;
   agreeWithoutConsumables: boolean; meta: { platform: string; tier: string; patch: string }; now(): Date;
@@ -55,20 +61,21 @@ export function trainModel(o: {
   const agreePrices = agreementPrices(o.prices, o.consumables, o.agreeWithoutConsumables);
 
   // A game that cannot be checked or replayed (a malformed file) is dropped and counted, never a crash.
-  // Snapshots are turned into rows one game at a time, so they never pile up in memory.
+  // A game's snapshots (with their events) live only while that game is read: what is kept is a design row per
+  // training snapshot, and { x, time, y } per held-out one, which is all the calibration needs once the model is fitted.
   const trainRows: Float64Array[] = [], trainY: Array<0 | 1> = [];
-  const held: Array<{ snapshot: GameSnapshot; y: 0 | 1 }> = [];
+  const held: Array<{ x: number[]; time: number; y: 0 | 1 }> = [];
   let games = 0, dropped = 0, heldGames = 0;
   for (const m of o.matches) {
     try {
       if (!inventoryAgrees(m, agreePrices)) { dropped++; continue; }
-      const snaps = snapshotsOf(m, o.prices).map(({ snapshot, win }) => ({ snapshot, y: (win ? 1 : 0) as 0 | 1, x: winFeatures(snapshot) }));
+      const snaps = snapshotsOf(m, o.prices).map(({ snapshot, win }) => ({ time: snapshot.time, y: (win ? 1 : 0) as 0 | 1, x: winFeatures(snapshot) }));
       const isHeld = heldOut(m.id);
       games++;
       if (isHeld) heldGames++;
-      for (const { snapshot, y, x } of snaps) {
-        if (isHeld) held.push({ snapshot, y });
-        else { trainRows.push(designRow(x, snapshot.time, TRAIN_KNOTS)); trainY.push(y); }
+      for (const { x, time, y } of snaps) {
+        if (isHeld) held.push({ x, time, y });
+        else { trainRows.push(designRow(x, time, TRAIN_KNOTS)); trainY.push(y); }
       }
     } catch {
       dropped++;
@@ -78,8 +85,8 @@ export function trainModel(o: {
 
   const base = { games, dropped, heldGames, heldRows: held.length, trainRows: trainRows.length };
   if (trainRows.length === 0) return none("no training row", base);
-  if (!held.some((h) => h.snapshot.time < EARLY_S)) return none(`no held-out row before ${EARLY_S / 60}:00, so the early-game calibration cannot be measured`, base);
-  if (!held.some((h) => h.snapshot.time >= LATE_S)) return none(`no held-out row from ${LATE_S / 60}:00, so the late-game accuracy cannot be measured`, base);
+  if (!held.some((h) => h.time < EARLY_S)) return none(`no held-out row before ${EARLY_S / 60}:00, so the early-game calibration cannot be measured`, base);
+  if (!held.some((h) => h.time >= LATE_S)) return none(`no held-out row from ${LATE_S / 60}:00, so the late-game accuracy cannot be measured`, base);
 
   try {
     return fitAndMeasure();
@@ -96,7 +103,7 @@ export function trainModel(o: {
     const candidate = loadWinModel(file);   // placeholder here only so that it loads before it has a calibration
     if (candidate === null) return none("the fitted weights are refused by loadWinModel (a weight beyond the limit or not finite)", base);
 
-    const calibration = calibrationOf(held.map((h) => ({ p: winProbability(candidate, h.snapshot), y: h.y, time: h.snapshot.time })), heldGames);
+    const calibration = calibrationOf(held.map((h) => ({ p: probabilityOf(candidate, h.x, h.time), y: h.y, time: h.time })), heldGames);
     const misses = shipMisses(calibration);
     if (!shippable(calibration)) return { ...base, calibration, misses, problem: `the calibration misses: ${misses.join("; ")}`, module: null };
     return { ...base, calibration, misses, problem: null, module: weightsModule({ ...file, placeholder: false, calibration }) };
