@@ -17,6 +17,10 @@ export const COACH_JP = {
   swingDown: "告。勝率低下。",
   death: "告。戦闘不能。",
   outnumber: "告。数的優位。",
+  planReady: "告。作戦があります。",
+  firstPercent: "告。予測勝率。",
+  runesImported: "了。ルーンを設定しました。",
+  runesFailed: "告。ルーンを設定できません。",
 } as const satisfies Record<string, string>;
 export type CoachJpKey = keyof typeof COACH_JP;
 
