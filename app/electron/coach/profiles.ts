@@ -4,6 +4,8 @@
 // the win rate with its game count, and the three champions of highest mastery. No Riot ID or name is read. A puuid is
 // an opaque lookup key that lives in the closure of one fetch: it is never in a returned profile, a log line or a window.
 // A refused key, a busy answer or the time budget ending gives fewer profiles, never a throw and never a retry storm.
+// `wanted()` (the coach on and profils effective) is asked before each call, after each wait and after the limiter's: once
+// false the fetch ends with null at once, no notice, the « off » flag untouched.
 // Riot's answers have never been observed.   // to confirm (T19)
 import { RIFT_MAP, RIFT_QUEUES, isPuuid, type ChampionInfo, type RiotPlatform } from "../../core/coach/lcuData.js";
 import {
@@ -11,10 +13,16 @@ import {
 } from "../../core/coach/riotWebData.js";
 import type { RiotWeb, WebAnswer } from "./riotWeb.js";
 
-// Worst case of one fetch, apart from the limiter's own waits: looking for the game takes ACTIVE_GAME_TRIES calls of at
-// most RIOT_WEB_TIMEOUT_MS (5 s) and three waits of ACTIVE_GAME_EVERY_MS = 4 x 5 + 3 x 5 = 35 s; then the players' calls
-// are started only within PROFILES_BUDGET_MS of the game found, and the last one may run its own 5 s timeout past it:
-// 20 + 5 = 25 s. Total 60 s at the very most, usually a few seconds.
+// Riot's API terms (https://developer.riotgames.com/terms): « A Development Key shall not be permitted to make more than
+// ten (10) network calls every ten (10) seconds. » The portal's own figure, twenty a second, is the looser reading: the
+// app's profiles keep to the strict one with a limiter of their own. The maintainer scripts keep theirs (limiter.ts LIMITS).
+export const PROFILES_LIMITS = [{ count: 10, ms: 10_000 }] as const;
+// Worst case of one fetch: looking for the game takes ACTIVE_GAME_TRIES calls of at most RIOT_WEB_TIMEOUT_MS (5 s) and
+// three waits of ACTIVE_GAME_EVERY_MS = 4 x 5 + 3 x 5 = 35 s (four calls never meet the limit). Then up to eighteen
+// players' calls (nine players, two each): ten in a window, so with the spectator call the eleventh waits until ten
+// seconds after the first, about 10 s of waiting in all, and every call still starts inside PROFILES_BUDGET_MS. A call
+// checked in time just before the budget ends may still wait out the limit (10 s at most) and its own 5 s timeout:
+// 20 + 10 + 5 = 35 s. Total 70 s at the very most; usually about ten seconds, the limiter's one wait.
 export const PROFILES_BUDGET_MS = 20_000;
 export const ACTIVE_GAME_TRIES = 4;
 export const ACTIVE_GAME_EVERY_MS = 5000;
@@ -33,7 +41,7 @@ const nameOf = (champions: ReadonlyMap<number, ChampionInfo>, id: number): strin
   return c === undefined ? null : (c.name ?? c.key);
 };
 
-export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: number): Promise<void>; log(line: string): void }): ProfilesFetch {
+export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: number): Promise<void>; log(line: string): void; wanted(): boolean }): ProfilesFetch {
   let off = false;
   let inFlight: Promise<Profile[] | null> | null = null;
   const log = (line: string): void => {
@@ -41,8 +49,14 @@ export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: numbe
   };
   /** Thrown inside a fetch to end it at once: the key was refused. */
   const REFUSED = Symbol("refused");
+  /** Thrown inside a fetch to end it at once: the coach or the profiles were switched off. */
+  const STOPPED = Symbol("stopped");
+  const wanted = (): boolean => { try { return o.wanted() === true; } catch { return false; } };
+  const still = (): void => { if (!wanted()) throw STOPPED; };
   const ask = async (platform: RiotPlatform, path: string): Promise<WebAnswer> => {
-    const a = await o.web.get(platform, path);
+    still();
+    const a = await o.web.get(platform, path, wanted);
+    still();   // switched off while the call ran or waited for Riot's limit: its answer is not used
     if (a.kind === "refused") throw REFUSED;
     return a;
   };
@@ -52,7 +66,7 @@ export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: numbe
     for (let n = 1; n <= ACTIVE_GAME_TRIES; n++) {
       const a = await ask(platform, activeGamePath(me));
       if (a.kind === "none") {
-        if (n < ACTIVE_GAME_TRIES) await o.sleep(ACTIVE_GAME_EVERY_MS);   // the game is not registered yet
+        if (n < ACTIVE_GAME_TRIES) { await o.sleep(ACTIVE_GAME_EVERY_MS); still(); }   // the game is not registered yet
         continue;
       }
       if (a.kind !== "ok") return null;   // busy or down: no retry, a late profile is useless
@@ -101,6 +115,8 @@ export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: numbe
       if (e === REFUSED) {
         off = true;
         log("profiles off");
+      } else if (e === STOPPED) {
+        log("profiles stopped");
       } else {
         log("profiles none");   // whatever was thrown is dropped: it may name a puuid or an address
       }

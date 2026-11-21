@@ -88,17 +88,17 @@ describe("the Riot web client", () => {
     expect((await s.web.get("euw1", `/lol/league/v4/${"a".repeat(200)}`)).kind).toBe("ok");
   });
 
-  it("no key: refused and no call", async () => {
+  it("no key (deleted during a fetch, say): down, never « refused by Riot », and no call (A-M1)", async () => {
     const s = setup([], null);
-    expect(await s.web.get("euw1", PATH)).toEqual({ kind: "refused" });
+    expect(await s.web.get("euw1", PATH)).toEqual({ kind: "down" });
     expect(s.seen).toEqual([]);
     expect(s.waits()).toBe(0);
   });
 
-  it("a key that does not have the key's shape is never sent", async () => {
+  it("a key that does not have the key's shape is never sent: down, not refused (A-M1)", async () => {
     for (const k of ["", "RGAPI-abc", `${KEY}\r\nHost: evil.test`]) {
       const s = setup([], k);
-      expect(await s.web.get("euw1", PATH)).toEqual({ kind: "refused" });
+      expect(await s.web.get("euw1", PATH)).toEqual({ kind: "down" });
       expect(s.seen).toEqual([]);
     }
   });
@@ -112,6 +112,16 @@ describe("the Riot web client", () => {
     });
     expect(await web.get("euw1", PATH)).toEqual({ kind: "down" });
     expect(seen).toEqual([]);
+  });
+
+  it("still wanted after the limiter's wait, or no call: down (A-I1)", async () => {
+    const s = setup([{ status: 200, body: "{}" }, { status: 200, body: "{}" }]);
+    expect(await s.web.get("euw1", PATH, () => false)).toEqual({ kind: "down" });
+    expect(s.seen).toEqual([]);
+    expect(await s.web.get("euw1", PATH, () => { throw new Error("x"); })).toEqual({ kind: "down" });
+    expect(s.seen).toEqual([]);
+    expect((await s.web.get("euw1", PATH, () => true)).kind).toBe("ok");
+    expect(s.seen).toHaveLength(1);
   });
 
   it("200 + JSON → ok with the parsed body", async () => {

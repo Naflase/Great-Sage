@@ -445,6 +445,24 @@ describe("the game starts and ends", () => {
     expect(r.state.plan?.core.map((i) => i.id)).toEqual([3078, 6631, 3053]);
   });
 
+  it("the loading card's time is over (B-I2): the card goes, silently, the plan stays for messages 5 and 8", () => {
+    const r = one(loaded(), { type: "loadingOver" });
+    expect(r.card).toBeNull();
+    expect(r.say).toBeUndefined();
+    expect(r.state.stage).toBe("game");
+    expect(matchPlanFrom(r.state, () => true)?.champion).toBe("Garen");
+    expect(one(r.state, { type: "profiles", rows: PROFILES }).card).toBeUndefined();   // profiles too late: nothing shown
+    const live = one(r.state, { type: "live", champion: "Garen" });
+    expect(matchPlanFrom(live.state, () => true)?.champion).toBe("Garen");
+    expect("card" in live).toBe(false);   // nothing on screen any more
+    // outside the loading screen it changes nothing
+    for (const s of [PREGAME_START, one(PREGAME_START, select(fullChampSelect())).state, live.state]) {
+      const o = one(s, { type: "loadingOver" });
+      expect(o.state).toBe(s);
+      expect("card" in o).toBe(false);
+    }
+  });
+
   it("the key is compared as the table does, whatever its case", () => {
     expect(matchPlanFrom(one(loaded(), { type: "live", champion: "GAREN" }).state, () => true)?.champion).toBe("Garen");
   });

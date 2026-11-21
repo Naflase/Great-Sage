@@ -22,7 +22,10 @@ const RIOT_ORIGIN = /^[a-z0-9]+\.api\.riotgames\.com$/;
 
 export type WebAnswer = { kind: "ok"; body: unknown } | { kind: "refused" } | { kind: "none" } | { kind: "busy" } | { kind: "down" };
 export interface RiotWebHttp { get(url: string, headers: Readonly<Record<string, string>>): Promise<{ status: number; body: string }> }
-export interface RiotWeb { get(platform: RiotPlatform, path: string): Promise<WebAnswer> }
+export interface RiotWeb {
+  /** `go`, when given, is asked again after the limiter's wait: false (or a throw) and the call is not sent (down). */
+  get(platform: RiotPlatform, path: string, go?: () => boolean): Promise<WebAnswer>;
+}
 
 const isPlatform = (p: unknown): p is RiotPlatform => typeof p === "string" && (PLATFORMS as readonly string[]).includes(p);
 const pathOk = (p: unknown): p is string => typeof p === "string" && PATH_SHAPE.test(p) && !PATH_TRICKS.test(p) && !PATH_KEYS.test(p);
@@ -35,7 +38,7 @@ export function createRiotWeb(o: { key(): Promise<string | null>; http: RiotWebH
     try { o.log(line); } catch { /* a log that throws never breaks a profile */ }
   };
   return {
-    async get(platform, path): Promise<WebAnswer> {
+    async get(platform, path, go): Promise<WebAnswer> {
       if (!isPlatform(platform) || !pathOk(path)) return { ...DOWN };
       let key: string | null;
       try {
@@ -43,11 +46,13 @@ export function createRiotWeb(o: { key(): Promise<string | null>; http: RiotWebH
       } catch {
         return { ...DOWN };
       }
-      if (typeof key !== "string" || !RIOT_KEY_SHAPE.test(key)) return { ...REFUSED };
+      // No key (deleted meanwhile) or not a key's shape: nothing sent, and nothing Riot said (A-M1): only 401 / 403 are « refused ».
+      if (typeof key !== "string" || !RIOT_KEY_SHAPE.test(key)) return { ...DOWN };
       const url = "https://" + platform + HOST_SUFFIX + path;
       let answer: { status: number; body: string };
       try {
         await o.limiter.wait();
+        if (go !== undefined && go() !== true) return { ...DOWN };   // switched off during the wait: never sent
       } catch {
         return { ...DOWN };
       }

@@ -29,7 +29,7 @@ import type { PeerInfo } from "./coach/liveClient.js";
 import type { LcuNotice, LcuWatcher } from "./coach/lcuWatcher.js";
 import type { ProfilesFetch } from "./coach/profiles.js";
 import { keyFromClipboard, type RiotKeyStore } from "./coach/riotKey.js";
-import type { RuneWriter } from "./coach/runeWriter.js";
+import type { OfferReport, RuneWriter } from "./coach/runeWriter.js";
 import type { Watcher } from "./coach/watcher.js";
 import type { CoachCardPort } from "./coachCard.js";
 import type { CoachWindowPort } from "./coachWindow.js";
@@ -44,8 +44,14 @@ export const FULLSCREEN_NOTICE_JP = "告。全画面では表示できません�
 export const TLS_NOTICE_JP = "告。証明書を確認できません。";
 export const LCU_NOTICE_JP = "告。クライアントを読めません。"; export const RIOT_KEY_NOTICE_JP = "告。ライアットキーが無効です。";
 
+/**
+ * A fake (e2e) run of a development build, never the installed app: the one test for the coach's fake mode (its CA file,
+ * lockfile, builds file, notices hook, memory key store) and for the placeholder win weights. SAGE_FAKE keeps its meaning
+ * for the rest of the app.
+ */
+export const devFakeRun = (fake: boolean, packaged: boolean): boolean => fake && !packaged;
 /** Placeholder win weights are accepted only by the fake (e2e) run of a development build, never by the installed app. */
-export const placeholderAllowed = (fake: boolean, packaged: boolean): boolean => fake && !packaged;
+export const placeholderAllowed = devFakeRun;
 
 /**
  * Plan 22: the win model of this run. Null for no model: broken weights, or the placeholder outside a development fake run
@@ -313,31 +319,43 @@ export function riotKeyNotice(o: NoticePorts): () => void {
   return oncePerLaunch(o, () => ({ log: "[coach] riot-key-refused\n", line: { jp: RIOT_KEY_NOTICE_JP, fr: t("coach.notice.riotKey") } }));
 }
 
+/** The Riot key submenu's state: « delete » enabled while a key may be in the Keychain. */
+export interface RiotKeyMenu { deletable: boolean; paste(): void; clear(): void }
+
 /**
- * The tray's « Clé Riot » actions. « paste » reads the clipboard once, only on its click; a key saved resets the profiles'
- * « off » (a development key expires every 24 h: a new one brings them back without a relaunch). « clear » says
- * saveFailed when the Keychain kept the key. The key itself is never said, logged or returned.
- * `readOnce` (R2): the key read from the store once, the first time it is called with the coach on (no network), so a key
- * saved before is known after a relaunch. `menu()`: the submenu's state, its delete entry following `stored()`.
+ * The tray's « Clé Riot » actions. « paste » reads the clipboard only on its click; a key saved resets the profiles'
+ * « off » (a development key expires every 24 h: a new one brings them back without a relaunch) and leaves the clipboard
+ * empty when it still holds exactly the text pasted (A-M8). « clear » says deleted when no key is left (also when there was
+ * none), saveFailed when the Keychain kept it. The key itself is never said, logged or returned.
+ * `readOnce` (R2): the key read from the store once, the first time it is called with `wanted()` (the coach on and profils
+ * effective, A-M2; no network), so a key saved before is known after a relaunch. `menu()`: the submenu's state; « delete »
+ * follows `stored()` once the Keychain was read, and stays enabled while it was not (B-M3), so a stored key can always go.
  */
 export function riotKeyActions(o: {
-  store: Pick<RiotKeyStore, "get" | "set" | "clear" | "stored">; clipboard(): unknown; profiles: Pick<ProfilesFetch, "reset"> | null;
-  announce(line: Line): void; changed(): void; settings(): Pick<CoachSettings, "actif">;
-}): { paste(): void; clear(): void; readOnce(): void; menu(): { stored: boolean; paste(): void; clear(): void } } {
+  store: Pick<RiotKeyStore, "get" | "set" | "clear" | "stored">; clipboard: { read(): unknown; clear(): void };
+  profiles: Pick<ProfilesFetch, "reset"> | null; announce(line: Line): void; changed(): void; wanted(): boolean;
+}): { readOnce(): void; menu(): RiotKeyMenu } {
   let read = false;
   const say = (ok: boolean, key: MessageKey): void => {
     try { o.announce({ jp: ok ? "了。" : "告。", fr: t(key) }); } catch { /* nothing more to say */ }
   };
   const after = (): void => { try { o.changed(); } catch { /* the menu is rebuilt at the next open */ } };
+  const wanted = (): boolean => { try { return o.wanted() === true; } catch { return false; } };
   const actions = {
     paste() {
       let text: unknown = null;
-      try { text = o.clipboard(); } catch { text = null; }
+      try { text = o.clipboard.read(); } catch { text = null; }
       const key = keyFromClipboard(text);
+      let pasted: unknown = key === null ? null : text;   // kept in memory only until the save ends, to compare
       text = null;
       if (key === null) { say(false, "coach.riotKey.notFound"); return; }
       void Promise.resolve().then(() => o.store.set(key)).then((ok) => ok === true, () => false).then((ok) => {
-        if (ok) { try { o.profiles?.reset(); } catch { /* the profiles stay as they were */ } }
+        if (ok) {
+          try { o.profiles?.reset(); } catch { /* the profiles stay as they were */ }
+          // The key leaves the clipboard, unless the user copied something else meanwhile.
+          try { if (o.clipboard.read() === pasted) o.clipboard.clear(); } catch { /* the clipboard stays as it is */ }
+        }
+        pasted = null;
         say(ok, ok ? "coach.riotKey.saved" : "coach.riotKey.saveFailed");
         after();
       });
@@ -350,21 +368,24 @@ export function riotKeyActions(o: {
     },
   };
   return {
-    ...actions,
     readOnce() {
-      let on = false;
-      try { on = o.settings().actif === true; } catch { on = false; }
-      if (read || !on) return;
+      if (read || !wanted()) return;
       read = true;
       void Promise.resolve().then(() => o.store.get()).catch(() => null).then(() => after());
     },
     menu() {
       let stored = false;
       try { stored = o.store.stored() === true; } catch { stored = false; }
-      return { stored, paste: actions.paste, clear: actions.clear };
+      return { deletable: stored || !read, paste: actions.paste, clear: actions.clear };
     },
   };
 }
+
+/**
+ * The loading card's bound: the in-game coach normally takes over within a minute or two; if the Live API never answers
+ * (or the client's phase is lost), the card leaves the screen after this long, silently, the plan kept for n° 5 and 8.
+ */
+export const LOADING_CARD_MAX_MS = 240_000;
 
 export interface Pregame {
   active(): boolean; setHidden(on: boolean): void; onCategory(c: Category): void; offered(): boolean; accept(): void;
@@ -375,8 +396,9 @@ export interface Pregame {
  * Plan 23: the pre-game coach. Steps the pure session on the client's inputs and the in-game coach's start and end,
  * sends its card to the card window, shown only in a select or a loading screen with the front app a game, not hidden by
  * « cache » and the coach on; says its phrases only with the coach on. The rune page is written only through the
- * writer's `accept`, at a « oui » while the offer is on the visible card; profiles are fetched once per game, at the
- * loading screen, with a key known. Everything that arrives late is tagged with its run and dropped once that run ended.
+ * writer's `accept`, at a « oui » while the offer is on the visible card and the watcher holds a client; profiles are
+ * fetched once per game, at the loading screen, with a key known. The loading card leaves after LOADING_CARD_MAX_MS if the
+ * in-game coach never takes over. Everything that arrives late is tagged with its run and dropped once that run ended.
  * A throw in a step is logged once as pregame-error; the card is cleared and the session starts again, the in-game
  * coach untouched.
  */
@@ -396,6 +418,7 @@ export function makePregame(d: {
   let broke = false;                   // pregame-error logged: once per launch
   let disposed = false;
   let lastFetch: { p: Promise<unknown>; run: number } | null = null;
+  let loadingTimer: ReturnType<typeof setTimeout> | null = null;   // the loading card's bound (B-I2)
   const reported = new WeakSet<object>();
   const log = (line: string): void => { try { d.log(line); } catch { /* a log never breaks the coach */ } };
   // d.log takes the coach's bare codes (main.ts adds « [coach] »): the notice's own line is not passed on as is.
@@ -419,8 +442,22 @@ export function makePregame(d: {
   };
   const speak = (jp: string): void => { try { d.speak(jp); } catch { /* the card says it all the same */ } };
 
+  const unbound = (): void => {
+    if (loadingTimer !== null) clearTimeout(loadingTimer);
+    loadingTimer = null;
+  };
+  /** The loading screen of run `at` lasts LOADING_CARD_MAX_MS at most; any later stage or run clears it first. */
+  const bound = (at: number): void => {
+    unbound();
+    loadingTimer = setTimeout(() => {
+      loadingTimer = null;
+      if (at === run && state.stage === "loading") step({ type: "loadingOver" });
+    }, LOADING_CARD_MAX_MS);
+  };
+
   function fail(): void {
     if (!broke) { broke = true; log("pregame-error"); }
+    unbound();
     state = PREGAME_START;
     run++;
     try { send(null); } catch { /* the window is gone */ }
@@ -436,6 +473,8 @@ export function makePregame(d: {
       const r = stepPregame(state, i, ctx());
       state = r.state;
       if (state.stage !== before || i.type === "gone" || i.type === "ended") run++;
+      if (state.stage !== "loading") unbound();
+      else if (before !== "loading") bound(run);
       if ("card" in r) send(r.card ?? null);
       apply();
       // A phrase only with its card in view (R32): hidden by « cache » or behind another app, the coach is silent, and the
@@ -474,7 +513,8 @@ export function makePregame(d: {
 
   const offered = (): boolean => {
     try {
-      return actif() && on("runes") && d.watcher.phase() === "champSelect" && shown && offerOpen(state);
+      // A client held now (B-M1): a « oui » during a reconnect gap is not an import, it goes to the Sage as before.
+      return actif() && on("runes") && d.watcher.phase() === "champSelect" && d.watcher.client() !== null && shown && offerOpen(state);
     } catch {
       return false;
     }
@@ -507,13 +547,13 @@ export function makePregame(d: {
     accept() {
       if (!offered()) return;
       const at = run;
-      let pending: Promise<unknown>;
+      let pending: Promise<OfferReport | null>;
       try { pending = d.writer.accept(state); } catch { return; }
       // Never awaited here: the orchestrator's dispatch goes on at once; the report comes back as an input of its run.
       void Promise.resolve(pending).then((r) => {
         if (r === null || typeof r !== "object" || at !== run || reported.has(r)) return;
         reported.add(r);
-        step(r as PregameInput);
+        step(r);
       }, () => {});
     },
     matchPlan: () => { try { return matchPlanFrom(state, on); } catch { return null; } },
@@ -525,6 +565,7 @@ export function makePregame(d: {
     },
     dispose() {
       disposed = true;
+      unbound();
       unWatch();
       unCoach();
       d.watcher.stop();
@@ -562,7 +603,7 @@ const MOVES: readonly Move[] = ["up", "down", "left", "right"];
 export function coachMenuItem(now: CoachSettings, act: {
   setActif(on: boolean): void; setFunction(f: CoachFunction, on: boolean): void;
   setPersonnel(on: boolean): void; move(dir: Move): void;
-}, listed?: readonly CoachAvailable[], riotKey?: { stored: boolean; paste(): void; clear(): void }): MenuItemConstructorOptions {
+}, listed?: readonly CoachAvailable[], riotKey?: RiotKeyMenu): MenuItemConstructorOptions {
   const allowed = listedFunctions(now, { modelReady: true });
   const shown = allowed.filter((f) => (listed ? listed.includes(f) : COACH_FUNCTIONS[f] === "courant"));
   const fn = (f: CoachAvailable): MenuItemConstructorOptions => ({
@@ -573,11 +614,11 @@ export function coachMenuItem(now: CoachSettings, act: {
     { label: t("tray.coach.on"), type: "checkbox", checked: now.actif, click: (item) => act.setActif(item.checked) },
     { type: "separator" },
     ...shown.filter((f) => COACH_FUNCTIONS[f] === "courant").map(fn),
-    // The user's Riot key (profiles): main.ts reads the clipboard only on the « paste » click.
+    // The user's Riot key (profiles): main.ts reads the clipboard only on the « paste » click, offered only while profils
+    // is listed (A-M2); « delete » always, enabled while the Keychain may hold a key, also after a refused delete.
     ...(riotKey ? [{ label: t("tray.coach.riotKey"), submenu: [
-      { label: t("tray.coach.riotKey.paste"), enabled: now.actif, click: () => riotKey.paste() },
-      // enabled while the Keychain may still hold a key (store.stored()), also after a refused delete
-      { label: t("tray.coach.riotKey.delete"), enabled: riotKey.stored, click: () => riotKey.clear() },
+      ...(shown.includes("profils") ? [{ label: t("tray.coach.riotKey.paste"), enabled: now.actif, click: () => riotKey.paste() }] : []),
+      { label: t("tray.coach.riotKey.delete"), enabled: riotKey.deletable, click: () => riotKey.clear() },
     ] } satisfies MenuItemConstructorOptions] : []),
     { type: "separator" },
     { label: t("tray.coach.personal"), type: "checkbox", checked: now.personnel, enabled: now.actif, click: (item) => act.setPersonnel(item.checked) },

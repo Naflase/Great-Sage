@@ -131,10 +131,10 @@ describe("the Riot key store in the Keychain", () => {
     expect(r.calls.map((c) => c[1][0])).toEqual(["add-generic-password", "delete-generic-password"]);
     const sent: string[] = [];
     const web = createRiotWeb({ key: () => store.get(), http: { get: async (u, h) => { sent.push(u, ...Object.values(h)); return { status: 200, body: "{}" }; } }, limiter: { wait: async () => {} }, log: () => {} });
-    expect(await web.get("euw1", "/lol/league/v4/entries/by-puuid/abc")).toEqual({ kind: "refused" });
+    expect(await web.get("euw1", "/lol/league/v4/entries/by-puuid/abc")).toEqual({ kind: "down" });   // withheld: nothing sent, not « refused by Riot »
     expect(sent).toEqual([]);
     const deleteItem = () => sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, MENU_ACTS, undefined,
-      { stored: store.stored(), paste: () => {}, clear: () => {} })).find((i) => i.label === t("tray.coach.riotKey"))!)
+      { deletable: store.stored(), paste: () => {}, clear: () => {} })).find((i) => i.label === t("tray.coach.riotKey"))!)
       .find((i) => i.label === t("tray.coach.riotKey.delete"))!;
     expect(deleteItem().enabled).toBe(true);
     // the second clear succeeds: nothing left to delete

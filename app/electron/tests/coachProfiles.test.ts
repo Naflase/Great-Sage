@@ -5,7 +5,8 @@ import type { Profile } from "../../core/coach/riotWebData.js";
 import type { RiotWeb, WebAnswer } from "../coach/riotWeb.js";
 import { activeGamePath, leaguePath, masteryPath } from "../../core/coach/riotWebData.js";
 import { createRiotWeb } from "../coach/riotWeb.js";
-import { ACTIVE_GAME_EVERY_MS, ACTIVE_GAME_TRIES, PROFILES_BUDGET_MS, createProfiles } from "../coach/profiles.js";
+import { createLimiter } from "../../core/coach/limiter.js";
+import { ACTIVE_GAME_EVERY_MS, ACTIVE_GAME_TRIES, PROFILES_BUDGET_MS, PROFILES_LIMITS, createProfiles } from "../coach/profiles.js";
 
 const puuidOf = (i: number): string => `PUUID-${String(i).padStart(2, "0")}-${"x".repeat(36)}`;
 const ME = 2;   // the player's own index in the spectator list; team ORDER with 0, 1, 3 and 4
@@ -29,7 +30,7 @@ const top = (...ids: number[]): unknown => ids.map((championId) => ({ championId
 
 type Handler = (kind: "active" | "league" | "mastery", path: string, call: number) => WebAnswer | undefined;
 
-function setup(o: { handler?: Handler; delay?: number; activeDelay?: number; me?: string } = {}) {
+function setup(o: { handler?: Handler; delay?: number; activeDelay?: number; me?: string; wanted?: () => boolean; onSleep?: () => void } = {}) {
   const clock = { t: 1_000_000 };
   const calls: Array<{ platform: string; path: string }> = [];
   const sleeps: number[] = [];
@@ -46,7 +47,8 @@ function setup(o: { handler?: Handler; delay?: number; activeDelay?: number; me?
       return ok(top(1, 2, 3, 4));
     },
   };
-  const profiles = createProfiles({ web, now: () => clock.t, sleep: async (ms) => { sleeps.push(ms); clock.t += ms; }, log: (l) => logs.push(l) });
+  const profiles = createProfiles({ web, now: () => clock.t, sleep: async (ms) => { sleeps.push(ms); clock.t += ms; o.onSleep?.(); }, log: (l) => logs.push(l),
+    wanted: o.wanted ?? (() => true) });
   const run = () => profiles.fetch({ platform: "euw1", me: o.me ?? puuidOf(ME), champions });
   return { profiles, web, run, calls, sleeps, logs, clock };
 }
@@ -307,14 +309,14 @@ describe("the profiles of a loading screen", () => {
     ];
     for (const s of runs) {
       await s.run();
-      for (const line of s.logs) expect(line).toMatch(/^profiles (\d+|none|off)$/);
+      for (const line of s.logs) expect(line).toMatch(/^profiles (\d+|none|off|stopped)$/);
     }
   });
 
   it("a web client that throws gives null, never a throw", async () => {
     const web: RiotWeb = { async get() { throw new Error(`boom ${puuidOf(1)}`); } };
     const logs: string[] = [];
-    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: (l) => logs.push(l) });
+    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: (l) => logs.push(l), wanted: () => true });
     expect(await p.fetch({ platform: "euw1", me: puuidOf(ME), champions })).toBeNull();
     expect(logs).toEqual(["profiles none"]);
   });
@@ -324,7 +326,7 @@ describe("the profiles of a loading screen", () => {
     const gate = new Promise<void>((r) => { release = r; });
     const s = setup({ handler: undefined });
     const web: RiotWeb = { async get(platform, path) { await gate; return s.web.get(platform, path); } };
-    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: () => {} });
+    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: () => {}, wanted: () => true });
     const a = p.fetch({ platform: "euw1", me: puuidOf(ME), champions });
     const b = p.fetch({ platform: "euw1", me: puuidOf(ME), champions });
     expect(b).toBe(a);
@@ -342,7 +344,7 @@ describe("the profiles of a loading screen", () => {
   it("an in-flight fetch that fails frees the slot", async () => {
     let fail = true;
     const web: RiotWeb = { async get() { if (fail) throw new Error("x"); return { kind: "down" }; } };
-    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: () => {} });
+    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: () => {}, wanted: () => true });
     expect(await p.fetch({ platform: "euw1", me: puuidOf(ME), champions })).toBeNull();
     fail = false;
     expect(await p.fetch({ platform: "euw1", me: puuidOf(ME), champions })).toBeNull();
@@ -364,6 +366,79 @@ describe("the profiles of a loading screen", () => {
       `https://euw1.api.riotgames.com/lol/league/v4/entries/by-puuid/${p}`,
       `https://euw1.api.riotgames.com/lol/champion-mastery/v4/champion-masteries/by-puuid/${p}/top?count=3`,
     ]);
+  });
+
+  it("switched off after the spectator answer (coach or profils off at the loading screen): no further call, null, off untouched (A-I1)", async () => {
+    let wanted = true, first = true;
+    const s = setup({ wanted: () => wanted, handler: (k) => { if (k === "active" && first) { first = false; wanted = false; } return undefined; } });
+    expect(await s.run()).toBeNull();
+    expect(s.calls).toHaveLength(1);
+    expect(s.profiles.off()).toBe(false);   // no « key refused » notice follows
+    expect(s.logs).toEqual(["profiles stopped"]);
+    wanted = true;
+    expect(await s.run()).toHaveLength(9);   // the next game, switched on again
+  });
+
+  it("switched off during a wait for the game, or between two players: nothing more is asked (A-I1)", async () => {
+    let wanted = true;
+    const waits = setup({ wanted: () => wanted, onSleep: () => { wanted = false; }, handler: (k) => (k === "active" ? { kind: "none" } : undefined) });
+    expect(await waits.run()).toBeNull();
+    expect(waits.calls).toHaveLength(1);
+    wanted = true;
+    let n = 0;
+    const mid = setup({ wanted: () => wanted, handler: () => { if (++n === 6) wanted = false; return undefined; } });
+    expect(await mid.run()).toBeNull();
+    expect(mid.calls).toHaveLength(6);
+    expect(mid.profiles.off()).toBe(false);
+  });
+
+  it("not wanted at the start: no call at all", async () => {
+    const s = setup({ wanted: () => false });
+    expect(await s.run()).toBeNull();
+    expect(s.calls).toEqual([]);
+    const thrown = setup({ wanted: () => { throw new Error("x"); } });
+    expect(await thrown.run()).toBeNull();
+    expect(thrown.calls).toEqual([]);
+  });
+
+  it("Riot's ten calls every ten seconds (A-M7): nineteen calls never put eleven in ten seconds, and all nine profiles come in about ten", async () => {
+    expect(PROFILES_LIMITS).toEqual([{ count: 10, ms: 10_000 }]);
+    const clock = { t: 5_000_000 };
+    const sent: number[] = [];
+    const sleep = async (ms: number) => { clock.t += ms; };
+    const answer = (url: string): string => (url.includes("/spectator/") ? JSON.stringify(game()) : url.includes("/league/")
+      ? JSON.stringify(solo("EMERALD", "II", 65, 55)) : JSON.stringify(top(1, 2, 3)));
+    const web = createRiotWeb({
+      key: async () => "RGAPI-0badc0de-7e57-4a11-9e1d-5ec12e7deadb",
+      // each answer 100 to 300 ms after it was asked
+      http: { async get(url) { sent.push(clock.t); clock.t += 100 + (sent.length * 37) % 201; return { status: 200, body: answer(url) }; } },
+      limiter: createLimiter({ now: () => clock.t, sleep }, PROFILES_LIMITS), log: () => {},
+    });
+    const p = createProfiles({ web, now: () => clock.t, sleep, log: () => {}, wanted: () => true });
+    const t0 = clock.t;
+    const r = (await p.fetch({ platform: "euw1", me: puuidOf(ME), champions }))!;
+    expect(sent).toHaveLength(1 + 18);
+    for (const t of sent) expect(sent.filter((u) => u > t - 10_000 && u <= t).length).toBeLessThanOrEqual(10);
+    expect(r.every((x) => x.rank !== null && x.favourites.length === 3)).toBe(true);   // all within the players' budget
+    expect(clock.t - t0).toBeGreaterThan(10_000);
+    expect(clock.t - t0).toBeLessThan(PROFILES_BUDGET_MS);
+  });
+
+  it("switched off while a call waits for Riot's limit: that call is never sent (A-I1, A-M7)", async () => {
+    const clock = { t: 5_000_000 };
+    const sent: string[] = [];
+    let wanted = true;
+    // the limiter's wait (the eleventh call) is when the user turns the profiles off
+    const sleep = async (ms: number) => { clock.t += ms; if (ms > 1000) wanted = false; };
+    const web = createRiotWeb({
+      key: async () => "RGAPI-0badc0de-7e57-4a11-9e1d-5ec12e7deadb",
+      http: { async get(url) { sent.push(url); clock.t += 150; return { status: 200, body: url.includes("/spectator/") ? JSON.stringify(game()) : "[]" }; } },
+      limiter: createLimiter({ now: () => clock.t, sleep }, PROFILES_LIMITS), log: () => {},
+    });
+    const p = createProfiles({ web, now: () => clock.t, sleep, log: () => {}, wanted: () => wanted });
+    expect(await p.fetch({ platform: "euw1", me: puuidOf(ME), champions })).toBeNull();
+    expect(sent).toHaveLength(10);
+    expect(p.off()).toBe(false);
   });
 
   it("starts nothing by itself: creating it calls nothing, waits for nothing", () => {

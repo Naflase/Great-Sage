@@ -15,10 +15,11 @@ import { at, goldModel, PLACEHOLDER_FILE, placeholderModel } from "../../core/te
 import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winModel.js";
 import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
 import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, recordCurve, tlsNotice, winModelOf,
-  LCU_NOTICE_JP, RIOT_KEY_NOTICE_JP, lcuNotice, makePregame, riotKeyActions, riotKeyNotice } from "../coachWiring.js";
+  LCU_NOTICE_JP, LOADING_CARD_MAX_MS, RIOT_KEY_NOTICE_JP, devFakeRun, lcuNotice, makePregame, riotKeyActions, riotKeyNotice } from "../coachWiring.js";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseChampions, parseChampSelect, parseItems, parsePerks, parseStyles, type ChampSelectView, type ClientPhase } from "../../core/coach/lcuData.js";
 import type { ClientLists, RunePick } from "../../core/coach/matchPlan.js";
 import type { CardView } from "../../core/coach/card.js";
@@ -370,6 +371,23 @@ describe("the win model in the app (plan 22, 8)", () => {
     expect(placeholderAllowed(false, true)).toBe(false);
   });
 
+  it("the coach's fake mode (its CA, lockfile, builds file, notices hook, memory key store) only in a development fake run (A-M4)", () => {
+    expect([devFakeRun(true, false), devFakeRun(true, true), devFakeRun(false, false), devFakeRun(false, true)]).toEqual([true, false, false, false]);
+    expect(placeholderAllowed).toBe(devFakeRun);   // one helper
+    const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../main.ts"), "utf8");
+    expect(main).toMatch(/const COACH_FAKE = devFakeRun\(FAKE, app\.isPackaged\);/);
+    const lines = main.split("\n");
+    for (const name of ["SAGE_COACH_PORT", "SAGE_COACH_CA_FILE", "SAGE_COACH_LCU_LOCKFILE", "SAGE_COACH_BUILDS_FILE", "SAGE_COACH_WARN"]) {
+      const at = lines.filter((l) => l.includes(name));
+      expect(at.length, name).toBeGreaterThan(0);
+      for (const l of at) expect(l, name).toMatch(/COACH_FAKE/);
+    }
+    for (const marker of ["createRiotKeyStore(", "fakeNotices.push", "__sageCoach = "]) {
+      const l = lines.find((x) => x.includes(marker));
+      expect(l, marker).toMatch(/COACH_FAKE/);
+    }
+  });
+
   it("no model: no message 2 or 3", () => {
     expect(coachDefs(null).map((d) => d.id)).toEqual([1, 5, 8, 6, 7, 4]);
     expect(coachDefs(placeholderModel()).map((d) => d.id)).toEqual([1, 5, 8, 6, 7, 4, 2, 3]);
@@ -693,7 +711,7 @@ describe("the tray's coach item", () => {
     expect(a.move.mock.calls).toEqual([["up"], ["down"], ["left"], ["right"], ["reset"]]);
   });
 
-  const riotKey = (stored: boolean) => ({ stored, paste: vi.fn(), clear: vi.fn() });
+  const riotKey = (deletable: boolean) => ({ deletable, paste: vi.fn(), clear: vi.fn() });
 
   it("riotKey given: the submenu sits after the « courant » functions", () => {
     const k = riotKey(true);
@@ -723,13 +741,26 @@ describe("the tray's coach item", () => {
     expect(l.indexOf(t("tray.coach.riotKey"))).toBeLessThan(l.indexOf(t("tray.coach.personal")));
   });
 
+  it("profils withdrawn or not listed: no « paste » entry, « delete » kept so a stored key can always go (A-M2)", () => {
+    const now: CoachSettings = { ...COACH_DEFAULTS, actif: true };
+    const listed = listedFunctions(now, { modelReady: true, withdrawn: new Set(["profils"]) });
+    const items = sub(coachMenuItem(now, acts(), listed, riotKey(true)));
+    const key = sub(items.find((i) => i.label === t("tray.coach.riotKey"))!);
+    expect(labels(key)).toEqual([t("tray.coach.riotKey.delete")]);
+    expect(key[0].enabled).toBe(true);
+    expect(labels(items)).not.toContain(t("tray.coach.fn.profils"));
+    const listedWith = sub(sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true }), riotKey(true)))
+      .find((i) => i.label === t("tray.coach.riotKey"))!);
+    expect(labels(listedWith)).toEqual([t("tray.coach.riotKey.paste"), t("tray.coach.riotKey.delete")]);
+  });
+
   it("« Supprimer la clé » disabled when no key is stored", () => {
     const key = sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, riotKey(false)))
       .find((i) => i.label === t("tray.coach.riotKey"))!);
     expect(key.map((i) => [i.label, i.enabled])).toEqual([[t("tray.coach.riotKey.paste"), true], [t("tray.coach.riotKey.delete"), false]]);
   });
 
-  it("coach off: « Coller depuis le presse-papiers » disabled, « Supprimer la clé » follows stored", () => {
+  it("coach off: « Coller depuis le presse-papiers » disabled, « Supprimer la clé » follows deletable", () => {
     const key = sub(sub(coachMenuItem(COACH_DEFAULTS, acts(), undefined, riotKey(true)))
       .find((i) => i.label === t("tray.coach.riotKey"))!);
     expect(key.map((i) => i.enabled)).toEqual([false, true]);
@@ -800,6 +831,12 @@ const PROFILES: Profile[] = [
   { ally: false, champion: "Darius", rank: "unranked", favourites: [] },
 ];
 
+/** A connected League client as the watcher holds it; the wiring only asks whether there is one. */
+const CONNECTED: LcuClient = {
+  get: () => Promise.resolve({ kind: "down", code: "unused" }), createPage: () => Promise.resolve({ kind: "down", code: "unused" }),
+  updatePage: () => Promise.resolve({ kind: "down", code: "unused" }), peer: () => null, close: () => {},
+};
+
 function deferred<T>() {
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((r) => { resolve = r; });
@@ -814,10 +851,11 @@ function pregame(over: {
   let settings: CoachSettings = { ...COACH_DEFAULTS, actif: true, ...over.settings };
   const listeners = new Set<(i: PregameInput) => void>();
   let phase: ClientPhase | null = "champSelect";
+  let lcu: LcuClient | null = CONNECTED;
   const watcher = {
     start: vi.fn(), stop: vi.fn(), setFront: vi.fn(),
     subscribe: (l: (i: PregameInput) => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
-    lists: vi.fn(over.lists ?? pgLists), client: (): LcuClient | null => null, platform: () => "euw1" as const, me: () => SECRET_PUUID,
+    lists: vi.fn(over.lists ?? pgLists), client: (): LcuClient | null => lcu, platform: () => "euw1" as const, me: () => SECRET_PUUID,
     phase: () => phase,
   } satisfies LcuWatcher;
   const coachListeners = new Set<(e: CoachEvent) => void>();
@@ -858,6 +896,8 @@ function pregame(over: {
     /** The settings as read now, before the app's settingsChanged reaches the wiring. */
     setQuiet(s: Partial<CoachSettings>) { settings = { ...settings, ...s }; },
     setPhase(ph: ClientPhase | null) { phase = ph; },
+    /** The watcher's client: null while it reconnects. */
+    setClient(c: LcuClient | null) { lcu = c; },
   };
 }
 type Pg = ReturnType<typeof pregame>;
@@ -1043,6 +1083,18 @@ describe("the pre-game coach in the app (plan 23, T16)", () => {
       inSelect(s);
       s.set({ fonctions: { ...COACH_DEFAULTS.fonctions, plan: false } });
       expect(rows(s.last())).toEqual(["Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant"]);
+      expect(s.p.offered()).toBe(true);
+    });
+
+    it("false while the watcher holds no client (a reconnect gap): a « oui » then is no import (B-M1)", () => {
+      const s = pregame();
+      inSelect(s);
+      expect(s.p.offered()).toBe(true);
+      s.setClient(null);
+      expect(s.p.offered()).toBe(false);
+      s.p.accept();
+      expect(s.accepted).toEqual([]);
+      s.setClient(CONNECTED);
       expect(s.p.offered()).toBe(true);
     });
 
@@ -1320,6 +1372,67 @@ describe("the pre-game coach in the app (plan 23, T16)", () => {
     expect(s.p.active()).toBe(false);
   });
 
+  describe("the loading card's bound (B-I2)", () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("the in-game coach never taking over: the loading card goes after four minutes, the plan kept for messages 5 and 8", () => {
+      expect(LOADING_CARD_MAX_MS).toBe(240_000);
+      const s = pregame({ settings: { personnel: true } });
+      inSelect(s, FULL);
+      s.emit({ type: "loading" });
+      expect(s.last()?.kind).toBe("loading");
+      const said = s.speak.mock.calls.length;
+      vi.advanceTimersByTime(LOADING_CARD_MAX_MS - 1);
+      expect(s.visible()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(s.visible()).toBe(false);
+      expect(s.last()).toBeNull();
+      expect(s.p.active()).toBe(false);   // « cache » / « montre » no longer caught for it
+      expect(s.speak.mock.calls).toHaveLength(said);   // silently
+      s.coachEmit(startOf("Garen"));     // the Live API answers at last
+      expect(s.p.matchPlan()).toMatchObject({ champion: "Garen", csPerMin: 7 });
+    });
+
+    it("a game that starts, or a dodge, before the bound: nothing happens at four minutes", () => {
+      for (const how of ["live", "gone"] as const) {
+        const s = pregame({ settings: { personnel: true } });
+        inSelect(s, FULL);
+        s.emit({ type: "loading" });
+        if (how === "live") s.coachEmit(startOf("Garen")); else s.emit({ type: "gone" });
+        inSelect(s, FULL);   // the next select, still within the four minutes
+        const views = s.views.length;
+        vi.advanceTimersByTime(LOADING_CARD_MAX_MS);
+        expect(s.views, how).toHaveLength(views);
+        expect(s.visible(), how).toBe(true);
+      }
+    });
+
+    it("the bound of a dodged loading never ends the next run's loading early", () => {
+      const s = pregame({ settings: { personnel: true } });
+      inSelect(s, FULL);
+      s.emit({ type: "loading" });
+      vi.advanceTimersByTime(LOADING_CARD_MAX_MS / 2);
+      s.emit({ type: "gone" });
+      inSelect(s, FULL);
+      s.emit({ type: "loading" });
+      vi.advanceTimersByTime(LOADING_CARD_MAX_MS / 2 + 1000);
+      expect(s.last()?.kind).toBe("loading");   // its own four minutes run from its own loading
+      vi.advanceTimersByTime(LOADING_CARD_MAX_MS / 2);
+      expect(s.last()).toBeNull();
+    });
+
+    it("dispose clears the bound", () => {
+      const s = pregame({ settings: { personnel: true } });
+      inSelect(s, FULL);
+      s.emit({ type: "loading" });
+      s.p.dispose();
+      const views = s.views.length;
+      vi.advanceTimersByTime(LOADING_CARD_MAX_MS);
+      expect(s.views).toHaveLength(views);
+    });
+  });
+
   it("the plan reaches the engine for the champion played only", () => {
     const s = pregame();
     inSelect(s, FULL);
@@ -1526,8 +1639,10 @@ describe("the notices said once per launch", () => {
 describe("the Riot key menu's actions", () => {
   const KEY = "RGAPI-01234567-89ab-cdef-0123-456789abcdef";
   function actions(over: { clipboard?: () => unknown; set?: (k: string) => Promise<boolean>; clear?: () => Promise<boolean>; noProfiles?: boolean;
-    actif?: boolean } = {}) {
-    let actif = over.actif ?? true;
+    profils?: boolean; afterRead?: () => unknown } = {}) {
+    let profils = over.profils ?? true;
+    const cleared = { n: 0 };
+    let held: unknown = null;   // what the clipboard holds after its first read (afterRead changes it, as another app would)
     const store = createRiotKeyStore({ memory: true });
     if (over.set) store.set = over.set;
     if (over.clear) store.clear = over.clear;
@@ -1536,62 +1651,107 @@ describe("the Riot key menu's actions", () => {
     const profiles = { reset: vi.fn() };
     const announce = vi.fn<(l: Line) => void>();
     const changed = vi.fn();
-    const a = riotKeyActions({ store, clipboard: () => { reads.n++; return over.clipboard ? over.clipboard() : `  ${KEY}\n`; },
-      profiles: over.noProfiles ? null : profiles, announce, changed, settings: () => ({ ...COACH_DEFAULTS, actif }) });
-    return { a, store, reads, profiles, announce, changed, get, setActif: (on: boolean) => { actif = on; } };
+    const clipboard = {
+      read: () => {
+        reads.n++;
+        if (reads.n > 1) return held;
+        const text = over.clipboard ? over.clipboard() : `  ${KEY}\n`;
+        held = over.afterRead ? over.afterRead() : text;
+        return text;
+      },
+      clear: () => { cleared.n++; held = ""; },
+    };
+    const a = riotKeyActions({ store, clipboard, profiles: over.noProfiles ? null : profiles, announce, changed, wanted: () => profils });
+    return { a, m: a.menu(), store, reads, cleared, profiles, announce, changed, get, setProfils: (on: boolean) => { profils = on; } };
   }
-  const deleteEnabled = (m: { stored: boolean; paste(): void; clear(): void }) => {
+  const deleteEnabled = (m: { deletable: boolean; paste(): void; clear(): void }) => {
     const acts = { setActif: vi.fn(), setFunction: vi.fn(), setPersonnel: vi.fn(), move: vi.fn() };
     return sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts, undefined, m)).find((i) => i.label === t("tray.coach.riotKey"))!)
       .find((i) => i.label === t("tray.coach.riotKey.delete"))!.enabled;
   };
 
-  it("R2: the key is read once from the store at start with the coach on, never with it off", async () => {
+  it("R2: the key is read once from the store at start with profils effective, never without it (A-M2)", async () => {
     const on = actions();
     on.a.readOnce();
     on.a.readOnce();
     await flush();
     expect(on.get).toHaveBeenCalledTimes(1);
     expect(on.changed).toHaveBeenCalledTimes(1);   // the menu redrawn with what was found
-    const off = actions({ actif: false });
+    const off = actions({ profils: false });   // the coach off, or profils off or withdrawn
     off.a.readOnce();
     await flush();
     expect(off.get).not.toHaveBeenCalled();
-    off.setActif(true);   // turned on later: read then, once
+    off.setProfils(true);   // turned on later: read then, once
     off.a.readOnce();
     off.a.readOnce();
     await flush();
     expect(off.get).toHaveBeenCalledTimes(1);
   });
 
-  it("the menu's state: the delete entry follows the store's stored()", async () => {
+  it("the menu's state: with profils effective the delete entry follows the store's stored()", async () => {
     const s = actions();
+    s.a.readOnce();   // main.ts at start: the Keychain read, nothing found
+    await flush();
     expect(deleteEnabled(s.a.menu())).toBe(false);
-    s.a.paste();
+    s.m.paste();
     await flush();
     expect(deleteEnabled(s.a.menu())).toBe(true);
-    s.a.clear();
+    s.m.clear();
     await flush();
     expect(deleteEnabled(s.a.menu())).toBe(false);
     const refused = actions({ clear: async () => false });
-    refused.a.paste();
+    refused.a.readOnce();
+    refused.m.paste();
     await flush();
     vi.spyOn(refused.store, "stored").mockReturnValue(true);   // the Keychain kept it: still stored
-    refused.a.clear();
+    refused.m.clear();
     await flush();
     expect(deleteEnabled(refused.a.menu())).toBe(true);
-    // the menu's actions are the same ones
-    const m = s.a.menu();
-    expect(m.paste).toBe(s.a.paste);
-    expect(m.clear).toBe(s.a.clear);
+    // the menu's actions are the same ones each time
+    expect(s.a.menu().paste).toBe(s.m.paste);
+    expect(s.a.menu().clear).toBe(s.m.clear);
+  });
+
+  it("the Keychain not read (coach or profils off): delete enabled, and a delete with nothing stored says deleted (B-M3)", async () => {
+    const s = actions({ profils: false });
+    s.a.readOnce();
+    await flush();
+    expect(s.get).not.toHaveBeenCalled();   // R2 kept: no read at launch
+    expect(s.store.stored()).toBe(false);
+    expect(deleteEnabled(s.a.menu())).toBe(true);
+    s.m.clear();
+    await flush();
+    expect(said(s)).toEqual([t("coach.riotKey.deleted")]);
+  });
+
+  it("a key saved from the clipboard is cleared from it when it still holds exactly that text (A-M8)", async () => {
+    const s = actions();
+    s.m.paste();
+    await flush();
+    expect(said(s)).toEqual([t("coach.riotKey.saved")]);
+    expect(s.cleared.n).toBe(1);
+    // the user copied something else meanwhile: theirs, left alone
+    const changed = actions({ afterRead: () => "a note of mine" });
+    changed.m.paste();
+    await flush();
+    expect(changed.cleared.n).toBe(0);
+    // not saved: the clipboard is left as it is
+    const failed = actions({ set: async () => false });
+    failed.m.paste();
+    await flush();
+    expect(failed.cleared.n).toBe(0);
+    const none = actions({ clipboard: () => "hello" });
+    none.m.paste();
+    await flush();
+    expect(none.cleared.n).toBe(0);
   });
   const said = (s: { announce: { mock: { calls: Line[][] } } }) => s.announce.mock.calls.map(([l]) => l.fr);
 
   it("paste reads the clipboard once, saves the key, resets the profiles and says so", async () => {
     const s = actions();
-    s.a.paste();
+    s.m.paste();
     await flush();
-    expect(s.reads.n).toBe(1);
+    expect(s.reads.n).toBe(2);   // once for the key, once after the save to see it is still the text pasted (A-M8)
     expect(await s.store.get()).toBe(KEY);
     expect(s.profiles.reset).toHaveBeenCalledTimes(1);
     expect(said(s)).toEqual([t("coach.riotKey.saved")]);
@@ -1601,37 +1761,37 @@ describe("the Riot key menu's actions", () => {
 
   it("no key in the clipboard: notFound, nothing saved, nothing reset", async () => {
     const s = actions({ clipboard: () => "hello" });
-    s.a.paste();
+    s.m.paste();
     await flush();
     expect(said(s)).toEqual([t("coach.riotKey.notFound")]);
     expect(s.store.known()).toBe(false);
     expect(s.profiles.reset).not.toHaveBeenCalled();
     const thrown = actions({ clipboard: () => { throw new Error("x"); } });
-    expect(() => thrown.a.paste()).not.toThrow();
+    expect(() => thrown.m.paste()).not.toThrow();
     expect(said(thrown)).toEqual([t("coach.riotKey.notFound")]);
   });
 
   it("the Keychain refusing the key: saveFailed, profiles not reset", async () => {
     const s = actions({ set: async () => false });
-    s.a.paste();
+    s.m.paste();
     await flush();
     expect(said(s)).toEqual([t("coach.riotKey.saveFailed")]);
     expect(s.profiles.reset).not.toHaveBeenCalled();
     const rejected = actions({ set: () => Promise.reject(new Error("x")) });
-    rejected.a.paste();
+    rejected.m.paste();
     await flush();
     expect(said(rejected)).toEqual([t("coach.riotKey.saveFailed")]);
   });
 
   it("delete: deleted when the Keychain gave it up, saveFailed when it refused", async () => {
     const s = actions();
-    s.a.paste();
+    s.m.paste();
     await flush();
-    s.a.clear();
+    s.m.clear();
     await flush();
     expect(said(s)).toEqual([t("coach.riotKey.saved"), t("coach.riotKey.deleted")]);
     const refused = actions({ clear: async () => false });
-    refused.a.clear();
+    refused.m.clear();
     await flush();
     expect(said(refused)).toEqual([t("coach.riotKey.saveFailed")]);
     expect(refused.changed).toHaveBeenCalled();
@@ -1644,7 +1804,7 @@ describe("the Riot key menu's actions", () => {
       clear: async () => { gone = false; return false; },
     };
     const acts = () => ({ setActif: vi.fn(), setFunction: vi.fn(), setPersonnel: vi.fn(), move: vi.fn() });
-    const menu = (stored: boolean) => sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, { stored, paste: () => {}, clear: () => {} }))
+    const menu = (deletable: boolean) => sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, { deletable, paste: () => {}, clear: () => {} }))
       .find((i) => i.label === t("tray.coach.riotKey"))!);
     await store.clear();
     expect(menu(store.stored()).map((i) => i.enabled)).toEqual([true, true]);

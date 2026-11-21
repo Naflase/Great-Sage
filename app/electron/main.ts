@@ -76,11 +76,11 @@ import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
 import { createWatcher } from "./coach/watcher.js";
 import { readWindowMode } from "./coach/windowMode.js";
 import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
-import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, lcuNotice, listedOnly, makeCoach, makePersonalGate, makePregame, riotKeyActions, tlsNotice,
-  winModelOf, type Coach, type Pregame } from "./coachWiring.js";
+import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, devFakeRun, lcuNotice, listedOnly, makeCoach, makePersonalGate, makePregame, riotKeyActions,
+  tlsNotice, winModelOf, type Coach, type Pregame } from "./coachWiring.js";
 import { createLcuClient, readLockfile } from "./coach/lcuClient.js";
 import { createLcuWatcher } from "./coach/lcuWatcher.js";
-import { createProfiles } from "./coach/profiles.js";
+import { createProfiles, PROFILES_LIMITS } from "./coach/profiles.js";
 import { createRiotKeyStore } from "./coach/riotKey.js";
 import { createRiotWeb, fetchRiotWebHttp } from "./coach/riotWeb.js";
 import { createRuneWriter, ownedPageFile } from "./coach/runeWriter.js";
@@ -768,9 +768,12 @@ async function main(): Promise<void> {
   // Real mode reads only the game's local API, verified with Riot's root; fake mode needs the test server's port and CA, or has no coach.
   let coachNow = settings.coach;
   const coachLog = (line: string) => log(`[coach] ${line}\n`); // codes and counts only
-  const coachPort = FAKE ? Number(process.env.SAGE_COACH_PORT) : NaN;
-  const coachCa = FAKE && process.env.SAGE_COACH_CA_FILE ? readIf(process.env.SAGE_COACH_CA_FILE) : null;
-  const liveClient: LiveClient | null = !FAKE ? createLiveClient({ ca: RIOT_ROOT_CA_PEM })
+  // The coach's fake mode (another CA for both local APIs, a lockfile anywhere, a builds file, the e2e hooks, the memory
+  // key store) only in a fake run of a development build: the installed app always reads the real client with Riot's root.
+  const COACH_FAKE = devFakeRun(FAKE, app.isPackaged);
+  const coachPort = COACH_FAKE ? Number(process.env.SAGE_COACH_PORT) : NaN;
+  const coachCa = COACH_FAKE && process.env.SAGE_COACH_CA_FILE ? readIf(process.env.SAGE_COACH_CA_FILE) : null;
+  const liveClient: LiveClient | null = !COACH_FAKE ? createLiveClient({ ca: RIOT_ROOT_CA_PEM })
     : Number.isInteger(coachPort) && coachPort > 0 && coachPort < 65536 && coachCa ? createLiveClient({ ca: coachCa, port: coachPort }) : null;
   const coachWatcher = liveClient ? createWatcher({ client: liveClient, wanted: () => coachNow.actif, now: Date.now,
     onTlsFailure: tlsNotice({ announce: (l) => orch.announce(l), log }), log: coachLog }) : null;
@@ -794,16 +797,17 @@ async function main(): Promise<void> {
   // fake run may name its own file. The League client is found from its lockfile only and verified with Riot's root; a
   // fake run needs its lockfile and the test CA, or has no pre-game coach.
   let buildsRaw: unknown = BUILDS;
-  if (FAKE && process.env.SAGE_COACH_BUILDS_FILE) {
-    try { buildsRaw = JSON.parse(readIf(process.env.SAGE_COACH_BUILDS_FILE) ?? "null"); } catch { buildsRaw = null; }
+  const buildsFile = COACH_FAKE ? process.env.SAGE_COACH_BUILDS_FILE : undefined;
+  if (buildsFile) {
+    try { buildsRaw = JSON.parse(readIf(buildsFile) ?? "null"); } catch { buildsRaw = null; }
   }
   const loadedBuilds = loadBuilds(buildsRaw);
   if (loadedBuilds === null) coachLog("builds-refused");
   const builds = loadedBuilds ?? EMPTY_BUILDS;
-  const lcuLockfile = FAKE ? process.env.SAGE_COACH_LCU_LOCKFILE : undefined;
-  const lcuCa = !FAKE ? RIOT_ROOT_CA_PEM : lcuLockfile && coachCa ? coachCa : null;
+  const lcuLockfile = COACH_FAKE ? process.env.SAGE_COACH_LCU_LOCKFILE : undefined;
+  const lcuCa = !COACH_FAKE ? RIOT_ROOT_CA_PEM : lcuLockfile && coachCa ? coachCa : null;
   const fakeNotices: string[] = []; // e2e only: the pre-game notices said
-  const noticeLine = (l: Line) => { if (FAKE) fakeNotices.push(l.fr); orch.announce(l); };
+  const noticeLine = (l: Line) => { if (COACH_FAKE) fakeNotices.push(l.fr); orch.announce(l); };
   const lcuWatcher = lcuCa ? createLcuWatcher({
     lockfile: lcuLockfile ? () => readLockfile(undefined, lcuLockfile) : () => readLockfile(),
     connect: (auth) => createLcuClient({ ca: lcuCa, auth }),
@@ -812,11 +816,13 @@ async function main(): Promise<void> {
     now: Date.now, onNotice: lcuNotice({ announce: noticeLine, log }), log: coachLog,
   }) : null;
   // The user's Riot key: the Keychain in the real app, memory only in a fake run (the real Keychain is never touched there).
-  const riotKeys = createRiotKeyStore(FAKE ? { memory: true } : { run: defaultRunner });
+  const riotKeys = createRiotKeyStore(COACH_FAKE ? { memory: true } : { run: defaultRunner });
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  // No web call at all in a fake run; the profiles stop as soon as the coach or profils is switched off (A-I1), and keep
+  // to Riot's ten calls every ten seconds for a development key (A-M7).
   const profiles = FAKE ? null : createProfiles({
-    web: createRiotWeb({ key: () => riotKeys.get(), http: fetchRiotWebHttp(), limiter: createLimiter({ now: Date.now, sleep }), log: coachLog }),
-    now: Date.now, sleep, log: coachLog,
+    web: createRiotWeb({ key: () => riotKeys.get(), http: fetchRiotWebHttp(), limiter: createLimiter({ now: Date.now, sleep }, PROFILES_LIMITS), log: coachLog }),
+    now: Date.now, sleep, log: coachLog, wanted: () => effective(coachNow, "profils"),
   });
   // One writer per launch, the only writer of the client; the id of the Sage's own page in userData (a temporary one in e2e).
   const runeWriter = createRuneWriter({ client: () => lcuWatcher?.client() ?? null,
@@ -834,9 +840,9 @@ async function main(): Promise<void> {
   const pregame = lcuWatcher ? makePregame({ settings: () => coachNow, watcher: lcuWatcher, coach, card: cardWindow, builds, model: winModel,
     speak: coachSpeak, writer: runeWriter, profiles, riotKey: riotKeys, announce: noticeLine, log: coachLog }) : null;
   pregameRef = pregame;
-  // The tray's Riot key; the key read once from the Keychain when the coach is on (no network): known after a relaunch.
-  const riotKeyMenu = riotKeyActions({ store: riotKeys, clipboard: () => clipboard.readText(), profiles,
-    announce: (l) => orch.announce(l), changed: () => tray?.refreshMenu(), settings: () => coachNow });
+  // The tray's Riot key; the key read once from the Keychain when profils is effective (no network): known after a relaunch.
+  const riotKeyMenu = riotKeyActions({ store: riotKeys, clipboard: { read: () => clipboard.readText(), clear: () => clipboard.clear() }, profiles,
+    announce: (l) => orch.announce(l), changed: () => tray?.refreshMenu(), wanted: () => effective(coachNow, "profils") });
   riotKeyMenu.readOnce();
   // the chip feed is unsubscribed by coach.dispose(); the curve's own dispose runs at quit
   const { curve } = attachWinModel(coach, winModel, { curveOn: () => effective(coachNow, "apresPartie"), log: coachLog });
@@ -854,7 +860,7 @@ async function main(): Promise<void> {
   };
   const personalGate = makePersonalGate({
     // fake mode answers without a dialog: « Activer à mes risques » only when the test says so
-    show: FAKE ? async () => (process.env.SAGE_COACH_WARN === "accept" ? 1 : 0) : async () => {
+    show: COACH_FAKE ? async () => (process.env.SAGE_COACH_WARN === "accept" ? 1 : 0) : async () => {
       app.focus({ steal: true }); // menu-bar app: the warning must not open behind the game
       return (await dialog.showMessageBox({ type: "warning", title: t("app.name"), message: t("dialog.coach.personal.message"),
         detail: t("dialog.coach.personal.detail"), buttons: [t("dialog.coach.personal.keepOff"), t("dialog.coach.personal.enable")],
@@ -878,7 +884,7 @@ async function main(): Promise<void> {
     setPersonnel: (on) => void setCoachPersonnel(on),
     move: (dir) => coachSave(() => saveCoachPosition(dir === "reset" ? DEFAULT_POSITION : nudge(coachNow.position, dir), settingsFile)),
   }, coachListed(), riotKeyMenu.menu());
-  if (FAKE) (globalThis as { __sageCoach?: unknown }).__sageCoach = { // e2e only
+  if (COACH_FAKE) (globalThis as { __sageCoach?: unknown }).__sageCoach = { // e2e only
     lines: fakeCoachLines, phase: () => coachWatcher?.phase() ?? "idle", setPersonnel: setCoachPersonnel,
     curve: () => curve?.last() ?? null,
     // plan 23: the last card sent, the phrases said, the pre-game notices, and a « oui » as the voice would hear it

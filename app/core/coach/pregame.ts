@@ -18,6 +18,7 @@ export type PregameInput =
   | { type: "select"; view: ChampSelectView }      // each champion-select poll of a Rift queue
   | { type: "loading" }                            // the client reached gameStart / inProgress after a select
   | { type: "gone" }                               // the select or the loading ended without a game, or the client went away
+  | { type: "loadingOver" }                        // the loading card's time is over (the wiring's bound): the game has begun
   | { type: "live"; champion: string }             // the coach's start event: the active player's champion key
   | { type: "ended" }                              // the coach's end event
   | { type: "offer"; result: ImportResult; pick: RunePick }   // the rune writer's outcome for the page it wrote
@@ -121,6 +122,9 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
       const plan = s.plan !== null && buildKey(s.plan.champion) === buildKey(i.champion) ? s.plan : null;
       return out(s, { ...s, stage: "game", plan, offer: null, offered: null }, null);
     }
+    case "loadingOver":
+      // The in-game coach never took over (the Live API silent): the card goes, silently; the plan stays for n° 5 and 8.
+      return s.stage === "loading" ? out(s, { ...s, stage: "game", offer: null, offered: null }, null) : { state: s };
     case "ended":
     case "gone":
       return reset(s);
