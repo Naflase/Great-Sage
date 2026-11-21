@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { firstPercent, loadingSnapshot } from "../coach/firstPercent.js";
 import { parseChampSelect, parseChampions, type ChampSelectView } from "../coach/lcuData.js";
 import { fullChampSelect, rawStatics } from "./coachLcuFixture.js";
-import { goldModel, placeholderModel } from "./coachWinFixture.js";
+import { FEATURES, loadWinModel, type Feature } from "../coach/winModel.js";
+import { PLACEHOLDER_FILE, goldModel, placeholderModel } from "./coachWinFixture.js";
 
 // Claim under test: the first percentage is the win model read on the two teams at 0:00, and nothing else.
 
@@ -54,5 +55,41 @@ describe("the first percentage", () => {
     const a = firstPercent(placeholderModel(), v, champions());
     expect(a).not.toBeNull();
     expect(firstPercent(placeholderModel(), v, champions())).toBe(a);
+  });
+
+  describe("with a model that weighs the champions", () => {
+    // side 0.5, front 0.3, carry 0.2, mixed 0.8, flat in time: z = 0.5 side + 0.3 Δfront + 0.2 Δcarry + 0.8 Δmixed.
+    const flat = { side: 0.5, front: 0.3, carry: 0.2, mixed: 0.8 } as Partial<Record<Feature, number>>;
+    const model = () => loadWinModel({ ...PLACEHOLDER_FILE, knots: [0, 3600],
+      weights: Object.fromEntries(FEATURES.map((f) => [f, [flat[f] ?? 0, flat[f] ?? 0]])) as Record<Feature, number[]> })!;
+    const pct = (z: number) => Math.round(100 / (1 + Math.exp(-z)));
+
+    it("tells two enemy line-ups apart", () => {
+      // Mine: Garen, Lee Sin, Thresh front; Jinx carry; Ahri, Thresh ap, three ad -> mixed 2.
+      // Enemies of the full view: front 3, carry 1, mixed 1 -> z = 0.5 + 0.8 = 1.3.
+      expect(firstPercent(model(), view({ side: "ORDER" }), champions())).toBe(pct(1.3));   // 79
+      // Darius, Wukong, Sett, Thresh, Lee Sin: front 5, carry 0, mixed 1 -> Δfront -2, Δcarry 1, Δmixed 1 -> z = 0.5 - 0.6 + 0.2 + 0.8 = 0.9.
+      expect(firstPercent(model(), view({ enemies: [122, 62, 875, 412, 64] }), champions())).toBe(pct(0.9));   // 71
+    });
+
+    it("keeps the champion terms on the player's view and flips only the side term", () => {
+      expect(firstPercent(model(), view({ side: "ORDER" }), champions())).toBe(pct(1.3));   // 79
+      expect(firstPercent(model(), view({ side: "CHAOS" }), champions())).toBe(pct(0.3));   // 57: z = -0.5 + 0.8
+    });
+
+    it("hands the model the champion aliases, not the display names", () => {
+      const byName = new Map(champions());
+      byName.set(62, { key: "Wukong", name: "Wukong" });   // the alias is MonkeyKing; « Wukong » is not in the table
+      // The enemy front line drops to 2: Δfront 1, z = 0.5 + 0.3 + 0.8 = 1.6.
+      expect(firstPercent(model(), view(), byName)).toBe(pct(1.6));   // 83, not 79
+      expect(firstPercent(model(), view(), champions())).toBe(pct(1.3));
+      expect(loadingSnapshot(view(), champions())!.players[6].champion).toBe("MonkeyKing");
+    });
+
+    it("counts a champion absent from the model's table as zero in the features, and still answers", () => {
+      // loadingSnapshot keeps whatever key the client list gives; winFeatures reads an unknown one as no family and no damage.
+      const unknown = new Map([...champions()].map(([id, c]) => [id, { ...c, key: `Unknown${id}` }]));
+      expect(firstPercent(model(), view({ side: "ORDER" }), unknown)).toBe(pct(0.5));   // only the side term: 62
+    });
   });
 });
