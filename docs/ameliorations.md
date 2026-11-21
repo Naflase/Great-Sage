@@ -132,3 +132,15 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] coach : chaque « à confirmer » des tâches T1, T3, T9 et T14 reste à traiter jusqu'à la T17
 - [ ] e2e/contexte : deux tests échouent la nuit (la remarque sur l'heure change la note attendue) ; à rendre indépendants de l'heure
 
+## Coach League (plan 22, à reprendre)
+- [ ] coach : le pourcentage reste caché dans l'app tant que les poids sont provisoires (T14)
+- [ ] coach : le premier pourcentage de l'écran de chargement attend le plan 23
+- [ ] coach : la courbe n'a pas les minutes d'avant l'arrivée du Sage dans la partie
+- [ ] coach : le message n° 4 ne dit que l'avantage, jamais « 3 contre 5 »
+- [ ] coach : le modèle est entraîné sur une seule région et une seule tranche de rang (EUW, Émeraude)
+- [ ] coach : la valeur des objets des parties d'entraînement est reconstruite depuis les achats : à comparer à un enregistrement réel
+- [ ] coach : chaque « à confirmer » de la T9 jusqu'à la T14 reste à traiter
+- [ ] test instable sous charge : electron/tests/coachWatcher.test.ts (« a live game logs its start, not each poll »)
+- [ ] casse des noms de champions entre match-v5 et l'API locale (FiddleSticks / Fiddlesticks) à vérifier des deux côtés
+- [ ] les piles de consommables peuvent faire écarter des parties : option --agree-without-consumables de coach:train
+

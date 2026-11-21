@@ -81,6 +81,8 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 - Il lit seulement l'API locale de données de partie en direct de Riot, sur `127.0.0.1:2999`, et la vérifie avec le certificat racine de Riot. Il ne lit jamais la mémoire du jeu et ne regarde jamais l'écran.
 - À chaque début de partie, il lit aussi le fichier de réglages de League, `game.cfg` (dans l'application League, 64 Kio au plus), seulement pour connaître son mode d'affichage et expliquer un coach vide en plein écran exclusif. Rien d'autre de ce fichier n'est gardé, et il n'est jamais modifié.
 - Les données de partie restent en mémoire sur ton Mac. Elles ne sont pas enregistrées.
+- Le pourcentage de victoire en direct et sa courbe après la partie sont calculés sur ton Mac par un petit modèle livré avec le Sage, à partir de la même API locale. L'application ne télécharge aucune partie et n'entraîne rien. La courbe reste en mémoire.
+- Le modèle a été entraîné par le mainteneur, hors de l'application, sur des parties classées publiques de l'API de match de Riot. Son fichier ne contient que des chiffres, aucun joueur.
 - Dans cette version, le coach n'envoie rien : ni à Riot, ni au fournisseur (Claude ou Codex), ni ailleurs.
 - Les noms des joueurs ne sont jamais affichés, dits ni journalisés.
 - Les enregistrements n'existent que si tu lances l'enregistreur toi-même (`npm run coach:record`). Ils restent dans `data/coach/enregistrements/`, que git ignore et que toi seul peux lire. Ils contiennent les noms des joueurs jusqu'à ce que tu les rendes anonymes.
