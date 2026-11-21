@@ -17,8 +17,21 @@ import type { CoachEvent } from "../core/coach/session.js";
 import { COACH_FUNCTIONS, effective, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../core/coach/settings.js";
 import type { ChipView } from "../core/coach/view.js";
 import { loadWinModel, usableModel, type WinModel } from "../core/coach/winModel.js";
+import type { Builds } from "../core/coach/buildTable.js";
+import type { CardView } from "../core/coach/card.js";
+import { COACH_JP } from "../core/coach/lines.js";
+import type { MatchPlan as PlanForEngine } from "../core/coach/messages.js";
+import type { PreGamePlan } from "../core/coach/matchPlan.js";
+import { shouldShowCard } from "../core/coach/placement.js";
+import { PREGAME_START, lastPlan, matchPlanFrom, offerOpen, stepPregame, type PregameCtx, type PregameInput, type PregameState } from "../core/coach/pregame.js";
+import { profileRows } from "../core/coach/riotWebData.js";
 import type { PeerInfo } from "./coach/liveClient.js";
+import type { LcuNotice, LcuWatcher } from "./coach/lcuWatcher.js";
+import type { ProfilesFetch } from "./coach/profiles.js";
+import { keyFromClipboard, type RiotKeyStore } from "./coach/riotKey.js";
+import type { RuneWriter } from "./coach/runeWriter.js";
 import type { Watcher } from "./coach/watcher.js";
+import type { CoachCardPort } from "./coachCard.js";
 import type { CoachWindowPort } from "./coachWindow.js";
 
 /**
@@ -29,6 +42,7 @@ import type { CoachWindowPort } from "./coachWindow.js";
 
 export const FULLSCREEN_NOTICE_JP = "告。全画面では表示できません。";
 export const TLS_NOTICE_JP = "告。証明書を確認できません。";
+export const LCU_NOTICE_JP = "告。クライアントを読めません。"; export const RIOT_KEY_NOTICE_JP = "告。ライアットキーが無効です。";
 
 /** Placeholder win weights are accepted only by the fake (e2e) run of a development build, never by the installed app. */
 export const placeholderAllowed = (fake: boolean, packaged: boolean): boolean => fake && !packaged;
@@ -266,14 +280,237 @@ export function listedOnly(o: { listed(): readonly CoachAvailable[]; save(f: Coa
   };
 }
 
-/** The watcher's certificate failure: said once (the watcher stops for the session), its code logged, never the peer's names. */
-export function tlsNotice(o: { announce(line: Line): void; log(line: string): void }): (code: string, peer: PeerInfo | null) => void {
+interface NoticePorts { announce(line: Line): void; log(line: string): void }
+
+/** The one « once per launch » of the coach's notices: the first call logs `logLine` and says `line`, every later one nothing. */
+function oncePerLaunch<A extends unknown[]>(o: NoticePorts, say: (...a: A) => { log: string; line: Line }): (...a: A) => void {
   let told = false;
-  return (code) => {
+  return (...a) => {
     if (told) return;
     told = true;
-    o.log(`[coach] tls-refused ${code}\n`);
-    o.announce({ jp: TLS_NOTICE_JP, fr: t("coach.notice.tls") });
+    try {
+      const { log, line } = say(...a);
+      o.log(log);
+      o.announce(line);
+    } catch {
+      // a notice never breaks what called it
+    }
+  };
+}
+
+/** The watcher's certificate failure: said once (the watcher stops for the session), its code logged, never the peer's names. */
+export function tlsNotice(o: NoticePorts): (code: string, peer: PeerInfo | null) => void {
+  return oncePerLaunch(o, (code: string, _peer: PeerInfo | null) => ({ log: `[coach] tls-refused ${code}\n`, line: { jp: TLS_NOTICE_JP, fr: t("coach.notice.tls") } }));
+}
+
+/** The League client refused its certificate or its password, or its answers changed shape: one notice per launch, whichever came first. */
+export function lcuNotice(o: NoticePorts): (n: LcuNotice) => void {
+  return oncePerLaunch(o, (n: LcuNotice) => ({ log: `[coach] lcu-${n}\n`, line: { jp: LCU_NOTICE_JP, fr: t("coach.notice.lcu") } }));
+}
+
+/** Riot refused the user's key (missing rights, expired): the profiles stay off, said once per launch. */
+export function riotKeyNotice(o: NoticePorts): () => void {
+  return oncePerLaunch(o, () => ({ log: "[coach] riot-key-refused\n", line: { jp: RIOT_KEY_NOTICE_JP, fr: t("coach.notice.riotKey") } }));
+}
+
+/**
+ * The tray's « Clé Riot » actions. « paste » reads the clipboard once, only on its click; a key saved resets the profiles'
+ * « off » (a development key expires every 24 h: a new one brings them back without a relaunch). « clear » says
+ * saveFailed when the Keychain kept the key. The key itself is never said, logged or returned.
+ */
+export function riotKeyActions(o: {
+  store: Pick<RiotKeyStore, "set" | "clear">; clipboard(): unknown; profiles: Pick<ProfilesFetch, "reset"> | null;
+  announce(line: Line): void; changed(): void;
+}): { paste(): void; clear(): void } {
+  const say = (ok: boolean, key: MessageKey): void => {
+    try { o.announce({ jp: ok ? "了。" : "告。", fr: t(key) }); } catch { /* nothing more to say */ }
+  };
+  const after = (): void => { try { o.changed(); } catch { /* the menu is rebuilt at the next open */ } };
+  return {
+    paste() {
+      let text: unknown = null;
+      try { text = o.clipboard(); } catch { text = null; }
+      const key = keyFromClipboard(text);
+      text = null;
+      if (key === null) { say(false, "coach.riotKey.notFound"); return; }
+      void Promise.resolve().then(() => o.store.set(key)).then((ok) => ok === true, () => false).then((ok) => {
+        if (ok) { try { o.profiles?.reset(); } catch { /* the profiles stay as they were */ } }
+        say(ok, ok ? "coach.riotKey.saved" : "coach.riotKey.saveFailed");
+        after();
+      });
+    },
+    clear() {
+      void Promise.resolve().then(() => o.store.clear()).then((ok) => ok === true, () => false).then((ok) => {
+        say(ok, ok ? "coach.riotKey.deleted" : "coach.riotKey.saveFailed");
+        after();
+      });
+    },
+  };
+}
+
+export interface Pregame {
+  active(): boolean; setHidden(on: boolean): void; onCategory(c: Category): void; offered(): boolean; accept(): void;
+  matchPlan(): PlanForEngine | null; lastPlan(): PreGamePlan | null; settingsChanged(): void; dispose(): void;
+}
+
+/**
+ * Plan 23: the pre-game coach. Steps the pure session on the client's inputs and the in-game coach's start and end,
+ * sends its card to the card window, shown only in a select or a loading screen with the front app a game, not hidden by
+ * « cache » and the coach on; says its phrases only with the coach on. The rune page is written only through the
+ * writer's `accept`, at a « oui » while the offer is on the visible card; profiles are fetched once per game, at the
+ * loading screen, with a key known. Everything that arrives late is tagged with its run and dropped once that run ended.
+ * A throw in a step is logged once as pregame-error; the card is cleared and the session starts again, the in-game
+ * coach untouched.
+ */
+export function makePregame(d: {
+  settings(): CoachSettings; watcher: LcuWatcher; coach: Pick<Coach, "subscribe"> | null; card(): CoachCardPort;
+  builds: Builds; model: WinModel | null; speak(jp: string): void; writer: Pick<RuneWriter, "accept">;
+  profiles: ProfilesFetch | null; riotKey: Pick<RiotKeyStore, "known">; announce(line: Line): void; log(line: string): void;
+}): Pregame {
+  let state: PregameState = PREGAME_START;
+  let run = 0;                         // grows at each change of stage: a select, its loading screen, the game, the end
+  let sent: CardView | null = null;    // the card last sent to the window
+  let shown = false;
+  let hidden = false;                  // « cache » by voice
+  let front: Category = "autre";
+  let polling = false;
+  let made = false;                    // the card window's port was asked for
+  let broke = false;                   // pregame-error logged: once per launch
+  let disposed = false;
+  let lastFetch: { p: Promise<unknown>; run: number } | null = null;
+  const reported = new WeakSet<object>();
+  const keyNotice = riotKeyNotice({ announce: d.announce, log: d.log });
+
+  const log = (line: string): void => { try { d.log(line); } catch { /* a log never breaks the coach */ } };
+  const actif = (): boolean => d.settings().actif === true;
+  const on = (f: CoachFunction): boolean => effective(d.settings(), f);
+  const ctx = (): PregameCtx => ({ lists: d.watcher.lists(), builds: d.builds, model: d.model, on });
+  const port = (): CoachCardPort => { made = true; return d.card(); };
+  const staged = (): boolean => state.stage === "select" || state.stage === "loading";
+
+  const apply = (): void => {
+    const want = sent !== null && actif() && shouldShowCard({ staged: staged(), hidden, front });
+    if (want === shown) return;
+    shown = want;
+    if (want) port().show(); else port().hide();
+  };
+  const send = (v: CardView | null): void => {
+    if (v === null && sent === null) return;   // nothing on the window: none made for nothing
+    sent = v;
+    port().card(v);
+  };
+  const speak = (jp: string): void => { try { d.speak(jp); } catch { /* the card says it all the same */ } };
+
+  function fail(): void {
+    if (!broke) { broke = true; log("pregame-error"); }
+    state = PREGAME_START;
+    run++;
+    try { send(null); } catch { /* the window is gone */ }
+    try { apply(); } catch { /* the window is gone */ }
+  }
+
+  function step(i: PregameInput): void {
+    if (disposed) return;
+    try {
+      // A champion-select poll that arrives once the loading screen or the game began is late: dropped, never a new run.
+      if (i.type === "select" && (state.stage === "loading" || state.stage === "game")) return;
+      const before = state.stage;
+      const r = stepPregame(state, i, ctx());
+      state = r.state;
+      if (state.stage !== before || i.type === "gone" || i.type === "ended") run++;
+      if ("card" in r) send(r.card ?? null);
+      apply();
+      if (r.say && actif()) speak(COACH_JP[r.say]);
+      if (before === "select" && state.stage === "loading") fetchProfiles(run);
+    } catch {
+      fail();
+    }
+  }
+
+  /** At the loading screen only (ranked anonymity: no web call during champion select), once per game, with a key known. */
+  function fetchProfiles(at: number): void {
+    const p = d.profiles;
+    if (p === null || !on("profils") || d.riotKey.known() !== true) return;
+    const platform = d.watcher.platform(), me = d.watcher.me(), lists = d.watcher.lists();
+    if (platform === null || me === null || lists === null) return;
+    let pending: Promise<Awaited<ReturnType<ProfilesFetch["fetch"]>>>;
+    try { pending = p.fetch({ platform, me, champions: lists.champions }); } catch { return; }
+    // A fetch still running for an earlier game is shared with this call: its answer stays that earlier game's.
+    const tag = lastFetch !== null && lastFetch.p === pending ? lastFetch.run : at;
+    lastFetch = { p: pending, run: tag };
+    void Promise.resolve(pending).then((profiles) => {
+      if (profiles === null) {
+        let off = false;
+        try { off = p.off() === true; } catch { off = false; }
+        if (off) keyNotice();
+        return;
+      }
+      if (tag !== run || disposed) return;   // another game by now: never shown for it
+      let rows;
+      try { rows = profileRows(profiles); } catch { return; }
+      step({ type: "profiles", rows });
+    }, () => {});
+  }
+
+  const offered = (): boolean => {
+    try {
+      return actif() && on("runes") && d.watcher.phase() === "champSelect" && shown && offerOpen(state);
+    } catch {
+      return false;
+    }
+  };
+
+  /** Starts or stops the client's watcher with the coach's own switch; the watcher's `wanted` is the finer gate. */
+  const poll = (): void => {
+    const want = actif();
+    if (want === polling) return;
+    polling = want;
+    if (want) d.watcher.start(); else d.watcher.stop();
+  };
+
+  const unWatch = d.watcher.subscribe(step);
+  const unCoach = d.coach?.subscribe((e) => {
+    try {
+      if (e.type === "start") step({ type: "live", champion: e.snapshot.players[e.snapshot.me]?.champion ?? "" });
+      else if (e.type === "end") step({ type: "ended" });
+    } catch {
+      fail();   // the in-game coach's other listeners still run
+    }
+  }) ?? (() => {});
+  poll();
+
+  return {
+    active: () => { try { return actif() && staged() && (sent !== null || offerOpen(state)); } catch { return false; } },
+    setHidden(v) { hidden = v; try { apply(); } catch { /* the window is gone */ } },
+    onCategory(c) { front = c; try { apply(); } catch { /* the window is gone */ } },
+    offered,
+    accept() {
+      if (!offered()) return;
+      const at = run;
+      let pending: Promise<unknown>;
+      try { pending = d.writer.accept(state); } catch { return; }
+      // Never awaited here: the orchestrator's dispatch goes on at once; the report comes back as an input of its run.
+      void Promise.resolve(pending).then((r) => {
+        if (r === null || typeof r !== "object" || at !== run || reported.has(r)) return;
+        reported.add(r);
+        step(r as PregameInput);
+      }, () => {});
+    },
+    matchPlan: () => { try { return matchPlanFrom(state, on); } catch { return null; } },
+    lastPlan: () => lastPlan(state),
+    settingsChanged() {
+      poll();
+      if (!actif()) { step({ type: "gone" }); return; }   // the coach off: the run ends, the card goes
+      step({ type: "settings" });   // synchronously: a « oui » right after sees the new switches
+    },
+    dispose() {
+      disposed = true;
+      unWatch();
+      unCoach();
+      d.watcher.stop();
+      polling = false;
+      if (made) { try { d.card().destroy(); } catch { /* already gone */ } }
+    },
   };
 }
 
@@ -305,7 +542,7 @@ const MOVES: readonly Move[] = ["up", "down", "left", "right"];
 export function coachMenuItem(now: CoachSettings, act: {
   setActif(on: boolean): void; setFunction(f: CoachFunction, on: boolean): void;
   setPersonnel(on: boolean): void; move(dir: Move): void;
-}, listed?: readonly CoachAvailable[], riotKey?: { known: boolean; paste(): void; clear(): void }): MenuItemConstructorOptions {
+}, listed?: readonly CoachAvailable[], riotKey?: { stored: boolean; paste(): void; clear(): void }): MenuItemConstructorOptions {
   const allowed = listedFunctions(now, { modelReady: true });
   const shown = allowed.filter((f) => (listed ? listed.includes(f) : COACH_FUNCTIONS[f] === "courant"));
   const fn = (f: CoachAvailable): MenuItemConstructorOptions => ({
@@ -319,7 +556,8 @@ export function coachMenuItem(now: CoachSettings, act: {
     // The user's Riot key (profiles): main.ts reads the clipboard only on the « paste » click.
     ...(riotKey ? [{ label: t("tray.coach.riotKey"), submenu: [
       { label: t("tray.coach.riotKey.paste"), enabled: now.actif, click: () => riotKey.paste() },
-      { label: t("tray.coach.riotKey.delete"), enabled: riotKey.known, click: () => riotKey.clear() },
+      // enabled while the Keychain may still hold a key (store.stored()), also after a refused delete
+      { label: t("tray.coach.riotKey.delete"), enabled: riotKey.stored, click: () => riotKey.clear() },
     ] } satisfies MenuItemConstructorOptions] : []),
     { type: "separator" },
     { label: t("tray.coach.personal"), type: "checkbox", checked: now.personnel, enabled: now.actif, click: (item) => act.setPersonnel(item.checked) },

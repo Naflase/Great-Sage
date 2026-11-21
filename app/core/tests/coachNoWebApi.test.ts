@@ -64,9 +64,9 @@ describe("the app names Riot's web API in one module only", () => {
     for (const term of FORBIDDEN_OUTSIDE) expect(offenders(term, [module!], read)).toEqual([WEB_API_MODULE]);
   });
 
-  it(`only ${WEB_API_IMPORTERS.join(" and ")} import riotWeb.js`, () => {
+  it(`exactly ${WEB_API_IMPORTERS.join(" and ")} import riotWeb.js`, () => {
     const importers = files.filter((f) => IMPORTS_WEB_API.test(read(f))).map((f) => relative(appDir, f));
-    expect(importers.filter((f) => !WEB_API_IMPORTERS.includes(f))).toEqual([]);
+    expect(importers.sort()).toEqual([...WEB_API_IMPORTERS].sort());
   });
 
   it("the scan would catch a mention", () => {

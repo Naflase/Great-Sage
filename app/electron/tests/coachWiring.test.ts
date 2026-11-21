@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions } from "electron";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Category } from "../../core/activity.js";
 import { setLanguage, t } from "../../core/i18n.js";
 import type { Line } from "../../core/lines.js";
@@ -14,7 +14,33 @@ import type { Watcher } from "../coach/watcher.js";
 import { at, goldModel, PLACEHOLDER_FILE, placeholderModel } from "../../core/tests/coachWinFixture.js";
 import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winModel.js";
 import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
-import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, recordCurve, tlsNotice, winModelOf } from "../coachWiring.js";
+import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, recordCurve, tlsNotice, winModelOf,
+  LCU_NOTICE_JP, RIOT_KEY_NOTICE_JP, lcuNotice, makePregame, riotKeyActions, riotKeyNotice } from "../coachWiring.js";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseChampions, parseChampSelect, parseItems, parsePerks, parseStyles, type ChampSelectView, type ClientPhase } from "../../core/coach/lcuData.js";
+import type { ClientLists, RunePick } from "../../core/coach/matchPlan.js";
+import type { CardView } from "../../core/coach/card.js";
+import { COACH_JP } from "../../core/coach/lines.js";
+import { offerOpen, stepPregame, type PregameInput, type PregameState } from "../../core/coach/pregame.js";
+
+// stepPregame is the real one, wrapped so that a test can count the reports the wiring steps.
+vi.mock("../../core/coach/pregame.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../core/coach/pregame.js")>();
+  return { ...real, stepPregame: vi.fn(real.stepPregame) };
+});
+import type { Profile } from "../../core/coach/riotWebData.js";
+import { fullChampSelect, rawChampSelect, rawStatics, SECRET_PUUID } from "../../core/tests/coachLcuFixture.js";
+import { TEST_BUILDS_FILE, testBuilds } from "../../core/tests/coachBuildFixture.js";
+import { loadBuilds, type Builds } from "../../core/coach/buildTable.js";
+import { startFakeLcu, type FakeLcu } from "../../e2e/fakeLcuServer.js";
+import type { CoachCardPort } from "../coachCard.js";
+import { createLcuClient, SAGE_PAGE_NAME, type LcuClient } from "../coach/lcuClient.js";
+import type { LcuWatcher } from "../coach/lcuWatcher.js";
+import type { ProfilesFetch } from "../coach/profiles.js";
+import { createRiotKeyStore } from "../coach/riotKey.js";
+import { createRuneWriter, ownedPageFile, type OfferReport } from "../coach/runeWriter.js";
 
 const LINE: Line = { jp: "告。一分後、バロン。", fr: "Baron 0:59" };
 const snap = snapshot({ time: 1141 });
@@ -667,7 +693,7 @@ describe("the tray's coach item", () => {
     expect(a.move.mock.calls).toEqual([["up"], ["down"], ["left"], ["right"], ["reset"]]);
   });
 
-  const riotKey = (known: boolean) => ({ known, paste: vi.fn(), clear: vi.fn() });
+  const riotKey = (stored: boolean) => ({ stored, paste: vi.fn(), clear: vi.fn() });
 
   it("riotKey given: the submenu sits after the « courant » functions", () => {
     const k = riotKey(true);
@@ -697,13 +723,13 @@ describe("the tray's coach item", () => {
     expect(l.indexOf(t("tray.coach.riotKey"))).toBeLessThan(l.indexOf(t("tray.coach.personal")));
   });
 
-  it("« Supprimer la clé » disabled when not known", () => {
+  it("« Supprimer la clé » disabled when no key is stored", () => {
     const key = sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, riotKey(false)))
       .find((i) => i.label === t("tray.coach.riotKey"))!);
     expect(key.map((i) => [i.label, i.enabled])).toEqual([[t("tray.coach.riotKey.paste"), true], [t("tray.coach.riotKey.delete"), false]]);
   });
 
-  it("coach off: « Coller depuis le presse-papiers » disabled, « Supprimer la clé » follows known", () => {
+  it("coach off: « Coller depuis le presse-papiers » disabled, « Supprimer la clé » follows stored", () => {
     const key = sub(sub(coachMenuItem(COACH_DEFAULTS, acts(), undefined, riotKey(true)))
       .find((i) => i.label === t("tray.coach.riotKey"))!);
     expect(key.map((i) => i.enabled)).toEqual([false, true]);
@@ -742,5 +768,801 @@ describe("coach-ended from the screen", () => {
     on({ sender: webContents }, "coach3");
     expect(done.mock.calls).toEqual([["coach1"]]);
     expect(() => coachEndedHandler({ webContents, isDestroyed: () => false }, () => { throw new Error("x"); })({ sender: webContents }, "coach1")).not.toThrow();
+  });
+});
+
+// ---- Plan 23: the pre-game coach in the app ----------------------------------------------------------------------
+// Claim under test: makePregame steps the pre-game session on the client's inputs and the coach's events, shows the
+// card only in a select or a loading screen with the front app a game and the coach on, says one phrase per moment,
+// writes the rune page only through the writer's accept while the offer is on the visible card, fetches profiles only
+// at the loading screen with a key known, and drops whatever arrives for a run that ended.
+
+const J = JSON.stringify;
+const pgStatics = rawStatics();
+const pgLists = (): ClientLists => ({
+  champions: parseChampions(J(pgStatics.champions)), items: parseItems(J(pgStatics.items)),
+  perks: parsePerks(J(pgStatics.perks)), styles: parseStyles(J(pgStatics.styles)),
+});
+const viewOf = (raw: unknown): ChampSelectView => parseChampSelect(J(raw))!;
+const SELECT: PregameInput = { type: "select", view: viewOf(rawChampSelect()) };
+const FULL: PregameInput = { type: "select", view: viewOf(fullChampSelect()) };
+/** The same draft with Darius locked for me and Garen across. */
+const DARIUS_SELECT: PregameInput = (() => {
+  const raw = rawChampSelect();
+  raw.myTeam = raw.myTeam.map((c: any) => (c.cellId === 2 ? { ...c, championId: 122 } : c));
+  raw.theirTeam = raw.theirTeam.map((c: any) => (c.cellId === 5 ? { ...c, championId: 86 } : c));
+  raw.actions = raw.actions.map((turn: any[]) => turn.map((a) => (a.type === "pick" && a.actorCellId === 2 ? { ...a, championId: 122 }
+    : a.type === "pick" && a.actorCellId === 5 ? { ...a, championId: 86 } : a)));
+  return { type: "select", view: viewOf(raw) };
+})();
+const PROFILES: Profile[] = [
+  { ally: true, champion: "Lee Sin", rank: { tier: "GOLD", division: "II", wins: 30, losses: 20 }, favourites: ["Lee Sin", "Ahri"] },
+  { ally: false, champion: "Darius", rank: "unranked", favourites: [] },
+];
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+
+function pregame(over: {
+  settings?: Partial<CoachSettings>; model?: WinModel | null; profiles?: ProfilesFetch | null; known?: boolean; noCoach?: boolean;
+  writer?: { accept(s: PregameState): Promise<OfferReport | null> }; lists?: () => ClientLists | null; builds?: Builds;
+} = {}) {
+  let settings: CoachSettings = { ...COACH_DEFAULTS, actif: true, ...over.settings };
+  const listeners = new Set<(i: PregameInput) => void>();
+  let phase: ClientPhase | null = "champSelect";
+  const watcher = {
+    start: vi.fn(), stop: vi.fn(), setFront: vi.fn(),
+    subscribe: (l: (i: PregameInput) => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    lists: vi.fn(over.lists ?? pgLists), client: (): LcuClient | null => null, platform: () => "euw1" as const, me: () => SECRET_PUUID,
+    phase: () => phase,
+  } satisfies LcuWatcher;
+  const coachListeners = new Set<(e: CoachEvent) => void>();
+  const coach = { subscribe: (l: (e: CoachEvent) => void) => { coachListeners.add(l); return () => { coachListeners.delete(l); }; } };
+  const views: Array<CardView | null> = [];
+  let visible = false;
+  const card = {
+    show: vi.fn(() => { visible = true; }), hide: vi.fn(() => { visible = false; }),
+    card: vi.fn((v: CardView | null) => { views.push(v); }), destroy: vi.fn(),
+  } satisfies CoachCardPort;
+  const cardFn = vi.fn(() => card);
+  const speak = vi.fn<(jp: string) => void>();
+  const announce = vi.fn<(l: Line) => void>();
+  const log = vi.fn<(l: string) => void>();
+  const accepted: PregameState[] = [];
+  const writes: Array<ReturnType<typeof deferred<OfferReport | null>>> = [];
+  const writer = over.writer ?? {
+    accept: vi.fn((s: PregameState) => {
+      accepted.push(s);
+      const d = deferred<OfferReport | null>();
+      writes.push(d);
+      return d.promise;
+    }),
+  };
+  const fetched: Array<{ platform: string; me: string }> = [];
+  const p = makePregame({
+    settings: () => settings, watcher, coach: over.noCoach ? null : coach, card: cardFn, builds: over.builds ?? testBuilds(),
+    model: over.model === undefined ? placeholderModel() : over.model, speak, writer,
+    profiles: over.profiles === undefined ? null : over.profiles, riotKey: { known: () => over.known ?? true }, announce, log,
+  });
+  const emit = (i: PregameInput) => { for (const l of [...listeners]) l(i); };
+  const coachEmit = (e: CoachEvent) => { for (const l of [...coachListeners]) l(e); };
+  return {
+    p, watcher, card, cardFn, speak, announce, log, writer, accepted, writes, fetched, emit, coachEmit, views, listeners, coachListeners,
+    visible: () => visible,
+    last: () => views.at(-1) ?? null,
+    set(s: Partial<CoachSettings>) { settings = { ...settings, ...s }; p.settingsChanged(); },
+    /** The settings as read now, before the app's settingsChanged reaches the wiring. */
+    setQuiet(s: Partial<CoachSettings>) { settings = { ...settings, ...s }; },
+    setPhase(ph: ClientPhase | null) { phase = ph; },
+  };
+}
+type Pg = ReturnType<typeof pregame>;
+const rows = (v: CardView | null): string[] => (v?.kind === "plan" ? v.rows : []);
+/** A ranked select with the front app a game: the plan card is up with its offer row. */
+function inSelect(s: Pg, i: PregameInput = SELECT): void {
+  s.p.onCategory("jeu");
+  s.emit({ type: "gone" });
+  s.emit(i);
+}
+const report = (result: OfferReport["result"], pick: RunePick): OfferReport => ({ type: "offer", result, pick });
+const GAREN_PICK: RunePick = { keystone: "Conquérant", primary: 8000, sub: 8400, perks: [8010, 9111, 9104, 8014, 8444, 8242, 5005, 5008, 5001] };
+const startOf = (champion: string): CoachEvent => {
+  const s = snapshot({ time: 5 });
+  return { type: "start", snapshot: { ...s, players: s.players.map((pl, i) => (i === s.me ? { ...pl, champion } : pl)) }, resumed: false };
+};
+
+describe("the pre-game coach in the app (plan 23, T16)", () => {
+  it("the card shows in a select only while the front is a game and the coach is on", () => {
+    const s = pregame();
+    s.emit(SELECT);
+    expect(rows(s.last())).toContain("« oui » importe Conquérant");
+    expect(s.visible()).toBe(false);   // front not a game yet
+    s.p.onCategory("jeu");
+    expect(s.visible()).toBe(true);
+    expect(s.card.show).toHaveBeenCalledTimes(1);
+    s.p.onCategory("code");
+    expect(s.visible()).toBe(false);
+    s.p.onCategory("jeu");
+    expect(s.visible()).toBe(true);
+    s.emit({ type: "gone" });
+    expect(s.visible()).toBe(false);
+    expect(s.last()).toBeNull();
+    // the coach off: nothing at all, no window made
+    const off = pregame({ settings: { actif: false } });
+    inSelect(off);
+    expect(off.cardFn).not.toHaveBeenCalled();
+    expect(off.speak).not.toHaveBeenCalled();
+    expect(off.p.active()).toBe(false);
+  });
+
+  it("no plan (empty builds or no lists): no window is ever made", () => {
+    const s = pregame({ lists: () => null });
+    inSelect(s);
+    s.emit({ type: "loading" });
+    s.emit({ type: "gone" });
+    expect(s.cardFn).not.toHaveBeenCalled();
+    expect(s.p.active()).toBe(false);
+  });
+
+  it("« cache » hides it, « montre » shows it, the coach staying active for « montre »", () => {
+    const s = pregame();
+    inSelect(s);
+    expect(s.p.active()).toBe(true);
+    s.p.setHidden(true);
+    expect(s.visible()).toBe(false);
+    expect(s.p.active()).toBe(true);
+    expect(s.p.offered()).toBe(false);
+    s.p.setHidden(false);
+    expect(s.visible()).toBe(true);
+    expect(s.p.offered()).toBe(true);
+  });
+
+  it("the coach turned off mid-select hides the card and stops polling", () => {
+    const s = pregame();
+    expect(s.watcher.start).toHaveBeenCalledTimes(1);
+    inSelect(s);
+    expect(s.visible()).toBe(true);
+    s.set({ actif: false });
+    expect(s.visible()).toBe(false);
+    expect(s.last()).toBeNull();
+    expect(s.watcher.stop).toHaveBeenCalledTimes(1);
+    expect(s.p.active()).toBe(false);
+    expect(s.p.offered()).toBe(false);
+    s.set({ actif: true });
+    expect(s.watcher.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("planReady is spoken once per select", () => {
+    const s = pregame();
+    inSelect(s);
+    for (let i = 0; i < 5; i++) s.emit(SELECT);
+    expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+    expect(COACH_JP.planReady).toBe("告。作戦があります。");
+    s.emit({ type: "gone" });   // a dodge
+    s.emit(SELECT);
+    expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady], [COACH_JP.planReady]]);
+  });
+
+  it("nothing is said with the coach off, even when a card would be ready", () => {
+    const s = pregame();
+    s.set({ actif: false });
+    inSelect(s);
+    expect(s.speak).not.toHaveBeenCalled();
+  });
+
+  it("a dodge reaches the session as gone: the card goes", () => {
+    const s = pregame();
+    inSelect(s);
+    s.emit({ type: "gone" });
+    expect(s.last()).toBeNull();
+    expect(s.visible()).toBe(false);
+    expect(s.p.lastPlan()).toBeNull();
+  });
+
+  it("a late champion-select poll after the loading phase is dropped, not a new run", () => {
+    const s = pregame({ settings: { personnel: true } });
+    inSelect(s, FULL);
+    s.emit({ type: "loading" });
+    expect(s.last()?.kind).toBe("loading");
+    const said = s.speak.mock.calls.length;
+    s.emit(FULL);
+    expect(s.last()?.kind).toBe("loading");
+    expect(s.speak.mock.calls).toHaveLength(said);
+  });
+
+  describe("offered()", () => {
+    it("true only with the coach on, runes on, champion select, the card visible and the offer open", () => {
+      const s = pregame();
+      expect(s.p.offered()).toBe(false);   // nothing yet
+      inSelect(s);
+      expect(s.p.offered()).toBe(true);
+      s.setPhase("inProgress");
+      expect(s.p.offered()).toBe(false);
+      s.setPhase("champSelect");
+      s.p.onCategory("autre");
+      expect(s.p.offered()).toBe(false);
+      s.p.onCategory("jeu");
+      s.set({ fonctions: { ...COACH_DEFAULTS.fonctions, runes: false } });
+      expect(s.p.offered()).toBe(false);   // the settings change reached the session at once
+      s.set({ fonctions: { ...COACH_DEFAULTS.fonctions } });
+      expect(s.p.offered()).toBe(true);
+      s.set({ actif: false });
+      expect(s.p.offered()).toBe(false);
+    });
+
+    it("reads the switches live: runes off before the app's settingsChanged is already false", () => {
+      const s = pregame();
+      inSelect(s);
+      s.setQuiet({ fonctions: { ...COACH_DEFAULTS.fonctions, runes: false } });
+      expect(s.p.offered()).toBe(false);
+    });
+
+    it("a settings change reaches the session synchronously", () => {
+      const s = pregame();
+      inSelect(s);
+      s.set({ fonctions: { ...COACH_DEFAULTS.fonctions, plan: false } });
+      expect(rows(s.last())).toEqual(["Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant"]);
+      expect(s.p.offered()).toBe(true);
+    });
+
+    it("an exception counts as false", () => {
+      const s = pregame();
+      inSelect(s);
+      s.setPhase("champSelect");
+      (s.watcher as { phase: () => ClientPhase | null }).phase = () => { throw new Error("x"); };
+      expect(s.p.offered()).toBe(false);
+    });
+
+    it("false while the offer row is not on the card (runes shown but the offer cut or closed)", () => {
+      const s = pregame();
+      inSelect(s);
+      s.p.accept();
+      s.writes[0].resolve(report("imported", GAREN_PICK));
+      return flush().then(() => {
+        expect(rows(s.last()).at(-1)).toBe("Runes importées : Conquérant");
+        expect(s.p.offered()).toBe(false);
+      });
+    });
+  });
+
+  describe("accept()", () => {
+    it("accept() with no open offer writes nothing", () => {
+      const s = pregame();
+      s.p.accept();
+      s.p.onCategory("jeu");
+      s.emit({ type: "gone" });
+      s.p.accept();
+      expect(s.accepted).toEqual([]);
+      const hidden = pregame();
+      inSelect(hidden);
+      hidden.p.setHidden(true);
+      hidden.p.accept();
+      const off = pregame();
+      inSelect(off);
+      off.set({ fonctions: { ...COACH_DEFAULTS.fonctions, runes: false } });
+      off.p.accept();
+      expect([...hidden.accepted, ...off.accepted]).toEqual([]);
+    });
+
+    it("accept() during the loading screen writes nothing", () => {
+      const s = pregame();
+      inSelect(s);
+      s.emit({ type: "loading" });
+      s.setPhase("inProgress");
+      s.p.accept();
+      expect(s.accepted).toEqual([]);
+    });
+
+    it("calls the writer with the session at that instant and never waits for it", async () => {
+      const s = pregame();
+      inSelect(s);
+      expect(s.p.accept()).toBeUndefined();
+      expect(s.accepted).toHaveLength(1);
+      expect(offerOpen(s.accepted[0])).toBe(true);
+      expect(s.accepted[0].offered).toEqual(GAREN_PICK);
+      expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady]]);   // nothing more until the write ends
+      s.writes[0].resolve(report("imported", GAREN_PICK));
+      await flush();
+      expect(rows(s.last()).at(-1)).toBe("Runes importées : Conquérant");
+      expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady], [COACH_JP.runesImported]]);
+    });
+
+    it("a null report sends nothing to the session", async () => {
+      const s = pregame();
+      inSelect(s);
+      const before = s.views.length;
+      s.p.accept();
+      s.writes[0].resolve(null);
+      await flush();
+      expect(s.views).toHaveLength(before);
+      expect(s.p.offered()).toBe(true);
+    });
+
+    it("a dodge during the write: the result is dropped, no phrase", async () => {
+      const s = pregame();
+      inSelect(s);
+      s.p.accept();
+      s.emit({ type: "gone" });
+      s.emit(SELECT);   // a second champion select, same champion
+      const said = s.speak.mock.calls.length;
+      s.writes[0].resolve(report("imported", GAREN_PICK));
+      await flush();
+      expect(s.speak.mock.calls).toHaveLength(said);
+      expect(rows(s.last()).at(-1)).toBe("« oui » importe Conquérant");
+    });
+
+    it("a second « oui » during the write joins it: the report is sent once", async () => {
+      const d = deferred<OfferReport | null>();
+      const accept = vi.fn((_s: PregameState) => d.promise);   // the writer serialises: the same report for both
+      const s = pregame({ writer: { accept } });
+      inSelect(s);
+      s.p.accept();
+      s.p.accept();
+      d.resolve(report("imported", GAREN_PICK));
+      await flush();
+      expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady], [COACH_JP.runesImported]]);
+      const sent = s.views.filter((v) => rows(v).at(-1) === "Runes importées : Conquérant");
+      expect(sent).toHaveLength(1);
+      expect(vi.mocked(stepPregame).mock.calls.filter(([, i]) => i.type === "offer")).toHaveLength(1);
+    });
+
+    it("the coach turned off during the write, then on again: its result is dropped", async () => {
+      const s = pregame();
+      inSelect(s);
+      s.p.accept();
+      s.set({ actif: false });
+      s.set({ actif: true });
+      s.writes[0].resolve(report("imported", GAREN_PICK));
+      await flush();
+      expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+      expect(s.views.some((v) => rows(v).includes("Runes importées : Conquérant"))).toBe(false);
+    });
+
+    it("the coach off when the result comes back, before the app said so: nothing said", async () => {
+      const s = pregame();
+      inSelect(s);
+      s.p.accept();
+      s.setQuiet({ actif: false });
+      s.writes[0].resolve(report("imported", GAREN_PICK));
+      await flush();
+      expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+    });
+
+    it("a writer that throws or rejects breaks nothing", async () => {
+      const s = pregame({ writer: { accept: () => { throw new Error("x"); } } });
+      inSelect(s);
+      expect(() => s.p.accept()).not.toThrow();
+      const r = pregame({ writer: { accept: () => Promise.reject(new Error("x")) } });
+      inSelect(r);
+      r.p.accept();
+      await flush();
+      expect(r.p.offered()).toBe(true);
+    });
+  });
+
+  describe("profiles", () => {
+    function fetcher(answer: () => Promise<Profile[] | null>, off = () => false) {
+      const calls: unknown[] = [];
+      const f: ProfilesFetch & { calls: unknown[] } = {
+        calls, fetch: vi.fn((o) => { calls.push(o); return answer(); }), off: vi.fn(off), reset: vi.fn(),
+      };
+      return f;
+    }
+
+    it("profiles are never fetched during champion select", async () => {
+      const f = fetcher(async () => PROFILES);
+      const s = pregame({ profiles: f });
+      inSelect(s);
+      for (let i = 0; i < 10; i++) s.emit(SELECT);
+      s.emit(FULL);
+      s.p.settingsChanged();
+      s.p.accept();
+      expect(f.calls).toHaveLength(0);
+      s.emit({ type: "loading" });
+      expect(f.calls).toEqual([{ platform: "euw1", me: SECRET_PUUID, champions: expect.any(Map) }]);
+      await flush();
+      const v = s.last();
+      expect(v?.kind).toBe("loading");
+      expect(v?.kind === "loading" && v.allies[0]).toMatch(/^Lee Sin/);
+      expect(s.visible()).toBe(true);
+    });
+
+    it("a loading screen without a followed select fetches nothing", () => {
+      const f = fetcher(async () => PROFILES);
+      const s = pregame({ profiles: f });
+      s.p.onCategory("jeu");
+      s.emit({ type: "loading" });
+      expect(f.calls).toHaveLength(0);
+    });
+
+    it("once per game: a second loading input fetches nothing more", () => {
+      const f = fetcher(async () => PROFILES);
+      const s = pregame({ profiles: f });
+      inSelect(s);
+      s.emit({ type: "loading" });
+      s.emit({ type: "loading" });
+      expect(f.calls).toHaveLength(1);
+    });
+
+    it("profiles off with a refused key: one note per launch over two games", async () => {
+      const f = fetcher(async () => null, () => true);
+      const s = pregame({ profiles: f });
+      for (let game = 0; game < 2; game++) {
+        inSelect(s);
+        s.emit({ type: "loading" });
+        await flush();
+      }
+      expect(s.announce.mock.calls).toEqual([[{ jp: RIOT_KEY_NOTICE_JP, fr: t("coach.notice.riotKey") }]]);
+      expect(RIOT_KEY_NOTICE_JP).toBe("告。ライアットキーが無効です。");
+    });
+
+    it("no profile and the key not refused: no note", async () => {
+      const f = fetcher(async () => null, () => false);
+      const s = pregame({ profiles: f });
+      inSelect(s);
+      s.emit({ type: "loading" });
+      await flush();
+      expect(s.announce).not.toHaveBeenCalled();
+    });
+
+    it("no key: no fetch, no note", async () => {
+      const f = fetcher(async () => PROFILES);
+      const s = pregame({ profiles: f, known: false });
+      inSelect(s);
+      s.emit({ type: "loading" });
+      await flush();
+      expect(f.calls).toHaveLength(0);
+      expect(s.announce).not.toHaveBeenCalled();
+    });
+
+    it("profils off: no fetch", () => {
+      const f = fetcher(async () => PROFILES);
+      const s = pregame({ profiles: f, settings: { fonctions: { ...COACH_DEFAULTS.fonctions, profils: false } } });
+      inSelect(s);
+      s.emit({ type: "loading" });
+      expect(f.calls).toHaveLength(0);
+    });
+
+    it("a result for a game that ended is dropped: never shown for the next game", async () => {
+      const first = deferred<Profile[] | null>();
+      let n = 0;
+      const f = fetcher(() => (++n === 1 ? first.promise : Promise.resolve(null)));
+      const s = pregame({ profiles: f });
+      inSelect(s);
+      s.emit({ type: "loading" });
+      s.emit({ type: "gone" });           // that loading never became a game
+      inSelect(s);
+      s.emit({ type: "loading" });         // game B
+      first.resolve(PROFILES);            // game A's answer, late
+      await flush();
+      expect(s.views.some((v) => v?.kind === "loading" && v.allies.length > 0)).toBe(false);
+    });
+
+    it("a fetch still running shared with the next game is dropped for that game", async () => {
+      const shared = deferred<Profile[] | null>();
+      const f = fetcher(() => shared.promise);   // the real fetcher hands a second caller the running fetch
+      const s = pregame({ profiles: f });
+      inSelect(s);
+      s.emit({ type: "loading" });
+      s.emit({ type: "gone" });
+      inSelect(s);
+      s.emit({ type: "loading" });
+      shared.resolve(PROFILES);
+      await flush();
+      expect(f.calls).toHaveLength(2);
+      expect(s.views.some((v) => v?.kind === "loading" && v.allies.length > 0)).toBe(false);
+    });
+
+    it("profiles arriving after the game started show nothing", async () => {
+      const d = deferred<Profile[] | null>();
+      const f = fetcher(() => d.promise);
+      const s = pregame({ profiles: f });
+      inSelect(s, FULL);
+      s.emit({ type: "loading" });
+      s.coachEmit(startOf("Garen"));
+      d.resolve(PROFILES);
+      await flush();
+      expect(s.last()).toBeNull();
+      expect(s.visible()).toBe(false);
+    });
+  });
+
+  it("the live game's start hides the card", () => {
+    const s = pregame({ settings: { personnel: true } });
+    inSelect(s, FULL);
+    s.emit({ type: "loading" });
+    expect(s.visible()).toBe(true);
+    s.coachEmit(startOf("Garen"));
+    expect(s.visible()).toBe(false);
+    expect(s.last()).toBeNull();
+    expect(s.p.active()).toBe(false);
+  });
+
+  it("the plan reaches the engine for the champion played only", () => {
+    const s = pregame();
+    inSelect(s, FULL);
+    s.emit({ type: "loading" });
+    s.coachEmit(startOf("Garen"));
+    expect(s.p.matchPlan()).toMatchObject({ champion: "Garen", csPerMin: 7 });
+    expect(s.p.matchPlan()?.items.map((i) => i.id)).toEqual([3078, 6631, 3053]);
+    s.coachEmit({ type: "end", result: "Win", last: snapshot() });
+    expect(s.p.matchPlan()).toBeNull();
+    // another champion played than the one planned (a dodge then a game on another): no plan
+    const other = pregame();
+    inSelect(other, FULL);
+    other.emit({ type: "loading" });
+    other.coachEmit(startOf("Darius"));
+    expect(other.p.matchPlan()).toBeNull();
+    // plan off: nothing reaches the engine
+    const off = pregame({ settings: { fonctions: { ...COACH_DEFAULTS.fonctions, plan: false } } });
+    inSelect(off, FULL);
+    off.coachEmit(startOf("Garen"));
+    expect(off.p.matchPlan()).toBeNull();
+  });
+
+  it("a pregame step that throws: logged once, card cleared, the in-game coach unaffected", () => {
+    let broken = false;
+    const s = pregame({ lists: () => { if (broken) throw new Error("x"); return pgLists(); } });
+    const after = vi.fn();
+    s.coachListeners.add(after);   // the in-game coach's next listener
+    inSelect(s);
+    expect(s.visible()).toBe(true);
+    broken = true;
+    expect(() => s.emit(SELECT)).not.toThrow();
+    expect(s.last()).toBeNull();
+    expect(s.visible()).toBe(false);
+    expect(() => s.emit(SELECT)).not.toThrow();
+    expect(() => s.coachEmit(startOf("Garen"))).not.toThrow();
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(s.log.mock.calls).toEqual([["pregame-error"]]);
+    broken = false;
+    s.emit({ type: "gone" });
+    s.emit(SELECT);
+    expect(rows(s.last())).toContain("« oui » importe Conquérant");   // the next select works again
+  });
+
+  it("the first percentage at the loading screen, from the model winModelOf gives", () => {
+    const dev = pregame({ settings: { personnel: true }, model: winModelOf({ weights: PLACEHOLDER_FILE, fake: true, packaged: false, log: () => {} }) });
+    inSelect(dev, FULL);
+    dev.emit({ type: "loading" });
+    expect(dev.last()).toEqual({ kind: "loading", head: "Départ estimé : 51 %", allies: [], enemies: [] });
+    expect(dev.speak.mock.calls.at(-1)).toEqual([COACH_JP.firstPercent]);
+  });
+
+  it("a placeholder model in the packaged configuration shows and says nothing", () => {
+    const model = winModelOf({ weights: PLACEHOLDER_FILE, fake: true, packaged: true, log: () => {} });
+    expect(model).toBeNull();
+    const s = pregame({ settings: { personnel: true }, model });
+    inSelect(s, FULL);
+    const said = s.speak.mock.calls.length;
+    s.emit({ type: "loading" });
+    expect(s.last()).toBeNull();
+    expect(s.visible()).toBe(false);
+    expect(s.speak.mock.calls).toHaveLength(said);
+  });
+
+  it("with the personal level off: no head, no card at the loading screen", () => {
+    const s = pregame({ model: placeholderModel() });
+    inSelect(s, FULL);
+    s.emit({ type: "loading" });
+    expect(s.last()).toBeNull();
+    expect(s.visible()).toBe(false);
+  });
+
+  it("dispose stops the watcher, leaves both event sources and destroys the card", () => {
+    const s = pregame();
+    inSelect(s);
+    s.p.dispose();
+    expect(s.watcher.stop).toHaveBeenCalled();
+    expect(s.listeners.size).toBe(0);
+    expect(s.coachListeners.size).toBe(0);
+    expect(s.card.destroy).toHaveBeenCalledTimes(1);
+    const none = pregame();
+    none.p.dispose();
+    expect(none.cardFn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the rune import end to end (real writer, fake League client)", () => {
+  const open: Array<{ fake: FakeLcu; client: LcuClient }> = [];
+  afterEach(async () => { while (open.length) { const o = open.pop()!; o.client.close(); await o.fake.close(); } });
+
+  async function wired(state: Parameters<typeof startFakeLcu>[0]["state"] = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "sage-pregame-runes-"));
+    const fake = await startFakeLcu({ dir, state });
+    const client = createLcuClient({ ca: fake.ca, auth: { port: fake.port, password: fake.password } });
+    open.push({ fake, client });
+    let runes = true;
+    const writer = createRuneWriter({ client: () => client, owned: ownedPageFile(join(dir, "coach-runes.json")), log: () => {}, runesOn: () => runes });
+    // Darius's two pages swapped: his first page differs from Garen's, so a swap offers another page
+    const darius = TEST_BUILDS_FILE.entries["darius:TOP"];
+    const builds = loadBuilds({ ...TEST_BUILDS_FILE, entries: { ...TEST_BUILDS_FILE.entries, "darius:TOP": { ...darius, runes: [darius.runes[1], darius.runes[0]] } } })!;
+    const s = pregame({ writer, builds });
+    return { s, fake, dir, setRunes: (on: boolean) => { runes = on; } };
+  }
+  const settle = async (fake: FakeLcu, n: number) => {
+    for (let i = 0; i < 200 && fake.writes.length < n; i++) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 30));
+  };
+
+  it("one « oui » gives exactly one POST of the Sage's page; a second « oui » after a swap a PUT of that same id", async () => {
+    const { s, fake, dir } = await wired();
+    inSelect(s);
+    s.p.accept();
+    s.p.accept();   // during the write: joins it
+    await settle(fake, 1);
+    expect(fake.writes.map((w) => [w.method, w.path, w.status])).toEqual([["POST", "/lol-perks/v1/pages", 200]]);
+    expect((fake.writes[0].body as { name: string }).name).toBe(SAGE_PAGE_NAME);
+    expect(rows(s.last()).at(-1)).toBe("Runes importées : Conquérant");
+    s.p.accept();   // the offer is closed: nothing more
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fake.writes).toHaveLength(1);
+    const id = (JSON.parse(readFileSync(join(dir, "coach-runes.json"), "utf8")) as { page: number }).page;   // the page the Sage created
+    expect(id).toBe(6);
+    s.emit(DARIUS_SELECT);   // a swap: another first page is offered
+    expect(s.p.offered()).toBe(true);
+    s.p.accept();
+    await settle(fake, 2);
+    expect(fake.writes.map((w) => [w.method, w.path, w.status])).toEqual([["POST", "/lol-perks/v1/pages", 200], ["PUT", `/lol-perks/v1/pages/${id}`, 200]]);
+    expect((fake.writes[1].body as { selectedPerkIds: number[] }).selectedPerkIds[0]).toBe(8437);   // Darius's first page now
+    expect(rows(s.last()).at(-1)).toBe("Runes importées : Poigne de l'immortel");
+    expect(fake.writes.some((w) => w.method === "DELETE" || w.path.endsWith("/5"))).toBe(false);
+  });
+
+  it("card hidden, coach off or runes off: no write", async () => {
+    for (const how of ["hidden", "off", "runes"] as const) {
+      const { s, fake, setRunes } = await wired();
+      inSelect(s);
+      if (how === "hidden") s.p.setHidden(true);
+      if (how === "off") s.set({ actif: false });
+      if (how === "runes") { setRunes(false); s.set({ fonctions: { ...COACH_DEFAULTS.fonctions, runes: false } }); }
+      s.p.accept();
+      await new Promise((r) => setTimeout(r, 100));
+      expect(fake.writes, how).toEqual([]);
+    }
+  });
+
+  it("a dodge during the write: the result is dropped, no phrase", async () => {
+    const { s, fake } = await wired();
+    inSelect(s);
+    s.p.accept();
+    s.emit({ type: "gone" });
+    await settle(fake, 1);
+    expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+    expect(s.last()).toBeNull();
+  });
+
+  it("a full rune book: nothing written, the row says so", async () => {
+    const { s, fake } = await wired({ ownedPageCount: 1 });
+    inSelect(s);
+    s.p.accept();
+    for (let i = 0; i < 100 && rows(s.last()).at(-1) === "« oui » importe Conquérant"; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(fake.writes).toEqual([]);
+    expect(rows(s.last()).at(-1)).toBe("Aucune page de runes libre : le Sage n'en supprime aucune");
+    expect(s.speak.mock.calls.at(-1)).toEqual([COACH_JP.runesFailed]);
+  });
+});
+
+describe("the notices said once per launch", () => {
+  it("lcuNotice says the notice once per launch", () => {
+    const announce = vi.fn();
+    const log = vi.fn();
+    const say = lcuNotice({ announce, log });
+    say("tls");
+    say("auth");
+    say("shape");
+    expect(announce.mock.calls).toEqual([[{ jp: LCU_NOTICE_JP, fr: t("coach.notice.lcu") }]]);
+    expect(LCU_NOTICE_JP).toBe("告。クライアントを読めません。");
+    expect(log.mock.calls).toEqual([["[coach] lcu-tls\n"]]);
+  });
+
+  it("riotKeyNotice says the notice once per launch", () => {
+    const announce = vi.fn();
+    const log = vi.fn();
+    const say = riotKeyNotice({ announce, log });
+    say();
+    say();
+    expect(announce.mock.calls).toEqual([[{ jp: RIOT_KEY_NOTICE_JP, fr: t("coach.notice.riotKey") }]]);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("each notice keeps its own once: one of each", () => {
+    const announce = vi.fn();
+    const o = { announce, log: vi.fn() };
+    const tls = tlsNotice(o), lcu = lcuNotice(o), key = riotKeyNotice(o);
+    tls("X", null); tls("X", null); lcu("auth"); lcu("shape"); key(); key();
+    expect(announce).toHaveBeenCalledTimes(3);
+  });
+
+  it("an announce that throws does not break the caller", () => {
+    const o = { announce: () => { throw new Error("x"); }, log: vi.fn() };
+    expect(() => lcuNotice(o)("tls")).not.toThrow();
+    expect(() => riotKeyNotice(o)()).not.toThrow();
+  });
+});
+
+describe("the Riot key menu's actions", () => {
+  const KEY = "RGAPI-01234567-89ab-cdef-0123-456789abcdef";
+  function actions(over: { clipboard?: () => unknown; set?: (k: string) => Promise<boolean>; clear?: () => Promise<boolean>; noProfiles?: boolean } = {}) {
+    const store = createRiotKeyStore({ memory: true });
+    if (over.set) store.set = over.set;
+    if (over.clear) store.clear = over.clear;
+    const reads = { n: 0 };
+    const profiles = { reset: vi.fn() };
+    const announce = vi.fn<(l: Line) => void>();
+    const changed = vi.fn();
+    const a = riotKeyActions({ store, clipboard: () => { reads.n++; return over.clipboard ? over.clipboard() : `  ${KEY}\n`; },
+      profiles: over.noProfiles ? null : profiles, announce, changed });
+    return { a, store, reads, profiles, announce, changed };
+  }
+  const said = (s: { announce: { mock: { calls: Line[][] } } }) => s.announce.mock.calls.map(([l]) => l.fr);
+
+  it("paste reads the clipboard once, saves the key, resets the profiles and says so", async () => {
+    const s = actions();
+    s.a.paste();
+    await flush();
+    expect(s.reads.n).toBe(1);
+    expect(await s.store.get()).toBe(KEY);
+    expect(s.profiles.reset).toHaveBeenCalledTimes(1);
+    expect(said(s)).toEqual([t("coach.riotKey.saved")]);
+    expect(s.changed).toHaveBeenCalled();
+    expect(JSON.stringify(s.announce.mock.calls)).not.toContain("RGAPI");
+  });
+
+  it("no key in the clipboard: notFound, nothing saved, nothing reset", async () => {
+    const s = actions({ clipboard: () => "hello" });
+    s.a.paste();
+    await flush();
+    expect(said(s)).toEqual([t("coach.riotKey.notFound")]);
+    expect(s.store.known()).toBe(false);
+    expect(s.profiles.reset).not.toHaveBeenCalled();
+    const thrown = actions({ clipboard: () => { throw new Error("x"); } });
+    expect(() => thrown.a.paste()).not.toThrow();
+    expect(said(thrown)).toEqual([t("coach.riotKey.notFound")]);
+  });
+
+  it("the Keychain refusing the key: saveFailed, profiles not reset", async () => {
+    const s = actions({ set: async () => false });
+    s.a.paste();
+    await flush();
+    expect(said(s)).toEqual([t("coach.riotKey.saveFailed")]);
+    expect(s.profiles.reset).not.toHaveBeenCalled();
+    const rejected = actions({ set: () => Promise.reject(new Error("x")) });
+    rejected.a.paste();
+    await flush();
+    expect(said(rejected)).toEqual([t("coach.riotKey.saveFailed")]);
+  });
+
+  it("delete: deleted when the Keychain gave it up, saveFailed when it refused", async () => {
+    const s = actions();
+    s.a.paste();
+    await flush();
+    s.a.clear();
+    await flush();
+    expect(said(s)).toEqual([t("coach.riotKey.saved"), t("coach.riotKey.deleted")]);
+    const refused = actions({ clear: async () => false });
+    refused.a.clear();
+    await flush();
+    expect(said(refused)).toEqual([t("coach.riotKey.saveFailed")]);
+    expect(refused.changed).toHaveBeenCalled();
+  });
+
+  it("the delete entry follows stored(): still enabled after a refused delete", async () => {
+    let gone = false;
+    const store = {
+      known: () => false, stored: () => !gone, get: async () => null, set: async () => true,
+      clear: async () => { gone = false; return false; },
+    };
+    const acts = () => ({ setActif: vi.fn(), setFunction: vi.fn(), setPersonnel: vi.fn(), move: vi.fn() });
+    const menu = (stored: boolean) => sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, { stored, paste: () => {}, clear: () => {} }))
+      .find((i) => i.label === t("tray.coach.riotKey"))!);
+    await store.clear();
+    expect(menu(store.stored()).map((i) => i.enabled)).toEqual([true, true]);
+    gone = true;
+    expect(menu(store.stored()).map((i) => i.enabled)).toEqual([true, false]);
   });
 });

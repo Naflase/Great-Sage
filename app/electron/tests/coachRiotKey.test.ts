@@ -134,7 +134,7 @@ describe("the Riot key store in the Keychain", () => {
     expect(await web.get("euw1", "/lol/league/v4/entries/by-puuid/abc")).toEqual({ kind: "refused" });
     expect(sent).toEqual([]);
     const deleteItem = () => sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, MENU_ACTS, undefined,
-      { known: store.stored(), paste: () => {}, clear: () => {} })).find((i) => i.label === t("tray.coach.riotKey"))!)
+      { stored: store.stored(), paste: () => {}, clear: () => {} })).find((i) => i.label === t("tray.coach.riotKey"))!)
       .find((i) => i.label === t("tray.coach.riotKey.delete"))!;
     expect(deleteItem().enabled).toBe(true);
     // the second clear succeeds: nothing left to delete

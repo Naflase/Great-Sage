@@ -76,7 +76,20 @@ import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
 import { createWatcher } from "./coach/watcher.js";
 import { readWindowMode } from "./coach/windowMode.js";
 import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
-import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, listedOnly, makeCoach, makePersonalGate, tlsNotice, winModelOf, type Coach } from "./coachWiring.js";
+import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, lcuNotice, listedOnly, makeCoach, makePersonalGate, makePregame, riotKeyActions, tlsNotice,
+  winModelOf, type Coach, type Pregame } from "./coachWiring.js";
+import { createLcuClient, readLockfile } from "./coach/lcuClient.js";
+import { createLcuWatcher } from "./coach/lcuWatcher.js";
+import { createProfiles } from "./coach/profiles.js";
+import { createRiotKeyStore } from "./coach/riotKey.js";
+import { createRiotWeb, fetchRiotWebHttp } from "./coach/riotWeb.js";
+import { createRuneWriter, ownedPageFile } from "./coach/runeWriter.js";
+import { createCoachCard, type CoachCardPort } from "./coachCard.js";
+import { EMPTY_BUILDS, loadBuilds } from "../core/coach/buildTable.js";
+import { BUILDS } from "../core/coach/builds.js";
+import type { CardView } from "../core/coach/card.js";
+import { createLimiter } from "../core/coach/limiter.js";
+import type { Line } from "../core/lines.js";
 import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
 import { createEngine, type Engine } from "../core/coach/engine.js";
 import { DEFAULT_POSITION, nudge } from "../core/coach/placement.js";
@@ -718,9 +731,13 @@ async function main(): Promise<void> {
     settings: () => loadAppSettings(settingsFile).rituels,
   };
   let coachRef: Coach | null = null; // built just below, once the orchestrator it speaks through exists
+  let pregameRef: Pregame | null = null; // plan 23: the pre-game coach, built with it
   const orch = new Orchestrator(voice, ui, brain, {
     agents, rituals: ritualPorts,
-    coach: { active: () => coachRef?.active() ?? false, setHidden: (on) => coachRef?.setHidden(on),
+    coach: { active: () => (coachRef?.active() ?? false) || (pregameRef?.active() ?? false),
+      setHidden: (on) => { coachRef?.setHidden(on); pregameRef?.setHidden(on); },
+      // « oui » to the card's rune offer: offered() is read at once, accept() never waits for the write
+      runes: { offered: () => pregameRef?.offered() ?? false, accept: () => pregameRef?.accept() },
       // the ring menu's « Coach League » page: the tray's own savers, defined below (called only once the app runs)
       switches: { settings: () => coachNow, setActif: (on) => setCoachActif(on), setFunction: (f, on) => setCoachFunction(f, on),
         setPersonnel: (on) => setCoachPersonnel(on), listed: () => coachListed() } },
@@ -762,20 +779,77 @@ async function main(): Promise<void> {
   const winModel = winModelOf({ weights: WIN_WEIGHTS, fake: FAKE, packaged: app.isPackaged, log: coachLog });
   const coachListed = () => listedFunctions(coachNow, { modelReady: winModel !== null });
   const realEngine = createEngine({ defs: coachDefs(winModel),
-    enabled: (f) => effective(coachNow, f), plan: () => null, log: coachLog }); // plan 23 brings the match plan
+    enabled: (f) => effective(coachNow, f), plan: () => pregameRef?.matchPlan() ?? null, log: coachLog }); // plan 23's match plan
   const coachEngine: Engine = FAKE ? { handle: (e, now) => { const l = realEngine.handle(e, now); if (l) fakeCoachLines.push(l.fr); return l; } } : realEngine;
   let coachWin: CoachWindowPort | null = null; // created at the first game only
   const coachWindow = () => coachWin ??= createCoachWindow({ BrowserWindow, display: () => screen.getPrimaryDisplay().bounds,
     preload: join(here, "coachPreload.cjs"), page: join(here, "../ui/coach.html") });
+  const fakeSaid: string[] = []; // e2e only: the coach's Japanese phrases, in order
+  const coachSpeak = (jp: string) => { if (FAKE) fakeSaid.push(jp); void orch.coachSpeak(jp).catch(() => undefined); };
   const coach = coachWatcher ? makeCoach({ settings: () => coachNow, watcher: coachWatcher, engine: coachEngine, window: coachWindow,
-    speak: (jp) => void orch.coachSpeak(jp).catch(() => undefined), announce: (l) => orch.announce(l),
+    speak: coachSpeak, announce: (l) => orch.announce(l),
     windowMode: FAKE ? () => null : () => readWindowMode(), now: Date.now }) : null;
   coachRef = coach;
+  // Plan 23: the pre-game coach. The builds table is the committed one (empty until it is built from public games); a
+  // fake run may name its own file. The League client is found from its lockfile only and verified with Riot's root; a
+  // fake run needs its lockfile and the test CA, or has no pre-game coach.
+  let buildsRaw: unknown = BUILDS;
+  if (FAKE && process.env.SAGE_COACH_BUILDS_FILE) {
+    try { buildsRaw = JSON.parse(readIf(process.env.SAGE_COACH_BUILDS_FILE) ?? "null"); } catch { buildsRaw = null; }
+  }
+  const loadedBuilds = loadBuilds(buildsRaw);
+  if (loadedBuilds === null) coachLog("builds-refused");
+  const builds = loadedBuilds ?? EMPTY_BUILDS;
+  const lcuLockfile = FAKE ? process.env.SAGE_COACH_LCU_LOCKFILE : undefined;
+  const lcuCa = !FAKE ? RIOT_ROOT_CA_PEM : lcuLockfile && coachCa ? coachCa : null;
+  const fakeNotices: string[] = []; // e2e only: the pre-game notices said
+  const noticeLine = (l: Line) => { if (FAKE) fakeNotices.push(l.fr); orch.announce(l); };
+  const lcuWatcher = lcuCa ? createLcuWatcher({
+    lockfile: lcuLockfile ? () => readLockfile(undefined, lcuLockfile) : () => readLockfile(),
+    connect: (auth) => createLcuClient({ ca: lcuCa, auth }),
+    wanted: () => coachNow.actif && (["plan", "runes", "profils", "pourcentage"] as const).some((f) => effective(coachNow, f)),
+    now: Date.now, onNotice: lcuNotice({ announce: noticeLine, log }), log: coachLog,
+  }) : null;
+  // The user's Riot key: the Keychain in the real app, memory only in a fake run (the real Keychain is never touched there).
+  const riotKeys = createRiotKeyStore(FAKE ? { memory: true } : { run: defaultRunner });
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const profiles = FAKE ? null : createProfiles({
+    web: createRiotWeb({ key: () => riotKeys.get(), http: fetchRiotWebHttp(), limiter: createLimiter({ now: Date.now, sleep }), log: coachLog }),
+    now: Date.now, sleep, log: coachLog,
+  });
+  // One writer per launch, the only writer of the client; the id of the Sage's own page in userData (a temporary one in e2e).
+  const runeWriter = createRuneWriter({ client: () => lcuWatcher?.client() ?? null,
+    owned: ownedPageFile(join(app.getPath("userData"), "coach-runes.json")), log: coachLog, runesOn: () => effective(coachNow, "runes") });
+  let cardPort: CoachCardPort | null = null; // created at the first card only
+  let lastCard: CardView | null = null;
+  const cardWindow = (): CoachCardPort => {
+    if (!cardPort) {
+      const real = createCoachCard({ BrowserWindow, display: () => screen.getPrimaryDisplay().bounds,
+        preload: join(here, "coachCardPreload.cjs"), page: join(here, "../ui/coachCard.html") });
+      cardPort = { ...real, card: (v) => { lastCard = v; real.card(v); } };
+    }
+    return cardPort;
+  };
+  const pregame = lcuWatcher ? makePregame({ settings: () => coachNow, watcher: lcuWatcher, coach, card: cardWindow, builds, model: winModel,
+    speak: coachSpeak, writer: runeWriter, profiles, riotKey: riotKeys, announce: noticeLine, log: coachLog }) : null;
+  pregameRef = pregame;
+  // The key is read once from the Keychain when the coach is on (no network): known after a relaunch.
+  let keyRead = false;
+  const readKeyOnce = () => {
+    if (keyRead || !coachNow.actif) return;
+    keyRead = true;
+    void riotKeys.get().catch(() => null).then(() => tray?.refreshMenu());
+  };
+  readKeyOnce();
+  const riotKeyMenu = riotKeyActions({ store: riotKeys, clipboard: () => clipboard.readText(), profiles,
+    announce: (l) => orch.announce(l), changed: () => tray?.refreshMenu() });
   // the chip feed is unsubscribed by coach.dispose(); the curve's own dispose runs at quit
   const { curve } = attachWinModel(coach, winModel, { curveOn: () => effective(coachNow, "apresPartie"), log: coachLog });
   const coachChanged = () => {
     coachNow = loadAppSettings(settingsFile).coach;
     coach?.settingsChanged();
+    pregame?.settingsChanged();
+    readKeyOnce();
     tray?.refreshMenu();
     orch.refresh(); // the ring menu's coach page shows the same switches as the tray
   };
@@ -808,12 +882,15 @@ async function main(): Promise<void> {
     setFunction: (f, on) => { setCoachFunction(f, on); },
     setPersonnel: (on) => void setCoachPersonnel(on),
     move: (dir) => coachSave(() => saveCoachPosition(dir === "reset" ? DEFAULT_POSITION : nudge(coachNow.position, dir), settingsFile)),
-  }, coachListed());
+  }, coachListed(), { stored: riotKeys.stored(), paste: riotKeyMenu.paste, clear: riotKeyMenu.clear });
   if (FAKE) (globalThis as { __sageCoach?: unknown }).__sageCoach = { // e2e only
     lines: fakeCoachLines, phase: () => coachWatcher?.phase() ?? "idle", setPersonnel: setCoachPersonnel,
     curve: () => curve?.last() ?? null,
+    // plan 23: the last card sent, the phrases said, the pre-game notices, and a « oui » as the voice would hear it
+    card: () => lastCard, said: fakeSaid, notices: fakeNotices,
+    hear: (text: string) => orch.dispatch({ type: "heard", heard: { text, command: text, wake: true, stop: false, confirm: null } }),
   };
-  const onCategory = (c: Category) => { orch.setCategory(c); coach?.onCategory(c); };
+  const onCategory = (c: Category) => { orch.setCategory(c); coach?.onCategory(c); pregame?.onCategory(c); lcuWatcher?.setFront(c); };
   // Fake mode never runs the host's claude/codex: a fixed report (SAGE_FAKE_PROVIDERS overrides it).
   const detect = () => (FAKE ? Promise.resolve(fakeProviderReport(process.env.SAGE_FAKE_PROVIDERS)) : detectProviders(realDetectDeps()));
   void detect().then((report) => { codexStatus = report.codex; orch.refresh(); });
@@ -1111,6 +1188,7 @@ async function main(): Promise<void> {
     quitting = true;
     orch.dispose(); // first: kills a running Codex task now (it runs detached and would outlive the app), see TaskHandle.shutdown
     curve?.dispose();
+    pregame?.dispose(); // the client's watcher and the card window with it
     coach?.dispose();
     liveClient?.close();
     contextWatcher?.stop();
