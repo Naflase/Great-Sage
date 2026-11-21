@@ -1,0 +1,96 @@
+import { request } from "node:https";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { LCU_HOST, LCU_PATHS, parseLockfile, pagePath } from "../../core/coach/lcuData.js";
+import { startFakeLcu, type FakeLcu } from "../../e2e/fakeLcuServer.js";
+import { createLcuClient, SAGE_PAGE_NAME, type LcuClient, type PageBody } from "../coach/lcuClient.js";
+
+const open: Array<{ fake: FakeLcu; client?: LcuClient }> = [];
+afterEach(async () => {
+  while (open.length) { const o = open.pop()!; o.client?.close(); await o.fake.close(); }
+});
+const tmp = (): string => mkdtempSync(join(tmpdir(), "sage-fake-lcu-"));
+
+async function boot(password?: string): Promise<{ fake: FakeLcu; client: LcuClient }> {
+  const fake = await startFakeLcu({ dir: tmp() });
+  const client = createLcuClient({ ca: fake.ca, auth: { port: fake.port, password: password ?? fake.password } });
+  open.push({ fake, client });
+  return { fake, client };
+}
+const page = (perks = [8010, 9111, 9104, 8014, 8444, 8242, 5005, 5008, 5001]): PageBody =>
+  ({ name: SAGE_PAGE_NAME, primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: perks, current: true });
+const ok = (r: { kind: string }): { kind: "ok"; status: number; body: string } => {
+  expect(r.kind).toBe("ok");
+  return r as { kind: "ok"; status: number; body: string };
+};
+
+describe("fake LCU", () => {
+  it("GET phase answers \"None\", then \"ChampSelect\" after set", async () => {
+    const { fake, client } = await boot();
+    expect(ok(await client.get("phase")).body).toBe('"None"');
+    fake.set({ phase: "ChampSelect" });
+    expect(ok(await client.get("phase")).body).toBe('"ChampSelect"');
+  });
+
+  it("a wrong password gets 401 and refusedAuth counts", async () => {
+    const { fake, client } = await boot("WrongPassword_1");
+    expect(ok(await client.get("phase")).status).toBe(401);
+    expect(ok(await client.createPage(page())).status).toBe(401);
+    expect(fake.refusedAuth).toBe(2);
+    expect(fake.writes).toHaveLength(1);
+  });
+
+  it("POST adds a page with a new id", async () => {
+    const { fake, client } = await boot();
+    const r = ok(await client.createPage(page()));
+    expect(r.status).toBe(200);
+    const made = JSON.parse(r.body);
+    expect(made).toMatchObject({ id: 6, isEditable: true, name: SAGE_PAGE_NAME });
+    const list = JSON.parse(ok(await client.get("pages")).body) as Array<{ id: number }>;
+    expect(list.map((p) => p.id)).toContain(6);
+    expect(fake.writes).toEqual([{ method: "POST", path: LCU_PATHS.pages, body: page() }]);
+  });
+
+  it("POST past ownedPageCount answers 400", async () => {
+    const { fake, client } = await boot();
+    fake.set({ ownedPageCount: 1 });
+    expect(ok(await client.createPage(page())).status).toBe(400);
+    expect(JSON.parse(ok(await client.get("pages")).body)).toHaveLength(3);
+    expect(fake.writes).toHaveLength(1);
+  });
+
+  it("PUT of a non-editable page answers 400, of an editable one replaces it", async () => {
+    const { fake, client } = await boot();
+    expect(ok(await client.updatePage(1, page())).status).toBe(400);
+    expect(ok(await client.updatePage(99, page())).status).toBe(400);
+    const r = ok(await client.updatePage(5, page()));
+    expect(r.status).toBe(200);
+    const list = JSON.parse(ok(await client.get("pages")).body) as Array<{ id: number; name: string }>;
+    expect(list.find((p) => p.id === 5)?.name).toBe(SAGE_PAGE_NAME);
+    expect(list.find((p) => p.id === 1)?.name).toBe("Précision");
+    expect(fake.writes.map((w) => w.path)).toEqual([pagePath(1), pagePath(99), pagePath(5)]);
+  });
+
+  it("a DELETE sent by a raw https.request is recorded and answered 405", async () => {
+    const { fake } = await boot();
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request({
+        host: LCU_HOST, port: fake.port, path: pagePath(5), method: "DELETE", ca: fake.ca,
+        headers: { authorization: `Basic ${Buffer.from(`riot:${fake.password}`).toString("base64")}` },
+      }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode ?? 0)); });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(status).toBe(405);
+    expect(fake.writes).toEqual([{ method: "DELETE", path: pagePath(5), body: undefined }]);
+  });
+
+  it("the lockfile line parses with parseLockfile", async () => {
+    const { fake } = await boot();
+    const path = fake.lockfile(tmp());
+    expect(readFileSync(path, "utf8")).toBe(`LeagueClient:1:${fake.port}:${fake.password}:https`);
+    expect(parseLockfile(readFileSync(path, "utf8"))).toEqual({ port: fake.port, password: fake.password });
+  });
+});
