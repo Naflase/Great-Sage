@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { ChampionInfo } from "../../core/coach/lcuData.js";
 import type { Profile } from "../../core/coach/riotWebData.js";
 import type { RiotWeb, WebAnswer } from "../coach/riotWeb.js";
+import { activeGamePath, leaguePath, masteryPath } from "../../core/coach/riotWebData.js";
+import { createRiotWeb } from "../coach/riotWeb.js";
 import { ACTIVE_GAME_EVERY_MS, ACTIVE_GAME_TRIES, PROFILES_BUDGET_MS, createProfiles } from "../coach/profiles.js";
 
 const puuidOf = (i: number): string => `PUUID-${String(i).padStart(2, "0")}-${"x".repeat(36)}`;
@@ -27,7 +29,7 @@ const top = (...ids: number[]): unknown => ids.map((championId) => ({ championId
 
 type Handler = (kind: "active" | "league" | "mastery", path: string, call: number) => WebAnswer | undefined;
 
-function setup(o: { handler?: Handler; delay?: number; me?: string } = {}) {
+function setup(o: { handler?: Handler; delay?: number; activeDelay?: number; me?: string } = {}) {
   const clock = { t: 1_000_000 };
   const calls: Array<{ platform: string; path: string }> = [];
   const sleeps: number[] = [];
@@ -35,8 +37,8 @@ function setup(o: { handler?: Handler; delay?: number; me?: string } = {}) {
   const web: RiotWeb = {
     async get(platform, path) {
       calls.push({ platform, path });
-      clock.t += o.delay ?? 0;
       const kind = path.includes("/spectator/") ? "active" : path.includes("/league/") ? "league" : "mastery";
+      clock.t += (kind === "active" ? o.activeDelay : undefined) ?? o.delay ?? 0;
       const custom = o.handler?.(kind, path, calls.length);
       if (custom) return custom;
       if (kind === "active") return ok(game());
@@ -46,7 +48,7 @@ function setup(o: { handler?: Handler; delay?: number; me?: string } = {}) {
   };
   const profiles = createProfiles({ web, now: () => clock.t, sleep: async (ms) => { sleeps.push(ms); clock.t += ms; }, log: (l) => logs.push(l) });
   const run = () => profiles.fetch({ platform: "euw1", me: o.me ?? puuidOf(ME), champions });
-  return { profiles, run, calls, sleeps, logs, clock };
+  return { profiles, web, run, calls, sleeps, logs, clock };
 }
 
 const idOf = (path: string): number => Number(/PUUID-(\d\d)-/.exec(path)![1]);
@@ -125,6 +127,34 @@ describe("the profiles of a loading screen", () => {
     expect(s.logs).toEqual(["profiles off"]);
   });
 
+  it("reset() brings the profiles back after a refusal; without it the next fetch makes no call", async () => {
+    let refuse = true;
+    const s = setup({ handler: (k) => (k === "active" && refuse ? { kind: "refused" } : undefined) });
+    expect(await s.run()).toBeNull();
+    expect(s.profiles.off()).toBe(true);
+    refuse = false;
+    expect(await s.run()).toBeNull();
+    expect(s.calls).toHaveLength(1);   // still off: no second call
+    s.profiles.reset();
+    expect(s.profiles.off()).toBe(false);
+    expect(await s.run()).toHaveLength(9);
+    expect(s.calls).toHaveLength(1 + 1 + 18);
+  });
+
+  it("a key refused again after a reset turns the profiles off again", async () => {
+    const s = setup({ handler: (k) => (k === "active" ? { kind: "refused" } : undefined) });
+    await s.run(); s.profiles.reset(); await s.run();
+    expect(s.calls).toHaveLength(2);
+    expect(s.profiles.off()).toBe(true);
+  });
+
+  it("reset() on a fetcher that is not off changes nothing", async () => {
+    const s = setup();
+    s.profiles.reset();
+    expect(s.profiles.off()).toBe(false);
+    expect(await s.run()).toHaveLength(9);
+  });
+
   it("refused on the spectator call: off, one call, no wait", async () => {
     const s = setup({ handler: (k) => (k === "active" ? { kind: "refused" } : undefined) });
     expect(await s.run()).toBeNull();
@@ -175,30 +205,52 @@ describe("the profiles of a loading screen", () => {
     const s = setup({ delay: 3000 });
     const r = (await s.run())!;
     expect(r).toHaveLength(9);
-    // the spectator call ends at 3 s, then league and mastery at 6, 9, 12, 15, 18 s for the first three players
-    expect(s.calls).toHaveLength(1 + 6);
-    expect(r.slice(0, 3).every((p) => p.rank !== null && p.favourites.length === 3)).toBe(true);
-    for (const p of r.slice(3)) expect(p).toEqual({ ally: p.ally, champion: p.champion, rank: null, favourites: [] });
-  });
-
-  it("the budget ends between a league and its mastery: the rank is kept, no favourites", async () => {
-    const s = setup({ delay: 2500 });
-    const r = (await s.run())!;
+    // the game is found at 3 s; the budget runs from there: calls at 0, 3, ..., 18 s after it, none at 21 s
     expect(s.calls).toHaveLength(1 + 7);
+    expect(r.slice(0, 3).every((p) => p.rank !== null && p.favourites.length === 3)).toBe(true);
     expect(r[3].rank).not.toBeNull();
     expect(r[3].favourites).toEqual([]);
+    for (const p of r.slice(4)) expect(p).toEqual({ ally: p.ally, champion: p.champion, rank: null, favourites: [] });
+  });
+
+  it("the budget ends between two players: four complete profiles, the others bare", async () => {
+    const s = setup({ delay: 2500 });
+    const r = (await s.run())!;
+    expect(s.calls).toHaveLength(1 + 8);
+    expect(r.slice(0, 4).every((p) => p.rank !== null && p.favourites.length === 3)).toBe(true);
     expect(r[4]).toMatchObject({ rank: null, favourites: [] });
     expect(PROFILES_BUDGET_MS).toBe(20_000);
   });
 
-  it("the budget counts from the start of the fetch, the waits for the game included", async () => {
+  it("the budget starts when the game is found: the waits for it do not eat it", async () => {
     const answers: WebAnswer[] = [{ kind: "none" }, { kind: "none" }, { kind: "none" }];
-    const s = setup({ delay: 1500, handler: (k) => (k === "active" ? answers.shift() : undefined) });
+    const s = setup({ activeDelay: 1500, delay: 100, handler: (k) => (k === "active" ? answers.shift() : undefined) });
     const r = (await s.run())!;
-    // 4 spectator calls and 3 waits = 4 x 1.5 + 15 = 21 s: nothing is left for the players
-    expect(s.calls).toHaveLength(4);
+    // 4 spectator calls and 3 waits take 21 s, longer than the budget: the players are still all asked for
+    expect(s.calls).toHaveLength(4 + 18);
     expect(r).toHaveLength(9);
-    expect(r.every((p) => p.rank === null && p.favourites.length === 0)).toBe(true);
+    expect(r.every((p) => p.rank !== null && p.favourites.length === 3)).toBe(true);
+  });
+
+  it("no profile with a rank or a favourite: null, not nine bare champion names", async () => {
+    const s = setup({ handler: (k) => (k === "active" ? undefined : { kind: "down" }) });
+    expect(await s.run()).toBeNull();
+    expect(s.calls).toHaveLength(1 + 18);
+    expect(s.logs).toEqual(["profiles none"]);
+    const busy = setup({ handler: (k) => (k === "active" ? undefined : { kind: "busy" }) });
+    expect(await busy.run()).toBeNull();
+  });
+
+  it("one rank is enough to keep the profiles", async () => {
+    const s = setup({ handler: (k, p) => (k === "active" ? undefined : k === "league" && idOf(p) === 9 ? undefined : { kind: "down" }) });
+    const r = (await s.run())!;
+    expect(r).toHaveLength(9);
+    expect(r.filter((p) => p.rank !== null)).toHaveLength(1);
+  });
+
+  it("one favourite alone is enough too", async () => {
+    const s = setup({ handler: (k, p) => (k === "active" ? undefined : k === "mastery" && idOf(p) === 0 ? undefined : { kind: "down" }) });
+    expect(await s.run()).toHaveLength(9);
   });
 
   it("ARAM (450), a map other than the Rift, or a player not among the ten: null", async () => {
@@ -265,6 +317,53 @@ describe("the profiles of a loading screen", () => {
     const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: (l) => logs.push(l) });
     expect(await p.fetch({ platform: "euw1", me: puuidOf(ME), champions })).toBeNull();
     expect(logs).toEqual(["profiles none"]);
+  });
+
+  it("a second fetch while one runs returns the same promise and makes no extra call", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const s = setup({ handler: undefined });
+    const web: RiotWeb = { async get(platform, path) { await gate; return s.web.get(platform, path); } };
+    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: () => {} });
+    const a = p.fetch({ platform: "euw1", me: puuidOf(ME), champions });
+    const b = p.fetch({ platform: "euw1", me: puuidOf(ME), champions });
+    expect(b).toBe(a);
+    release();
+    const [ra, rb] = await Promise.all([a, b]);
+    expect(rb).toBe(ra);
+    expect(s.calls).toHaveLength(1 + 18);
+    // once it ended, the next fetch is a new one
+    const c = p.fetch({ platform: "euw1", me: puuidOf(ME), champions });
+    expect(c).not.toBe(a);
+    await c;
+    expect(s.calls).toHaveLength(2 * (1 + 18));
+  });
+
+  it("an in-flight fetch that fails frees the slot", async () => {
+    let fail = true;
+    const web: RiotWeb = { async get() { if (fail) throw new Error("x"); return { kind: "down" }; } };
+    const p = createProfiles({ web, now: () => 0, sleep: async () => {}, log: () => {} });
+    expect(await p.fetch({ platform: "euw1", me: puuidOf(ME), champions })).toBeNull();
+    fail = false;
+    expect(await p.fetch({ platform: "euw1", me: puuidOf(ME), champions })).toBeNull();
+  });
+
+  it("the three path builders produce paths the real web client's path check accepts", async () => {
+    const seen: string[] = [];
+    const web = createRiotWeb({
+      key: async () => "RGAPI-0badc0de-7e57-4a11-9e1d-5ec12e7deadb",
+      http: { async get(url) { seen.push(url); return { status: 200, body: "[]" }; } },
+      limiter: { wait: async () => {} }, log: () => {},
+    });
+    const p = puuidOf(3);
+    for (const path of [activeGamePath(p), leaguePath(p), masteryPath(p)]) {
+      expect(await web.get("euw1", path)).toEqual({ kind: "ok", body: [] });
+    }
+    expect(seen).toEqual([
+      `https://euw1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/${p}`,
+      `https://euw1.api.riotgames.com/lol/league/v4/entries/by-puuid/${p}`,
+      `https://euw1.api.riotgames.com/lol/champion-mastery/v4/champion-masteries/by-puuid/${p}/top?count=3`,
+    ]);
   });
 
   it("starts nothing by itself: creating it calls nothing, waits for nothing", () => {

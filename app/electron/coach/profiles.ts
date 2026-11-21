@@ -11,14 +11,20 @@ import {
 } from "../../core/coach/riotWebData.js";
 import type { RiotWeb, WebAnswer } from "./riotWeb.js";
 
+// Worst case of one fetch, apart from the limiter's own waits: looking for the game takes ACTIVE_GAME_TRIES calls of at
+// most RIOT_WEB_TIMEOUT_MS (5 s) and three waits of ACTIVE_GAME_EVERY_MS = 4 x 5 + 3 x 5 = 35 s; then the players' calls
+// are started only within PROFILES_BUDGET_MS of the game found, and the last one may run its own 5 s timeout past it:
+// 20 + 5 = 25 s. Total 60 s at the very most, usually a few seconds.
 export const PROFILES_BUDGET_MS = 20_000;
 export const ACTIVE_GAME_TRIES = 4;
 export const ACTIVE_GAME_EVERY_MS = 5000;
 
 export interface ProfilesFetch {
   fetch(o: { platform: RiotPlatform; me: string; champions: ReadonlyMap<number, ChampionInfo> }): Promise<Profile[] | null>;
-  /** True once Riot refused the key during this launch: no further call is made. */
+  /** True once Riot refused the key during this launch: no further call is made until `reset()`. */
   off(): boolean;
+  /** Clears « off »: the wiring calls it each time a key is saved. */
+  reset(): void;
 }
 
 /** The display name of a champion, or null when the client's list does not know it. */
@@ -29,6 +35,7 @@ const nameOf = (champions: ReadonlyMap<number, ChampionInfo>, id: number): strin
 
 export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: number): Promise<void>; log(line: string): void }): ProfilesFetch {
   let off = false;
+  let inFlight: Promise<Profile[] | null> | null = null;
   const log = (line: string): void => {
     try { o.log(line); } catch { /* a log that throws never breaks a profile */ }
   };
@@ -51,6 +58,7 @@ export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: numbe
       if (a.kind !== "ok") return null;   // busy or down: no retry, a late profile is useless
       const g = parseActiveGame(a.body);
       if (g === null || !RIFT_QUEUES.has(g.queue) || g.map !== RIFT_MAP) return null;
+      // to confirm (T19): the player's puuid from the client (current-summoner) is the one the spectator answer carries
       const mine = g.participants.find((p) => !p.bot && p.puuid === me);
       return mine === undefined ? null : { me: mine, participants: g.participants };
     }
@@ -58,10 +66,10 @@ export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: numbe
   }
 
   async function run(platform: RiotPlatform, me: string, champions: ReadonlyMap<number, ChampionInfo>): Promise<Profile[] | null> {
-    const start = o.now();
     if (!isPuuid(me)) return null;
     const g = await game(platform, me);
     if (g === null) return null;
+    const start = o.now();   // the players' budget runs from the game found: the waits for it have their own bound
     const inTime = (): boolean => o.now() - start < PROFILES_BUDGET_MS;
     const profiles: Profile[] = [];
     for (const p of g.participants) {
@@ -80,26 +88,35 @@ export function createProfiles(o: { web: RiotWeb; now(): number; sleep(ms: numbe
       }
       profiles.push({ ally: p.team === g.me.team, champion, rank, favourites });
     }
-    return profiles.length > 0 ? profiles : null;
+    // nothing to say about anyone (no rank, no favourite): the loading screen already shows the champions
+    return profiles.some((p) => p.rank !== null || p.favourites.length > 0) ? profiles : null;
+  }
+
+  async function once(platform: RiotPlatform, me: string, champions: ReadonlyMap<number, ChampionInfo>): Promise<Profile[] | null> {
+    try {
+      const r = await run(platform, me, champions);
+      log(r === null ? "profiles none" : `profiles ${r.length}`);
+      return r;
+    } catch (e) {
+      if (e === REFUSED) {
+        off = true;
+        log("profiles off");
+      } else {
+        log("profiles none");   // whatever was thrown is dropped: it may name a puuid or an address
+      }
+      return null;
+    }
   }
 
   return {
     off: () => off,
-    async fetch({ platform, me, champions }) {
-      if (off) return null;
-      try {
-        const r = await run(platform, me, champions);
-        log(r === null ? "profiles none" : `profiles ${r.length}`);
-        return r;
-      } catch (e) {
-        if (e === REFUSED) {
-          off = true;
-          log("profiles off");
-        } else {
-          log("profiles none");   // whatever was thrown is dropped: it may name a puuid or an address
-        }
-        return null;
-      }
+    reset() { off = false; },
+    fetch({ platform, me, champions }) {
+      if (off) return Promise.resolve(null);
+      if (inFlight !== null) return inFlight;   // one fetch at a time: a second caller shares it, no extra call
+      const p = once(platform, me, champions).finally(() => { if (inFlight === p) inFlight = null; });
+      inFlight = p;
+      return p;
     },
   };
 }
