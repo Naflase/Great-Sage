@@ -379,9 +379,9 @@ export function makePregame(d: {
   let disposed = false;
   let lastFetch: { p: Promise<unknown>; run: number } | null = null;
   const reported = new WeakSet<object>();
-  const keyNotice = riotKeyNotice({ announce: d.announce, log: d.log });
-
   const log = (line: string): void => { try { d.log(line); } catch { /* a log never breaks the coach */ } };
+  // d.log takes the coach's bare codes (main.ts adds « [coach] »): the notice's own line is not passed on as is.
+  const keyNotice = riotKeyNotice({ announce: d.announce, log: () => log("riot-key-refused") });
   const actif = (): boolean => d.settings().actif === true;
   const on = (f: CoachFunction): boolean => effective(d.settings(), f);
   const ctx = (): PregameCtx => ({ lists: d.watcher.lists(), builds: d.builds, model: d.model, on });

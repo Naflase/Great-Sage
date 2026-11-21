@@ -1198,6 +1198,7 @@ describe("the pre-game coach in the app (plan 23, T16)", () => {
       }
       expect(s.announce.mock.calls).toEqual([[{ jp: RIOT_KEY_NOTICE_JP, fr: t("coach.notice.riotKey") }]]);
       expect(RIOT_KEY_NOTICE_JP).toBe("告。ライアットキーが無効です。");
+      expect(s.log.mock.calls).toEqual([["riot-key-refused"]]);   // a bare code: main.ts adds the « [coach] » prefix
     });
 
     it("no profile and the key not refused: no note", async () => {
