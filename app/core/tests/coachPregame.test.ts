@@ -1,15 +1,21 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n.js";
 import { loadBuilds, type Builds } from "../coach/buildTable.js";
 import { parseChampions, parseChampSelect, parseItems, parsePerks, parseStyles, type ChampSelectView } from "../coach/lcuData.js";
-import type { ClientLists } from "../coach/matchPlan.js";
-import type { CardView, Offer, ProfileRows } from "../coach/card.js";
+import { planOf, type ClientLists, type RunePick } from "../coach/matchPlan.js";
+import { planCard, planRows, type CardView, type ProfileRows } from "../coach/card.js";
 import type { CoachFunction } from "../coach/settings.js";
 import type { CoachJpKey } from "../coach/lines.js";
-import { PREGAME_START, lastPlan, matchPlanFrom, offerOpen, stepPregame, type PregameCtx, type PregameInput, type PregameState } from "../coach/pregame.js";
+import { PREGAME_START, lastPlan, matchPlanFrom, offerOpen, offeredPick, stepPregame, type ImportResult, type PregameCtx, type PregameInput, type PregameState } from "../coach/pregame.js";
 import { fullChampSelect, rawChampSelect, rawStatics } from "./coachLcuFixture.js";
 import { TEST_BUILDS_FILE, testBuilds } from "./coachBuildFixture.js";
 import { placeholderModel } from "./coachWinFixture.js";
+
+// planCard is the real one, wrapped so that one test can stand for a card whose offer row the six-row limit cut.
+vi.mock("../coach/card.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../coach/card.js")>();
+  return { ...real, planCard: vi.fn(real.planCard) };
+});
 
 // Claim under test: the pre-game session shows the card and says one phrase per moment (the plan, the rune
 // import's outcome, the first percentage), updates the card silently otherwise, and hands on the plan only for
@@ -80,6 +86,8 @@ const GAREN_ROWS = [
   "Runes : Conquérant · Poigne de l'immortel",
   "« oui » importe Conquérant",
 ];
+/** Garen's first page in the table (Darius's first page there is the same one). */
+const CONQUERANT: RunePick = planOf(view(rawChampSelect()), lists(), testBuilds())!.runes[0];
 const PROFILES: ProfileRows = { allies: ["Lee Sin · Émeraude II · 54 % (120)"], enemies: ["Darius · Diamant IV · 51 % (300)"] };
 
 beforeEach(() => setLanguage("fr"));
@@ -99,6 +107,38 @@ describe("champion select", () => {
     const r = play(at(pollTimes(12), select()));
     expect(r.cards).toEqual([{ kind: "plan", rows: GAREN_ROWS }]);
     expect(r.says).toEqual(["planReady"]);
+  });
+
+  it("once ready, the plan card stays through the phase read as \"other\" before loading (R22)", () => {
+    const times = pollTimes(6);
+    const starting = select({ ...fullChampSelect(), timer: { ...fullChampSelect().timer, phase: "GAME_STARTING" } });
+    expect((starting as { view: ChampSelectView }).view.timer).toBe("other");
+    const r = play([...at(times.slice(0, 3), select(fullChampSelect())), ...at(times.slice(3), starting)]);
+    expect(r.cards).toHaveLength(1);
+    expect(r.says).toEqual(["planReady"]);
+    expect(rowsOf(r.state.card)[0]).toBe("Face à Darius (probable) : 46 % sur 52 parties");
+    expect(rowsOf(r.state.card).at(-1)).toBe("« oui » importe Conquérant");
+    expect(offerOpen(r.state)).toBe(true);
+  });
+
+  it("once ready on a sure opponent, a pick that makes him unsure keeps the card (R22)", () => {
+    const times = pollTimes(5);
+    const unsure = select(draft({ phase: "BAN_PICK", me: GAREN, allies: [LEE, AHRI, 0, 0], enemies: [DARIUS, SETT] }));
+    const r = play([...at(times.slice(0, 2), select()), ...at(times.slice(2), unsure)]);
+    expect(r.says).toEqual(["planReady"]);
+    expect(r.cards).toHaveLength(2);
+    expect(r.cards[1]).not.toBeNull();
+    expect(rowsOf(r.state.card)).toEqual(GAREN_ROWS.slice(1));
+    expect(offerOpen(r.state)).toBe(true);
+  });
+
+  it("a new run starts not ready: a dodge, then the phase \"other\" shows nothing", () => {
+    const shown = play(at(pollTimes(2), select(fullChampSelect()))).state;
+    const gone = one(shown, { type: "gone" }).state;
+    const r = one(gone, select({ ...fullChampSelect(), timer: { ...fullChampSelect().timer, phase: "GAME_STARTING" } }));
+    expect("card" in r).toBe(false);
+    expect(r.say).toBeUndefined();
+    expect(r.state.card).toBeNull();
   });
 
   it("no lock, no card", () => {
@@ -151,7 +191,7 @@ describe("champion select", () => {
     const before = select(draft({ phase: "FINALIZATION", me: GAREN, allies: [LEE, AHRI, DARIUS, THRESH], enemies: [SETT, WUKONG, ANNIE, ASHE, JINX] }));
     const after = select(draft({ phase: "FINALIZATION", me: DARIUS, allies: [LEE, AHRI, GAREN, THRESH], enemies: [SETT, WUKONG, ANNIE, ASHE, JINX] }));
     const times = pollTimes(8);
-    const r = play([...at(times.slice(0, 4), before), { at: times[1] + 420, input: { type: "offer", result: "noSlot" } }, ...at(times.slice(4), after)], c);
+    const r = play([...at(times.slice(0, 4), before), { at: times[1] + 420, input: { type: "offer", result: "noSlot", pick: CONQUERANT } }, ...at(times.slice(4), after)], c);
     expect(r.says).toEqual(["planReady", "runesFailed"]);
     expect(r.outs.filter((o) => o.at === times[2] || o.at === times[3]).every((o) => !o.hasCard && o.say === undefined)).toBe(true);
     // The failure stays on the card over the next Garen polls (R5), then Darius's page is offered.
@@ -173,12 +213,12 @@ describe("the rune offer", () => {
   });
 
   it("the import's outcome: imported shows its row and says it once; the same pick polled again keeps it", () => {
-    const r = one(opened(), { type: "offer", result: "imported" });
+    const r = one(opened(), { type: "offer", result: "imported", pick: CONQUERANT });
     expect(rowsOf(r.card).at(-1)).toBe("Runes importées : Conquérant");
     expect(r.say).toBe("runesImported");
     expect(offerOpen(r.state)).toBe(false);
     const times = pollTimes(4);
-    const later = play([...at(times, select()), { at: times[1] + 380, input: { type: "offer", result: "imported" } }], ctx(), r.state);
+    const later = play([...at(times, select()), { at: times[1] + 380, input: { type: "offer", result: "imported", pick: CONQUERANT } }], ctx(), r.state);
     expect(later.cards).toEqual([]);
     expect(later.says).toEqual([]);
     expect(later.state.offer).toBe("imported");
@@ -186,19 +226,19 @@ describe("the rune offer", () => {
   });
 
   it("no slot: its row and the failure phrase, kept over the next polls and never repeated (R4, R5)", () => {
-    const r = one(opened(), { type: "offer", result: "noSlot" });
+    const r = one(opened(), { type: "offer", result: "noSlot", pick: CONQUERANT });
     expect(rowsOf(r.card).at(-1)).toBe("Aucune page de runes libre : le Sage n'en supprime aucune");
     expect(r.say).toBe("runesFailed");
     expect(offerOpen(r.state)).toBe(false);
     const times = pollTimes(5);
-    const later = play([...at(times, select()), { at: times[2] + 510, input: { type: "offer", result: "noSlot" } }], ctx(), r.state);
+    const later = play([...at(times, select()), { at: times[2] + 510, input: { type: "offer", result: "noSlot", pick: CONQUERANT } }], ctx(), r.state);
     expect(later.cards).toEqual([]);
     expect(later.says).toEqual([]);
     expect(later.state.offer).toBe("noSlot");
   });
 
   it("failed: its row and the failure phrase", () => {
-    const r = one(opened(), { type: "offer", result: "failed" });
+    const r = one(opened(), { type: "offer", result: "failed", pick: CONQUERANT });
     expect(rowsOf(r.card).at(-1)).toBe("Import des runes impossible");
     expect(r.say).toBe("runesFailed");
     expect(r.state.offer).toBe("failed");
@@ -207,7 +247,7 @@ describe("the rune offer", () => {
   it("a result outside champion select changes nothing", () => {
     const loading = one(one(PREGAME_START, select(fullChampSelect())).state, { type: "loading" }).state;
     for (const s of [PREGAME_START, loading]) {
-      const r = one(s, { type: "offer", result: "imported" });
+      const r = one(s, { type: "offer", result: "imported", pick: CONQUERANT });
       expect(r.state).toBe(s);
       expect("card" in r).toBe(false);
       expect(r.say).toBeUndefined();
@@ -219,9 +259,87 @@ describe("the rune offer", () => {
     expect(bans.card).toBeNull();
     expect(bans.offer).toBe("open");
     expect(offerOpen(bans)).toBe(false);
-    const cut = { ...opened(), card: { kind: "plan" as const, rows: GAREN_ROWS.slice(0, 5) } };
-    expect(offerOpen(cut)).toBe(false);
+    expect(offeredPick(bans)).toBeNull();
     expect(offerOpen({ ...opened(), stage: "loading" })).toBe(false);
+  });
+
+  it("a card whose offer row the six-row limit cut is not open (fail-closed)", () => {
+    // Today's rows never exceed six; this card stands for one where the offer row fell past the limit.
+    vi.mocked(planCard).mockImplementationOnce((p, o) => ({ kind: "plan", rows: planRows(p!, o).slice(0, 5) }));
+    const s = one(PREGAME_START, select()).state;
+    expect(rowsOf(s.card)).toEqual(GAREN_ROWS.slice(0, 5));
+    expect(s.offer).toBe("open");
+    expect(offerOpen(s)).toBe(false);
+    expect(offeredPick(s)).toBeNull();
+  });
+
+  it("the offer row is read when the card is built, in that moment's language (R23)", () => {
+    setLanguage("en");
+    const en = one(PREGAME_START, select()).state;
+    expect(rowsOf(en.card)[0]).toBe("Against Darius: 46% over 52 games");
+    expect(offerOpen(en)).toBe(true);
+    setLanguage("fr");   // between the poll and the « oui »
+    expect(offerOpen(en)).toBe(true);
+    const fr = one(PREGAME_START, select()).state;
+    setLanguage("en");
+    expect(offerOpen(fr)).toBe(true);
+  });
+
+  it("offeredPick gives the page on the card only while the offer is open", () => {
+    const s = opened();
+    expect(offeredPick(s)).toEqual(CONQUERANT);
+    expect(offeredPick(one(s, { type: "offer", result: "imported", pick: CONQUERANT }).state)).toBeNull();
+    expect(offeredPick(one(s, { type: "settings" }, ctx({}, ["runes"])).state)).toBeNull();
+  });
+
+  it("a result for the page no longer offered changes nothing: no row, no phrase, the offer stays open on the new page (R21)", () => {
+    const darius = TEST_BUILDS_FILE.entries["darius:TOP"];
+    const swapped: Builds = loadBuilds({ ...TEST_BUILDS_FILE, entries: { ...TEST_BUILDS_FILE.entries, "darius:TOP": { ...darius, runes: [darius.runes[1], darius.runes[0]] } } })!;
+    const c = ctx({ builds: swapped });
+    const enemies = [SETT, WUKONG, ANNIE, ASHE, JINX];
+    const before = select(draft({ phase: "FINALIZATION", me: GAREN, allies: [LEE, AHRI, DARIUS, THRESH], enemies }));
+    const after = select(draft({ phase: "FINALIZATION", me: DARIUS, allies: [LEE, AHRI, GAREN, THRESH], enemies }));
+    const times = pollTimes(5);
+    // « oui » on Garen's page at the second poll, the trade at the third, the write's end after it.
+    const r = play([...at(times.slice(0, 2), before), ...at(times.slice(2), after), { at: times[2] + 600, input: { type: "offer", result: "imported", pick: CONQUERANT } }], c);
+    const late = r.outs.find((o) => o.input === "offer")!;
+    expect(late.hasCard).toBe(false);
+    expect(late.say).toBeUndefined();
+    expect(r.says).toEqual(["planReady"]);
+    expect(r.state.offer).toBe("open");
+    expect(offerOpen(r.state)).toBe(true);
+    expect(offeredPick(r.state)?.keystone).toBe("Poigne de l'immortel");
+    expect(rowsOf(r.state.card).at(-1)).toBe("« oui » importe Poigne de l'immortel");
+  });
+
+  it("a writer can never reopen the offer: the type refuses \"open\"", () => {
+    // @ts-expect-error: an offer result is imported, noSlot or failed
+    const input: PregameInput = { type: "offer", result: "open", pick: CONQUERANT };
+    expect(input.type).toBe("offer");
+  });
+
+  it("a plan missing on one poll keeps a held result and its page (R25)", () => {
+    for (const result of ["imported", "noSlot"] as const) {
+      const held = one(opened(), { type: "offer", result, pick: CONQUERANT }).state;
+      const blank = one(held, select(), ctx({ lists: null }));
+      expect(blank.card).toBeNull();
+      expect(blank.say).toBeUndefined();
+      expect(blank.state.offer).toBe(result);
+      expect(blank.state.offered).toEqual(CONQUERANT);
+      expect(offerOpen(blank.state)).toBe(false);
+      const back = one(blank.state, select());
+      expect(back.say).toBeUndefined();
+      expect(back.state.offer).toBe(result);
+      expect(rowsOf(back.card).at(-1)).toBe(result === "imported" ? "Runes importées : Conquérant" : "Aucune page de runes libre : le Sage n'en supprime aucune");
+    }
+  });
+
+  it("an open offer is closed while the plan is missing and open again when it comes back", () => {
+    const blank = one(opened(), select(), ctx({ lists: null })).state;
+    expect(offerOpen(blank)).toBe(false);
+    expect(offeredPick(blank)).toBeNull();
+    const back = one(blank, select()).state;
+    expect(offerOpen(back)).toBe(true);
   });
 
   it("runes off: no offer at all", () => {
@@ -364,7 +482,7 @@ describe("a dodge", () => {
     const times = pollTimes(10);
     const r = play([
       ...at(times.slice(0, 4), select()),
-      { at: times[1] + 300, input: { type: "offer", result: "imported" } },
+      { at: times[1] + 300, input: { type: "offer", result: "imported", pick: CONQUERANT } },
       { at: times[4], input: { type: "gone" } },
       ...at(times.slice(6), select()),
     ]);
@@ -376,7 +494,7 @@ describe("a dodge", () => {
   });
 
   it("a second select with no lock yet shows no row, offer or plan of the first", () => {
-    const first = play([...at(pollTimes(3), select()), { at: 3500, input: { type: "offer", result: "imported" } }, { at: 4200, input: { type: "gone" } }]);
+    const first = play([...at(pollTimes(3), select()), { at: 3500, input: { type: "offer", result: "imported", pick: CONQUERANT } }, { at: 4200, input: { type: "gone" } }]);
     const r = play(at(pollTimes(4, 6000), select(draft({ phase: "BAN_PICK", me: 0, allies: [LEE, 0, 0, 0], enemies: [] }))), ctx(), first.state);
     expect(r.cards).toEqual([]);
     expect(r.says).toEqual([]);
@@ -404,7 +522,7 @@ describe("a dodge", () => {
     const times = pollTimes(9);
     const first = play([
       ...at(times.slice(0, 3), select(fullChampSelect())),
-      { at: times[1] + 250, input: { type: "offer", result: "imported" } },
+      { at: times[1] + 250, input: { type: "offer", result: "imported", pick: CONQUERANT } },
       { at: times[3], input: { type: "loading" } },
     ]);
     expect(first.says).toEqual(["planReady", "runesImported", "firstPercent"]);
@@ -448,7 +566,7 @@ describe("switches", () => {
   });
 
   it("an import's result survives runes switched off and on", () => {
-    const imported = one(shown(), { type: "offer", result: "imported" }).state;
+    const imported = one(shown(), { type: "offer", result: "imported", pick: CONQUERANT }).state;
     const off = one(imported, { type: "settings" }, ctx({}, ["runes"])).state;
     const on = one(off, { type: "settings" });
     expect(rowsOf(on.card).at(-1)).toBe("Runes importées : Conquérant");
@@ -479,16 +597,17 @@ describe("switches", () => {
     expect(one(game, { type: "settings" })).toEqual({ state: game });
   });
 
-  it("a card first shown by a switch is announced at the next poll, once", () => {
+  it("a card first shown by a switch is silent, and no phrase follows on the next polls (R24)", () => {
     const silent = one(PREGAME_START, select(), ctx({}, ["plan", "runes"]));
     expect(silent.card).toBeUndefined();
     expect(silent.say).toBeUndefined();
     const on = one(silent.state, { type: "settings" });
     expect(rowsOf(on.card)).toEqual(GAREN_ROWS);
     expect(on.say).toBeUndefined();
+    expect(on.state.said).toEqual(["planReady"]);
     const next = play(at(pollTimes(3, 2000), select()), ctx(), on.state);
     expect(next.cards).toEqual([]);
-    expect(next.says).toEqual(["planReady"]);
+    expect(next.says).toEqual([]);
   });
 });
 
@@ -500,7 +619,7 @@ describe("one phrase per input", () => {
     const bans = at(times.slice(0, 12), select(draft({ phase: "BAN_PICK", me: GAREN, allies: [LEE, AHRI, 0, 0], enemies: [SETT, JINX] })));
     const final = at(times.slice(12, 16), select(draft({ phase: "FINALIZATION", me: GAREN, allies: [LEE, AHRI, DARIUS, THRESH], enemies })));
     const swapped = at(times.slice(16, 22), select(draft({ phase: "FINALIZATION", me: DARIUS, allies: [LEE, AHRI, GAREN, THRESH], enemies })));
-    const yes = (t: number, result: Offer) => ({ at: t, input: { type: "offer", result } as PregameInput });
+    const yes = (t: number, result: ImportResult) => ({ at: t, input: { type: "offer", result, pick: CONQUERANT } as PregameInput });
     const steps = [
       ...bans, ...final, ...swapped,
       yes(times[18] + 640, "imported"), yes(times[19] + 210, "imported"),
@@ -532,7 +651,7 @@ describe("one phrase per input", () => {
   });
 
   it("said lists the run's phrases and a new run clears it", () => {
-    const s = play([...at(pollTimes(2), select()), { at: 2600, input: { type: "offer", result: "failed" } }]).state;
+    const s = play([...at(pollTimes(2), select()), { at: 2600, input: { type: "offer", result: "failed", pick: CONQUERANT } }]).state;
     expect(s.said).toEqual(["planReady", "runesFailed"]);
     expect(one(one(s, { type: "gone" }).state, select()).state.said).toEqual(["planReady"]);
   });

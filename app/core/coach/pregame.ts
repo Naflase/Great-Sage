@@ -20,20 +20,25 @@ export type PregameInput =
   | { type: "gone" }                               // the select or the loading ended without a game, or the client went away
   | { type: "live"; champion: string }             // the coach's start event: the active player's champion key
   | { type: "ended" }                              // the coach's end event
-  | { type: "offer"; result: Offer }               // the rune writer's outcome
+  | { type: "offer"; result: ImportResult; pick: RunePick }   // the rune writer's outcome for the page it wrote
   | { type: "profiles"; rows: ProfileRows }
   | { type: "settings" };                          // switches changed: rebuild the card for the current stage
+/** What a write can end in; never "open": a writer cannot reopen an offer. */
+export type ImportResult = Exclude<Offer, "open">;
 export interface PregameCtx { lists: ClientLists | null; builds: Builds; model: WinModel | null; on(f: CoachFunction): boolean }
 export interface PregameState {
   stage: "idle" | "select" | "loading" | "game";
   view: ChampSelectView | null; plan: PreGamePlan | null; offer: Offer | null; offered: RunePick | null;
   first: number | null; profiles: ProfileRows | null; card: CardView | null;   // card: the last one sent
   said: readonly CoachJpKey[];   // phrases said in this select-to-game run
+  ready: boolean;                // the plan card has been ready in this run (opponent sure or finalization): it stays so
+  offerShown: boolean;           // the card last built carries the offer row, read when it was built
 }
 export type PregameStep = { state: PregameState; card?: CardView | null; say?: CoachJpKey };   // no `card` key: unchanged
 
 export const PREGAME_START: PregameState = Object.freeze({
   stage: "idle", view: null, plan: null, offer: null, offered: null, first: null, profiles: null, card: null, said: Object.freeze([]),
+  ready: false, offerShown: false,
 }) as PregameState;
 
 const sameCard = (a: CardView | null, b: CardView | null): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -41,22 +46,26 @@ const sameCard = (a: CardView | null, b: CardView | null): boolean => JSON.strin
 /** The page to offer: the plan's first, when the plan gives at least two to choose from. */
 const pickOf = (plan: PreGamePlan | null): RunePick | null => (plan !== null && plan.runes.length >= 2 ? plan.runes[0] : null);
 
+const held = (s: PregameState): boolean => s.offer !== null && s.offer !== "open" && s.offered !== null;
+
 /**
- * The offer for `plan`: an import's result (imported, noSlot, failed) stays while the same first page is offered;
- * otherwise it is open when the runes function is on. A different first page reopens it.
+ * The offer for `plan`: an import's result (imported, noSlot, failed) stays, with its page, until a different first
+ * page is offered (R5), also over a poll that gives no page (R25); otherwise it is open when the runes function is on.
  */
 function offerFor(s: PregameState, plan: PreGamePlan | null, runes: boolean): { offer: Offer | null; offered: RunePick | null } {
   const pick = pickOf(plan);
-  if (pick === null) return { offer: null, offered: null };
-  const kept = s.offer !== null && s.offer !== "open" && s.offered !== null && samePick(s.offered, pick);
+  if (pick === null) return held(s) ? { offer: s.offer, offered: s.offered } : { offer: null, offered: null };
+  const kept = held(s) && samePick(s.offered!, pick);
   return { offer: kept ? s.offer : runes ? "open" : null, offered: pick };
 }
 
-/** The plan card once the opponent is sure or the draft is in finalization; null before or without a plan. */
+/** Ready once the opponent is sure or the draft reached finalization; then ready for the rest of the run (R22). */
+const readyNow = (s: PregameState): boolean =>
+  s.ready || (s.plan !== null && s.view !== null && (s.plan.opponent?.sure === true || s.view.timer === "finalization"));
+
+/** The plan card when ready; null before or without a plan. */
 function selectCard(s: PregameState, ctx: PregameCtx): CardView | null {
-  if (s.plan === null || s.view === null) return null;
-  const ready = s.plan.opponent?.sure === true || s.view.timer === "finalization";
-  return ready ? planCard(s.plan, { plan: ctx.on("plan"), runes: ctx.on("runes"), offer: s.offer }) : null;
+  return s.ready && s.plan !== null ? planCard(s.plan, { plan: ctx.on("plan"), runes: ctx.on("runes"), offer: s.offer }) : null;
 }
 
 const firstOf = (view: ChampSelectView | null, ctx: PregameCtx): number | null =>
@@ -64,9 +73,17 @@ const firstOf = (view: ChampSelectView | null, ctx: PregameCtx): number | null =
 
 const loadCard = (s: PregameState, ctx: PregameCtx): CardView | null => loadingCard(s.first, ctx.on("profils") ? s.profiles : null);
 
+/** Whether a card just built carries the offer row of the page offered, in the language it was built in (R23). */
+function offerRowOn(s: PregameState, card: CardView | null): boolean {
+  // No plan, no card (selectCard): the flag is false while the plan is missing (R25).
+  if (s.stage !== "select" || s.offer !== "open" || s.offered === null || card?.kind !== "plan") return false;
+  const row = cleanShort(t("coach.plan.runesOffer", { keystone: s.offered.keystone }), CARD_ROW_MAX);
+  return row !== null && card.rows.includes(row);
+}
+
 /** The step's answer: the card only when it differs from the one last sent, the phrase recorded in the run. */
 function out(prev: PregameState, next: PregameState, card: CardView | null, say?: CoachJpKey): PregameStep {
-  const state = { ...next, card, said: say ? [...next.said, say] : next.said };
+  const state = { ...next, card, offerShown: offerRowOn(next, card), said: say ? [...next.said, say] : next.said };
   const r: PregameStep = { state };
   if (!sameCard(card, prev.card)) r.card = card;
   if (say) r.say = say;
@@ -80,8 +97,12 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
   switch (i.type) {
     case "select": {
       const base: PregameState = s.stage === "select" ? s : { ...PREGAME_START, card: s.card };   // a new run
-      const plan = ctx.lists ? planOf(i.view, ctx.lists, ctx.builds) : null;
-      const next: PregameState = { ...base, stage: "select", view: i.view, plan, ...offerFor(base, plan, ctx.on("runes")) };
+      // The phase just before loading reads as "other" (to confirm (T19)): a finalized draft stays finalized, so
+      // the probable opponent keeps its row.
+      const view: ChampSelectView = i.view.timer === "other" && base.view?.timer === "finalization" ? { ...i.view, timer: "finalization" } : i.view;
+      const plan = ctx.lists ? planOf(view, ctx.lists, ctx.builds) : null;
+      const drafted: PregameState = { ...base, stage: "select", view, plan, ...offerFor(base, plan, ctx.on("runes")) };
+      const next: PregameState = { ...drafted, ready: readyNow(drafted) };
       const card = selectCard(next, ctx);
       return out(s, next, card, card !== null && !next.said.includes("planReady") ? "planReady" : undefined);
     }
@@ -104,16 +125,19 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
     case "gone":
       return reset(s);
     case "offer": {
-      if (s.stage !== "select" || s.offered === null) return { state: s };
+      // Only for the page still offered (R21): a result for a page swapped away is dropped, the offer stays open.
+      if (s.stage !== "select" || s.offered === null || !samePick(i.pick, s.offered)) return { state: s };
       const next: PregameState = { ...s, offer: i.result };
-      const changed = i.result !== s.offer;
-      const say = !changed ? undefined : i.result === "imported" ? "runesImported" : i.result === "open" ? undefined : "runesFailed";
+      const say = i.result === s.offer ? undefined : i.result === "imported" ? "runesImported" : "runesFailed";   // R4
       return out(s, next, selectCard(next, ctx), say);
     }
     case "settings": {
       if (s.stage === "select") {
-        const next: PregameState = { ...s, ...offerFor(s, s.plan, ctx.on("runes")) };
-        return out(s, next, selectCard(next, ctx));
+        // A card a switch shows first goes out silently and stands for the plan's phrase in this run (R24).
+        const offered: PregameState = { ...s, ...offerFor(s, s.plan, ctx.on("runes")) };
+        const card = selectCard(offered, ctx);
+        const first = card !== null && !offered.said.includes("planReady");
+        return out(s, first ? { ...offered, said: [...offered.said, "planReady"] } : offered, card);
       }
       if (s.stage === "loading") {
         const next: PregameState = { ...s, first: firstOf(s.view, ctx) };
@@ -124,11 +148,14 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
   }
 }
 
-/** The rune offer can be answered: champion select, offer open, and its row on the card last sent (R1). */
+/** The rune offer can be answered: champion select, offer open, and its row on the card last sent (R1, R23). */
 export function offerOpen(s: PregameState): boolean {
-  if (s.stage !== "select" || s.offer !== "open" || s.offered === null || s.card?.kind !== "plan") return false;
-  const row = cleanShort(t("coach.plan.runesOffer", { keystone: s.offered.keystone }), CARD_ROW_MAX);
-  return row !== null && s.card.rows.includes(row);
+  return s.stage === "select" && s.offer === "open" && s.offered !== null && s.offerShown;
+}
+
+/** The page to write at the « oui » moment, a copy; null unless the offer is open. The writer writes exactly it (R21). */
+export function offeredPick(s: PregameState): RunePick | null {
+  return offerOpen(s) && s.offered !== null ? { ...s.offered, perks: [...s.offered.perks] } : null;
 }
 
 /** What the in-game coach gets for messages n° 5 and n° 8: only the plan of the champion played (see `live`). */
