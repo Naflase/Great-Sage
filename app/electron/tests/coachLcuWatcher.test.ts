@@ -400,6 +400,29 @@ describe("createLcuWatcher", () => {
     for (const r of ["champions", "items", "perks", "styles", "summoner", "region"] as const) expect(s.reads(r)).toHaveLength(1);
   });
 
+  it("League closed (the lockfile gone): nothing of the previous client is held; the same client back is read afresh", async () => {
+    let lock: LcuAuth | null = AUTH;
+    const s = setup({ lockfile: () => lock });
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    expect(s.w.lists()).not.toBeNull();
+    expect(s.w.me()).toBe(SECRET_PUUID);
+    s.fake.answer = () => ({ kind: "down", code: "ECONNREFUSED" });
+    lock = null;
+    await advance(2_500);
+    expect(s.kinds().at(-1)).toBe("gone");
+    expect([s.w.lists(), s.w.me(), s.w.platform(), s.w.client()]).toEqual([null, null, null, null]);
+    // the same port and password again (a restart that kept them): its lists and identity are read again, never reused
+    s.fake.answer = undefined;
+    lock = AUTH;
+    await advance(5_000);
+    expect(s.kinds().at(-1)).toBe("select");
+    expect(s.reads("champions")).toHaveLength(2);
+    expect(s.reads("summoner")).toHaveLength(2);
+    expect(s.w.me()).toBe(SECRET_PUUID);
+  });
+
   it("a new lockfile (another port or password): the lists are read again", async () => {
     let lock: LcuAuth = AUTH;
     const s = setup({ lockfile: () => lock });

@@ -3,7 +3,7 @@
 // its loading screen) is already being followed. One request at a time; the next round is scheduled only once the last
 // answer is in, so latency never shortens the interval. The client is found from its lockfile only, read again after
 // the client went away or refused the password once; its own lists are kept while the lockfile names the same port and
-// password (one failed read never costs them). A certificate that keeps failing or a password refused twice in a row stops
+// password (one failed read never costs them), and forgotten with that password once the lockfile is gone. A certificate that keeps failing or a password refused twice in a row stops
 // the watcher for the launch; answers whose shape changed, or a champion-select read refused while the phase says champion
 // select, are said once. The player's puuid and region are read and held only while `wantsIdentity()` (profils) says so.
 // Logs carry codes and counts only: never the lockfile, the port, the password, a body or a name.
@@ -136,7 +136,12 @@ export function createLcuWatcher(o: {
   const connect = (): LcuClient | null => {
     let auth: LcuAuth | null = null;
     try { auth = o.lockfile(); } catch { auth = null; }
-    if (!auth) return null;   // League not running, or installed elsewhere: silence
+    if (!auth) {
+      // League not running (closed), or installed elsewhere: silence, and nothing of the previous client is kept
+      // (its password, its lists, the player's puuid and region).
+      forget();
+      return null;
+    }
     // Another port or password is another client (restarted): its lists are read again.
     if (staticsFor === null || staticsFor.port !== auth.port || staticsFor.password !== auth.password) statics = {};
     staticsFor = auth;
