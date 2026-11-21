@@ -1,9 +1,9 @@
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { gzipSync } from "node:zlib";
 import { encodeRecording, type RecordedLine, readRecording } from "../../electron/coach/recorder.js";
 import { anonymise, AnonymiseError, fixtureProblems } from "../coach/anonymise.js";
+import { fixtureFiles } from "./coachFixtureFiles.js";
 
 const header: RecordedLine = { kind: "header", v: 1, startedAt: "2026-01-01T00:00:00.000Z", anonymised: false, synthetic: false, peer: null };
 const names = ["Zed Main", "Ahri.*[x]", "Fîre🔥", "Bad‮name", "Kai", "Lux", "Nami", "Jinx", "Vi", "Teemo"];
@@ -94,13 +94,10 @@ describe("fixtureProblems", () => {
     expect(encodeRecording(many).length).toBeGreaterThan(400 * 1024);
     expect(fixtureProblems(many).join()).toContain("over");
   });
-  it("every file of core/tests/fixtures/coach has no problem", () => {
-    const dir = join(import.meta.dirname, "fixtures/coach");
-    let files: string[] = [];
-    try { files = readdirSync(dir).filter((f) => f.endsWith(".jsonl.gz")); } catch { /* no fixtures yet */ }
-    for (const f of files) {
-      expect(statSync(join(dir, f)).size, f).toBeLessThanOrEqual(400 * 1024);
-      expect(fixtureProblems(readRecording(join(dir, f))), f).toEqual([]);
+  it("every live-game file of core/tests/fixtures/coach has no problem", () => {
+    for (const file of fixtureFiles("live")) {
+      expect(statSync(file).size, file).toBeLessThanOrEqual(400 * 1024);
+      expect(fixtureProblems(readRecording(file)), file).toEqual([]);
     }
   });
 });

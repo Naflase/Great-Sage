@@ -1,9 +1,10 @@
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseLive } from "../../core/coach/liveData.js";
 import { rawGame } from "../../core/tests/coachFixture.js";
+import { fixtureFiles } from "../../core/tests/coachFixtureFiles.js";
 import { makeTestCerts } from "../../e2e/testCerts.js";
 import { scripted, startFakeLive, type FakeLive } from "../../e2e/fakeLiveServer.js";
 import { createLiveClient, type LiveClient } from "../coach/liveClient.js";
@@ -72,11 +73,8 @@ describe("fake Live Client server", () => {
   });
 
   it("a committed recording replays through parseLive without invalid samples", () => {
-    const folder = join(import.meta.dirname, "../../core/tests/fixtures/coach");
-    let files: string[] = [];
-    try { files = readdirSync(folder).filter((f) => f.endsWith(".jsonl.gz")); } catch { /* no fixtures yet */ }
-    for (const f of files) {
-      for (const line of readRecording(join(folder, f))) {
+    for (const f of fixtureFiles("live")) {
+      for (const line of readRecording(f)) {
         if (line.kind === "sample") expect(parseLive(line.status, line.body).kind).not.toBe("invalid");
       }
     }

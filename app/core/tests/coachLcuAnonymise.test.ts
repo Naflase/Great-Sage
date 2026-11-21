@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { encodeLcuRecording, readLcuRecording, type LcuRecordedLine } from "../../electron/coach/lcuRecorder.js";
 import type { LcuRead } from "../coach/lcuData.js";
 import { AnonymiseError } from "../coach/anonymise.js";
 import { anonymiseLcu, lcuFixtureProblems, STATIC_KEEP } from "../coach/lcuAnonymise.js";
+import { fixtureFiles } from "./coachFixtureFiles.js";
 import { rawChampSelect, rawGameflow, rawPages, rawStatics, SECRET_PUUID } from "./coachLcuFixture.js";
 
 const header: LcuRecordedLine = { kind: "header", v: 1, source: "lcu", startedAt: "2026-01-01T00:00:00.000Z", anonymised: false, synthetic: false, peer: null };
@@ -132,11 +134,82 @@ describe("anonymiseLcu", () => {
     expect(bodiesOf(out, "pages")[0]).toHaveLength(50);
   });
 
-  it("an object body of a static read is left alone, a body that is not JSON is dropped, a gap is kept", () => {
+  it("a body that is not JSON is dropped, a gap is kept, and a phase string is kept", () => {
     const out = anonymiseLcu([header, { kind: "sample", t: 0, read: "phase", status: 200, body: "{oops" }, sample("phase", "ChampSelect", 5),
       { kind: "gap", t: 9, code: "status404" }, sample("region", { region: "EUW" }, 10)]);
     expect(out.map((l) => l.kind)).toEqual(["header", "sample", "gap", "sample"]);
     expect(bodiesOf(out, "phase")).toEqual(["ChampSelect"]);
+  });
+
+  it("a real name « Joueur7 » left in an unlisted field fails when the run issued no « Joueur7 »", () => {
+    const cs2 = rawChampSelect();
+    cs2.myTeam[0].gameName = "Joueur7";   // the run issues Joueur1 and Joueur2: the real name must not survive
+    cs2.note = "Joueur7";
+    expect(() => anonymiseLcu([header, sample("champSelect", cs2)])).toThrow(AnonymiseError);
+  });
+
+  it("a placeholder this run issued is not a leak, in its own case only", () => {
+    const cs = rawChampSelect();   // every cell is named « Joueur1 »: the run issues « Joueur1 »
+    expect(() => anonymiseLcu([header, sample("champSelect", cs)])).not.toThrow();
+    cs.myTeam[0].gameName = "JOUEUR1";
+    cs.note = "joueur1";
+    expect(() => anonymiseLcu([header, sample("champSelect", cs)])).toThrow(AnonymiseError);
+  });
+
+  it("a player named « EUW » left in an unlisted field fails, a tag « EUW » equal to the region passes", () => {
+    const region = sample("region", { locale: "fr_FR", region: "EUW", webRegion: "EUW" }, 5);
+    const cs = rawChampSelect();
+    cs.myTeam[0].gameName = "EUW";
+    cs.note = "EUW";
+    expect(() => anonymiseLcu([header, sample("champSelect", cs), region])).toThrow(AnonymiseError);
+    expect(() => anonymiseLcu([header, sample("champSelect", rawChampSelect()), region])).not.toThrow();
+  });
+
+  it("the region exemption comes from the region read only", () => {
+    const cs = rawChampSelect();   // tagLine « EUW »
+    const out = [header, sample("champSelect", cs), sample("gameflow", { map: { id: 11 }, note: "EUW", region: "EUW" }, 5)];
+    expect(() => anonymiseLcu(out)).toThrow(AnonymiseError);
+  });
+
+  it("chatDetails is dropped whole and any key named like a credential is dropped at any depth", () => {
+    const cs = rawChampSelect();
+    cs.chatDetails.multiUserChatPassword = "chat-pass-123456";
+    cs.chatDetails.mucJwtDto.jwt = "eyJhbGciOi.chat.jwt-value";
+    cs.deep = { a: [{ accessToken: "tok-ABCDEF", fine: 1 }], b: { MY_SECRET: "s3cr3t-value", Password: "pw-value-xyz", x: 2 } };
+    const out = anonymiseLcu([header, sample("champSelect", cs)]);
+    const blob = text(out);
+    for (const s of ["chatDetails", "chat-pass", "eyJhbGciOi", "tok-ABCDEF", "s3cr3t", "pw-value", "mucJwtDto"]) expect(blob).not.toContain(s);
+    const b = bodiesOf(out, "champSelect")[0];
+    expect(b.deep).toEqual({ a: [{ fine: 1 }], b: { x: 2 } });
+    expect(b.timer.phase).toBe("BAN_PICK");
+    expect(lcuFixtureProblems(out)).toEqual([]);
+  });
+
+  it("summonerInternalName takes the placeholder of the player's name", () => {
+    const body = { gameName: "Zed Fanatique", summonerInternalName: "Zed Fanatique" };
+    const out = anonymiseLcu([header, sample("summoner", body), sample("gameflow", { summonerInternalName: "zed fanatique" }, 5)]);
+    expect(bodiesOf(out, "summoner")[0]).toEqual({ gameName: "Joueur1", summonerInternalName: "Joueur1" });
+    expect(bodiesOf(out, "gameflow")[0]).toEqual({ summonerInternalName: "Joueur1" });
+  });
+
+  it("a numeric id of six digits or more found as a whole token elsewhere fails", () => {
+    const cs = named();   // summonerId 5000000 .. 5000009
+    cs.gameId = 15_000_000;   // contains 5000000 but not as a whole token
+    cs.note = "id 5000003 appears here";
+    expect(() => anonymiseLcu([header, sample("champSelect", cs)])).toThrow(AnonymiseError);
+    const ok = named();
+    ok.gameId = 15_000_000;
+    ok.other = { n: 25_000_003, s: "x50000030" };
+    expect(() => anonymiseLcu([header, sample("champSelect", ok)])).not.toThrow();
+    const acct = [header, sample("summoner", summonerOf("real-puuid-00-" + "x".repeat(30))), sample("gameflow", { stray: [42_424_242] }, 5)];
+    expect(() => anonymiseLcu(acct)).toThrow(AnonymiseError);
+  });
+
+  it("a numeric id of five digits is not searched", () => {
+    const cs = rawChampSelect();
+    cs.myTeam[0].summonerId = 12_345;
+    cs.gameId = 12_345;
+    expect(() => anonymiseLcu([header, sample("champSelect", cs)])).not.toThrow();
   });
 
   it("does not modify its input and gives the same output twice", () => {
@@ -166,6 +239,14 @@ describe("lcuFixtureProblems", () => {
     expect(lcuFixtureProblems([{ ...header, anonymised: true }, sample("summoner", { obfuscatedPuuid: "real-one-0123456789" })]).join("\n")).toMatch(/puuid/);
   });
 
+  it("reports a file that still holds chatDetails or a credential key", () => {
+    const base = { ...header, anonymised: true };
+    expect(lcuFixtureProblems([base, sample("champSelect", { chatDetails: {} })]).join("\n")).toMatch(/chatDetails|credential/);
+    for (const k of ["multiUserChatPassword", "accessToken", "mucJwtDto", "jwt", "clientSecret"]) {
+      expect(lcuFixtureProblems([base, sample("champSelect", { a: [{ [k]: "x" }] })]).join("\n"), k).toMatch(/credential/);
+    }
+  });
+
   it("accepts a synthetic file without anonymisation", () => {
     expect(lcuFixtureProblems([{ ...header, synthetic: true }, sample("phase", "Lobby")])).toEqual([]);
   });
@@ -182,9 +263,21 @@ describe("lcuFixtureProblems", () => {
   });
 
   it("every lcu-*.jsonl.gz of core/tests/fixtures/coach has no problem", () => {
-    const dir = join(import.meta.dirname, "fixtures/coach");
-    let files: string[] = [];
-    try { files = readdirSync(dir).filter((f) => /^lcu-.+\.jsonl\.gz$/.test(f)); } catch { /* no fixtures yet */ }
-    for (const f of files) expect(lcuFixtureProblems(readLcuRecording(join(dir, f))), f).toEqual([]);
+    for (const file of fixtureFiles("lcu")) expect(lcuFixtureProblems(readLcuRecording(file)), file).toEqual([]);
+  });
+
+  it("the live listing leaves an lcu- file out and the LCU listing takes only it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "coach-fixtures-"));
+    try {
+      expect(fixtureFiles("lcu", dir)).toEqual([]);
+      writeFileSync(join(dir, "lcu-draft.jsonl.gz"), "");
+      writeFileSync(join(dir, "partie-ranked.jsonl.gz"), "");
+      writeFileSync(join(dir, "notes.txt"), "");
+      expect(fixtureFiles("live", dir)).toEqual([join(dir, "partie-ranked.jsonl.gz")]);
+      expect(fixtureFiles("lcu", dir)).toEqual([join(dir, "lcu-draft.jsonl.gz")]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(fixtureFiles("lcu", join(dir, "missing"))).toEqual([]);
   });
 });
