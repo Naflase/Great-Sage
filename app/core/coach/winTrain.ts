@@ -186,6 +186,33 @@ export function heldOut(matchId: string): boolean {
   return h % 5 === 0;
 }
 
+const CALIBRATION_NUMBERS = ["games", "rows", "logLoss", "brier", "ece", "early", "late"] as const;
+const BUCKET_NUMBERS = ["n", "ece", "accuracy"] as const;
+const WHY_NAN: Record<string, string> = { early: ": no held-out row before 3:00", late: ": no held-out row from 20:00" };
+
+/** The first non-finite calibration number, named by field only (fixed text and indexes; never a value from the file). */
+function nonFiniteCalibration(f: WinWeightsFile): string | null {
+  try {
+    const c = f.calibration as unknown as Record<string, unknown> | null;
+    if (typeof c !== "object" || c === null) return null;
+    for (const k of CALIBRATION_NUMBERS) {
+      const v = c[k];
+      if (typeof v === "number" && !Number.isFinite(v)) return `calibration.${k} is not finite${WHY_NAN[k] ?? ""}`;
+    }
+    if (Array.isArray(c.buckets)) {
+      for (let i = 0; i < c.buckets.length && i < 100; i++) {
+        const b = c.buckets[i] as Record<string, unknown> | null;
+        if (typeof b !== "object" || b === null) continue;
+        for (const k of BUCKET_NUMBERS) {
+          const v = b[k];
+          if (typeof v === "number" && !Number.isFinite(v)) return `calibration.buckets[${i}].${k} is not finite`;
+        }
+      }
+    }
+  } catch { /* a hostile getter: the generic message */ }
+  return null;
+}
+
 /**
  * The text of core/coach/winWeights.ts. The file goes through loadWinModel first and the text is written from
  * the model it returns, so every string in the header and the JSON has been shape-checked (meta strings match
@@ -194,7 +221,10 @@ export function heldOut(matchId: string): boolean {
  */
 export function weightsModule(f: WinWeightsFile): string {
   const m = loadWinModel(f);
-  if (m === null) throw new Error("weightsModule: the file is refused by loadWinModel (shape, meta text or calibration that does not ship)");
+  if (m === null) {
+    const bad = nonFiniteCalibration(f);
+    throw new Error(bad ? `weightsModule: ${bad}` : "weightsModule: the file is refused by loadWinModel (shape, meta text or calibration that does not ship)");
+  }
   const weights = {} as Record<Feature, number[]>;
   FEATURES.forEach((name, j) => { weights[name] = [...m.rows[j]]; });
   const file: WinWeightsFile = {

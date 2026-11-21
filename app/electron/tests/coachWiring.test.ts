@@ -14,7 +14,7 @@ import type { Watcher } from "../coach/watcher.js";
 import { at, goldModel, placeholderModel } from "../../core/tests/coachWinFixture.js";
 import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winModel.js";
 import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
-import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, recordCurve, tlsNotice } from "../coachWiring.js";
+import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, placeholderAllowed, recordCurve, tlsNotice } from "../coachWiring.js";
 
 const LINE: Line = { jp: "告。一分後、バロン。", fr: "Baron 0:59" };
 const snap = snapshot({ time: 1141 });
@@ -258,6 +258,66 @@ describe("the chip kept by the coach (plan 22, 5)", () => {
     expect(shownValues(s).filter((v) => v !== null)).toHaveLength(2);
   });
 
+  it("feedChip against a bare coach: one chip call per change, none when nothing changes, null at the end, none after unsubscribe", () => {
+    const listeners = new Set<(e: CoachEvent) => void>();
+    const fake = {
+      subscribe: (l: (e: CoachEvent) => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+      chip: vi.fn<(v: ChipView | null) => void>(),
+    };
+    const emit = (e: CoachEvent) => { for (const l of [...listeners]) l(e); };
+    const off = feedChip(fake, goldModel());
+    expect(listeners.size).toBe(1);
+    emit({ type: "start", snapshot: at(58, 1000), resumed: true });
+    expect(fake.chip).toHaveBeenCalledTimes(1);
+    emit({ type: "tick", snapshot: at(58, 1010), fresh: [] });   // same text, same trend
+    emit({ type: "tick", snapshot: at(58, 1020), fresh: [] });
+    expect(fake.chip).toHaveBeenCalledTimes(1);
+    emit({ type: "tick", snapshot: at(70, 1070), fresh: [] });   // new text
+    expect(fake.chip).toHaveBeenCalledTimes(2);
+    emit({ type: "tick", snapshot: at(70, 1080), fresh: [] });
+    expect(fake.chip).toHaveBeenCalledTimes(2);
+    emit({ type: "end", result: "Win", last: at(70, 1100) });
+    expect(fake.chip.mock.calls).toEqual([[{ text: "58 %", trend: "flat" }], [{ text: "70 %", trend: "up" }], [null]]);
+    off();
+    expect(listeners.size).toBe(0);
+    emit({ type: "start", snapshot: at(40, 100), resumed: false });
+    expect(fake.chip).toHaveBeenCalledTimes(3);
+  });
+
+  it("settingsChanged in a live game before any chip value sends null, never a stale value", () => {
+    const s = setup({ settings: { personnel: true } });
+    inGame(s);
+    s.coach.settingsChanged();
+    expect(s.win.chip).toHaveBeenCalledWith(null);
+    expect(shownValues(s).filter((v) => v !== null)).toEqual([]);
+    // a game that ended with a value, then a new one with none yet
+    s.coach.chip(V);
+    s.emit(END);
+    s.emit(START);
+    s.win.chip.mockClear();
+    s.coach.settingsChanged();
+    expect(s.win.chip.mock.calls).toEqual([[null]]);
+    // a new game that starts without the old one having ended (a missed end)
+    s.coach.chip(V);
+    s.emit(START);
+    s.win.chip.mockClear();
+    s.coach.settingsChanged();
+    expect(s.win.chip.mock.calls).toEqual([[null]]);
+  });
+
+  it("the coach turned off with the personal level on clears the chip at once", () => {
+    const s = setup({ settings: { personnel: true } });
+    inGame(s);
+    s.coach.chip(V);
+    expect(s.win.chip).toHaveBeenLastCalledWith(V);
+    s.set({ actif: false });
+    s.coach.settingsChanged();
+    expect(s.win.chip).toHaveBeenLastCalledWith(null);
+    s.coach.chip({ text: "70 %", trend: "up" });   // a value that arrives while off is kept, not shown
+    expect(s.win.chip).toHaveBeenLastCalledWith(null);
+    expect(shownValues(s).filter((v) => v !== null)).toEqual([V]);
+  });
+
   it("a model that throws: logged once as chip-error, the chip cleared, the coach's lines still go out", () => {
     const s = setup({ settings: { personnel: true } });
     const log = vi.fn<(line: string) => void>();
@@ -277,6 +337,13 @@ describe("the chip kept by the coach (plan 22, 5)", () => {
 });
 
 describe("the win model in the app (plan 22, 8)", () => {
+  it("placeholder weights are allowed only by the fake run of a development build, never by the installed app", () => {
+    expect(placeholderAllowed(true, false)).toBe(true);
+    expect(placeholderAllowed(true, true)).toBe(false);
+    expect(placeholderAllowed(false, false)).toBe(false);
+    expect(placeholderAllowed(false, true)).toBe(false);
+  });
+
   it("no model: no message 2 or 3", () => {
     expect(coachDefs(null).map((d) => d.id)).toEqual([1, 5, 8, 6, 7, 4]);
     expect(coachDefs(placeholderModel()).map((d) => d.id)).toEqual([1, 5, 8, 6, 7, 4, 2, 3]);

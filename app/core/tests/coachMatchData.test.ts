@@ -154,7 +154,8 @@ describe("storedMatch", () => {
   });
 
   it("a hostile type name never becomes a key", () => {
-    const hostile = ["<b>x", "A".repeat(200), "Joueur1_KILL"];
+    const long40 = "B".repeat(40);
+    const hostile = ["<b>x", "A".repeat(200), "Joueur1_KILL", long40, "C".repeat(41), "JOUEUR1"];
     const r = inspectMatch(rawMatch(), rawTimeline({ frames: rawFrames([
       ...rawEvents(),
       ...hostile.map((type) => ({ type, timestamp: 500_000 })),
@@ -163,7 +164,9 @@ describe("storedMatch", () => {
       { type: 7, timestamp: 500_000 },
     ]) }));
     expect(r.refused).toBeNull();
-    expect(r.skipped).toMatchObject({ "event:other": 4, "monster:other": 3, "building:other": 3 });
+    // 40 upper-case letters is kept as a key; 41 letters and a digit go to other
+    expect(r.skipped).toMatchObject({ "event:other": 6, "monster:other": 5, "building:other": 5,
+      [`event:${long40}`]: 1, [`monster:${long40}`]: 1, [`building:${long40}`]: 1 });
     for (const k of Object.keys(r.skipped)) {
       expect(k).toMatch(/^(other|item|event:not-object|(event|monster|building):([A-Z_]{1,40}|other))$/);
       expect(k).not.toContain("Joueur");
@@ -189,6 +192,17 @@ describe("storedMatch", () => {
     Object.defineProperty(hostile.info, "queueId", { get: () => { throw new Error("boom"); }, enumerable: true });
     expect(storedMatch(hostile, rawTimeline())).toBeNull();
     expect(inspectMatch(hostile, rawTimeline())).toEqual({ stored: null, refused: "shape", skipped: {} });
+    // the thrown value itself is hostile: a revoked Proxy makes `instanceof` throw; the reason is still computed
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const proxied = rawMatch();
+    Object.defineProperty(proxied.info, "queueId", { get: () => { throw revoked.proxy; }, enumerable: true });
+    expect(() => inspectMatch(proxied, rawTimeline())).not.toThrow();
+    expect(inspectMatch(proxied, rawTimeline())).toEqual({ stored: null, refused: "shape", skipped: {} });
+    const trap = new Proxy({}, { getPrototypeOf() { throw new Error("trap"); } });
+    const trapped = rawMatch();
+    Object.defineProperty(trapped.info, "queueId", { get: () => { throw trap; }, enumerable: true });
+    expect(inspectMatch(trapped, rawTimeline()).refused).toBe("shape");
     const inherited = Object.create({ metadata: rawMatch().metadata, info: rawMatch().info });
     expect(storedMatch(inherited, rawTimeline())).toBeNull();
   });

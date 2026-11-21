@@ -75,6 +75,15 @@ describe("chip (plan 22, 5)", () => {
     expect(r.state.shown).toEqual({ text: "58 %", trend: "flat" });
   });
 
+  it("exactly +2 points over the reference is up, +1 is flat, and exactly -2 is down", () => {
+    const m = goldModel();
+    const from = stepChip(CHIP_START, start(at(58, 1000)), m);
+    expect(stepChip(from.state, tick(at(60, 1070)), m).chip).toEqual({ text: "60 %", trend: "up" });
+    expect(stepChip(from.state, tick(at(59, 1070)), m).chip).toEqual({ text: "59 %", trend: "flat" });
+    expect(stepChip(from.state, tick(at(56, 1070)), m).chip).toEqual({ text: "56 %", trend: "down" });
+    expect(stepChip(from.state, tick(at(57, 1070)), m).chip).toEqual({ text: "57 %", trend: "flat" });
+  });
+
   it("end gives null and CHIP_START", () => {
     const m = placeholderModel();
     const a = stepChip(CHIP_START, start(withTime(1130)), m);
@@ -91,6 +100,8 @@ describe("chip (plan 22, 5)", () => {
       expect(old.length).toBeLessThanOrEqual(1);
       expect(r.state.samples.length).toBeLessThanOrEqual(14);
     }
+    // at 1400 the samples within 120 s are 1280, 1290 … 1400 (13); the reference (1340) is one of them
+    expect(r.state.samples.map((x) => x.at)).toEqual(Array.from({ length: 13 }, (_, i) => 1280 + i * 10));
     // a long gap: the only older sample kept is the reference
     r = stepChip(r.state, tick(at(70, 1700)), m);
     expect(r.state.samples.map((x) => x.at)).toEqual([1400, 1700]);

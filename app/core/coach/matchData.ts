@@ -44,6 +44,7 @@ const ITEM_MOVE: Record<string, "buy" | "sell" | "destroy"> = { ITEM_PURCHASED: 
 export const REFUSALS = ["shape", "id", "version", "queue", "map", "duration", "surrender", "participants", "win", "items",
   "frames", "level", "events", "time", "kill", "team", "lane", "dragon"] as const;
 export type Refusal = (typeof REFUSALS)[number];
+/** `skipped` counts what was dropped before the match was read through: it is partial when the match is refused. */
 export interface Inspection { stored: StoredMatch | null; refused: Refusal | null; skipped: Record<string, number> }
 
 type Obj = Record<string, unknown>;
@@ -216,7 +217,12 @@ export function inspectMatch(match: unknown, timeline: unknown): Inspection {
     const t = readTimeline(timeline, s);
     return { stored: { ...m, ...t }, refused: null, skipped: s.skipped };
   } catch (err) {
-    return { stored: null, refused: err instanceof Refused ? err.reason : "shape", skipped: s.skipped };
+    let refused: Refusal = "shape";
+    try {   // reading the reason must not throw either (a revoked Proxy, a throwing getPrototypeOf trap)
+      const r = err instanceof Refused ? err.reason : "shape";
+      if ((REFUSALS as readonly string[]).includes(r)) refused = r;
+    } catch { /* stays "shape" */ }
+    return { stored: null, refused, skipped: s.skipped };
   }
 }
 

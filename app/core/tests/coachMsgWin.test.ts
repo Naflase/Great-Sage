@@ -133,7 +133,9 @@ describe("swing message (2)", () => {
   it("a swing line with a cause holds no player name, clock or raw gold, in both languages", () => {
     for (const lang of ["fr", "en"] as const) {
       setLanguage(lang);
-      expect(lineAt(58, 64, [ourBaron])).not.toMatch(/Joueur|\d:\d\d|1234/);
+      const line = lineAt(58, 64, [ourBaron]);
+      expect(line).toContain(lang === "fr" ? "Baron pris" : "Baron taken");   // the cause is there: not a bare line
+      expect(line).not.toMatch(/Joueur|\d:\d\d|1234/);
     }
   });
 });

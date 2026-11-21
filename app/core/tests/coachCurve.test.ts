@@ -104,6 +104,38 @@ describe("curve (plan 22, 6)", () => {
     expect(state.points.map((p) => p.minute)).toEqual([20, 25]);
   });
 
+  it("over a hole the tip's causes span the points' minutes: an event at 21:00 belongs to the tip of minute 25", () => {
+    const baron: LiveEvent = { id: 100, at: 1260, kind: "BaronKill", team: "ORDER", stolen: false };
+    const last = at(65, 1500, [baron]);
+    const tips = tipsOf([{ minute: 20, pct: 50 }, { minute: 25, pct: 65 }], last);
+    expect(tips).toHaveLength(1);
+    expect(tips[0].minute).toBe(25);
+    expect([tips[0].from, tips[0].to]).toEqual([50, 65]);
+    expect(tips[0].causes).toContainEqual({ kind: "baron", ours: true });
+    // the same event is no cause of a tip that does not span it
+    const after = tipsOf([{ minute: 22, pct: 50 }, { minute: 25, pct: 65 }], last);
+    expect(after[0].causes).not.toContainEqual({ kind: "baron", ours: true });
+  });
+
+  it("the 2-minute gap is measured on the points' minutes, not on their positions", () => {
+    const pts = [{ minute: 20, pct: 50 }, { minute: 21, pct: 60 }, { minute: 25, pct: 70 }, { minute: 26, pct: 75 }];
+    // 21 and 25 are neighbours in the list but four minutes apart: both kept; 26 is one minute after 25: dropped
+    expect(tipsOf(pts, at(75, 1600)).map((x) => x.minute)).toEqual([21, 25]);
+  });
+
+  it("a tick on an empty state adds a point", () => {
+    const r = stepCurve(CURVE_START, tick(at(55, 1500)), goldModel());
+    expect(r.state.points).toEqual([{ minute: 25, pct: 55 }]);
+  });
+
+  it("a tick whose game time goes backwards, or stays in the minute, adds no point", () => {
+    const m = goldModel();
+    const from = run([start(at(50, 1200)), tick(at(55, 1500))], m).state;
+    expect(stepCurve(from, tick(at(60, 600)), m).state.points).toEqual(from.points);
+    expect(stepCurve(from, tick(at(60, 1499)), m).state.points).toEqual(from.points);
+    expect(stepCurve(from, tick(at(60, 1530)), m).state.points).toEqual(from.points);
+  });
+
   it("end adds a point for last when its minute is new, and not otherwise", () => {
     const m = goldModel();
     const a = run([start(at(50, 0)), end(at(60, 30))], m).done!;

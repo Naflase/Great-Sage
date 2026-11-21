@@ -30,6 +30,9 @@ import type { CoachWindowPort } from "./coachWindow.js";
 export const FULLSCREEN_NOTICE_JP = "告。全画面では表示できません。";
 export const TLS_NOTICE_JP = "告。証明書を確認できません。";
 
+/** Placeholder win weights are accepted only by the fake (e2e) run of a development build, never by the installed app. */
+export const placeholderAllowed = (fake: boolean, packaged: boolean): boolean => fake && !packaged;
+
 export interface Coach {
   onCategory(c: Category): void;
   setHidden(on: boolean): void;

@@ -76,7 +76,7 @@ import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
 import { createWatcher } from "./coach/watcher.js";
 import { readWindowMode } from "./coach/windowMode.js";
 import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
-import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, listedOnly, makeCoach, makePersonalGate, recordCurve, tlsNotice, type Coach } from "./coachWiring.js";
+import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, listedOnly, makeCoach, makePersonalGate, placeholderAllowed, recordCurve, tlsNotice, type Coach } from "./coachWiring.js";
 import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
 import { createEngine, type Engine } from "../core/coach/engine.js";
 import { DEFAULT_POSITION, nudge } from "../core/coach/placement.js";
@@ -760,7 +760,7 @@ async function main(): Promise<void> {
     onTlsFailure: tlsNotice({ announce: (l) => orch.announce(l), log }), log: coachLog }) : null;
   const fakeCoachLines: string[] = [];
   // Plan 22: the win model. The placeholder weights are « no model » outside fake mode: no chip, no message 2 or 3, no curve.
-  const winModel = usableModel(loadWinModel(WIN_WEIGHTS), { allowPlaceholder: FAKE });
+  const winModel = usableModel(loadWinModel(WIN_WEIGHTS), { allowPlaceholder: placeholderAllowed(FAKE, app.isPackaged) });
   if (winModel === null && !FAKE) coachLog("model-refused");
   const coachListed = () => listedFunctions(coachNow, { modelReady: winModel !== null });
   const realEngine = createEngine({ defs: coachDefs(winModel),

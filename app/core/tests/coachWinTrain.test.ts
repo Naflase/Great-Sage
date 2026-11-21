@@ -188,6 +188,13 @@ describe("calibrationOf", () => {
     expect(c.buckets[3].accuracy).toBeCloseTo(1, 12);
   });
 
+  it("a row at exactly 600 s and one at exactly 1800 s sit in the bucket that starts there", () => {
+    const c = calibrationOf([{ p: 0.7, y: 1, time: 600 }, { p: 0.7, y: 1, time: 1800 }], 2);
+    expect(c.buckets.map((b) => b.n)).toEqual([0, 1, 0, 1]);
+    const d = calibrationOf([{ p: 0.7, y: 1, time: 599 }, { p: 0.7, y: 1, time: 1799 }], 2);
+    expect(d.buckets.map((b) => b.n)).toEqual([1, 0, 1, 0]);
+  });
+
   it("keeps an empty bucket finite", () => {
     const c = calibrationOf(rows(4, 0.6, 2, 100), 1);
     expect(c.buckets[3]).toEqual({ from: 1800, to: null, n: 0, ece: 0, accuracy: 0 });
@@ -207,6 +214,24 @@ describe("heldOut", () => {
     // FNV-1a("a") = 0xe40c292c, FNV-1a("") = 0x811c9dc5
     expect(heldOut("a")).toBe(0xe40c292c % 5 === 0);
     expect(heldOut("")).toBe(0x811c9dc5 % 5 === 0);
+  });
+  it("is pinned on four literal ids, against an independent FNV-1a", () => {
+    // FNV-1a 32-bit, offset 0x811c9dc5, prime 0x01000193, h = (h ^ byte) * prime mod 2^32; the match is held out when h % 5 === 0.
+    // Worked out apart from heldOut (BigInt below, and by hand with Python): EUW1_11 = 0x72af3422 (% 5 = 0), EUW1_16 = 0x6daf2c43 (% 5 = 0),
+    // EUW1_7000123 = 0x73b07655 (% 5 = 4), EUW1_1 = 0xc8a598a7 (% 5 = 4).
+    const fnv = (text: string): bigint => {
+      let h = 0x811c9dc5n;
+      for (const ch of text) h = ((h ^ BigInt(ch.charCodeAt(0))) * 0x01000193n) & 0xffffffffn;
+      return h;
+    };
+    const known: Array<[string, bigint, boolean]> = [
+      ["EUW1_11", 0x72af3422n, true], ["EUW1_16", 0x6daf2c43n, true], ["EUW1_7000123", 0x73b07655n, false], ["EUW1_1", 0xc8a598a7n, false],
+    ];
+    for (const [id, hash, held] of known) {
+      expect(fnv(id)).toBe(hash);
+      expect(hash % 5n === 0n).toBe(held);
+      expect(heldOut(id)).toBe(held);
+    }
   });
   it("keeps between 18 % and 22 % of EUW1_1 … EUW1_10000", () => {
     let kept = 0;
@@ -276,6 +301,23 @@ describe("weightsModule", () => {
     expect(() => weightsModule({ ...file, calibration: { ...calibration, logLoss: 0.9 } })).toThrow();
     const sneaky = { ...file, evil: "*/ evil()" } as unknown as WinWeightsFile;
     expect(weightsModule(sneaky)).not.toContain("evil");
+    const nested = {
+      ...file,
+      meta: { ...file.meta, evil: "*/ evil()" },
+      calibration: { ...calibration, evil: "*/ evil()", buckets: calibration.buckets.map((b, i) => (i === 0 ? { ...b, evil: "*/ evil()" } : b)) },
+    } as unknown as WinWeightsFile;
+    expect(weightsModule(nested)).not.toContain("evil");
+  });
+
+  it("names a non-finite calibration number in the error, by field only", () => {
+    expect(() => weightsModule({ ...file, calibration: { ...calibration, early: NaN } })).toThrow(/calibration\.early is not finite: no held-out row before 3:00/);
+    expect(() => weightsModule({ ...file, calibration: { ...calibration, late: NaN } })).toThrow(/calibration\.late is not finite/);
+    expect(() => weightsModule({ ...file, calibration: { ...calibration, logLoss: Infinity } })).toThrow(/calibration\.logLoss is not finite/);
+    const buckets = calibration.buckets.map((b, i) => (i === 2 ? { ...b, ece: NaN } : b));
+    expect(() => weightsModule({ ...file, calibration: { ...calibration, buckets } })).toThrow(/calibration\.buckets\[2\]\.ece is not finite/);
+    // a calibration that merely does not ship keeps the generic message, and no value of the input is in it
+    expect(() => weightsModule({ ...file, calibration: { ...calibration, logLoss: 0.9123 } })).toThrow(/does not ship/);
+    try { weightsModule({ ...file, calibration: { ...calibration, logLoss: 0.9123 } }); } catch (e) { expect(String(e)).not.toContain("0.9123"); }
   });
 
   it("writes the placeholder too", () => {

@@ -82,7 +82,7 @@ When you ask the Sage to explain code, Claude receives only the project name and
 - At each game start it also reads League's own settings file `game.cfg` (in the League app, 64 KiB at most), only to find its window mode and explain a blank coach in exclusive fullscreen. Nothing else in that file is kept, and it is never written.
 - Game data stays in memory on your Mac. It is not stored.
 - The live win percentage and its post-game curve are computed on your Mac by a small model shipped with the Sage, from the same local API. The app downloads no game and trains nothing. The curve stays in memory.
-- The model was trained by the maintainer, outside the app, on public ranked games from Riot's match API. Its file holds numbers only, no player.
+- The model is trained by the maintainer, outside the app, on public ranked games from Riot's match API. Its file holds numbers only, no player. Until that training is done, the Sage ships placeholder numbers that the app refuses, so no percentage is shown.
 - In this version, nothing is sent by the coach: not to Riot, not to the provider (Claude or Codex), not anywhere else.
 - Player names are never shown, spoken or logged.
 - Recordings exist only when you run the recorder yourself (`npm run coach:record`). They stay in `data/coach/enregistrements/`, which git ignores and only you can read. They hold the players' names until you anonymise them.
