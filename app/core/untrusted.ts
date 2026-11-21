@@ -33,8 +33,11 @@ const NOTIONS_MAX = 3;
 const NOTIONS_READ = 16;
 const CHAMPION = /^[\p{L}\p{M}\p{N} .'\u2019&-]+$/u;
 const CHAMPION_MAX = 30;
-const GAME_NAME = /^[\p{L}\p{M}\p{N} .'\u2019&:()+%-]+$/u;
-const GAME_NAME_MAX = 40;
+// To confirm (T19): the client's names. fr_fr puts U+00A0 before « : », a shard name is 42 characters,
+// an item name holds a comma.
+const GAME_NAME = /^[\p{L}\p{M}\p{N} .,'\u2019&:()+%-]+$/u;
+const GAME_NAME_MAX = 48;
+const FRENCH_SPACE = /[\u00A0\u202F]/g;
 const RIOT_NAME_MAX = 16;
 const RIOT_TAG = /^[\p{L}\p{N}]{1,5}$/u;
 const REFUSED = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
@@ -168,10 +171,13 @@ export function cleanChampionName(raw: unknown): string | null {
   return length(s) <= CHAMPION_MAX && CHAMPION.test(s) && /\p{L}/u.test(s) && !SILENT_MARK.test(s) ? s : null;
 }
 
-/** An item or rune name in the client's language: any script, a closed punctuation set, a letter at least. */
+/**
+ * An item or rune name in the client's language: any script, a closed punctuation set, a letter at
+ * least; a no-break or narrow no-break space becomes a space.
+ */
 export function cleanGameName(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length > GAME_NAME_MAX * BUDGET || REFUSED.test(raw)) return null;
-  const s = raw.normalize("NFC").trim();
+  const s = raw.replace(FRENCH_SPACE, " ").normalize("NFC").trim();
   return length(s) <= GAME_NAME_MAX && GAME_NAME.test(s) && /\p{L}/u.test(s) && !SILENT_MARK.test(s) ? s : null;
 }
 

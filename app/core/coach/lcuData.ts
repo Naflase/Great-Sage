@@ -47,16 +47,16 @@ export interface OwnedPage { id: number; name: string; editable: boolean; curren
 // to confirm (T19): LeagueClient:<pid>:<port>:<password>:https
 const LOCK_NAME = "LeagueClient";
 const LOCK_PROTOCOL = "https";
-const PID = /^\d{1,10}$/;
-const PORT = /^\d{1,5}$/;
+const PID = /^\d{1,10}$/;                                    // to confirm (T19)
+const PORT = /^\d{1,5}$/;                                    // to confirm (T19)
 const PORT_MIN = 1024;
 const PORT_MAX = 65535;
-const PASSWORD = /^[A-Za-z0-9_-]{8,128}$/;
+const PASSWORD = /^[A-Za-z0-9_-]{8,128}$/;                   // to confirm (T19)
 const TEAM_MAX = 5;
 const TURNS_MAX = 30;
 const TURN_MAX = 10;
 const CHAMPIONS_MAX = 400;
-const ALIAS = /^[A-Za-z0-9]{1,30}$/;
+const ALIAS = /^[A-Za-z0-9]{1,30}$/;                         // to confirm (T19)
 const ITEMS_MAX = 1500;
 const ITEM_ID_MAX = 999_999;
 const PRICE_MAX = 20_000;
@@ -65,8 +65,9 @@ const PERKS_MAX = 400;
 const STYLES_MAX = 12;
 const PAGES_MAX = 100;
 const PAGE_NAME_MAX = 40;
+const PAGE_PERKS_MAX = 12;
 const OWNED_PAGES_MAX = 100;
-const PUUID = /^[A-Za-z0-9_-]{40,100}$/;
+const PUUID = /^[A-Za-z0-9_-]{40,100}$/;                     // to confirm (T19)
 
 // to confirm (T19): the gameflow-phase values.
 const PHASES = new Map<string, ClientPhase>([
@@ -251,7 +252,7 @@ function readPage(p: unknown): OwnedPage | null {
   const sub = own(p, "subStyleId");
   const perks = listOr(p, "selectedPerkIds");
   if (!isId(id) || typeof name !== "string" || typeof editable !== "boolean" || typeof current !== "boolean"
-    || !Number.isInteger(primary) || !Number.isInteger(sub) || !Array.isArray(perks) || !perks.every(Number.isInteger)) return null;
+    || !Number.isInteger(primary) || !Number.isInteger(sub) || !Array.isArray(perks) || perks.length > PAGE_PERKS_MAX || !perks.every(isId)) return null;
   // The name is only compared (the Sage's own page), never shown.
   return { id, name: cleanShort(name, PAGE_NAME_MAX) ?? "", editable, current, primary: primary as number, sub: sub as number, perks: [...perks] };
 }

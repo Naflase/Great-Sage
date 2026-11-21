@@ -183,13 +183,19 @@ describe("untrusted", () => {
 });
 
 describe("untrusted League text", () => {
-  it("item and rune names keep letters, marks, digits, spaces and . ' ’ & - : ( ) + %", () => {
+  it("item and rune names keep letters, marks, digits, spaces and . , ' ’ & - : ( ) + %", () => {
     for (const ok of ["Poigne de l'immortel", "Cœur gelé", "Lame-fantôme de Youmuu", "Légende : alacrité", "+9 Force adaptative",
       "Bottes de vitesse (rang 2)", "10% vitesse d'attaque", "Doran’s Blade", "Nunu & Willump", "아리의 구슬", "x".repeat(40)]) expect(cleanGameName(ok)).toBe(ok);
     expect(cleanGameName("  Brillance ")).toBe("Brillance");
     expect(cleanGameName("Cœur gele\u0301")).toBe("Cœur gelé");
-    for (const bad of ["x".repeat(41), "<script>", "a/b", "{x}", "Lame\u200Dfantôme", "123", "+9 %", "", "Lame\u202E", "Lame\n", "Lame\u2028",
-      "Lame\uFE0F", "\uFEFFBrillance", "a\u00A0b", "[x]", "a;b", "a\"b", "a".repeat(10_000), 3, null, {}, ["Brillance"]]) {
+    expect(cleanGameName("Légende\u00A0: alacrité")).toBe("Légende : alacrité");
+    expect(cleanGameName("Légende\u202F: alacrité")).toBe("Légende : alacrité");
+    for (const ok of ["Jak'Sho, le Protéiforme", "Jak'Sho, The Protean", "Ténacité et résistance aux ralentissements", "x".repeat(48)]) {
+      expect(cleanGameName(ok)).toBe(ok);
+    }
+    expect(Array.from("Ténacité et résistance aux ralentissements")).toHaveLength(42);
+    for (const bad of ["x".repeat(49), "<script>", "<b>a, b</b>", ",,,", "a\u2007b", "a/b", "{x}", "Lame\u200Dfantôme", "123", "+9 %", "", "Lame\u202E", "Lame\n", "Lame\u2028",
+      "Lame\uFE0F", "\uFEFFBrillance", "[x]", "a;b", "a\"b", "a".repeat(10_000), 3, null, {}, ["Brillance"]]) {
       expect(cleanGameName(bad)).toBeNull();
     }
   });

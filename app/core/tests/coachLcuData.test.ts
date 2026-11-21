@@ -275,8 +275,11 @@ describe("pages, inventory, summoner and region", () => {
     ]);
     expect(parsePages(J(rawPages([{ id: 12, name: "​" }])))?.[0].name).toBe("");
     expect(parsePages("[]")).toEqual([]);
+    const twelve = [8010, 9111, 9104, 8014, 8444, 8242, 5005, 5008, 5001, 5007, 5010, 5013];
+    expect(parsePages(J(rawPages([{ id: 3, selectedPerkIds: twelve }])))?.[0].perks).toEqual(twelve);
     for (const over of [{ id: "12" }, { id: 0 }, { name: 3 }, { isEditable: "true" }, { current: undefined }, { primaryStyleId: 8000.5 },
-      { subStyleId: null }, { selectedPerkIds: [8010, "9111"] }, { selectedPerkIds: {} }, { selectedPerkIds: null }]) {
+      { subStyleId: null }, { selectedPerkIds: [8010, "9111"] }, { selectedPerkIds: {} }, { selectedPerkIds: null },
+      { selectedPerkIds: [8010, 0] }, { selectedPerkIds: [8010, -5005] }, { selectedPerkIds: Array.from({ length: 13 }, () => 5008) }]) {
       expect(parsePages(J(rawPages([{ id: 1, name: "ok" }, { id: 2, name: "ok", ...over }])))).toBeNull();
     }
     expect(parsePages(J(rawPages(Array.from({ length: 101 }, (_, i) => ({ id: i + 1 })))))).toBeNull();
