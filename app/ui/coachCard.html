@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>Grand Sage coach card</title>
+    <style>
+      :root { --ink: #7fe2d6; --text: #e8f3f0; --pill: rgba(6, 12, 14, .82); }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+      body { font: 400 1.9vw -apple-system, "Hiragino Sans", sans-serif; color: var(--text); }
+      [hidden] { display: none !important; }
+      #plan, #loading { box-sizing: border-box; height: 100%; background: var(--pill); border: .15vh solid rgba(127, 226, 214, .3); border-radius: 6vh; padding: 1.6vh 1.6vw; overflow: hidden; }
+      #plan > div, #head, #allies > div, #enemies > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+      #head { color: var(--ink); font-weight: 600; text-align: center; }
+      #head:empty { display: none; }
+      #columns { display: flex; gap: 1.6vw; }
+      #allies, #enemies { flex: 1 1 0; min-width: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="plan" hidden></div>
+    <div id="loading" hidden>
+      <div id="head"></div>
+      <div id="columns"><div id="allies"></div><div id="enemies"></div></div>
+    </div>
+    <script src="coachCard.js"></script>
+  </body>
+</html>

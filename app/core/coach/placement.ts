@@ -37,3 +37,21 @@ export function nudge(p: CoachPosition, dir: "up" | "down" | "left" | "right"): 
 export function shouldShow(s: { live: boolean; hidden: boolean; front: Category }): boolean {
   return s.live && !s.hidden && s.front === "jeu";
 }
+
+/** The pre-game card, as fractions of the primary display: centred, near the top, above the League client (centred at 1280 x 720 by default). */
+export const CARD = { width: 0.36, height: 0.13, top: 0.035 };
+
+export function cardBounds(display: Rect): Rect {
+  const width = Math.round(CARD.width * display.width);
+  const height = Math.round(CARD.height * display.height);
+  return {
+    x: display.x + Math.round((display.width - width) / 2),
+    y: display.y + Math.round(CARD.top * display.height),
+    width,
+    height,
+  };
+}
+
+export function shouldShowCard(s: { staged: boolean; hidden: boolean; front: Category }): boolean {
+  return s.staged && !s.hidden && s.front === "jeu";
+}
