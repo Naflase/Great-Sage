@@ -78,16 +78,25 @@ When you ask the Sage to explain code, Claude receives only the project name and
 ### League of Legends coach (optional)
 
 - Off by default. Nothing is read until you turn it on.
-- It reads only Riot's local Live Client Data API, on `127.0.0.1:2999`, and checks it with Riot's root certificate. It never reads the game's memory and never looks at the screen.
+- During a game it reads only Riot's local Live Client Data API, on `127.0.0.1:2999`, and checks it with Riot's root certificate. It never reads the game's memory and never looks at the screen. Before a game it reads the League client, as described below.
 - At each game start it also reads League's own settings file `game.cfg` (in the League app, 64 KiB at most), only to find its window mode and explain a blank coach in exclusive fullscreen. Nothing else in that file is kept, and it is never written.
 - Game data stays in memory on your Mac. It is not stored.
 - The live win percentage and its post-game curve are computed on your Mac by a small model shipped with the Sage, from the same local API. The app downloads no game and trains nothing. The curve stays in memory.
 - The model is trained by the maintainer, outside the app, on public ranked games from Riot's match API. Its file holds numbers only, no player. Until that training is done, the Sage ships placeholder numbers that the app refuses, so no percentage is shown.
-- In this version, nothing is sent by the coach: not to Riot, not to the provider (Claude or Codex), not anywhere else.
+- Before a game, during champion select and at the loading screen, the coach reads the League client on your Mac, at `127.0.0.1`. It finds the client through its lockfile in the League app folder, and checks it with Riot's root certificate. The lockfile's password is used only to connect: it is never logged or stored. It never reads the game's memory, never injects anything and never analyses a screen capture.
+- From the client it reads your locked champion, your position, the champions shown in the select, the client's champion, item and rune lists, your rune pages, your account's lookup key (a puuid, held in memory only) and your region. In champion select it reads no other player's name and no summoner spell.
+- The only thing it writes to the client is one rune page, named « Grand Sage », and only after you say « oui » (spoken, or typed in the Sage's own input field) while the rune offer is on the card. It writes the page offered at that moment, into the one page the Sage owns, and never deletes a page. The id of that page is kept in `coach-runes.json` in the Sage's data folder. With a full rune book it writes nothing and says so.
+- With your own Riot development key (optional), the coach asks Riot's web API, at the loading screen only and once per game, about the players of the current game: their solo-queue tier and division, their solo-queue win rate with its game count, and their three champions of highest mastery. Players are named by their champion only: no league points, no hidden rating, no name. These answers stay in memory. No rank is used for any estimate.
+- The key is pasted from the clipboard through the menu, kept in the macOS Keychain, and sent only to Riot's servers. It is never written to a file, a log or a URL. A development key expires after 24 hours: the profiles stop then, until you paste a new one.
+- The content of the pre-game plan comes from a table the maintainer builds from public ranked games and ships with the Sage. The table shipped today is empty, so no plan row built from it appears yet. Nothing is invented.
+- The first percentage at the loading screen belongs to the « Live win percentage » switch of the personal-use level, and needs a trained model. The placeholder numbers shipped today are refused by the installed app, so it shows none.
+- Nothing about the League client or Riot's web answers has been checked on a real League client yet. Those facts come from public documentation and are marked « to confirm » in the code.
+- The coach sends nothing to Claude or Codex, or anywhere else. Its only outgoing data are the requests to Riot's web API described above: your key in their header, the players' identifiers in their paths.
 - Player names are never shown, spoken or logged.
 - Recordings exist only when you run the recorder yourself (`npm run coach:record`). They stay in `data/coach/enregistrements/`, which git ignores and only you can read. They hold the players' names until you anonymise them.
+- The client recorder (`npm run coach:record-lcu`) keeps what the client answered, identities included, in `data/coach/enregistrements/`, until you run `npm run coach:anonymise-lcu`. Git ignores that folder.
 - The « personal use » level is off. Turning it on shows a warning first.
-- Later versions will add their own lines here, for the Riot web API with your own key, and for the brain's plan and report (a later version, not this one).
+- The brain's plan and report belong to a later version: none of that exists in this one.
 
 ## 3. What leaves your machine, and to whom
 
@@ -97,7 +106,8 @@ When you ask the Sage to explain code, Claude receives only the project name and
 | OpenAI, through Codex | your request; the Sage instructions added to it: your remembered preferences, the tone, memory excerpts (current project, lessons, habits, skills, languages), the date and time; the contents of the files Codex reads in the project folder; and, sent by Codex itself, your Codex instructions (`~/.codex/AGENTS.md`, a project `AGENTS.md`) | on every Codex analysis request; governed by your OpenAI login and terms |
 | Anthropic, web search tool | the city and the news topics (and the date), nothing else | once, in the morning, only after you said yes to weather or news |
 | Private GitHub repository you configure | an encrypted backup (`memoire.gsm`) | only if you enable it; at most once every 24 h |
-| Riot, Claude or Codex, or anyone else | nothing from the League coach in this version | never |
+| Riot web API, with your own key (optional) | the players of your current game, asked for at the loading screen only: their identifiers in the request paths, your key in its header | once per game, at the loading screen, when a key is known |
+| Claude, Codex or anyone else | nothing from the League coach | never |
 | Hugging Face | model downloads (Whisper, base RVC) | on first use |
 | VOICEVOX | voice engine download | when the engine is installed |
 

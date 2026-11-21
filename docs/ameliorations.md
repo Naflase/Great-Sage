@@ -144,3 +144,22 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] casse des noms de champions entre match-v5 et l'API locale (FiddleSticks / Fiddlesticks) à vérifier des deux côtés
 - [ ] les piles de consommables peuvent faire écarter des parties : option --agree-without-consumables de coach:train
 
+## Coach League (plan 23, à reprendre)
+- [ ] coach : T19, porte humaine : essai sur un vrai client League (chemins, champs et formats du client : lockfile, phases, sélection, pages de runes), à faire par le mainteneur
+- [ ] coach : T20, porte humaine : table des parties publiques construite avec une clé Riot (`npm run coach:matches`, puis `npm run coach:builds`), à faire par le mainteneur ; tant qu'elle n'a pas tourné, la table est vide (pas de duel, de départ, de courbe ni d'objectif de sbires)
+- [ ] coach : l'adversaire direct est deviné d'après les champions (le client ne donne pas les postes adverses)
+- [ ] coach : une clé Riot de développement dure 24 heures : profils éteints le lendemain
+- [ ] coach : un dossier League ailleurs que dans `/Applications` n'est pas trouvé
+- [ ] coach : le Sage lancé pendant l'écran de chargement n'a pas de premier pourcentage
+- [ ] coach : « oui » n'importe que la première page proposée
+- [ ] coach : un « oui » tapé dans le champ de saisie compte comme un accord, en attendant ta parole (à confirmer par toi)
+- [ ] coach : la carte ne suit pas une fenêtre du client déplacée
+- [ ] coach : la carte ne se réduit pas à son contenu : elle garde sa taille fixe
+- [ ] coach : la largeur d'une ligne de profil sur un écran 1920 reste à vérifier (56 caractères) : une ligne peut être coupée
+- [ ] coach : la clé Riot passe sur la ligne de commande de `security`, comme la clé des données : à durcir pour les deux clés ensemble
+- [ ] coach : la réécriture de la page de runes lit puis écrit : un renommage fait par toi entre les deux est écrasé (page du Sage seulement) ; un changement de compte League dans un même lancement crée une page de plus (à voir en T19)
+- [ ] coach : une récupération de profils encore en cours bloque celle de la partie suivante (rare : une partie qui finit moins de 60 s après son écran de chargement)
+- [ ] coach : une phrase qui contient « personnel » et un mot nouveau se résout sur le nouvel interrupteur
+- [ ] coach : chaque « à confirmer » de `lcuData.ts`, `riotWebData.ts` et `buildData.ts` jusqu'aux T19 et T20
+- [ ] coach : l'usage d'une clé de développement par une app distribuée est à revoir avec Riot avant toute publication
+

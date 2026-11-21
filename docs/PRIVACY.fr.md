@@ -78,16 +78,25 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 ### Coach League of Legends (facultatif)
 
 - Désactivé par défaut. Rien n'est lu tant que tu ne l'actives pas.
-- Il lit seulement l'API locale de données de partie en direct de Riot, sur `127.0.0.1:2999`, et la vérifie avec le certificat racine de Riot. Il ne lit jamais la mémoire du jeu et ne regarde jamais l'écran.
+- Pendant une partie, il lit seulement l'API locale de données de partie en direct de Riot, sur `127.0.0.1:2999`, et la vérifie avec le certificat racine de Riot. Il ne lit jamais la mémoire du jeu et ne regarde jamais l'écran. Avant une partie, il lit le client League, comme décrit plus bas.
 - À chaque début de partie, il lit aussi le fichier de réglages de League, `game.cfg` (dans l'application League, 64 Kio au plus), seulement pour connaître son mode d'affichage et expliquer un coach vide en plein écran exclusif. Rien d'autre de ce fichier n'est gardé, et il n'est jamais modifié.
 - Les données de partie restent en mémoire sur ton Mac. Elles ne sont pas enregistrées.
 - Le pourcentage de victoire en direct et sa courbe après la partie sont calculés sur ton Mac par un petit modèle livré avec le Sage, à partir de la même API locale. L'application ne télécharge aucune partie et n'entraîne rien. La courbe reste en mémoire.
 - Le modèle est entraîné par le mainteneur, hors de l'application, sur des parties classées publiques de l'API de match de Riot. Son fichier ne contient que des chiffres, aucun joueur. Tant que cet entraînement n'est pas fait, le Sage livre des chiffres provisoires que l'application refuse : aucun pourcentage n'est donc affiché.
-- Dans cette version, le coach n'envoie rien : ni à Riot, ni au fournisseur (Claude ou Codex), ni ailleurs.
+- Avant une partie, pendant la sélection des champions et à l'écran de chargement, le coach lit le client League sur ton Mac, à `127.0.0.1`. Il trouve le client grâce à son fichier de verrouillage (lockfile) dans le dossier de l'application League, et le vérifie avec le certificat racine de Riot. Le mot de passe du fichier de verrouillage ne sert qu'à se connecter : il n'est jamais journalisé ni gardé. Il ne lit jamais la mémoire du jeu, n'injecte jamais rien et n'analyse jamais une capture d'écran.
+- Du client, il lit ton champion verrouillé, ta position, les champions affichés dans la sélection, le champion du client, les listes d'objets et de runes du client, tes pages de runes, la clé de recherche de ton compte (un puuid, gardé en mémoire seulement) et ta région. Dans la sélection des champions, il ne lit ni le nom d'un autre joueur ni aucun sort d'invocateur.
+- Le seul élément écrit dans le client est une page de runes, nommée « Grand Sage », et seulement après que tu as dit « oui » (à voix haute, ou tapé dans le champ de saisie du Sage) pendant que l'offre de runes est sur la carte. Il écrit la page proposée à ce moment-là, dans l'unique page que le Sage possède, et ne supprime jamais une page. L'identifiant de cette page est gardé dans `coach-runes.json`, dans le dossier de données du Sage. Avec un livre de runes plein, il n'écrit rien et le dit.
+- Avec ta propre clé de développement Riot (facultatif), le coach interroge l'API web de Riot, à l'écran de chargement seulement et une fois par partie, sur les joueurs de la partie en cours : leur rang en classée solo (palier et division), leur taux de victoire en classée solo avec son nombre de parties, et leurs trois champions de plus haute maîtrise. Les joueurs ne sont désignés que par leur champion : ni points de ligue, ni classement caché, ni nom. Ces réponses restent en mémoire. Aucun rang ne sert à une estimation.
+- La clé est collée depuis le presse-papiers par le menu, gardée dans le trousseau macOS, et envoyée seulement aux serveurs de Riot. Elle n'est jamais écrite dans un fichier, un journal ni une URL. Une clé de développement expire au bout de 24 heures : les profils s'arrêtent alors, jusqu'à ce que tu en colles une nouvelle.
+- Le contenu du plan d'avant-partie vient d'une table que le mainteneur construit à partir de parties classées publiques, et qu'il livre avec le Sage. La table livrée aujourd'hui est vide : aucune ligne de plan construite à partir d'elle n'apparaît encore. Rien n'est inventé.
+- Le premier pourcentage de l'écran de chargement appartient à l'interrupteur « Pourcentage de victoire en direct » du niveau « usage personnel », et demande un modèle entraîné. Les chiffres provisoires livrés aujourd'hui sont refusés par l'application installée : elle n'en affiche donc aucun.
+- Rien n'a encore été vérifié sur un vrai client League, ni sur les réponses de l'API web de Riot. Ces faits viennent de la documentation publique et sont marqués « à confirmer » dans le code.
+- Le coach n'envoie rien à Claude ni à Codex, ni ailleurs. Ses seules données sortantes sont les requêtes vers l'API web de Riot décrites ci-dessus : ta clé dans leur en-tête, les identifiants des joueurs dans leur chemin.
 - Les noms des joueurs ne sont jamais affichés, dits ni journalisés.
 - Les enregistrements n'existent que si tu lances l'enregistreur toi-même (`npm run coach:record`). Ils restent dans `data/coach/enregistrements/`, que git ignore et que toi seul peux lire. Ils contiennent les noms des joueurs jusqu'à ce que tu les rendes anonymes.
+- L'enregistreur du client (`npm run coach:record-lcu`) garde ce que le client a répondu, identités comprises, dans `data/coach/enregistrements/`, jusqu'à ce que tu lances `npm run coach:anonymise-lcu`. Git ignore ce dossier.
 - Le niveau « usage personnel » est éteint. L'activer affiche d'abord un avertissement.
-- Les versions suivantes ajouteront leurs propres lignes ici, pour l'API web de Riot avec ta propre clé, et pour le cerveau du plan et du bilan (une version ultérieure, pas celle-ci).
+- Le cerveau du plan et du bilan relève d'une version ultérieure : rien de cela n'existe dans celle-ci.
 
 ## 3. Ce qui sort de ta machine, et vers qui
 
@@ -97,7 +106,8 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 | OpenAI, via Codex | ta demande ; les consignes du Sage qui y sont ajoutées : tes préférences retenues, le ton, des extraits de mémoire (projet en cours, leçons, habitudes, compétences, langages), la date et l'heure ; le contenu des fichiers que Codex lit dans le dossier du projet ; et, envoyées par Codex lui-même, tes consignes Codex (`~/.codex/AGENTS.md`, un `AGENTS.md` du projet) | à chaque demande d'analyse avec Codex ; régi par ta connexion OpenAI et ses conditions |
 | Anthropic, outil de recherche web | la ville et les sujets d'actus (et la date), rien d'autre | une fois, le matin, seulement après un « oui » à la météo ou aux actus |
 | Dépôt GitHub privé que tu configures | une sauvegarde chiffrée (`memoire.gsm`) | seulement si tu l'actives ; au plus une fois par 24 h |
-| Riot, Claude ou Codex, ou toute autre destination | rien du coach League dans cette version | jamais |
+| API web de Riot, avec ta propre clé (facultatif) | les joueurs de ta partie en cours, demandés à l'écran de chargement seulement : leurs identifiants dans les chemins des requêtes, ta clé dans leur en-tête | une fois par partie, à l'écran de chargement, quand une clé est connue |
+| Claude, Codex ou toute autre destination | rien du coach League | jamais |
 | Hugging Face | téléchargement de modèles (Whisper, RVC de base) | au premier usage |
 | VOICEVOX | téléchargement du moteur de voix | à l'installation du moteur |
 
