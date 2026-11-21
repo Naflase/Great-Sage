@@ -6,9 +6,9 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveRoot } from "../core/sageRoot.js";
 import {
-  completeIds, createFetchHttp, createLimiter, createRiot, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, MATCHES_HELP, matchesArgs, riotUrls, summaryLines,
+  createFetchHttp, createLimiter, createRiot, fetchItemPrices, gather, KEY_SHAPE, KeyRefused, MATCHES_HELP, matchesArgs, riotUrls, summaryLines,
 } from "./coach/riotFetch.js";
-import { buildsDir, dataDir, ensureDir, readManifest, saveBuildRows, savedBuildIds, saveManifest, saveMatch, savePrices, savedIds } from "./coach/store.js";
+import { buildsDir, dataDir, doneIds, ensureDir, readManifest, saveBuildRows, saveManifest, saveMatch, savePrices, savedIds } from "./coach/store.js";
 
 const args = matchesArgs(process.argv.slice(2));
 if (args.kind === "help") { console.log(MATCHES_HELP); process.exit(0); }
@@ -40,7 +40,7 @@ process.on("SIGINT", () => {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const riot = createRiot({ key, http: createFetchHttp(), limiter: createLimiter({ now: Date.now, sleep }), sleep, log: (l) => console.log(l) });
-const have = completeIds(savedIds(dir), savedBuildIds(builds));   // a game saved before the build rows existed is fetched again for them
+const have = doneIds(dir, builds);   // a game saved before the build rows existed is fetched again for them
 let patch = manifest?.patch ?? null;
 const writeManifest = (p: string): void =>
   saveManifest(dir, { v: 1, platform: args.platform, tier: args.tier, patch: p, count: savedIds(dir).size, fetchedAt: new Date().toISOString() });

@@ -16,7 +16,7 @@ import {
   patchOf, pickPatch, PLATFORMS, riotUrls, summaryLines, TIERS, DIVISIONS, type Http, type HttpAnswer, type Riot,
 } from "../coach/riotFetch.js";
 import {
-  buildsDir, dataDir, DIR_MODE, ensureDir, FILE_BYTES_MAX, FILE_MODE, JSON_BYTES_MAX, readBuildRows, readCompleted, readManifest, readMatches, readPrices,
+  buildsDir, dataDir, DIR_MODE, doneIds, ensureDir, FILE_BYTES_MAX, FILE_MODE, JSON_BYTES_MAX, readBuildRows, readCompleted, readManifest, readMatches, readPrices,
   saveBuildRows, savedBuildIds, saveManifest, saveMatch, savePrices, savedIds,
 } from "../coach/store.js";
 
@@ -666,7 +666,8 @@ describe("walking the league lazily", () => {
     const last = summaryLines(t).at(-1)!;
     expect(last).toContain("the folder's patch (14.22) is no longer the one played");
     expect(last).toContain(`${STALE_AFTER} games in a row`);
-    expect(last).toContain("empty data/coach/matchs folder");
+    expect(last).toContain("data/coach/matchs");
+    expect(last).toContain("data/coach/builds");   // the build rows of the old patch must go with its games
     expect(last).not.toContain("exhausted");
   });
 
@@ -888,7 +889,7 @@ describe("the builds folder", () => {
     expect(gunzipSync(readFileSync(file)).toString()).not.toMatch(/SECRET|Joueur|puuid|riotId|summoner/i);
     expect(readdirSync(dir)).toEqual(["EUW1_7000000001.json.gz"]);   // no temporary file left
     expect(savedBuildIds(dir)).toEqual(new Set(["EUW1_7000000001"]));
-    expect(readBuildRows(dir)).toEqual({ rows, unreadable: 0 });
+    expect(readBuildRows(dir)).toEqual({ rows, unreadable: 0, leftOut: 0 });
   });
 
   it("refuses an id that is not a match id, and a row list that is neither empty nor ten rows", () => {
@@ -902,7 +903,7 @@ describe("the builds folder", () => {
     const dir = tmp();
     saveBuildRows(dir, "EUW1_1", []);
     expect(savedBuildIds(dir)).toEqual(new Set(["EUW1_1"]));
-    expect(readBuildRows(dir)).toEqual({ rows: [], unreadable: 0 });
+    expect(readBuildRows(dir)).toEqual({ rows: [], unreadable: 0, leftOut: 0 });
   });
 
   it("counts a corrupt, oversized, bomb or off-shape file as unreadable, and keeps the readable ones", () => {
@@ -920,6 +921,43 @@ describe("the builds folder", () => {
     const r = readBuildRows(dir);
     expect(r.rows).toHaveLength(20);
     expect(r.unreadable).toBe(7);
+  });
+
+  it("reads only the files of the games it is allowed, and counts the others as left out", () => {
+    const dir = tmp();
+    saveBuildRows(dir, "EUW1_1", rows);
+    saveBuildRows(dir, "EUW1_2", rows);
+    saveBuildRows(dir, "EUW1_3", []);
+    writeFileSync(join(dir, "EUW1_4.json.gz"), "not gzip");
+    expect(readBuildRows(dir, new Set(["EUW1_1"]))).toEqual({ rows, unreadable: 0, leftOut: 3 });   // an unreadable file of a game not allowed is left out, not unreadable
+    expect(readBuildRows(dir, new Set(["EUW1_1", "EUW1_4"]))).toEqual({ rows, unreadable: 1, leftOut: 2 });
+    expect(readBuildRows(dir, new Set()).rows).toEqual([]);
+    expect(readBuildRows(dir).leftOut).toBe(0);                                                       // no allowed set: every file is read
+  });
+
+  it("doneIds: a game stored without its build rows is not done, so the walk fetches it again", async () => {
+    const root = tmp();
+    const matchs = dataDir(root), builds = buildsDir(root);
+    ensureDir(matchs); ensureDir(builds);
+    const stored = inspectMatch(rawMatch(), rawTimeline()).stored!;
+    saveMatch(matchs, { ...stored, id: "EUW1_1" });
+    saveMatch(matchs, { ...stored, id: "EUW1_2" });                 // saved before the build rows existed
+    saveBuildRows(builds, "EUW1_1", rows);
+    saveBuildRows(builds, "EUW1_9", rows);                          // rows of a game that is not stored: never a done game
+    const done = doneIds(matchs, builds);
+    expect(done).toEqual(new Set(["EUW1_1"]));
+    const asked: string[] = [];
+    const riot: Riot = { async json(url) { asked.push(url); return null; } };
+    const league = [{ puuid: "P1" }];
+    const table: Record<string, unknown> = {
+      [urls.entries("EMERALD", "I", 1)]: league, [urls.entries("EMERALD", "I", 2)]: [], [urls.entries("EMERALD", "II", 1)]: [],
+      [urls.entries("EMERALD", "III", 1)]: [], [urls.entries("EMERALD", "IV", 1)]: [], [urls.ids("P1", 0)]: ["EUW1_1", "EUW1_2"],
+    };
+    riot.json = async (url) => { asked.push(url); return Object.hasOwn(table, url) ? table[url] : null; };
+    const t = await gather({ riot, urls, tier: "EMERALD", games: 100, already: done.size, have: (id) => done.has(id), save: () => {}, log: () => {} });
+    expect(t.existing).toBe(1);
+    expect(asked).not.toContain(urls.match("EUW1_1"));
+    expect(asked).toContain(urls.match("EUW1_2"));
   });
 
   it("reads the completed items of a patch, and nothing from an old prices file or an off-shape one", () => {
@@ -971,14 +1009,41 @@ describe("the scripts' --help", () => {
       cwd: dirname(root), encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH, HOME: dirname(root), SAGE_ROOT: root },   // no RIOT_API_KEY
     });
     /** `games` games of the fixture, 10 rows each, with their manifest and prices. */
-    function fill(root: string, games: number, completed: number[] | null = [3078]): void {
+    function fill(root: string, games: number, completed: number[] | null = [3078], stored = true): void {
       const builds = buildsDir(root), matchs = dataDir(root);
       ensureDir(builds); ensureDir(matchs);
       const rows = buildRowsOf(rawMatch(), rawTimeline())!;
-      for (let i = 0; i < games; i++) saveBuildRows(builds, `EUW1_${i + 1}`, rows);
+      const match = inspectMatch(rawMatch(), rawTimeline()).stored!;
+      for (let i = 0; i < games; i++) {
+        saveBuildRows(builds, `EUW1_${i + 1}`, rows);
+        if (stored) saveMatch(matchs, { ...match, id: `EUW1_${i + 1}` });
+      }
       saveManifest(matchs, { v: 1, platform: "euw1", tier: "EMERALD", patch: "14.23", count: games, fetchedAt: "2026-11-21T10:00:00.000Z" });
       savePrices(matchs, { patch: "14.23", prices: { "3078": 3333, "1055": 450 }, consumables: [], ...(completed === null ? {} : { completed }) });
     }
+
+    it("aggregates only the rows of the games the matches folder holds, and says how many build files it left out", () => {
+      const { root, out } = sandbox();
+      fill(root, 30);
+      saveBuildRows(buildsDir(root), "EUW1_901", buildRowsOf(rawMatch(), rawTimeline())!);   // a game of an old patch, its match file moved away
+      saveBuildRows(buildsDir(root), "EUW1_902", []);
+      for (let i = 31; i <= 40; i++) saveBuildRows(buildsDir(root), `EUW1_${i}`, buildRowsOf(rawMatch(), rawTimeline())!);
+      const r = exec(root, ["--out", out]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("30 games, 10 entries, 10 matchups");   // not 40, not 41
+      expect(r.stdout).toContain("12 build files left out");
+      expect(r.stdout).toContain("data/coach/matchs");
+      expect(JSON.parse(readFileSync(out, "utf8").split("export const BUILDS: unknown = ")[1].replace(/;\n$/, "")).meta.games).toBe(30);
+    });
+
+    it("with no stored game for its build files writes nothing: the folders do not agree", () => {
+      const { root, out } = sandbox();
+      fill(root, 30, [3078], false);
+      const r = exec(root, ["--out", out]);   // no match file at all
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("30 build files left out");
+      expect(existsSync(out)).toBe(false);
+    });
 
     it("--help prints its use and reads nothing", () => {
       const { root } = sandbox();

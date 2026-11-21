@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { isBuildRow, type BuildRow } from "../../core/coach/buildData.js";
 import type { StoredMatch } from "../../core/coach/matchData.js";
-import { PLATFORMS, TIERS } from "./riotFetch.js";
+import { completeIds, PLATFORMS, TIERS } from "./riotFetch.js";
 
 export const DIR_MODE = 0o700; export const FILE_MODE = 0o600;
 export const MATCH_FILE = /^([A-Z0-9]{2,6}_\d{1,15})\.json\.gz$/;
@@ -131,13 +131,21 @@ export function saveBuildRows(dir: string, id: string, rows: readonly BuildRow[]
 /** The ids of the games whose build rows (or the mark that there are none) are in the folder. */
 export const savedBuildIds = (dir: string): Set<string> => savedIds(dir);
 
-/** Every readable row of the folder, and how many files were not (corrupt, oversized, inflating past the bound, off-shape). */
-export function readBuildRows(dir: string): { rows: BuildRow[]; unreadable: number } {
+/** The games that have both their match and their build rows (or the mark that there are none): what a walk need not fetch again. */
+export const doneIds = (matchesDir: string, buildsFolder: string): Set<string> => completeIds(savedIds(matchesDir), savedBuildIds(buildsFolder));
+
+/**
+ * Every readable row of the folder, and how many files were not (corrupt, oversized, inflating past the bound, off-shape).
+ * With `allowed`, only the files of those games are read: the others are counted in `leftOut`, unread (rows of a game
+ * whose match file is gone, e.g. of an old patch, must not reach the table).
+ */
+export function readBuildRows(dir: string, allowed?: ReadonlySet<string>): { rows: BuildRow[]; unreadable: number; leftOut: number } {
   const rows: BuildRow[] = [];
-  let unreadable = 0;
+  let unreadable = 0, leftOut = 0;
   for (const f of readdirSync(dir).sort()) {
     const name = MATCH_FILE.exec(f);
     if (!name) continue;
+    if (allowed !== undefined && !allowed.has(name[1])) { leftOut++; continue; }
     try {
       if (statSync(join(dir, f)).size > FILE_BYTES_MAX) { unreadable++; continue; }
       const file: unknown = JSON.parse(gunzipSync(readFileSync(join(dir, f)), { maxOutputLength: JSON_BYTES_MAX }).toString("utf8"));
@@ -148,7 +156,7 @@ export function readBuildRows(dir: string): { rows: BuildRow[]; unreadable: numb
       unreadable++;
     }
   }
-  return { rows, unreadable };
+  return { rows, unreadable, leftOut };
 }
 
 /** The completed items the prices file of `patch` lists, or null when it is absent, off-shape or written before the list existed. */

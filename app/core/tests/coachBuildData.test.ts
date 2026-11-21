@@ -2,7 +2,7 @@
 // table and the text of that module. No network, no disk.
 import { describe, expect, it } from "vitest";
 import { BUILD_MIN_GAMES, CHOICES_MAX, LENGTH_BUCKETS, loadBuilds, MATCHUP_MIN_GAMES, type BuildsMeta } from "../coach/buildTable.js";
-import { aggregateBuilds, buildRowsOf, buildsModule, COMPLETED_MIN_GOLD, START_S, type BuildRow } from "../coach/buildData.js";
+import { aggregateBuilds, buildRowsOf, buildsModule, START_S, type BuildRow } from "../coach/buildData.js";
 import type { Position } from "../coach/liveData.js";
 import { buy, POSITIONS, rawFrames, rawMatch, rawParticipant, rawPerks, rawTimeline, undo } from "./coachMatchFixture.js";
 
@@ -317,9 +317,5 @@ describe("the table module", () => {
   it("refuses a file the loader would refuse, so nothing off-shape is ever written", () => {
     expect(() => buildsModule({ ...file, v: 2 as 1 })).toThrow();
     expect(() => buildsModule({ ...file, meta: { ...META, platform: "euw1\nexport const X = 1" } })).toThrow();
-  });
-
-  it("COMPLETED_MIN_GOLD is 2000", () => {
-    expect(COMPLETED_MIN_GOLD).toBe(2000);
   });
 });

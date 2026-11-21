@@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aggregateBuilds, buildsModule } from "../core/coach/buildData.js";
 import { resolveRoot } from "../core/sageRoot.js";
-import { buildsDir, dataDir, readBuildRows, readCompleted, readManifest } from "./coach/store.js";
+import { buildsDir, dataDir, readBuildRows, readCompleted, readManifest, savedIds } from "./coach/store.js";
 
 const HELP = `usage: npm run coach:builds -- [--out FILE]
   Aggregates the build rows of data/coach/builds/ (saved by coach:matches, one file per game) with the manifest and
@@ -36,7 +36,7 @@ const completed = readCompleted(matchs, manifest.patch);
 if (completed === null) { console.error(`No list of completed items for patch ${manifest.patch} in ${matchs}: run \`npm run coach:matches\` again.`); process.exit(1); }
 if (!existsSync(builds)) { console.error(`No build rows in ${builds}: run \`npm run coach:matches\` first.`); process.exit(1); }
 
-const read = readBuildRows(builds);
+const read = readBuildRows(builds, savedIds(matchs));   // only the games whose match file is still there: the rows of an old patch must not be aggregated
 const games = read.rows.length / 10;   // a game has ten rows
 const file = aggregateBuilds(read.rows, completed, {
   patch: manifest.patch, platform: manifest.platform, tier: manifest.tier, games, builtAt: new Date().toISOString(),
@@ -44,6 +44,7 @@ const file = aggregateBuilds(read.rows, completed, {
 const entries = Object.keys(file.entries).length, matchups = Object.keys(file.matchups).length;
 console.log(`${games} games, ${entries} entries, ${matchups} matchups (patch ${manifest.patch}, ${manifest.platform} ${manifest.tier})`
   + `${read.unreadable > 0 ? `; ${read.unreadable} unreadable files left out` : ""}`);
+if (read.leftOut > 0) console.log(`${read.leftOut} build files left out: their game is not in ${matchs} (rows of another set?)`);
 if (entries === 0) {
   console.error("No champion has enough games in one position for an entry. Nothing written.");
   process.exit(1);

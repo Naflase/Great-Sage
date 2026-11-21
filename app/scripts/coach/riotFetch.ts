@@ -316,7 +316,7 @@ export function summaryLines(t: Tally): string[] {
   const skipped = Object.entries(t.skipped).filter(([, n]) => n > 0);
   if (skipped.length > 0) lines.push(`skipped events in the kept games: ${skipped.map(([k, n]) => `${KEY_OK.test(k) ? k : "other"} ${n}`).join(", ")}`);
   if (t.pageErrors > 0) lines.push(`league pages with no answer: ${t.pageErrors}`);
-  if (t.ended === "stale") lines.push(`the folder's patch${t.patch === null ? "" : ` (${t.patch})`} is no longer the one played: ${STALE_AFTER} games in a row were on another patch and none was kept. Start a new set in an empty data/coach/matchs folder (move or delete the old one), then run it again; ${t.total} of the ${t.wanted} games wanted are in the old one`);
+  if (t.ended === "stale") lines.push(`the folder's patch${t.patch === null ? "" : ` (${t.patch})`} is no longer the one played: ${STALE_AFTER} games in a row were on another patch and none was kept. Start a new set: move or delete the old data/coach/matchs and data/coach/builds folders (the build rows go with their games), then run it again; ${t.total} of the ${t.wanted} games wanted are in the old one`);
   else if (t.ended === "errors") lines.push(`stopped after ${ERRORS_MAX} league pages in a row got no answer (Riot unreachable, rate-limited or down): ${t.total} of the ${t.wanted} games wanted are in the folder; run it again later`);
   else if (t.ended === "exhausted") lines.push(`the league pages are exhausted: ${t.total} of the ${t.wanted} games wanted are in the folder; run it again later for newer games`);
   else if (t.ended === "interrupted") lines.push(`interrupted: ${t.total} of the ${t.wanted} games wanted are in the folder`);
