@@ -1,0 +1,439 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Category } from "../../core/activity.js";
+import type { LcuAuth, LcuRead } from "../../core/coach/lcuData.js";
+import type { PregameInput } from "../../core/coach/pregame.js";
+import { fullChampSelect, rawChampSelect, rawGameflow, rawStatics, SECRET_PUUID } from "../../core/tests/coachLcuFixture.js";
+import type { LcuClient } from "../coach/lcuClient.js";
+import { createLcuWatcher, LCU_FAILURES_MAX, LCU_POLL_IDLE_MS, LCU_POLL_SELECT_MS, type LcuNotice, type LcuWatcher } from "../coach/lcuWatcher.js";
+import type { LiveResponse } from "../coach/pinnedHttps.js";
+
+// Claim under test: the watcher follows champion select through the League client only while it is wanted and the front
+// app is a game (or a select is followed), one request at a time, and turns the client's answers into the pre-game inputs;
+// a client that fails, lies or changes stops it or is said once, never with the password, the port or a body in a log.
+
+const PASSWORD = "SecretLockPassword_42";
+const PORT = 54321;
+const AUTH: LcuAuth = { port: PORT, password: PASSWORD };
+const J = JSON.stringify;
+
+interface Fake {
+  phase: string; flow: unknown; select: unknown;
+  /** Overrides one read's answer. */
+  answer?: (read: LcuRead) => LiveResponse | null;
+}
+
+let watcher: LcuWatcher | null = null;
+beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+afterEach(() => { watcher?.stop(); watcher = null; vi.useRealTimers(); });
+
+/** Each answer comes 0 to 300 ms late, seeded so a failure replays. */
+function latency(seed = 7): () => number {
+  let x = seed;
+  return () => { x = (x * 1103515245 + 12345) % 2147483648; return x % 301; };
+}
+
+function setup(over: { wanted?: () => boolean; front?: Category; lockfile?: () => LcuAuth | null } = {}) {
+  const fake: Fake = { phase: "None", flow: rawGameflow(420), select: rawChampSelect() };
+  const statics = rawStatics();
+  const calls: Array<{ read: LcuRead; at: number }> = [];
+  const lockReads = { n: 0 };
+  const connects: LcuAuth[] = [];
+  const closed = { n: 0 };
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const delay = latency();
+  const body = (read: LcuRead): unknown => ({
+    phase: fake.phase, gameflow: fake.flow, champSelect: fake.select, champions: statics.champions, items: statics.items,
+    perks: statics.perks, styles: statics.styles, summoner: { puuid: SECRET_PUUID }, region: { region: "EUW" }, pages: [], inventory: {},
+  } as Record<LcuRead, unknown>)[read];
+  const client = (): LcuClient => ({
+    get(read) {
+      calls.push({ read, at: Date.now() });
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      return new Promise<LiveResponse>((resolve) => setTimeout(() => {
+        inFlight--;
+        resolve(fake.answer?.(read) ?? { kind: "ok", status: 200, body: J(body(read)) });
+      }, delay()));
+    },
+    createPage: () => Promise.resolve({ kind: "down", code: "unused" }),
+    updatePage: () => Promise.resolve({ kind: "down", code: "unused" }),
+    peer: () => null,
+    close: () => { closed.n++; },
+  });
+  const inputs: PregameInput[] = [];
+  const notices: LcuNotice[] = [];
+  const logs: string[] = [];
+  const w = createLcuWatcher({
+    lockfile: over.lockfile ?? (() => { lockReads.n++; return AUTH; }),
+    connect: (a) => { connects.push(a); return client(); },
+    wanted: over.wanted ?? (() => true), now: () => Date.now(),
+    onNotice: (n) => notices.push(n), log: (l) => logs.push(l),
+  });
+  w.setFront(over.front ?? "jeu");
+  w.subscribe((i) => inputs.push(i));
+  watcher = w;
+  const kinds = () => inputs.map((i) => i.type);
+  const reads = (r: LcuRead) => calls.filter((c) => c.read === r);
+  return { fake, w, calls, reads, inputs, kinds, notices, logs, lockReads, connects, closed, max: () => maxInFlight };
+}
+
+async function advance(ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 50) await vi.advanceTimersByTimeAsync(Math.min(50, left));
+}
+
+describe("createLcuWatcher", () => {
+  it("the poll constants keep their values", () => {
+    expect([LCU_POLL_IDLE_MS, LCU_POLL_SELECT_MS, LCU_FAILURES_MAX]).toEqual([3000, 1000, 3]);
+  });
+
+  it("coach off: no lockfile read, no request", async () => {
+    const s = setup({ wanted: () => false });
+    s.w.start();
+    await advance(30_000);
+    expect(s.lockReads.n).toBe(0);
+    expect(s.calls).toEqual([]);
+  });
+
+  it("front not a game and nothing followed: no lockfile read, no request", async () => {
+    const s = setup({ front: "code" });
+    s.w.start();
+    await advance(30_000);
+    expect(s.lockReads.n).toBe(0);
+    expect(s.calls).toEqual([]);
+  });
+
+  it("no lockfile: silent, no notice, tried again at the next idle poll", async () => {
+    let n = 0;
+    const s = setup({ lockfile: () => { n++; return null; } });
+    s.w.start();
+    await advance(9_500);
+    expect(n).toBeGreaterThanOrEqual(3);
+    expect(n).toBeLessThanOrEqual(4);
+    expect(s.calls).toEqual([]);
+    expect(s.notices).toEqual([]);
+    expect(s.logs).toEqual([]);
+    expect(s.inputs).toEqual([]);
+  });
+
+  it("the phase is polled every 3 s and the select every 1 s, never two requests at once", async () => {
+    const s = setup();
+    s.w.start();
+    await advance(12_000);
+    const idle = s.reads("phase").map((c) => c.at);
+    expect(idle.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < idle.length; i++) {
+      expect(idle[i] - idle[i - 1]).toBeGreaterThanOrEqual(LCU_POLL_IDLE_MS);
+      expect(idle[i] - idle[i - 1]).toBeLessThanOrEqual(LCU_POLL_IDLE_MS + 300);
+    }
+    s.fake.phase = "ChampSelect";
+    await advance(4_000);
+    const from = Date.now();
+    await advance(20_000);
+    const selects = s.reads("champSelect").filter((c) => c.at >= from).map((c) => c.at);
+    const phases = s.reads("phase").filter((c) => c.at >= from).map((c) => c.at);
+    // about one select a second (1000 ms plus 0-300 ms latency per round, latency never shortening it)
+    expect(selects.length).toBeGreaterThanOrEqual(15);
+    expect(selects.length).toBeLessThanOrEqual(20);
+    for (let i = 1; i < selects.length; i++) expect(selects[i] - selects[i - 1]).toBeGreaterThanOrEqual(LCU_POLL_SELECT_MS);
+    // the phase still about every 3 s
+    expect(phases.length).toBeGreaterThanOrEqual(5);
+    expect(phases.length).toBeLessThanOrEqual(7);
+    for (let i = 1; i < phases.length; i++) expect(phases[i] - phases[i - 1]).toBeGreaterThanOrEqual(LCU_POLL_IDLE_MS);
+    expect(s.max()).toBe(1);
+  });
+
+  it("a ranked select gives select inputs, then loading once, then nothing until the next select", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(5_000);
+    expect(s.kinds()[0]).toBe("gone");   // a new run starts clean
+    expect(s.kinds().slice(1).every((k) => k === "select")).toBe(true);
+    expect(s.kinds().length).toBeGreaterThanOrEqual(4);
+    const first = s.inputs[1] as Extract<PregameInput, { type: "select" }>;
+    expect(first.view).toMatchObject({ timer: "banPick", side: "ORDER", position: "TOP", champion: 86 });
+    // the client's lists, once per connection, before the first select
+    for (const r of ["gameflow", "champions", "items", "perks", "styles", "summoner", "region"] as const) expect(s.reads(r)).toHaveLength(1);
+    expect(s.reads("champions")[0].at).toBeLessThan(s.reads("champSelect")[0].at);
+    expect(s.w.lists()?.champions.get(86)?.key).toBe("Garen");
+    expect(s.w.platform()).toBe("euw1");
+    expect(s.w.me()).toBe(SECRET_PUUID);
+    expect(s.w.phase()).toBe("champSelect");
+    s.fake.select = fullChampSelect();
+    s.fake.phase = "InProgress";
+    await advance(5_000);
+    const n = s.inputs.length;
+    expect(s.kinds().filter((k) => k === "loading")).toHaveLength(1);
+    expect(s.kinds().at(-1)).toBe("loading");
+    await advance(30_000);
+    expect(s.inputs).toHaveLength(n);   // the game: no select, no second loading
+    const selectsBefore = s.reads("champSelect").length;
+    await advance(10_000);
+    expect(s.reads("champSelect")).toHaveLength(selectsBefore);
+    s.fake.phase = "ChampSelect";
+    s.fake.select = rawChampSelect();
+    await advance(5_000);
+    expect(s.kinds().slice(n)[0]).toBe("gone");
+    expect(s.kinds().slice(n).slice(1).every((k) => k === "select")).toBe(true);
+    expect(s.reads("gameflow")).toHaveLength(2);   // read again for each select
+    expect(s.reads("champions")).toHaveLength(1);  // the lists: once per connection
+  });
+
+  it("an ARAM select (450) gives no input", async () => {
+    const s = setup();
+    s.fake.flow = rawGameflow(450, 12);
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(10_000);
+    expect(s.inputs).toEqual([]);
+    expect(s.reads("champSelect")).toEqual([]);
+    expect(s.reads("gameflow")).toHaveLength(1);
+    s.fake.phase = "InProgress";
+    await advance(10_000);
+    expect(s.inputs).toEqual([]);
+  });
+
+  it("another queue on the Rift's map (URF, 1900) gives no input", async () => {
+    const s = setup();
+    s.fake.flow = rawGameflow(1900, 11);
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(10_000);
+    expect(s.inputs).toEqual([]);
+    expect(s.reads("champSelect")).toEqual([]);
+  });
+
+  it("a Rift queue on another map gives no input", async () => {
+    const s = setup();
+    s.fake.flow = rawGameflow(420, 12);
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(10_000);
+    expect(s.inputs).toEqual([]);
+  });
+
+  it("a dodge gives gone", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.fake.phase = "Lobby";
+    await advance(4_000);
+    expect(s.kinds().at(-1)).toBe("gone");
+    const n = s.inputs.length;
+    await advance(10_000);
+    expect(s.inputs).toHaveLength(n);
+  });
+
+  it("a game left at the end gives gone after the loading", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.fake.phase = "InProgress";
+    await advance(4_000);
+    s.fake.phase = "EndOfGame";
+    await advance(4_000);
+    expect(s.kinds().at(-1)).toBe("loading");
+    s.fake.phase = "Lobby";
+    await advance(4_000);
+    expect(s.kinds().at(-1)).toBe("gone");
+  });
+
+  it("a client gone mid-select gives gone and the lockfile is read again", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    const reads = s.lockReads.n;
+    expect(reads).toBe(1);
+    s.fake.answer = () => ({ kind: "down", code: "ECONNREFUSED" });
+    await advance(2_000);
+    expect(s.kinds().at(-1)).toBe("gone");
+    expect(s.closed.n).toBe(1);
+    s.fake.answer = undefined;
+    await advance(8_000);
+    expect(s.lockReads.n).toBeGreaterThan(reads);
+    expect(s.kinds().at(-1)).toBe("select");   // the select is followed again on the new connection
+    expect(s.reads("champions")).toHaveLength(2);
+    expect(s.notices).toEqual([]);
+  });
+
+  it("three TLS failures: one tls notice, no more requests", async () => {
+    const s = setup();
+    s.fake.answer = () => ({ kind: "tls", code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE", peer: null });
+    s.w.start();
+    await advance(20_000);
+    expect(s.notices).toEqual(["tls"]);
+    expect(s.calls).toHaveLength(LCU_FAILURES_MAX);
+    await advance(30_000);
+    expect(s.calls).toHaveLength(LCU_FAILURES_MAX);
+    s.w.stop();
+    s.w.start();
+    await advance(10_000);
+    expect(s.calls).toHaveLength(LCU_FAILURES_MAX);   // halted for the launch
+  });
+
+  it("two TLS failures then an answer: no notice", async () => {
+    const s = setup();
+    let n = 0;
+    s.fake.answer = () => (++n <= 2 ? { kind: "tls", code: "CERT_HAS_EXPIRED", peer: null } : null);
+    s.w.start();
+    await advance(20_000);
+    expect(s.notices).toEqual([]);
+    expect(s.calls.length).toBeGreaterThan(LCU_FAILURES_MAX);
+  });
+
+  it("401 twice: one auth notice", async () => {
+    const s = setup();
+    s.fake.answer = () => ({ kind: "ok", status: 401, body: "" });
+    s.w.start();
+    await advance(20_000);
+    expect(s.notices).toEqual(["auth"]);
+    expect(s.lockReads.n).toBe(2);   // the lockfile read again once
+    expect(s.calls).toHaveLength(2);
+    await advance(20_000);
+    expect(s.calls).toHaveLength(2);
+  });
+
+  it("one 401 then a fresh lockfile that works: no notice", async () => {
+    const s = setup();
+    let n = 0;
+    s.fake.answer = () => (++n === 1 ? { kind: "ok", status: 403, body: "" } : null);
+    s.w.start();
+    await advance(10_000);
+    expect(s.notices).toEqual([]);
+    expect(s.lockReads.n).toBe(2);
+    expect(s.calls.length).toBeGreaterThan(2);
+  });
+
+  it("a changed shape three times: one shape notice, polling goes on", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.fake.select = { myTeam: "changed" };
+    s.w.start();
+    await advance(15_000);
+    expect(s.notices).toEqual(["shape"]);
+    expect(s.kinds().filter((k) => k === "select")).toEqual([]);
+    const n = s.reads("champSelect").length;
+    expect(n).toBeGreaterThan(LCU_FAILURES_MAX);
+    s.fake.select = rawChampSelect();
+    await advance(3_000);
+    expect(s.reads("champSelect").length).toBeGreaterThan(n);
+    expect(s.kinds().at(-1)).toBe("select");
+    s.fake.select = "{oops";
+    await advance(10_000);
+    expect(s.notices).toEqual(["shape"]);   // once per launch
+  });
+
+  it("two changed shapes then a good one: no notice", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    let n = 0;
+    s.fake.answer = (read) => (read === "champSelect" && ++n % 3 !== 0 ? { kind: "ok", status: 200, body: "[]" } : null);
+    s.w.start();
+    await advance(20_000);
+    expect(s.notices).toEqual([]);
+  });
+
+  it("a champion select too big to read counts as a changed shape", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.fake.answer = (read) => (read === "champSelect" ? { kind: "tooBig" } : null);
+    s.w.start();
+    await advance(10_000);
+    expect(s.notices).toEqual(["shape"]);
+  });
+
+  it("an items list too big to read: no lists, no throw, the select still followed", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.fake.answer = (read) => (read === "items" ? { kind: "tooBig" } : null);
+    s.w.start();
+    await advance(6_000);
+    expect(s.w.lists()).toBeNull();
+    expect(s.kinds().at(-1)).toBe("select");
+  });
+
+  it("the coach turned off mid-select: gone, then no request", async () => {
+    let on = true;
+    const s = setup({ wanted: () => on });
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    on = false;
+    await advance(4_000);
+    expect(s.kinds().at(-1)).toBe("gone");
+    const n = s.calls.length;
+    await advance(20_000);
+    expect(s.calls).toHaveLength(n);
+    expect(s.w.client()).toBeNull();
+  });
+
+  it("a followed select goes on with the front on another app", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.w.setFront("code");
+    const n = s.reads("champSelect").length;
+    await advance(5_000);
+    expect(s.reads("champSelect").length).toBeGreaterThan(n);
+  });
+
+  it("stopped during a request: its answer is dropped and nothing more is asked", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    let n = -1, calls = -1;
+    // stopped while the phase is on its way inside a select: that answer still comes, and must be dropped
+    s.fake.answer = (read) => {
+      if (read === "phase" && n < 0) { n = s.inputs.length; calls = s.calls.length; s.w.stop(); }
+      return null;
+    };
+    await advance(20_000);
+    expect(n).toBeGreaterThan(0);
+    expect(s.inputs).toHaveLength(n);
+    expect(s.calls).toHaveLength(calls);   // the round in flight asks nothing more
+    s.w.start();
+    await advance(5_000);
+    expect(s.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("a listener that throws never stops the watcher", async () => {
+    const s = setup();
+    s.w.subscribe(() => { throw new Error("x"); });
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(5_000);
+    expect(s.kinds().filter((k) => k === "select").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("nothing logged holds the password, the port or a body", async () => {
+    const s = setup();
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.fake.select = { myTeam: "changed" };
+    await advance(5_000);
+    s.fake.answer = () => ({ kind: "down", code: "ECONNRESET" });
+    await advance(4_000);
+    s.fake.answer = () => ({ kind: "ok", status: 500, body: J({ message: PASSWORD, port: PORT }) });
+    await advance(10_000);
+    s.fake.answer = () => ({ kind: "ok", status: 401, body: J({ message: PASSWORD }) });
+    await advance(10_000);
+    s.fake.answer = () => ({ kind: "tls", code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE", peer: null });
+    await advance(10_000);
+    expect(s.logs.length).toBeGreaterThan(3);
+    for (const l of s.logs) {
+      expect(l).not.toContain(PASSWORD);
+      expect(l).not.toContain(String(PORT));
+      expect(l).not.toContain("SECRET");
+      expect(l).not.toContain("{");
+      expect(l).not.toContain("Garen");
+      expect(l).toMatch(/^lcu [a-z]+( [A-Za-z0-9_-]+)*$/);
+    }
+  });
+});
