@@ -169,6 +169,21 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] coach : la mention légale de Riot est dans les README ; à afficher aussi dans l'app
 - [ ] e2e : `e2e/coach.test.ts` écrit encore ses captures des plans 21 et 22 dans `.superpowers/` à chaque passage (celles du plan 23 seulement avec `SAGE_E2E_SHOTS`)
 
+## Coach League (plan 24, à reprendre)
+- [ ] coach : la courbe et ses trois bascules n'apparaissent qu'avec un modèle entraîné (plan 22 T14)
+- [ ] coach : les dégâts viennent de l'écran de fin du client, le score de vision de l'API locale (`wardScore`) : à confirmer (T14)
+- [ ] coach : les minutes d'achat sont celles où le Sage a vu l'objet
+- [ ] coach : pas de bilan pour une partie quittée, perdue de vue ou de moins de 5 min
+- [ ] coach : le bilan se masque à la voix ; se ferme à la sélection suivante, au début d'une partie, au retour au salon ou après 5 min
+- [ ] coach : quand le client League n'était pas au premier plan pendant tout l'écran de fin, une sélection ARAM qui suit ne ferme pas le bilan ; il part après 5 min au plus
+- [ ] coach : les règles et seuils des points à retenir sont des valeurs de départ
+- [ ] coach : « un à trois points » est gardé : la spec dit « deux ou trois » ; un seul point net vaut mieux que rien (à trancher par toi)
+- [ ] coach : pas de résumé parlé du contenu (la voix japonaise ne fait que signaler)
+- [ ] coach : aucune commande pour oublier les points, sauf supprimer `coach-lessons.json`
+- [ ] coach : la table des builds vide (plan 23 T20) laisse le bilan sans « plan contre réel »
+- [ ] coach : tout ce qui touche l'écran de fin de partie (chemin, champs, 404 tant qu'il n'est pas prêt, durée à 30 s près, phases) est à confirmer sur une vraie partie (plan 24 T14) ; chaque « à confirmer (plan 24 T14) » dans `app/`
+- [ ] test instable : le test « R33 » du guetteur du plan 23 dépend de sa graine de latence (existait déjà)
+
 ### Règles de Riot, à trancher avant de rendre le dépôt public
 - [ ] Clé de développement : Riot écrit « You may not maintain a public product with a development API key. » (https://developer.riotgames.com/docs/portal). Les profils reposent sur une clé de développement collée par chaque utilisateur, et la table des builds comme les poids du modèle seraient construits avec une telle clé : pour une version publique il faut soit un produit enregistré avec une clé de production, soit retirer `profils` (`WITHDRAWN`) et garder table et poids vides. Le cas « chaque utilisateur colle sa propre clé » n'est traité nulle part par Riot.
 - [ ] Enregistrement du produit : « If your product serves players, you must register it with us regardless of whether or not your product uses official documented APIs. » (https://developer.riotgames.com/docs/lol), en déclarant les points d'accès du client League utilisés.

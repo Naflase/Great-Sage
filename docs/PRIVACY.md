@@ -78,7 +78,7 @@ When you ask the Sage to explain code, Claude receives only the project name and
 ### League of Legends coach (optional)
 
 - Off by default. Nothing is read until you turn it on.
-- During a game it reads Riot's local Live Client Data API, on `127.0.0.1:2999`, and checks it with Riot's root certificate; from the League client it then reads only the game's phase, every few seconds, to see the game end. It never reads the game's memory and never looks at the screen. Before a game it reads the League client, as described below.
+- During a game it reads Riot's local Live Client Data API, on `127.0.0.1:2999`, and checks it with Riot's root certificate; from the League client it then reads only the game's phase, every few seconds, to see the game end (and, with the post-game report on, the end-of-game stats, as below). It never reads the game's memory and never looks at the screen. Before a game it reads the League client, as described below.
 - At each game start it also reads League's own settings file `game.cfg` (in the League app, 64 KiB at most), only to find its window mode and explain a blank coach in exclusive fullscreen. Nothing else in that file is kept, and it is never written.
 - Game data stays in memory on your Mac. It is not stored.
 - The live win percentage and its post-game curve are computed on your Mac by a small model shipped with the Sage, from the same local API. The app downloads no game and trains nothing. The curve stays in memory.
@@ -96,7 +96,8 @@ When you ask the Sage to explain code, Claude receives only the project name and
 - Recordings exist only when you run the recorder yourself (`npm run coach:record`). They stay in `data/coach/enregistrements/`, which git ignores and only you can read. They hold the players' names until you anonymise them.
 - The client recorder (`npm run coach:record-lcu`) keeps what the client answered, identities included, in `data/coach/enregistrements/`, until you run `npm run coach:anonymise-lcu`. Git ignores that folder.
 - The « personal use » level is off. Turning it on shows a warning first.
-- The brain's plan and report belong to a later version: none of that exists in this one.
+- Post-game report (« Post-game report », on with the coach, off from the menu): after a game of at least five minutes, the coach shows a short report computed on your Mac from what it already read during the game (your own figures from the local API, the items it saw you hold, the win-percentage curve if a trained model exists). At the client's end-of-game screen it makes one more read of the League client: the end-of-game stats, once per game end, of which it keeps only your damage to champions and your team's total. No name and no other player's id is read from them. The report stays in memory and is gone at the next champion select, at a game start, when the client returns to the lobby or matchmaking, after five minutes, or when you hide it by voice, or turn the coach or the report off. No AI writes it, and nothing about it goes to Claude or Codex.
+- The points to work on are kept in `coach-lessons.json` in the Sage's data folder: for each champion (its key), the day of the game and up to three kinds of point (deaths, farming, vision, kill participation). No number, no name, no game and no result are written; at most 40 champions and 60 days are kept. The file is readable by you only (mode 0600), is not part of the data export and is never sent anywhere. The points come back on the champion-select card for the same champion. Turning « Post-game report » off stops the end-of-game read and the use of that file; deleting the file forgets the points.
 
 ## 3. What leaves your machine, and to whom
 
