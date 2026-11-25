@@ -21,6 +21,7 @@ export const COACH_JP = {
   firstPercent: "告。予測勝率。",
   runesImported: "了。ルーンを設定しました。",
   runesFailed: "告。ルーンを設定できません。",
+  reportReady: "告。試合の分析があります。",
 } as const satisfies Record<string, string>;
 export type CoachJpKey = keyof typeof COACH_JP;
 
