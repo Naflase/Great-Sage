@@ -4,7 +4,7 @@ import type { Category } from "../../core/activity.js";
 import { setLanguage, t } from "../../core/i18n.js";
 import type { Line } from "../../core/lines.js";
 import { LINE_MS, type Engine } from "../../core/coach/engine.js";
-import type { CoachEvent, SessionPhase } from "../../core/coach/session.js";
+import { END_AFTER_MS, INITIAL_SESSION, POLL_IDLE_MS, stepSession, type CoachEvent, type SessionPhase, type SessionState } from "../../core/coach/session.js";
 import { COACH_DEFAULTS, WITHDRAWN, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../../core/coach/settings.js";
 import { DEFAULT_POSITION } from "../../core/coach/placement.js";
 import type { ChipView } from "../../core/coach/view.js";
@@ -16,7 +16,7 @@ import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winMo
 import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
 import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, tlsNotice, winModelOf,
   LCU_NOTICE_JP, LOADING_CARD_MAX_MS, RIOT_KEY_NOTICE_JP, devFakeRun, lcuNotice, makePregame, riotKeyActions, riotKeyNotice,
-  EOG_SLACK_S, REPORT_MAX_MS, makeReport } from "../coachWiring.js";
+  EOG_SLACK_S, REPORT_MAX_MS, makeReport, coachVoice } from "../coachWiring.js";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -45,7 +45,7 @@ import { createRiotKeyStore } from "../coach/riotKey.js";
 import { createRuneWriter, ownedPageFile, type OfferReport } from "../coach/runeWriter.js";
 import type { EogStats } from "../../core/coach/lcuData.js";
 import type { MatchPlan } from "../../core/coach/messages.js";
-import type { GameSnapshot } from "../../core/coach/liveData.js";
+import type { GameSnapshot, LiveEvent, Parsed } from "../../core/coach/liveData.js";
 import type { LessonKind } from "../../core/coach/postgame.js";
 import { lessonsFor, NO_LESSONS, withLessons, type LessonsFile } from "../../core/coach/lessons.js";
 import { reportView, type ReportView } from "../../core/coach/report.js";
@@ -1851,8 +1851,8 @@ const reportFn = (on: boolean): Partial<CoachSettings> => ({ fonctions: { ...COA
 function memoryLessons() {
   let file: LessonsFile = NO_LESSONS;
   return {
-    write: vi.fn((champion: string, points: readonly LessonKind[], day: string): boolean => {
-      const next = withLessons(file, champion, points, day);
+    write: vi.fn((champion: string, points: readonly LessonKind[], day: string, keep?: readonly LessonKind[]): boolean => {
+      const next = withLessons(file, champion, points, day, keep);
       if (next === file) return false;
       file = next;
       return true;
@@ -1920,7 +1920,7 @@ describe("the post-game report in the app (plan 24, T10)", () => {
     expect(s.visible()).toBe(true);
     expect(s.r.active()).toBe(true);
     expect(s.speak.mock.calls).toEqual([[COACH_JP.reportReady]]);
-    expect(s.store.write.mock.calls).toEqual([["Garen", ["vision"], TODAY]]);
+    expect(s.store.write.mock.calls).toEqual([["Garen", ["vision"], TODAY, ["deaths", "cs", "kp"]]]);
     expect(s.store.file()).toEqual({ v: 1, champions: { garen: { day: TODAY, points: ["vision"] } } });
     // « cache » and « montre », the front app away and back, a switch, the damage: the window changes, nothing more is said
     s.r.setHidden(true);
@@ -2223,6 +2223,40 @@ describe("the post-game report in the app (plan 24, T10)", () => {
     expect(d.rowsNow()!.at(-1)).toBe(WITH_DAMAGE);
   });
 
+  it("wantsStats (R24): while a Rift game is followed and while the open report has no stats; never before, once given, nor without a report", () => {
+    const s = reportRig();
+    expect(s.r.wantsStats()).toBe(false);   // no game yet: an ARAM's or a TFT game's end-of-game screen reads nothing
+    let during: boolean[] = [];
+    playGame(s, { before: () => { during = [s.r.wantsStats()]; } });
+    expect(during).toEqual([true]);
+    expect(s.r.active()).toBe(true);
+    expect(s.r.wantsStats()).toBe(true);   // the report open without its stats
+    s.eog({ ...EOG, champion: 122 });   // another game's: dropped, still wanted
+    expect(s.r.wantsStats()).toBe(true);
+    s.eog(EOG);
+    expect(s.r.wantsStats()).toBe(false);   // given: no more reads
+    s.input(SELECT);
+    expect(s.r.wantsStats()).toBe(false);
+    playGame(s);
+    s.input({ type: "gone" });   // closed before its stats came
+    expect(s.r.wantsStats()).toBe(false);
+    // a remake, an abandoned game, the report off at the end: no report, no read
+    for (const o of [{ from: 5, end: 250 }, { result: null }] as const) {
+      const r = reportRig();
+      playGame(r, o);
+      expect(r.r.wantsStats()).toBe(false);
+    }
+    const off = reportRig();
+    playGame(off, { before: () => off.setQuiet(reportFn(false)) });
+    expect(off.r.wantsStats()).toBe(false);
+    off.r.dispose();
+    expect(off.r.wantsStats()).toBe(false);
+    const gone = reportRig();
+    playGame(gone);
+    gone.r.dispose();
+    expect(gone.r.wantsStats()).toBe(false);
+  });
+
   it("the plan of the champion played, read at its start", () => {
     let plan: MatchPlan | null = GAREN_PLAN;
     const s = reportRig({ plan: () => plan });
@@ -2231,14 +2265,26 @@ describe("the post-game report in the app (plan 24, T10)", () => {
       "À retenir : sbires 4,0/min (objectif 7) · vision 0,4/min", "Sbires 4,0/min · plan : 7",
       "Plan : Trinité — · Briseur de foulées — · Gage de Sterak —", "Vision 8 · participation 83 %",
     ]);
-    expect(s.store.write.mock.calls).toEqual([["Garen", ["cs", "vision"], TODAY]]);
+    expect(s.store.write.mock.calls).toEqual([["Garen", ["cs", "vision"], TODAY, ["deaths", "kp"]]]);
+  });
+
+  it("a game that cannot judge a stored point keeps it for the next select (R27); its report shows this game's points only", () => {
+    let plan: MatchPlan | null = GAREN_PLAN;
+    const s = reportRig({ plan: () => plan });
+    playGame(s);
+    expect(s.store.file().champions.garen).toEqual({ day: TODAY, points: ["cs", "vision"] });
+    plan = null;   // the next game has no CS target: its CS cannot be judged
+    playGame(s);
+    expect(s.rowsNow()![0]).toBe("À retenir : vision 0,4/min");
+    expect(s.store.write.mock.calls.at(-1)).toEqual(["Garen", ["vision"], TODAY, ["deaths", "cs", "kp"]]);
+    expect(s.store.file().champions.garen).toEqual({ day: TODAY, points: ["cs", "vision"] });
   });
 
   it("the plan of another champion is not compared", () => {
     const s = reportRig({ plan: () => ({ ...GAREN_PLAN, champion: "Darius" }) });
     playGame(s);
     expect(s.rowsNow()).toEqual(WITHOUT_PLAN);
-    expect(s.store.write.mock.calls).toEqual([["Garen", ["vision"], TODAY]]);
+    expect(s.store.write.mock.calls).toEqual([["Garen", ["vision"], TODAY, ["deaths", "cs", "kp"]]]);
   });
 
   it("a lessons write that fails: logged once, the report still shown", () => {
@@ -2434,5 +2480,135 @@ describe("the reminder on the pre-game card (plan 24, T10)", () => {
     const s = pregame();
     inSelect(s, FULL);
     expect(rows(s.last())).toEqual(PLAN_23);
+  });
+});
+
+describe("a failed Live API poll after the end of a game (k)", () => {
+  const GAME_END: LiveEvent = { id: 9, at: 1201, kind: "GameEnd", result: "Win" };
+  /** The Live API's answer at `time`: the fixture game, its GameEnd among its events once it is over. */
+  const liveAt = (time: number, over = false): Parsed => ({ kind: "snapshot", snapshot: { ...gameAt(time), events: over ? [...GAME.events, GAME_END] : GAME.events }, dropped: 0 });
+
+  /** Plan 21's session stepped on each poll, its events sent to the report and the pre-game coach, as the watcher does. */
+  function session(...to: Array<(e: CoachEvent) => void>) {
+    let state: SessionState = INITIAL_SESSION;
+    let now = 0;
+    const events: CoachEvent[] = [];
+    return {
+      events,
+      poll(input: Parsed | { kind: "down" }, gap: number) {
+        now += gap + Math.round(300 * pollRand());   // each answer 0-300 ms late
+        const r = stepSession(state, input, now);
+        state = r.state;
+        for (const e of r.events) { events.push(e); for (const l of to) l(e); }
+      },
+    };
+  }
+
+  it("the same ended game polled again starts no run: the report stays open, no second phrase, the next select untouched", () => {
+    const s = reportRig();
+    const p = pregame();
+    const live = session(s.emit, p.coachEmit);
+    live.poll(liveAt(1130), 1000);
+    for (const time of walk(1130, 1201).slice(0, -1)) live.poll(liveAt(time), 1000);
+    live.poll(liveAt(1201, true), 1000);
+    expect(live.events.at(-1)).toMatchObject({ type: "end", result: "Win" });
+    expect(s.visible()).toBe(true);
+    expect(s.speak.mock.calls).toEqual([[COACH_JP.reportReady]]);
+    const mark = live.events.length;
+
+    live.poll({ kind: "down" }, POLL_IDLE_MS);   // one Live API timeout on the victory screen
+    for (const time of [1206, 1211, 1216]) live.poll(liveAt(time, true), POLL_IDLE_MS);   // the victory screen still answers
+    expect(live.events.slice(mark)).toEqual([]);   // no start reaches the coach's listeners: the in-game coach stays hidden
+    expect(s.r.active()).toBe(true);
+    expect(s.visible()).toBe(true);
+    expect(s.rowsNow()).toEqual(WITHOUT_PLAN);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+
+    // « Continue », the queue, the next select: the card and its phrase; the game process gone for longer than END_AFTER_MS
+    inSelect(p);
+    s.input(SELECT);
+    expect(p.visible()).toBe(true);
+    expect(p.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+    const card = p.last();
+    for (let i = 0; i < 8; i++) live.poll({ kind: "down" }, END_AFTER_MS / 4);
+    p.emit(SELECT);
+    expect(live.events.slice(mark)).toEqual([]);
+    expect(p.visible()).toBe(true);
+    expect(p.last()).toEqual(card);
+    expect(p.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+  });
+});
+
+describe("« cache » and « montre » across the coach's three parts (plan 24 R22)", () => {
+  /** The in-game coach, the pre-game coach and the report, fed the same coach events, behind the orchestrator's one port. */
+  function three() {
+    const c = setup(), p = pregame(), s = reportRig();
+    const voice = coachVoice({ coach: () => c.coach, pregame: () => p.p, report: () => s.r });
+    c.coach.onCategory("jeu");
+    p.p.onCategory("jeu");
+    const all = { emit: (e: CoachEvent) => { c.emit(e); p.coachEmit(e); s.emit(e); } };
+    return { c, p, s, voice, all };
+  }
+
+  it("with only the report up, « cache » hides that report only: « montre » brings it back; the next select shows its card and says its phrase", () => {
+    const { c, p, s, voice, all } = three();
+    playGame(all);
+    expect(s.visible()).toBe(true);
+    expect([c.coach.active(), p.p.active(), s.r.active()]).toEqual([false, false, true]);
+    expect(voice.active()).toBe(true);
+    voice.setHidden(true);   // « cache »
+    expect(s.visible()).toBe(false);
+    expect(voice.active()).toBe(true);   // the report is still open: « montre » reaches it
+    voice.setHidden(false);   // « montre »
+    expect(s.visible()).toBe(true);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+    voice.setHidden(true);
+    expect(s.visible()).toBe(false);
+    inSelect(p);
+    s.input(SELECT);   // the same select closes the report
+    expect(s.r.active()).toBe(false);
+    expect(p.visible()).toBe(true);
+    expect(p.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+    expect(p.p.offered()).toBe(true);
+    // the next game: the in-game coach shows, and its report shows and says its phrase
+    c.win.show.mockClear();
+    playGame(all);
+    expect(c.win.show).toHaveBeenCalledTimes(1);
+    expect(s.visible()).toBe(true);
+    expect(s.speak).toHaveBeenCalledTimes(2);
+  });
+
+  it("the hidden report of one game does not hide the next game's report", () => {
+    const { s, voice, all } = three();
+    playGame(all);
+    voice.setHidden(true);
+    playGame(all);   // no select in between: the next start closes the hidden report
+    expect(s.visible()).toBe(true);
+    expect(s.speak).toHaveBeenCalledTimes(2);
+  });
+
+  it("said while another part is up, « cache » hides every part until « montre », from one game to the next, as before", () => {
+    const { c, p, s, voice, all } = three();
+    all.emit({ type: "start", snapshot: gameAt(1130), resumed: true });
+    expect(c.coach.active()).toBe(true);
+    voice.setHidden(true);   // in game
+    for (const time of walk(1130, 1201).slice(0, -1)) all.emit({ type: "tick", snapshot: gameAt(time), fresh: [] });
+    all.emit({ type: "end", result: "Win", last: gameAt(1201) });
+    expect(s.r.active()).toBe(true);
+    expect(s.visible()).toBe(false);
+    expect(s.speak).not.toHaveBeenCalled();
+    inSelect(p);
+    expect(p.visible()).toBe(false);
+    expect(p.speak).not.toHaveBeenCalled();
+    voice.setHidden(false);
+    expect(p.visible()).toBe(true);
+  });
+
+  it("no part active: « cache » is not caught (active false); a part that throws counts as not active", () => {
+    const { voice } = three();
+    expect(voice.active()).toBe(false);
+    const broken = coachVoice({ coach: () => { throw new Error("gone"); }, pregame: () => null, report: () => null });
+    expect(broken.active()).toBe(false);
+    expect(() => broken.setHidden(true)).not.toThrow();
   });
 });

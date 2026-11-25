@@ -76,8 +76,8 @@ import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
 import { createWatcher } from "./coach/watcher.js";
 import { readWindowMode } from "./coach/windowMode.js";
 import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
-import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, devFakeRun, lcuNotice, listedOnly, makeCoach, makePersonalGate, makePregame, makeReport,
-  riotKeyActions, tlsNotice, winModelOf, type Coach, type Pregame, type Report } from "./coachWiring.js";
+import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, coachVoice, devFakeRun, lcuNotice, listedOnly, makeCoach, makePersonalGate, makePregame,
+  makeReport, riotKeyActions, tlsNotice, winModelOf, type Coach, type Pregame, type Report } from "./coachWiring.js";
 import { createLcuClient, readLockfile } from "./coach/lcuClient.js";
 import { createLcuWatcher } from "./coach/lcuWatcher.js";
 import { createProfiles, PROFILES_LIMITS } from "./coach/profiles.js";
@@ -739,9 +739,9 @@ async function main(): Promise<void> {
   let reportRef: Report | null = null; // plan 24: the post-game report, built after the pre-game coach
   const orch = new Orchestrator(voice, ui, brain, {
     agents, rituals: ritualPorts,
-    // « cache » / « montre » reach an open report too, shown or hidden (plan 24 R1)
-    coach: { active: () => (coachRef?.active() ?? false) || (pregameRef?.active() ?? false) || (reportRef?.active() ?? false),
-      setHidden: (on) => { coachRef?.setHidden(on); pregameRef?.setHidden(on); reportRef?.setHidden(on); },
+    // « cache » / « montre » reach an open report too, shown or hidden (plan 24 R1); said with only the report up, « cache »
+    // hides that report alone (R22)
+    coach: { ...coachVoice({ coach: () => coachRef, pregame: () => pregameRef, report: () => reportRef }),
       // « oui » to the card's rune offer: offered() is read at once, accept() never waits for the write
       runes: { offered: () => pregameRef?.offered() ?? false, accept: () => pregameRef?.accept() },
       // the ring menu's « Coach League » page: the tray's own savers, defined below (called only once the app runs)
@@ -820,7 +820,9 @@ async function main(): Promise<void> {
     connect: (auth) => createLcuClient({ ca: lcuCa, auth }),
     wanted: () => coachNow.actif && (["plan", "runes", "profils", "pourcentage", "apresPartie"] as const).some((f) => effective(coachNow, f)),
     wantsIdentity: () => effective(coachNow, "profils"), // the puuid and the region: only for the profiles
-    wantsEog: () => coachNow.actif && effective(coachNow, "apresPartie"), // plan 24: asked again before each end-of-game read
+    // plan 24: asked again before each end-of-game read; only while the report has a use for them (R24): no read after an
+    // ARAM, a TFT game, a remake, or once the open report has its stats
+    wantsEog: () => coachNow.actif && effective(coachNow, "apresPartie") && (reportRef?.wantsStats() ?? false),
     now: Date.now, onNotice: lcuNotice({ announce: noticeLine, log }), log: coachLog,
   }) : null;
   // The user's Riot key: the Keychain in the real app, memory only in a fake run (the real Keychain is never touched there).
@@ -925,7 +927,7 @@ async function main(): Promise<void> {
   const onCategory = (c: Category) => { orch.setCategory(c); coach?.onCategory(c); pregame?.onCategory(c); report?.onCategory(c); lcuWatcher?.setFront(c); };
   // Fake mode never runs the host's claude/codex: a fixed report (SAGE_FAKE_PROVIDERS overrides it).
   const detect = () => (FAKE ? Promise.resolve(fakeProviderReport(process.env.SAGE_FAKE_PROVIDERS)) : detectProviders(realDetectDeps()));
-  void detect().then((report) => { codexStatus = report.codex; orch.refresh(); });
+  void detect().then((providers) => { codexStatus = providers.codex; orch.refresh(); });
   const learnRunner = orch.learnServer();
   if (FAKE && learnRunner) Object.assign(globalThis, fakeLearnHooks(learnRunner));
   const beatServer = !FAKE || process.env.SAGE_BEATS === "1"

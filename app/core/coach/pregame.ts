@@ -1,7 +1,8 @@
 // The pre-game session: what the card shows and the Sage says from champion select to the game clock, as a
 // pure step over the League client's polls and the coach's own events. No clock or I/O of its own. One phrase
 // per moment: the plan the first time it shows in a run, the rune import's outcome when it changes, the first
-// percentage at the loading screen. A swap, a profile or a switch only updates the card, and silently.
+// percentage at the loading screen. A swap, a profile or a switch only updates the card, and silently; a card with
+// no plan on it (the points to work on alone, or with the opponent's name only) shows silently (plan 24 R25).
 import { buildKey, type Builds } from "./buildTable.js";
 import { loadingCard, planCard, type CardView, type Offer, type ProfileRows } from "./card.js";
 import { firstPercent } from "./firstPercent.js";
@@ -27,7 +28,9 @@ export type PregameInput =
 export type ImportResult = Exclude<Offer, "open">;
 export interface PregameCtx {
   lists: ClientLists | null; builds: Builds; model: WinModel | null; on(f: CoachFunction): boolean;
-  lessons(champion: string): readonly LessonKind[];   // the points to work on; [] when none or when apresPartie is off (the wiring's gate)
+  // The points to work on of `champion`, the client's alias of the locked champion (« Garen »); the wiring's store keys
+  // champions by buildKey (lower case, « garen »). [] when none or when apresPartie is off (the wiring's gate).
+  lessons(champion: string): readonly LessonKind[];
 }
 export interface PregameState {
   stage: "idle" | "select" | "loading" | "game";
@@ -80,6 +83,9 @@ function selectCard(s: PregameState, ctx: PregameCtx, lessons: readonly LessonKi
     : null;
 }
 
+/** The card holds a plan, not only the points to work on: `planReady` (« there is a plan ») is said for it (R25). */
+const planShown = (s: PregameState, ctx: PregameCtx): boolean => selectCard(s, ctx, []) !== null;
+
 const firstOf = (view: ChampSelectView | null, ctx: PregameCtx): number | null =>
   ctx.on("pourcentage") && ctx.model !== null && ctx.lists !== null && view !== null ? firstPercent(ctx.model, view, ctx.lists.champions) : null;
 
@@ -87,7 +93,8 @@ const loadCard = (s: PregameState, ctx: PregameCtx): CardView | null => loadingC
 
 /** Whether a card just built carries the offer row, as its builder marked it (R23, B-M6): fail-closed when the row was cut. */
 function offerRowOn(s: PregameState, card: CardView | null): boolean {
-  // No plan, no card (selectCard): the flag is false while the plan is missing (R25).
+  // No plan, no offer (offerFor): the flag is false while the plan is missing (plan 23 R25), also on a card of the
+  // points to work on alone.
   if (s.stage !== "select" || s.offer !== "open" || s.offered === null || card?.kind !== "plan") return false;
   return typeof card.offer === "number" && card.offer >= 0 && card.offer < card.rows.length;
 }
@@ -117,7 +124,7 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
       const lessons = reminderOf(drafted, ctx);
       const next: PregameState = { ...drafted, ready: readyNow(drafted, lessons) };
       const card = selectCard(next, ctx, lessons);
-      return out(s, next, card, card !== null && !next.said.includes("planReady") ? "planReady" : undefined);
+      return out(s, next, card, card !== null && !next.said.includes("planReady") && planShown(next, ctx) ? "planReady" : undefined);
     }
     case "loading": {
       if (s.stage !== "select") return { state: s };
@@ -149,13 +156,14 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
     }
     case "settings": {
       if (s.stage === "select") {
-        // A card a switch shows first goes out silently and stands for the plan's phrase in this run (R24).
+        // A card a switch shows first goes out silently and stands for the plan's phrase in this run (R24), when it holds
+        // a plan (R25).
         const switched: PregameState = { ...s, ...offerFor(s, s.plan, ctx.on("runes")) };
         const lessons = reminderOf(switched, ctx);
         // A reminder switched on can make the card ready (no plan row before it).
         const offered: PregameState = { ...switched, ready: readyNow(switched, lessons) };
         const card = selectCard(offered, ctx, lessons);
-        const first = card !== null && !offered.said.includes("planReady");
+        const first = card !== null && !offered.said.includes("planReady") && planShown(offered, ctx);
         return out(s, first ? { ...offered, said: [...offered.said, "planReady"] } : offered, card);
       }
       if (s.stage === "loading") {
@@ -182,7 +190,3 @@ export function matchPlanFrom(s: PregameState, on: (f: CoachFunction) => boolean
   return on("plan") && s.plan ? matchPlanOf(s.plan) : null;
 }
 
-/** For plan 24's « plan contre réel ». */
-export function lastPlan(s: PregameState): PreGamePlan | null {
-  return s.plan;
-}

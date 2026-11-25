@@ -15,8 +15,9 @@ import { fakeEnv, it, type Resources } from "./resources.js";
 // Claim under test: in the running app (fake mode, hidden windows), a won Rift game of at least five minutes opens the
 // post-game report once the game ends: its rows painted, one Japanese phrase said, its points to work on kept in a 0600
 // file with no name and no number; the plan of the champion select and the client's end-of-game stats join it (in either
-// order); « cache » and « montre » reach it; the next champion select closes it and shows the points again, also after a
-// relaunch. With « Bilan d'après-partie » off, or after a remake, nothing is shown, written or read.
+// order); « cache » and « montre » reach it, « cache » hiding that report alone (R22); the next champion select closes it
+// and shows the points again, also after a relaunch. A curve is drawn only with a tipping point (R26). With « Bilan
+// d'après-partie » off, or after a remake, nothing is shown, written or read.
 
 const APP = join(import.meta.dirname, "..");
 const ROOT_SETTINGS = join(APP, "..", "settings.json");
@@ -34,7 +35,8 @@ const REMINDER = [
   "Face à Darius : 46 % sur 52 parties", "Départ : Lame de Doran ou Bouclier de Doran", "Objectif : 7 sbires/min",
   "À retenir : sbires · vision", "Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant",
 ];
-// plan 22's curve of this game: the coach on, the personal level off, the placeholder weights of a development fake run
+// plan 22's curve of this game: the coach on, the personal level off, the placeholder weights of a development fake run.
+// Flat, no tipping point: the report draws no curve (R26).
 const CURVE = { points: [{ minute: 18, pct: 58 }, { minute: 19, pct: 58 }, { minute: 20, pct: 58 }], tips: [], result: "Win", joinedAt: 18 };
 const LESSONS = "coach-lessons.json";
 
@@ -44,6 +46,13 @@ const TICK_AT = 2;
 const END_AT = 3;
 const ended = (time: number) => rawGame({ time, events: [...rawEvents(), { EventID: 9, EventName: "GameEnd", EventTime: time, Result: "Win" }] });
 const WON = [{ t: GAME_AT, raw: rawGame({ time: 1130 }) }, { t: TICK_AT, raw: rawGame({ time: 1141 }) }, { t: END_AT, raw: ended(1201) }];
+// The same game with a Baron taken by the player's team at 19:45: the placeholder weights give 74 % at 20:00, a tipping point.
+const BARON = { EventID: 9, EventName: "BaronKill", EventTime: 1185, Stolen: "False", KillerName: "Joueur2", Assisters: ["Joueur1"] };
+const TIPPED = [WON[0], WON[1], { t: END_AT, raw: rawGame({ time: 1201, events: [...rawEvents(), BARON, { EventID: 10, EventName: "GameEnd", EventTime: 1201, Result: "Win" }] }) }];
+const TIPPED_CURVE = {
+  points: [{ minute: 18, pct: 58 }, { minute: 19, pct: 58 }, { minute: 20, pct: 74 }],
+  tips: [{ minute: 20, from: 58, to: 74, causes: [{ kind: "baron", ours: true }] }], result: "Win", joinedAt: 18,
+};
 // A remake: the game ends at 4:10, before REPORT_MIN_S.
 const early = rawEvents().filter((e) => (e as { EventTime: number }).EventTime <= 230);
 const REMAKE = [
@@ -185,6 +194,10 @@ describe.skipIf(!process.env.RUN_E2E)("League coach after the game (fake Live AP
       const page = await reportShown(app, WITHOUT_PLAN);
       expect(await page.locator("#report").isHidden()).toBe(false);
       expect((await hookOf(app)).report?.rows).toEqual(WITHOUT_PLAN);
+      // the curve of this game has no tipping point: no curve block (R26), the curve itself still kept
+      expect((await hookOf(app)).report?.curve).toBeNull();
+      expect(await page.locator("#curve").isHidden()).toBe(true);
+      expect((await hookOf(app)).curve).toEqual(CURVE);
       await pause(3_000);   // more polls of the ended game: still one phrase, the same report
       expect(await said(app, REPORT_READY)).toBe(1);
       expect(await rowsOf(page)).toEqual(WITHOUT_PLAN);
@@ -250,11 +263,15 @@ describe.skipIf(!process.env.RUN_E2E)("League coach after the game (fake Live AP
     } finally { await r.lcu.close(); await r.live.close(); }
   }, 90_000);
 
-  it("the next champion select shows the reminder", async ({ resources }) => {
+  it("the next champion select shows the reminder, also after « cache » hid the report (R22)", async ({ resources }) => {
     const r = await rig(resources, { state: { phase: "ChampSelect", champSelect: fullChampSelect() } });
     try {
       const first = await launch(resources, r);
       await fullGame(first, r);
+      expect(await said(first, PLAN_READY)).toBe(1);
+      // « cache » with only the report up hides that report alone: the next select is untouched
+      await hear(first, "cache");
+      await expect.poll(async () => (await hookOf(first)).shown, { timeout: 5_000, interval: 100 }).toBe(false);
       r.live.setTime(0);   // the game process is gone
       // The next game's draft, Garen again, its top laner on the other side not inferred: Darius alone so far.
       r.lcu.set({ phase: "ChampSelect", champSelect: rawChampSelect() });
@@ -262,6 +279,8 @@ describe.skipIf(!process.env.RUN_E2E)("League coach after the game (fake Live AP
       const card = cardPage(first)!;
       await expect.poll(() => card.locator("#plan > div").allTextContents(), { timeout: 15_000, interval: 200 }).toEqual(REMINDER);
       expect(await rowsOf(reportPage(first)!)).toEqual([]);   // the report page cleared, not left painted
+      // the card is not hidden: its phrase is said (a hidden card says nothing, R32)
+      await expect.poll(() => said(first, PLAN_READY), { timeout: 5_000, interval: 100 }).toBe(2);
       await hidden(first);
       await resources.close(first);
 
@@ -318,28 +337,50 @@ describe.skipIf(!process.env.RUN_E2E)("League coach after the game (fake Live AP
     } finally { await r.lcu.close(); await r.live.close(); }
   }, 90_000);
 
-  it("the curve is drawn with the coach on, personal level off", async ({ resources }) => {
-    const r = await rig(resources);
+  it("the curve is drawn with the coach on, personal level off, with its tipping point", async ({ resources }) => {
+    const r = await rig(resources, { game: TIPPED });
     try {
       const app = await launch(resources, r, { lockfile: null });
       await playGame(app, r);
       const page = await reportShown(app, WITHOUT_PLAN);
-      expect(await page.locator("#curve").isHidden()).toBe(false);
+      await expect.poll(() => page.locator("#curve").isHidden(), { timeout: 5_000, interval: 100 }).toBe(false);
       const points = (await page.locator("#curve polyline").getAttribute("points")) ?? "";
       expect(points.split(" ")).toHaveLength(3);
       for (const pair of points.split(" ")) expect(pair).toMatch(/^\d+(\.\d+)?,\d+(\.\d+)?$/);
-      expect((await hookOf(app)).curve).toEqual(CURVE);
+      expect(await page.locator("#curve circle").count()).toBe(1);
+      expect(await page.locator("#tips > div").allTextContents()).toEqual(["20 min · 58 → 74 % · Baron pris"]);
+      expect((await hookOf(app)).curve).toEqual(TIPPED_CURVE);
+      // a tip row of TIP_ROW_MAX (44) characters fits its column at the page's own size, never cut by an ellipsis
+      const fits = await page.evaluate(() => {
+        const row = document.createElement("div"), text = document.createElement("span");
+        text.textContent = "240 min · 100 → 100 % · Inhibitor destroyed".padEnd(44, "s");
+        row.append(text);
+        document.querySelector("#tips")!.append(row);
+        const r = { chars: [...(text.textContent ?? "")].length, text: text.getBoundingClientRect().width, column: row.clientWidth, scroll: row.scrollWidth };
+        row.remove();
+        return r;
+      });
+      expect(fits.chars).toBe(44);
+      expect(fits.text).toBeLessThanOrEqual(fits.column);
+      expect(fits.scroll).toBeLessThanOrEqual(fits.column);
+      await shot(app, "coach-report-curve.png");
       await hidden(app);
       await resources.close(app);
     } finally { await r.lcu.close(); await r.live.close(); }
   }, 60_000);
 
-  it("a remake shows nothing", async ({ resources }) => {
+  it("a remake shows nothing and reads no end-of-game stats (R24)", async ({ resources }) => {
     const r = await rig(resources, { game: REMAKE });
     try {
-      const app = await launch(resources, r, { lockfile: null });
+      const app = await launch(resources, r);
       await playGame(app, r);
       await pause(3_000);
+      r.lcu.set({ phase: "EndOfGame" });
+      const mark = r.lcu.paths.length;
+      // the end-of-game screen read twice: the stats would have been asked for by now, had the report a use for them
+      await expect.poll(() => r.lcu.paths.slice(mark).filter((p) => p === LCU_PATHS.phase).length, { timeout: 15_000, interval: 200 })
+        .toBeGreaterThanOrEqual(2);
+      expect(eogReads(r)).toBe(0);
       const h = await hookOf(app);
       expect(h.report).toBeNull();
       expect(h.said.filter((p) => p === REPORT_READY)).toEqual([]);

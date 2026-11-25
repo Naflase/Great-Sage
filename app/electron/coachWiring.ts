@@ -23,7 +23,7 @@ import type { EogStats } from "../core/coach/lcuData.js";
 import { COACH_JP } from "../core/coach/lines.js";
 import type { MatchPlan as PlanForEngine } from "../core/coach/messages.js";
 import { PREGAME_START, matchPlanFrom, offerOpen, stepPregame, type PregameCtx, type PregameInput, type PregameState } from "../core/coach/pregame.js";
-import { lessonsOf, planFor, stepFollow, type Follow, type GameFacts, type LessonKind } from "../core/coach/postgame.js";
+import { lessonsOf, planFor, stepFollow, unjudgedOf, type Follow, type GameFacts, type LessonKind } from "../core/coach/postgame.js";
 import { reportView, type ReportView } from "../core/coach/report.js";
 import { profileRows } from "../core/coach/riotWebData.js";
 import type { PeerInfo } from "./coach/liveClient.js";
@@ -554,12 +554,17 @@ export function makePregame(d: {
 /** Plan 24: the report leaves the screen after this long, whatever else happens. */
 export const REPORT_MAX_MS = 300_000;
 /** End-of-game stats are the followed game's only when their length is within this many seconds of its own. */
+// to confirm (plan 24 T14): that the client's gameLength matches the Live API's last game time within this slack.
 export const EOG_SLACK_S = 30;
 
 export interface Report {
   /** An open report, shown or hidden, with the coach on: « cache » and « montre » reach it (R1). */
   active(): boolean;
   setHidden(on: boolean): void;
+  /** « cache » meant for the open report alone (R22): it hides until « montre » or until it closes, never the next one. */
+  hideThis(): void;
+  /** The end-of-game stats are of use now (R24): a Rift game is followed, or the open report has none yet. */
+  wantsStats(): boolean;
   onCategory(c: Category): void;
   settingsChanged(): void;
   /** The last game's curve, kept only when « Bilan d'après-partie » was on at its end (plan 22's `__sageCoach.curve`). */
@@ -591,7 +596,8 @@ export function makeReport(d: {
   let open: OpenReport | null = null;
   let sent: ReportView | null = null;      // the view last sent to the window
   let shown = false;
-  let hidden = false;                      // « cache » by voice
+  let hidden = false;                      // « cache » by voice, for every coach part
+  let hiddenNow = false;                   // « cache » for the open report only (R22): cleared when it closes
   let front: Category = "autre";
   let made = false;                        // the window's port was asked for
   let disposed = false;
@@ -610,7 +616,7 @@ export function makeReport(d: {
   const speak = (jp: string): void => { try { d.speak(jp); } catch { /* the window says it all the same */ } };
 
   const apply = (): void => {
-    const want = open !== null && on() && shouldShowReport({ open: true, hidden, front });
+    const want = open !== null && on() && shouldShowReport({ open: true, hidden: hidden || hiddenNow, front });
     if (want === shown) return;
     shown = want;
     if (want) port().show(); else port().hide();
@@ -630,6 +636,7 @@ export function makeReport(d: {
     run++;
     open = null;
     pending = null;
+    hiddenNow = false;
     try { send(null); } finally { apply(); }
   };
   const fail = (): void => {
@@ -685,7 +692,8 @@ export function makeReport(d: {
     // Read here, right before the lessons are written and the window used: off at the end, nothing at all.
     if (facts === null || !on()) return;
     let wrote = false;
-    try { wrote = d.lessons.write(facts.champion, lessonsOf(facts, gamePlan), d.today()) === true; } catch { wrote = false; }
+    // The stored points this game could not judge stay (R27): no CS target, the early deaths not seen, …
+    try { wrote = d.lessons.write(facts.champion, lessonsOf(facts, gamePlan), d.today(), unjudgedOf(facts, gamePlan)) === true; } catch { wrote = false; }
     if (!wrote && !writeFailed) { writeFailed = true; log("lessons-write-failed"); }
     const r: OpenReport = { facts, plan: gamePlan, curve, eog: stats !== null && sameGame(stats, facts) ? stats : null };
     const v = viewOf(r);
@@ -734,7 +742,9 @@ export function makeReport(d: {
 
   return {
     active: () => { try { return open !== null && d.settings().actif === true; } catch { return false; } },
-    setHidden(v) { hidden = v; guard(apply); },
+    setHidden(v) { hidden = v; if (!v) hiddenNow = false; guard(apply); },
+    hideThis() { if (open !== null) { hiddenNow = true; guard(apply); } },
+    wantsStats: () => !disposed && (follow !== null || (open !== null && open.eog === null)),
     onCategory(c) { front = c; guard(apply); },
     settingsChanged() {
       guard(() => {
@@ -756,6 +766,31 @@ export function makeReport(d: {
       pending = null;
       kept = null;
       if (made) { try { d.window().destroy(); } catch { /* already gone */ } }
+    },
+  };
+}
+
+type VoicePart = Pick<Coach, "active" | "setHidden">;
+
+/**
+ * The orchestrator's one door for « cache » and « montre » over the coach's three parts: caught while one of them is
+ * active. With the post-game report the only one up, « cache » is meant for it (R22): that report hides, and the next
+ * select and game are untouched. Otherwise « cache » hides every part, from one game to the next, until « montre »,
+ * which shows every part again. A part that throws counts as not active and never stops the others.
+ */
+export function coachVoice(p: { coach(): VoicePart | null; pregame(): VoicePart | null; report(): (VoicePart & Pick<Report, "hideThis">) | null }):
+  { active(): boolean; setHidden(on: boolean): void } {
+  const up = (part: () => VoicePart | null): boolean => { try { return part()?.active() === true; } catch { return false; } };
+  return {
+    active: () => up(p.coach) || up(p.pregame) || up(p.report),
+    setHidden(on) {
+      if (on && up(p.report) && !up(p.coach) && !up(p.pregame)) {
+        try { p.report()?.hideThis(); } catch { /* the report stays as it was */ }
+        return;
+      }
+      for (const part of [p.coach, p.pregame, p.report]) {
+        try { part()?.setHidden(on); } catch { /* the other parts still hear it */ }
+      }
     },
   };
 }

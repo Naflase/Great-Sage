@@ -177,13 +177,22 @@ describe("reportView curve", () => {
     expect(reportView(input({ curve: curve({ points: [{ minute: 18, pct: 58 }], tips: [] }) }), { curve: true })!.curve).toBeNull();
     expect(reportView(input({ curve: null }), { curve: true })!.curve).toBeNull();
   });
+  it("no curve without a tipping point (R26): none in the game, none left after the cut, none whose row survives", () => {
+    const flat = reportView(input({ curve: curve({ points: [{ minute: 18, pct: 58 }, { minute: 19, pct: 58 }, { minute: 20, pct: 58 }], tips: [] }) }), { curve: true })!;
+    expect(flat.curve).toBeNull();
+    expect(flat.rows).toEqual(reportView(input({ curve: null }), { curve: true })!.rows);   // the rows are the same
+    const points = Array.from({ length: 300 }, (_, i) => ({ minute: i, pct: 50 }));
+    const cut = reportView(input({ curve: curve({ points: points.slice(0, 241), tips: [{ minute: 0, from: 50, to: 40, causes: [] }] }) }), { curve: true })!;
+    expect(cut.curve).toBeNull();
+    const refused = reportView(input({ curve: curve({ tips: [{ minute: 19, from: 58, to: 41, causes: [{ kind: "REFUSE" as never, ours: true }] }] }) }), { curve: true })!;
+    expect(refused.curve).toBeNull();
+  });
   it("keeps the last CURVE_POINTS_MAX points and the tips that still have a point", () => {
     const points = Array.from({ length: 300 }, (_, i) => ({ minute: i, pct: 50 }));
     const tips = [{ minute: 0, from: 50, to: 40, causes: [] }, { minute: 200, from: 50, to: 40, causes: [] }];
-    const v = reportView(input({ curve: curve({ points: points.slice(0, 241), tips: [] }) }), { curve: true })!;
-    expect(v.curve!.points).toHaveLength(CURVE_POINTS_MAX);
-    expect(v.curve!.points[0].minute).toBe(1);
     const w = reportView(input({ curve: curve({ points: points.slice(0, 241), tips }) }), { curve: true })!;
+    expect(w.curve!.points).toHaveLength(CURVE_POINTS_MAX);
+    expect(w.curve!.points[0].minute).toBe(1);
     expect(w.curve!.tips.map((x) => x.minute)).toEqual([200]);
     expect(reportViewOf(w)).not.toBeNull();
   });

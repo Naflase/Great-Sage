@@ -82,6 +82,7 @@ function offPlanRow(plan: MatchPlan, seen: readonly Seen[], itemName: (id: numbe
   return fitting(parts, (p) => t("coach.report.offPlan", { items: p.join(" · ") }));
 }
 
+/** The curve block, or null: under two points, or with no tipping point left to name (R26: a line alone says nothing the rows do not). */
 function curveOf(curve: Curve | null): ReportCurve | null {
   if (curve === null) return null;
   const points = curve.points.slice(-CURVE_POINTS_MAX).filter((p) => Number.isInteger(p.minute) && p.minute >= 0 && p.minute <= MINUTE_MAX && Number.isInteger(p.pct) && p.pct >= 0 && p.pct <= 100);
@@ -93,6 +94,7 @@ function curveOf(curve: Curve | null): ReportCurve | null {
     const row = cleanShort(tip.causes.length > 0 ? t("coach.report.tipCause", { ...params, cause: causeText(tip.causes[0]) }) : t("coach.report.tip", params), TIP_ROW_MAX);
     if (row !== null) tips.push({ minute: tip.minute, row });
   }
+  if (tips.length === 0) return null;
   return { points: points.map((p) => ({ minute: p.minute, pct: p.pct })), tips };
 }
 

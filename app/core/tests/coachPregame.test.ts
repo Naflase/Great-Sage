@@ -7,7 +7,7 @@ import { planCard, planRows, type CardView, type ProfileRows } from "../coach/ca
 import type { CoachFunction } from "../coach/settings.js";
 import type { CoachJpKey } from "../coach/lines.js";
 import type { LessonKind } from "../coach/postgame.js";
-import { PREGAME_START, lastPlan, matchPlanFrom, offerOpen, offeredPick, stepPregame, type ImportResult, type PregameCtx, type PregameInput, type PregameState } from "../coach/pregame.js";
+import { PREGAME_START, matchPlanFrom, offerOpen, offeredPick, stepPregame, type ImportResult, type PregameCtx, type PregameInput, type PregameState } from "../coach/pregame.js";
 import { fullChampSelect, rawChampSelect, rawStatics } from "./coachLcuFixture.js";
 import { TEST_BUILDS_FILE, testBuilds } from "./coachBuildFixture.js";
 import { placeholderModel } from "./coachWinFixture.js";
@@ -442,7 +442,6 @@ describe("the game starts and ends", () => {
     expect(r.say).toBeUndefined();
     expect(r.state.stage).toBe("game");
     expect(matchPlanFrom(r.state, () => true)).toEqual({ items: r.state.plan!.core, csPerMin: 7, champion: "Garen" });
-    expect(lastPlan(r.state)?.champion).toBe("Garen");
     expect(r.state.plan?.core.map((i) => i.id)).toEqual([3078, 6631, 3053]);
   });
 
@@ -472,7 +471,6 @@ describe("the game starts and ends", () => {
     const r = one(loaded(), { type: "live", champion: "Darius" });
     expect(r.state.plan).toBeNull();
     expect(matchPlanFrom(r.state, () => true)).toBeNull();
-    expect(lastPlan(r.state)).toBeNull();
   });
 
   it("plan off: nothing handed on", () => {
@@ -709,16 +707,32 @@ describe("the reminder of the points to work on (plan 24)", () => {
     expect(lessons.mock.calls.every(([c]) => c === "Garen")).toBe(true);
   });
 
-  it("the empty table: the reminder alone at finalization", () => {
+  it("the empty table: the reminder alone at finalization, shown silently (R25: planReady says there is a plan)", () => {
     const c = withLessons(["cs", "vision"], { builds: EMPTY_BUILDS });
     const bans = select({ ...fullChampSelect(), timer: { ...fullChampSelect().timer, phase: "BAN_PICK" } });
     const times = pollTimes(9);
     const r = play([...at(times.slice(0, 5), bans), ...at(times.slice(5), select(fullChampSelect()))], c);
     expect(r.outs.slice(0, 5).every((o) => !o.hasCard && o.say === undefined)).toBe(true);
     expect(r.cards).toEqual([{ kind: "plan", rows: ["À retenir : sbires · vision"], offer: null }]);
-    expect(r.says).toEqual(["planReady"]);
-    expect(r.outs[5].say).toBe("planReady");
+    expect(r.outs[5].hasCard).toBe(true);
+    expect(r.says).toEqual([]);
+    expect(r.state.said).toEqual([]);
     expect(offerOpen(r.state)).toBe(false);
+  });
+
+  it("a card of the reminder and the opponent's name, then a trade to a champion with a plan: planReady once, with the plan", () => {
+    const enemies = [SETT, WUKONG, ANNIE, ASHE, JINX];
+    const annie = (c: string): readonly LessonKind[] => (buildKey(c) === "annie" ? ["vision"] : []);
+    const before = select(draft({ phase: "FINALIZATION", me: ANNIE, allies: [LEE, AHRI, GAREN, THRESH], enemies: [SETT, WUKONG, DARIUS, ASHE, JINX] }));
+    const after = select(draft({ phase: "FINALIZATION", me: GAREN, allies: [LEE, AHRI, ANNIE, THRESH], enemies }));
+    const times = pollTimes(7);
+    const r = play([...at(times.slice(0, 3), before), ...at(times.slice(3), after)], ctx({ lessons: annie }));
+    // the opponent's name alone is no plan (B-M11): with the reminder, the card shows, silently
+    expect(rowsOf(r.cards[0])).toEqual(["Face à Darius (probable)", "À retenir : vision"]);
+    expect(r.outs.slice(0, 3).every((o) => o.say === undefined)).toBe(true);
+    expect(r.outs[3].say).toBe("planReady");
+    expect(r.says).toEqual(["planReady"]);
+    expect(rowsOf(r.state.card).some((row) => row.startsWith("Départ"))).toBe(true);
   });
 
   /** A blind pick: no position assigned, so with the empty table there is no plan at all. */
@@ -727,25 +741,25 @@ describe("the reminder of the points to work on (plan 24)", () => {
     return select({ ...raw, timer: { ...raw.timer, phase }, myTeam: raw.myTeam.map((c: any) => ({ ...c, assignedPosition: "" })) });
   };
 
-  it("a blind pick on the empty table: no plan, the reminder alone at finalization, nothing during bans", () => {
+  it("a blind pick on the empty table: no plan, the reminder alone at finalization and silent, nothing during bans", () => {
     const c = withLessons(["vision"], { builds: EMPTY_BUILDS });
     const times = pollTimes(6);
     const r = play([...at(times.slice(0, 3), blind("BAN_PICK")), ...at(times.slice(3), blind("FINALIZATION"))], c);
     expect(r.state.plan).toBeNull();
     expect(r.outs.slice(0, 3).every((o) => !o.hasCard && o.say === undefined)).toBe(true);
     expect(r.cards).toEqual([{ kind: "plan", rows: ["À retenir : vision"], offer: null }]);
-    expect(r.says).toEqual(["planReady"]);
+    expect(r.says).toEqual([]);
     expect(r.state.ready).toBe(true);
   });
 
-  it("a blind pick on the empty table: a reminder a switch brings at finalization is shown silently (R24)", () => {
+  it("a blind pick on the empty table: a reminder a switch brings at finalization is shown silently, standing for no plan (R24, R25)", () => {
     const s = one(PREGAME_START, blind("FINALIZATION"), ctx({ builds: EMPTY_BUILDS })).state;
     expect(s.card).toBeNull();
     expect(s.ready).toBe(false);
     const r = one(s, { type: "settings" }, withLessons(["vision"], { builds: EMPTY_BUILDS }));
     expect(r.card).toEqual({ kind: "plan", rows: ["À retenir : vision"], offer: null });
     expect(r.say).toBeUndefined();
-    expect(r.state.said).toEqual(["planReady"]);
+    expect(r.state.said).toEqual([]);
   });
 
   it("the empty table and no reminder: no card, as before", () => {
@@ -780,14 +794,14 @@ describe("the reminder of the points to work on (plan 24)", () => {
     expect(back.state.said).toEqual(["planReady"]);
   });
 
-  it("a reminder a switch brings first at finalization, with no plan row: shown silently (R24)", () => {
+  it("a reminder a switch brings first at finalization, with no plan row: shown silently (R24, R25)", () => {
     const c0 = ctx({ builds: EMPTY_BUILDS });
     const s = one(PREGAME_START, select(fullChampSelect()), c0).state;
     expect(s.card).toBeNull();
     const r = one(s, { type: "settings" }, withLessons(["vision"], { builds: EMPTY_BUILDS }));
     expect(r.card).toEqual({ kind: "plan", rows: ["À retenir : vision"], offer: null });
     expect(r.say).toBeUndefined();
-    expect(r.state.said).toEqual(["planReady"]);
+    expect(r.state.said).toEqual([]);
   });
 
   it("plan off: the reminder still shows, then the rune rows", () => {
