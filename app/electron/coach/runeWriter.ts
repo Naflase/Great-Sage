@@ -4,12 +4,12 @@
 // SAGE_PAGE_NAME, and editable. Any other page is the user's,
 // whatever its name, and is never written. With no owned page it creates one only when a slot is free; it never
 // deletes a page (the client has no delete). One write at a time; a « oui » during a write writes nothing more.
-import { closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
 import { parseInventory, parsePages, type OwnedPage } from "../../core/coach/lcuData.js";
 import type { RunePick } from "../../core/coach/matchPlan.js";
 import { offeredPick, type ImportResult, type PregameState } from "../../core/coach/pregame.js";
 import { pageBodyOk, SAGE_PAGE_NAME, type LcuClient, type PageBody } from "./lcuClient.js";
 import type { LiveResponse } from "./pinnedHttps.js";
+import { canWrite, readSmall, writeAtomic } from "./smallFile.js";
 
 /** What one write ended in, as the writer sees it; the session is told an ImportResult (offerOf). */
 export type WriteOutcome = "imported" | "already" | "noSlot" | "failed";
@@ -37,32 +37,12 @@ export const offerOf = (r: WriteOutcome): ImportResult => (r === "already" ? "im
 const FILE_MAX_BYTES = 64;
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 
-/** At most FILE_MAX_BYTES + 1 bytes of a regular file (never through a symlink), or null. */
-function readSmall(path: string): string | null {
-  if (!lstatSync(path).isFile()) return null;
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    if (!fstatSync(fd).isFile()) return null;
-    const buf = Buffer.alloc(FILE_MAX_BYTES + 1);
-    let n = 0;
-    while (n < buf.length) {
-      const got = readSync(fd, buf, n, buf.length - n, n);
-      if (got === 0) break;
-      n += got;
-    }
-    return n > FILE_MAX_BYTES ? null : buf.subarray(0, n).toString("utf8");
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** The id of the page the Sage created, and nothing else (no player name, no puuid): {"v":1,"page":<id>}, 0600, atomic. */
 export function ownedPageFile(path: string): OwnedPageFile {
-  const tmp = `${path}.tmp`;
   return {
     read() {
       try {
-        const text = readSmall(path);
+        const text = readSmall(path, FILE_MAX_BYTES);
         if (text === null) return null;
         const o: unknown = JSON.parse(text);
         if (typeof o !== "object" || o === null || Array.isArray(o)) return null;
@@ -73,27 +53,10 @@ export function ownedPageFile(path: string): OwnedPageFile {
         return null;   // missing or unreadable
       }
     },
-    writable() {
-      try {
-        rmSync(tmp, { force: true });   // a leftover, even a symlink: the link goes, never its target
-        closeSync(openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600));
-        rmSync(tmp, { force: true });
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    writable: () => canWrite(path),
     write(id) {
       if (!isId(id)) throw new Error("not a page id");
-      rmSync(tmp, { force: true });   // a leftover, even a symlink: the link goes, never its target
-      const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-      try {
-        writeSync(fd, JSON.stringify({ v: 1, page: id }));
-        fsyncSync(fd);
-      } finally {
-        closeSync(fd);
-      }
-      renameSync(tmp, path);
+      writeAtomic(path, JSON.stringify({ v: 1, page: id }));
     },
   };
 }
