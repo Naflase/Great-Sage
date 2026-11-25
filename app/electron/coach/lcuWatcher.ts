@@ -6,11 +6,14 @@
 // password (one failed read never costs them), and forgotten with that password once the lockfile is gone. A certificate that keeps failing or a password refused twice in a row stops
 // the watcher for the launch; answers whose shape changed, or a champion-select read refused while the phase says champion
 // select, are said once. The player's puuid and region are read and held only while `wantsIdentity()` (profils) says so.
+// The end-of-game stats are read only on the end-of-game screen and only while `wantsEog()` says so, given once per end
+// of game; the end of a game is closed (`gone`) by the next lobby, select or game start, followed or not (plan 24 R6).
 // Logs carry codes and counts only: never the lockfile, the port, the password, a body or a name.
 import type { Category } from "../../core/activity.js";
 import {
-  parseChampions, parseChampSelect, parseGameflow, parseItems, parsePerks, parsePhase, parseRegion, parseStyles, parseSummoner,
-  RIFT_MAP, RIFT_QUEUES, STATIC_READS, type ChampionInfo, type ClientPhase, type GameItem, type LcuAuth, type LcuRead, type RiotPlatform,
+  parseChampions, parseChampSelect, parseEog, parseGameflow, parseItems, parsePerks, parsePhase, parseRegion, parseStyles, parseSummoner,
+  RIFT_MAP, RIFT_QUEUES, STATIC_READS, type ChampionInfo, type ClientPhase, type EogStats, type GameItem, type LcuAuth, type LcuRead,
+  type RiotPlatform,
 } from "../../core/coach/lcuData.js";
 import type { ClientLists } from "../../core/coach/matchPlan.js";
 import type { PregameInput } from "../../core/coach/pregame.js";
@@ -18,10 +21,13 @@ import type { LcuClient } from "./lcuClient.js";
 import type { LiveResponse } from "./pinnedHttps.js";
 
 export const LCU_POLL_IDLE_MS = 3000; export const LCU_POLL_SELECT_MS = 1000; export const LCU_FAILURES_MAX = 3;
+/** Failed end-of-game reads allowed per end of game; a 404 (« not ready ») costs none (R17). */
+export const EOG_TRIES = 5;
 export type LcuNotice = "tls" | "auth" | "shape";
 export interface LcuWatcher {
   start(): void; stop(): void; setFront(c: Category): void;
   subscribe(l: (i: PregameInput) => void): () => void;
+  subscribeEog(l: (s: EogStats) => void): () => void;
   lists(): ClientLists | null; client(): LcuClient | null; platform(): RiotPlatform | null; me(): string | null; phase(): ClientPhase | null;
 }
 
@@ -52,6 +58,8 @@ const STALE = Symbol("stale");
 export function createLcuWatcher(o: {
   lockfile(): LcuAuth | null; connect(auth: LcuAuth): LcuClient; wanted(): boolean; wantsIdentity(): boolean; now(): number;
   onNotice(n: LcuNotice): void; log(line: string): void;
+  /** The end-of-game stats are wanted (apresPartie); absent: never read. Asked again right before each read. */
+  wantsEog?(): boolean;
 }): LcuWatcher {
   let client: LcuClient | null = null;
   let statics: Statics = {};
@@ -70,9 +78,13 @@ export function createLcuWatcher(o: {
   const shapeRuns = new Map<ShapeRead, number>();   // one count per read (B-M2)
   let shapeTold = false;
   let lostLoading = false;   // a followed loading screen lost to a failed read: the next lobby phase still ends it (A-M6)
+  let ended = false;   // an end-of-game phase read: the next lobby, select or game start ends it, followed or not (R6)
+  let eogTries = 0;   // end-of-game reads left for this end of game; 0: none armed, or the stats already given
+  let phaseReads = 0;   // phases read and parsed: tells a round whether it read the phase itself
   let downRun = 0;   // reads that found no client, in a row
   let lastCode: string | null = null;
   const listeners = new Set<(i: PregameInput) => void>();
+  const eogListeners = new Set<(s: EogStats) => void>();
 
   const log = (line: string): void => { try { o.log(line); } catch { /* a log never stops the watcher */ } };
   const notice = (n: LcuNotice): void => { try { o.onNotice(n); } catch { /* the notice never stops the watcher */ } };
@@ -82,6 +94,12 @@ export function createLcuWatcher(o: {
     }
   };
   const following = (): boolean => stage === "select" || stage === "loading";
+  const wantsEog = (): boolean => { try { return o.wantsEog?.() === true; } catch { return false; } };
+  /** The end-of-game read stops; said once when it gave nothing. */
+  const disarm = (): void => {
+    if (eogTries > 0) log("lcu eog none");
+    eogTries = 0;
+  };
   const wanted = (): boolean => { try { return o.wanted() === true; } catch { return false; } };
   const identity = (): boolean => { try { return o.wantsIdentity() === true; } catch { return false; } };
   /** Identity not wanted: the puuid and the region leave memory at once. */
@@ -104,8 +122,9 @@ export function createLcuWatcher(o: {
   };
   /** Nothing followed any more: a followed select or loading (or one lost to a failed read) ends without a game. */
   const leave = (): void => {
-    if (following() || lostLoading) emit({ type: "gone" });
+    if (following() || lostLoading || ended) emit({ type: "gone" });
     lostLoading = false;
+    ended = false;
     stage = "idle";
   };
   const halt = (n: LcuNotice): void => {
@@ -210,7 +229,7 @@ export function createLcuWatcher(o: {
     if (p === "champSelect") {
       if (stage === "select") return true;
       if (stage === "ignored") return false;
-      const left = following() || lostLoading;
+      const left = following() || lostLoading || ended;
       leave();   // a loading never followed by a game ends here
       const g = await get(c, "gameflow", mine);
       // The phase just said champion select: a session refused or unreadable is a changed endpoint (B-I4).
@@ -233,12 +252,37 @@ export function createLcuWatcher(o: {
     }
     if (LOADING.has(p)) {
       if (stage === "select") { stage = "loading"; emit({ type: "loading" }); }
+      else if (ended) leave();   // a game starting right after an end, without a select: that end is over (R6)
       else if (stage === "ignored") stage = "idle";
       return false;
     }
     if (GONE.has(p)) { leave(); return false; }
     if (stage === "ignored") stage = "idle";
     return stage === "select";   // a phase read as other inside a select (to confirm (T19)): the select goes on
+  }
+
+  /**
+   * One try at the end-of-game stats, in a round whose phase read said end of game. `wantsEog()` is asked again right
+   * before the request. A 404 is « not ready » and costs no try (R17); any other failure costs one; never a shape count,
+   * never a notice of its own (401 / 403 and TLS follow the rules of every read, in `get`). Stats given once, tagged with
+   * the champion and the game length they concern; the body itself never leaves `parseEog`.
+   */
+  async function readEog(c: LcuClient, mine: number): Promise<void> {
+    if (eogTries <= 0) return;
+    if (!wantsEog()) { disarm(); return; }
+    const g = await get(c, "eog", mine);
+    if (g.kind === "missing") return;
+    const stats = g.kind === "body" ? parseEog(g.body) : null;
+    if (stats === null) {
+      eogTries--;
+      if (eogTries === 0) log("lcu eog none");
+      return;
+    }
+    eogTries = 0;
+    log("lcu eog ok");
+    for (const l of [...eogListeners]) {
+      try { l(stats); } catch { log("lcu listener-error"); }
+    }
   }
 
   /** Reads the phase and acts on it; true when the select is followed and its session is to be read now. */
@@ -251,7 +295,12 @@ export function createLcuWatcher(o: {
     if (p === null) { shape("phase"); return false; }
     shapeOk("phase");
     if (p !== phase) log(`lcu phase ${p}`);
+    // Entering the end-of-game screen arms its read (when wanted); leaving it stops the read (R17).
+    if (p === "endOfGame" && phase !== "endOfGame") eogTries = wantsEog() ? EOG_TRIES : 0;
+    else if (p !== "endOfGame") disarm();
+    if (p === "endOfGame") ended = true;
     phase = p;
+    phaseReads++;
     return onPhase(c, p, mine);
   }
 
@@ -262,7 +311,12 @@ export function createLcuWatcher(o: {
       return;
     }
     if (stage !== "select" || o.now() - phaseAt >= LCU_POLL_IDLE_MS) {
-      if (!(await readPhase(c, mine))) return;
+      const before = phaseReads;
+      if (!(await readPhase(c, mine))) {
+        // Only in the round that read the end-of-game phase itself: never during a game, never in a select.
+        if (phaseReads !== before && phase === "endOfGame" && client === c) await readEog(c, mine);
+        return;
+      }
     }
     if (stage !== "select" || client !== c) return;
     await loadStatics(c, mine);   // a new connection inside a select reads them again
@@ -291,6 +345,7 @@ export function createLcuWatcher(o: {
   async function poll(): Promise<void> {
     if (!running || halted || inFlight) return;
     if (!wanted()) {
+      disarm();
       leave();
       drop();
       forget();
@@ -325,10 +380,16 @@ export function createLcuWatcher(o: {
       timer = null;
       stage = "idle";
       lostLoading = false;
+      ended = false;
+      disarm();
       drop();
       forget();
     },
     setFront(c) { front = c; },
+    subscribeEog(l) {
+      eogListeners.add(l);
+      return () => { eogListeners.delete(l); };
+    },
     subscribe(l) {
       listeners.add(l);
       return () => { listeners.delete(l); };

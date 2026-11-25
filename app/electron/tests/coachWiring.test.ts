@@ -855,6 +855,7 @@ function pregame(over: {
   const watcher = {
     start: vi.fn(), stop: vi.fn(), setFront: vi.fn(),
     subscribe: (l: (i: PregameInput) => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    subscribeEog: () => () => {},
     lists: vi.fn(over.lists ?? pgLists), client: (): LcuClient | null => lcu, platform: () => "euw1" as const, me: () => SECRET_PUUID,
     phase: () => phase,
   } satisfies LcuWatcher;

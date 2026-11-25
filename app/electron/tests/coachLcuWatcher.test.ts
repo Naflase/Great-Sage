@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Category } from "../../core/activity.js";
-import type { LcuAuth, LcuRead } from "../../core/coach/lcuData.js";
+import type { EogStats, LcuAuth, LcuRead } from "../../core/coach/lcuData.js";
 import type { PregameInput } from "../../core/coach/pregame.js";
-import { fullChampSelect, rawChampSelect, rawGameflow, rawStatics, SECRET_PUUID } from "../../core/tests/coachLcuFixture.js";
+import { fullChampSelect, rawChampSelect, rawEog, rawGameflow, rawStatics, SECRET_PUUID } from "../../core/tests/coachLcuFixture.js";
 import type { LcuClient } from "../coach/lcuClient.js";
-import { createLcuWatcher, LCU_FAILURES_MAX, LCU_POLL_IDLE_MS, LCU_POLL_SELECT_MS, type LcuNotice, type LcuWatcher } from "../coach/lcuWatcher.js";
+import { createLcuWatcher, EOG_TRIES, LCU_FAILURES_MAX, LCU_POLL_IDLE_MS, LCU_POLL_SELECT_MS, type LcuNotice, type LcuWatcher } from "../coach/lcuWatcher.js";
 import type { LiveResponse } from "../coach/pinnedHttps.js";
 
 // Claim under test: the watcher follows champion select through the League client only while it is wanted and the front
@@ -17,7 +17,7 @@ const AUTH: LcuAuth = { port: PORT, password: PASSWORD };
 const J = JSON.stringify;
 
 interface Fake {
-  phase: string; flow: unknown; select: unknown;
+  phase: string; flow: unknown; select: unknown; eog: unknown;
   /** Overrides one read's answer. */
   answer?: (read: LcuRead) => LiveResponse | null;
 }
@@ -32,8 +32,10 @@ function latency(seed = 7): () => number {
   return () => { x = (x * 1103515245 + 12345) % 2147483648; return x % 301; };
 }
 
-function setup(over: { wanted?: () => boolean; front?: Category; lockfile?: () => LcuAuth | null; identity?: () => boolean } = {}) {
-  const fake: Fake = { phase: "None", flow: rawGameflow(420), select: rawChampSelect() };
+function setup(over: {
+  wanted?: () => boolean; front?: Category; lockfile?: () => LcuAuth | null; identity?: () => boolean; wantsEog?: () => boolean;
+} = {}) {
+  const fake: Fake = { phase: "None", flow: rawGameflow(420), select: rawChampSelect(), eog: rawEog() };
   const statics = rawStatics();
   const calls: Array<{ read: LcuRead; at: number }> = [];
   const lockReads = { n: 0 };
@@ -45,6 +47,7 @@ function setup(over: { wanted?: () => boolean; front?: Category; lockfile?: () =
   const body = (read: LcuRead): unknown => ({
     phase: fake.phase, gameflow: fake.flow, champSelect: fake.select, champions: statics.champions, items: statics.items,
     perks: statics.perks, styles: statics.styles, summoner: { puuid: SECRET_PUUID }, region: { region: "EUW" }, pages: [], inventory: {},
+    eog: fake.eog,
   } as Record<LcuRead, unknown>)[read];
   const client = (): LcuClient => ({
     get(read) {
@@ -69,13 +72,16 @@ function setup(over: { wanted?: () => boolean; front?: Category; lockfile?: () =
     connect: (a) => { connects.push(a); return client(); },
     wanted: over.wanted ?? (() => true), wantsIdentity: over.identity ?? (() => true), now: () => Date.now(),
     onNotice: (n) => notices.push(n), log: (l) => logs.push(l),
+    ...(over.wantsEog ? { wantsEog: over.wantsEog } : {}),
   });
   w.setFront(over.front ?? "jeu");
   w.subscribe((i) => inputs.push(i));
+  const eogs: EogStats[] = [];
+  w.subscribeEog((e) => eogs.push(e));
   watcher = w;
   const kinds = () => inputs.map((i) => i.type);
   const reads = (r: LcuRead) => calls.filter((c) => c.read === r);
-  return { fake, w, calls, reads, inputs, kinds, notices, logs, lockReads, connects, closed, max: () => maxInFlight };
+  return { fake, w, calls, reads, inputs, kinds, notices, logs, lockReads, connects, closed, eogs, max: () => maxInFlight };
 }
 
 async function advance(ms: number): Promise<void> {
@@ -709,6 +715,297 @@ describe("createLcuWatcher", () => {
       expect(l).not.toContain("SECRET");
       expect(l).not.toContain("{");
       expect(l).not.toContain("Garen");
+      expect(l).toMatch(/^lcu [a-z]+( [A-Za-z0-9_-]+)*$/);
+    }
+  });
+});
+
+// Claim under test (plan 24 T8, R6, R17): the end-of-game stats are read only while the client is on its end-of-game screen
+// and only when wanted, re-asked before each request; they are given once per end of game, tagged with the champion and the
+// game length they concern; a 404 (« not ready ») costs no try, any other failure one of EOG_TRIES; nothing of it is said,
+// counted as a changed shape or logged beyond a code. The end of a game is also closed by the next lobby, select or game start.
+describe("createLcuWatcher: end-of-game stats", () => {
+  const STATS: EogStats = { champion: 86, seconds: 1201, damage: 12000, teamDamage: 40000 };
+  const NOT_READY: LiveResponse = { kind: "ok", status: 404, body: J({ message: "not found" }) };
+  /** A followed ranked game, from its select to its end-of-game screen. */
+  async function toEnd(s: ReturnType<typeof setup>): Promise<void> {
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.fake.phase = "InProgress";
+    await advance(7_000);
+    expect(s.reads("eog")).toEqual([]);   // never during a game
+    s.fake.phase = "EndOfGame";
+  }
+  /** `answer` for the eog read only, one entry per request; null: the fake's own body. */
+  const script = (s: ReturnType<typeof setup>, answers: Array<LiveResponse | null>): void => {
+    let n = 0;
+    s.fake.answer = (read) => (read === "eog" ? answers[n++] ?? null : null);
+  };
+
+  it("keeps its number of tries", () => {
+    expect(EOG_TRIES).toBe(5);
+  });
+
+  it("entering end of game reads eog and gives it once", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    await advance(3_400);
+    expect(s.reads("eog")).toHaveLength(1);
+    expect(s.eogs).toEqual([STATS]);
+    // the first try is in the round that read the phase
+    const at = s.reads("eog")[0].at;
+    const phaseAt = s.reads("phase").filter((c) => c.at <= at).at(-1)!.at;
+    expect(at - phaseAt).toBeLessThanOrEqual(300);
+    await advance(30_000);
+    expect(s.w.phase()).toBe("endOfGame");
+    expect(s.reads("eog")).toHaveLength(1);
+    expect(s.eogs).toHaveLength(1);
+    expect(s.logs.filter((l) => l.startsWith("lcu eog"))).toEqual(["lcu eog ok"]);
+    expect(s.notices).toEqual([]);
+  });
+
+  it("not wanted: no eog read at all", async () => {
+    for (const wantsEog of [() => false, undefined]) {
+      const s = setup({ wantsEog });
+      await toEnd(s);
+      await advance(30_000);
+      expect(s.w.phase()).toBe("endOfGame");
+      expect(s.reads("eog")).toEqual([]);
+      expect(s.eogs).toEqual([]);
+      expect(s.logs.filter((l) => l.startsWith("lcu eog"))).toEqual([]);   // never armed
+      s.w.stop();
+    }
+  });
+
+  it("turned off between two tries: no further read", async () => {
+    let on = true;
+    const s = setup({ wantsEog: () => on });
+    await toEnd(s);
+    s.fake.answer = (read) => (read === "eog" ? NOT_READY : null);
+    for (let i = 0; i < 40 && s.reads("eog").length === 0; i++) await advance(100);
+    expect(s.reads("eog")).toHaveLength(1);
+    on = false;
+    await advance(20_000);
+    expect(s.reads("eog")).toHaveLength(1);
+    expect(s.eogs).toEqual([]);
+    on = true;   // the tries were cleared: nothing more for this end of game
+    await advance(10_000);
+    expect(s.reads("eog")).toHaveLength(1);
+  });
+
+  it("a round whose phase read failed reads no eog", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    let phaseDown = false;
+    s.fake.answer = (read) => (read === "eog" ? NOT_READY : read === "phase" && phaseDown ? { kind: "ok", status: 500, body: "" } : null);
+    await advance(7_000);
+    const n = s.reads("eog").length;
+    expect(n).toBeGreaterThanOrEqual(1);
+    phaseDown = true;
+    await advance(20_000);
+    expect(s.reads("phase").length).toBeGreaterThan(5);
+    expect(s.reads("eog")).toHaveLength(n);
+    phaseDown = false;   // the phase read again: still the same end of game, its tries go on
+    await advance(4_000);
+    expect(s.reads("eog")).toHaveLength(n + 1);
+  });
+
+  it("a 404 then a body: given on the second try", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    script(s, [NOT_READY]);
+    await advance(20_000);
+    expect(s.reads("eog")).toHaveLength(2);
+    expect(s.eogs).toEqual([STATS]);
+    const [a, b] = s.reads("eog").map((c) => c.at);
+    expect(b - a).toBeGreaterThanOrEqual(3_000);   // one try per idle round
+  });
+
+  it("404s cost no try while the phase stays end of game (R17)", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    script(s, Array(EOG_TRIES + 3).fill(NOT_READY));
+    await advance(40_000);
+    expect(s.reads("eog")).toHaveLength(EOG_TRIES + 4);
+    expect(s.eogs).toEqual([STATS]);
+    expect(s.notices).toEqual([]);
+  });
+
+  it("five failures: no more reads, nothing given, no notice, and the next champion select is still followed", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    script(s, [
+      { kind: "ok", status: 500, body: "" }, { kind: "tooBig" }, { kind: "down", code: "ECONNRESET" },
+      { kind: "ok", status: 200, body: "{oops" }, { kind: "ok", status: 200, body: "[]" }, null,
+    ]);
+    await advance(40_000);
+    expect(s.reads("eog")).toHaveLength(EOG_TRIES);
+    expect(s.eogs).toEqual([]);
+    expect(s.notices).toEqual([]);
+    expect(s.logs.filter((l) => l.startsWith("lcu eog"))).toEqual(["lcu eog none"]);
+    expect(s.logs.some((l) => l.startsWith("lcu halted"))).toBe(false);
+    const n = s.inputs.length;
+    s.fake.select = rawChampSelect();
+    s.fake.phase = "ChampSelect";
+    await advance(5_000);
+    expect(s.kinds().slice(n)[0]).toBe("gone");
+    expect(s.kinds().slice(n).slice(1).filter((k) => k === "select").length).toBeGreaterThanOrEqual(2);
+    expect(s.reads("eog")).toHaveLength(EOG_TRIES);
+  });
+
+  it("a second game's end reads again", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    await advance(10_000);
+    expect(s.eogs).toHaveLength(1);
+    s.fake.phase = "Lobby";
+    await advance(4_000);
+    s.fake.phase = "InProgress";
+    await advance(7_000);
+    expect(s.reads("eog")).toHaveLength(1);
+    s.fake.eog = rawEog({ gameLength: 1500 });
+    s.fake.phase = "EndOfGame";
+    await advance(10_000);
+    expect(s.reads("eog")).toHaveLength(2);
+    expect(s.eogs).toEqual([STATS, { ...STATS, seconds: 1500 }]);
+    expect(s.logs.filter((l) => l.startsWith("lcu eog"))).toEqual(["lcu eog ok", "lcu eog ok"]);
+  });
+
+  it("a refused body (two player teams) costs a try", async () => {
+    const s = setup({ wantsEog: () => true });
+    const both = rawEog();
+    both.teams[1].isPlayerTeam = true;
+    s.fake.eog = both;
+    await toEnd(s);
+    await advance(40_000);
+    expect(s.reads("eog")).toHaveLength(EOG_TRIES);
+    expect(s.eogs).toEqual([]);
+    expect(s.notices).toEqual([]);
+  });
+
+  it("leaving end of game, stop() and the coach turned off clear the tries", async () => {
+    let on = true;
+    const s = setup({ wanted: () => on, wantsEog: () => true });
+    await toEnd(s);
+    s.fake.answer = (read) => (read === "eog" ? NOT_READY : null);
+    await advance(7_000);
+    const n = s.reads("eog").length;
+    expect(n).toBeGreaterThanOrEqual(1);
+    s.fake.phase = "Lobby";
+    await advance(10_000);
+    expect(s.reads("eog")).toHaveLength(n);
+    expect(s.logs.filter((l) => l.startsWith("lcu eog"))).toEqual(["lcu eog none"]);   // once for that end
+    // a new end, then the watcher stopped and started on the same end-of-game screen: no read after the restart
+    s.fake.phase = "EndOfGame";
+    await advance(4_000);
+    const m = s.reads("eog").length;
+    expect(m).toBe(n + 1);
+    s.w.stop();
+    s.w.start();
+    await advance(10_000);
+    expect(s.reads("eog")).toHaveLength(m);
+    // and once more with the coach turned off and on again
+    s.fake.phase = "Lobby";
+    await advance(4_000);
+    s.fake.phase = "EndOfGame";
+    await advance(4_000);
+    const k = s.reads("eog").length;
+    expect(k).toBe(m + 1);
+    on = false;
+    await advance(4_000);
+    on = true;
+    await advance(10_000);
+    expect(s.reads("eog")).toHaveLength(k);
+  });
+
+  it("an ignored select or a lobby after the end emits gone, followed or not (R6)", async () => {
+    // a game the watcher never followed (the app started mid-game): the end, then each way out of it
+    for (const next of [
+      { phase: "ChampSelect", flow: rawGameflow(450, 12) },   // ARAM: an ignored select
+      { phase: "Lobby" }, { phase: "Matchmaking" }, { phase: "GameStart" },
+    ]) {
+      const s = setup();
+      s.fake.phase = "InProgress";
+      s.w.start();
+      await advance(4_000);
+      s.fake.phase = "EndOfGame";
+      await advance(7_000);
+      expect(s.inputs).toEqual([]);
+      if (next.flow) s.fake.flow = next.flow;
+      s.fake.phase = next.phase;
+      await advance(4_000);
+      expect(s.kinds()).toEqual(["gone"]);
+      await advance(10_000);
+      expect(s.kinds()).toEqual(["gone"]);   // once
+      s.w.stop();
+    }
+  });
+
+  it("an ignored select after a followed game's end: gone once", async () => {
+    const s = setup();
+    await toEnd(s);
+    await advance(4_000);
+    const n = s.inputs.length;
+    s.fake.flow = rawGameflow(450, 12);
+    s.fake.phase = "ChampSelect";
+    await advance(10_000);
+    expect(s.kinds().slice(n)).toEqual(["gone"]);
+  });
+
+  it("a ranked select after an end the watcher did not follow: gone once, then the select", async () => {
+    const s = setup();
+    s.fake.phase = "EndOfGame";
+    s.w.start();
+    await advance(4_000);
+    expect(s.inputs).toEqual([]);
+    s.fake.phase = "ChampSelect";
+    await advance(7_000);
+    expect(s.kinds()[0]).toBe("gone");
+    expect(s.kinds().filter((k) => k === "gone")).toHaveLength(1);
+    expect(s.kinds().slice(1).length).toBeGreaterThanOrEqual(2);
+    expect(s.kinds().slice(1).every((k) => k === "select")).toBe(true);
+  });
+
+  it("a listener of the stats that throws never stops the watcher", async () => {
+    const s = setup({ wantsEog: () => true });
+    s.w.subscribeEog(() => { throw new Error("x"); });
+    const after: EogStats[] = [];
+    s.w.subscribeEog((e) => after.push(e));
+    await toEnd(s);
+    await advance(10_000);
+    expect(s.eogs).toEqual([STATS]);
+    expect(after).toEqual([STATS]);   // the listeners after it still get them
+    expect(s.logs).toContain("lcu listener-error");
+    s.fake.phase = "ChampSelect";
+    await advance(5_000);
+    expect(s.kinds().at(-1)).toBe("select");
+  });
+
+  it("an unsubscribed listener gets nothing", async () => {
+    const s = setup({ wantsEog: () => true });
+    const got: EogStats[] = [];
+    const off = s.w.subscribeEog((e) => got.push(e));
+    off();
+    await toEnd(s);
+    await advance(10_000);
+    expect(s.eogs).toHaveLength(1);
+    expect(got).toEqual([]);
+  });
+
+  it("the eog body and the password are never logged", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    const secret = J({ ...rawEog(), message: PASSWORD, port: PORT });
+    script(s, [
+      { kind: "ok", status: 500, body: secret }, NOT_READY, { kind: "ok", status: 200, body: secret.slice(0, 40) },
+      { kind: "ok", status: 200, body: secret },
+    ]);
+    await advance(20_000);
+    expect(s.eogs).toEqual([STATS]);
+    expect(s.logs).toContain("lcu eog ok");
+    for (const l of s.logs) {
+      for (const bad of [PASSWORD, String(PORT), "SECRET", "{", "Pseudo1", "EUW", "12000", "1201", "40000", "86"]) expect(l).not.toContain(bad);
       expect(l).toMatch(/^lcu [a-z]+( [A-Za-z0-9_-]+)*$/);
     }
   });
