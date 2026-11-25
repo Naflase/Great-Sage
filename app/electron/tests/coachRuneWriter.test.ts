@@ -435,7 +435,7 @@ describe("accept: the page the session offers at the « oui » moment", () => {
     champions: parseChampions(J(statics.champions)), items: parseItems(J(statics.items)),
     perks: parsePerks(J(statics.perks)), styles: parseStyles(J(statics.styles)),
   });
-  const ctx: PregameCtx = { lists: lists(), builds: testBuilds(), model: null, on: () => true };
+  const ctx: PregameCtx = { lists: lists(), builds: testBuilds(), model: null, on: () => true, lessons: () => [] };
   /** The first champion-select poll: Garen's plan card with the offer row, the offer open on Conquérant. */
   const openState = (): PregameState => stepPregame(PREGAME_START, { type: "select", view: parseChampSelect(J(rawChampSelect()))! }, ctx).state;
 

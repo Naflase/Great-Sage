@@ -159,6 +159,70 @@ describe("planCard", () => {
   });
 });
 
+describe("the reminder row (plan 24)", () => {
+  const SIX = [
+    "Face à Darius : 46 % sur 52 parties",
+    "Départ : Lame de Doran ou Bouclier de Doran",
+    "Objectif : 7 sbires/min",
+    "À retenir : sbires · vision",
+    "Runes : Conquérant · Poigne de l'immortel",
+    "« oui » importe Conquérant",
+  ];
+
+  it("sits after the CS target and before the runes; the strong / weak row goes first so the offer row stays", () => {
+    expect(planRows(fixture(), { ...all, lessons: ["cs", "vision"] })).toEqual(SIX);
+    expect(planCard(fixture(), { ...all, lessons: ["cs", "vision"] })).toEqual({ kind: "plan", rows: SIX, offer: 5 });
+  });
+
+  it("a plan without a strong / weak row keeps every row", () => {
+    const p = fixture(); p.strong = null; p.weak = null;
+    expect(planRows(p, { ...all, lessons: ["cs", "vision"] })).toEqual(SIX);
+    const q = fixture(); q.strong = null; q.weak = null; q.matchup = null; q.opponent = null;
+    expect(planCard(q, { ...all, lessons: ["vision"] })).toEqual({
+      kind: "plan", offer: 4,
+      rows: ["Départ : Lame de Doran ou Bouclier de Doran", "Objectif : 7 sbires/min", "À retenir : vision", "Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant"],
+    });
+  });
+
+  it("the strong / weak row stays while the rows fit", () => {
+    const p = fixture(); p.opponent = null; p.matchup = null;
+    expect(planRows(p, { ...all, lessons: ["cs"] })).toEqual([
+      "Départ : Lame de Doran ou Bouclier de Doran", "Fort avant 25 min · faible après 35 min", "Objectif : 7 sbires/min",
+      "À retenir : sbires", "Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant",
+    ]);
+  });
+
+  it("four kinds in French; two in English", () => {
+    expect(planRows(fixture(), { ...all, lessons: ["deaths", "cs", "vision", "kp"] })[3]).toBe("À retenir : morts tôt · sbires · vision · participation");
+    setLanguage("en");
+    expect(planRows(fixture(), { ...all, lessons: ["cs", "vision"] })[3]).toBe("To work on: CS · vision");
+  });
+
+  it("no plan: the reminder alone, with no offer; no plan and no reminder: no card", () => {
+    expect(planCard(null, { ...all, lessons: ["vision"] })).toEqual({ kind: "plan", rows: ["À retenir : vision"], offer: null });
+    expect(planCard(null, { ...all, lessons: [] })).toBeNull();
+  });
+
+  it("no lessons: plan 23's rows, unchanged", () => {
+    expect(planRows(fixture(), { ...all, lessons: [] })).toEqual(planRows(fixture(), all));
+    expect(planCard(fixture(), { ...all, lessons: [] })).toEqual(planCard(fixture(), all));
+    expect(planRows(fixture(), all)).toContain("Fort avant 25 min · faible après 35 min");
+  });
+
+  it("plan off: the reminder then the rune rows", () => {
+    expect(planCard(fixture(), { ...all, plan: false, lessons: ["cs", "vision"] })).toEqual({
+      kind: "plan", offer: 2, rows: ["À retenir : sbires · vision", "Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant"],
+    });
+  });
+
+  it("a reminder is a reason to show the card: the bare « Face à » line with it is a card", () => {
+    const bare: PreGamePlan = { ...fixture(), matchup: null, starts: [], strong: null, weak: null, csPerMin: null, runes: [] };
+    expect(planCard(bare, all)).toBeNull();
+    expect(planCard(bare, { ...all, lessons: ["kp"] })).toEqual({ kind: "plan", rows: ["Face à Darius", "À retenir : participation"], offer: null });
+    expect(planCard(bare, { ...all, plan: false, runes: false, lessons: ["kp"] })).toEqual({ kind: "plan", rows: ["À retenir : participation"], offer: null });
+  });
+});
+
 describe("loadingCard", () => {
   it("shows the first percentage alone", () => {
     expect(loadingCard(51, null)).toEqual({ kind: "loading", head: "Départ estimé : 51 %", allies: [], enemies: [] });

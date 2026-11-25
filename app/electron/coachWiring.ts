@@ -424,7 +424,8 @@ export function makePregame(d: {
   const keyNotice = riotKeyNotice({ announce: d.announce, log: () => log("riot-key-refused") });
   const actif = (): boolean => d.settings().actif === true;
   const on = (f: CoachFunction): boolean => effective(d.settings(), f);
-  const ctx = (): PregameCtx => ({ lists: d.watcher.lists(), builds: d.builds, model: d.model, on });
+  // lessons: none yet; T10 gives it the store gated by apresPartie.
+  const ctx = (): PregameCtx => ({ lists: d.watcher.lists(), builds: d.builds, model: d.model, on, lessons: () => [] });
   const port = (): CoachCardPort => { made = true; return d.card(); };
   const staged = (): boolean => state.stage === "select" || state.stage === "loading";
 

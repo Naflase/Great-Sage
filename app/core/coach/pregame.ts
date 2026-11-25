@@ -9,6 +9,7 @@ import type { ChampSelectView } from "./lcuData.js";
 import type { CoachJpKey } from "./lines.js";
 import { matchPlanOf, planOf, samePick, type ClientLists, type PreGamePlan, type RunePick } from "./matchPlan.js";
 import type { MatchPlan } from "./messages.js";
+import type { LessonKind } from "./postgame.js";
 import type { CoachFunction } from "./settings.js";
 import type { WinModel } from "./winModel.js";
 
@@ -24,7 +25,10 @@ export type PregameInput =
   | { type: "settings" };                          // switches changed: rebuild the card for the current stage
 /** What a write can end in; never "open": a writer cannot reopen an offer. */
 export type ImportResult = Exclude<Offer, "open">;
-export interface PregameCtx { lists: ClientLists | null; builds: Builds; model: WinModel | null; on(f: CoachFunction): boolean }
+export interface PregameCtx {
+  lists: ClientLists | null; builds: Builds; model: WinModel | null; on(f: CoachFunction): boolean;
+  lessons(champion: string): readonly LessonKind[];   // the points to work on; [] when none or when apresPartie is off (the wiring's gate)
+}
 export interface PregameState {
   stage: "idle" | "select" | "loading" | "game";
   view: ChampSelectView | null; plan: PreGamePlan | null; offer: Offer | null; offered: RunePick | null;
@@ -32,12 +36,13 @@ export interface PregameState {
   said: readonly CoachJpKey[];   // phrases said in this select-to-game run
   ready: boolean;                // the plan card has been ready in this run (opponent sure or finalization): it stays so
   offerShown: boolean;           // the card last built carries the offer row, read when it was built
+  champion: string | null;       // the key of the player's locked champion in this run (plan 24's reminder)
 }
 export type PregameStep = { state: PregameState; card?: CardView | null; say?: CoachJpKey };   // no `card` key: unchanged
 
 export const PREGAME_START: PregameState = Object.freeze({
   stage: "idle", view: null, plan: null, offer: null, offered: null, first: null, profiles: null, card: null, said: Object.freeze([]),
-  ready: false, offerShown: false,
+  ready: false, offerShown: false, champion: null,
 }) as PregameState;
 
 const sameCard = (a: CardView | null, b: CardView | null): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -58,13 +63,21 @@ function offerFor(s: PregameState, plan: PreGamePlan | null, runes: boolean): { 
   return { offer: kept ? s.offer : runes ? "open" : null, offered: pick };
 }
 
-/** Ready once the opponent is sure or the draft reached finalization; then ready for the rest of the run (R22). */
-const readyNow = (s: PregameState): boolean =>
-  s.ready || (s.plan !== null && s.view !== null && (s.plan.opponent?.sure === true || s.view.timer === "finalization"));
+/** The locked champion's points to work on, asked each time the card is built (a switch counts at the next step). */
+const reminderOf = (s: PregameState, ctx: PregameCtx): readonly LessonKind[] => (s.champion !== null ? ctx.lessons(s.champion) : []);
 
-/** The plan card when ready; null before or without a plan. */
-function selectCard(s: PregameState, ctx: PregameCtx): CardView | null {
-  return s.ready && s.plan !== null ? planCard(s.plan, { plan: ctx.on("plan"), runes: ctx.on("runes"), offer: s.offer }) : null;
+/**
+ * Ready once there is something to show (a plan or a reminder) and the opponent is sure or the draft reached
+ * finalization; then ready for the rest of the run (R22).
+ */
+const readyNow = (s: PregameState, lessons: readonly LessonKind[]): boolean =>
+  s.ready || (s.view !== null && (s.plan !== null || lessons.length > 0) && (s.plan?.opponent?.sure === true || s.view.timer === "finalization"));
+
+/** The plan card when ready; null before, or with neither a plan nor a reminder. */
+function selectCard(s: PregameState, ctx: PregameCtx, lessons: readonly LessonKind[]): CardView | null {
+  return s.ready && (s.plan !== null || lessons.length > 0)
+    ? planCard(s.plan, { plan: ctx.on("plan"), runes: ctx.on("runes"), offer: s.offer, lessons })
+    : null;
 }
 
 const firstOf = (view: ChampSelectView | null, ctx: PregameCtx): number | null =>
@@ -99,9 +112,11 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
       // the probable opponent keeps its row.
       const view: ChampSelectView = i.view.timer === "other" && base.view?.timer === "finalization" ? { ...i.view, timer: "finalization" } : i.view;
       const plan = ctx.lists ? planOf(view, ctx.lists, ctx.builds) : null;
-      const drafted: PregameState = { ...base, stage: "select", view, plan, ...offerFor(base, plan, ctx.on("runes")) };
-      const next: PregameState = { ...drafted, ready: readyNow(drafted) };
-      const card = selectCard(next, ctx);
+      const champion = view.champion === null ? null : ctx.lists?.champions.get(view.champion)?.key ?? null;
+      const drafted: PregameState = { ...base, stage: "select", view, plan, champion, ...offerFor(base, plan, ctx.on("runes")) };
+      const lessons = reminderOf(drafted, ctx);
+      const next: PregameState = { ...drafted, ready: readyNow(drafted, lessons) };
+      const card = selectCard(next, ctx, lessons);
       return out(s, next, card, card !== null && !next.said.includes("planReady") ? "planReady" : undefined);
     }
     case "loading": {
@@ -130,13 +145,16 @@ export function stepPregame(s: PregameState, i: PregameInput, ctx: PregameCtx): 
       if (s.stage !== "select" || s.offered === null || !samePick(i.pick, s.offered)) return { state: s };
       const next: PregameState = { ...s, offer: i.result };
       const say = i.result === s.offer ? undefined : i.result === "imported" ? "runesImported" : "runesFailed";   // R4
-      return out(s, next, selectCard(next, ctx), say);
+      return out(s, next, selectCard(next, ctx, reminderOf(next, ctx)), say);
     }
     case "settings": {
       if (s.stage === "select") {
         // A card a switch shows first goes out silently and stands for the plan's phrase in this run (R24).
-        const offered: PregameState = { ...s, ...offerFor(s, s.plan, ctx.on("runes")) };
-        const card = selectCard(offered, ctx);
+        const switched: PregameState = { ...s, ...offerFor(s, s.plan, ctx.on("runes")) };
+        const lessons = reminderOf(switched, ctx);
+        // A reminder switched on can make the card ready (no plan row before it).
+        const offered: PregameState = { ...switched, ready: readyNow(switched, lessons) };
+        const card = selectCard(offered, ctx, lessons);
         const first = card !== null && !offered.said.includes("planReady");
         return out(s, first ? { ...offered, said: [...offered.said, "planReady"] } : offered, card);
       }
