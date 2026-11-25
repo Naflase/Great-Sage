@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BLOCK, CARD, cardBounds, coachBounds, DEFAULT_POSITION, NUDGE, nudge, shouldShow, shouldShowCard } from "../coach/placement.js";
+import { BLOCK, CARD, cardBounds, coachBounds, DEFAULT_POSITION, NUDGE, nudge, REPORT, reportBounds, shouldShow, shouldShowCard, shouldShowReport } from "../coach/placement.js";
 
 it("coachBounds with the default position", () => {
   expect(coachBounds({ x: 0, y: 0, width: 1920, height: 1080 }, DEFAULT_POSITION)).toEqual({ x: 1336, y: 32, width: 576, height: 70 });
@@ -55,5 +55,32 @@ describe("the pre-game card", () => {
     expect(shouldShowCard({ staged: false, hidden: false, front: "jeu" })).toBe(false);
     expect(shouldShowCard({ staged: true, hidden: true, front: "jeu" })).toBe(false);
     expect(shouldShowCard({ staged: true, hidden: false, front: "code" })).toBe(false);
+  });
+});
+
+describe("the post-game report", () => {
+  it("reportBounds, centred near the top of the primary display, half its width", () => {
+    expect(reportBounds({ x: 0, y: 0, width: 1920, height: 1080 })).toEqual({ x: 480, y: 38, width: 960, height: 140 });
+    expect(reportBounds({ x: 0, y: 0, width: 1728, height: 1117 })).toEqual({ x: 432, y: 39, width: 864, height: 145 });
+    expect(reportBounds({ x: -1920, y: 100, width: 1920, height: 1080 })).toEqual({ x: -1440, y: 138, width: 960, height: 140 });
+  });
+  it("sits above a centred 1280 x 720 client", () => {
+    const b = reportBounds({ x: 0, y: 0, width: 1920, height: 1080 });
+    expect(b.y + b.height).toBe(178);
+    expect(b.y + b.height).toBeLessThanOrEqual((1080 - 720) / 2);
+    const c = reportBounds({ x: 0, y: 0, width: 1728, height: 1117 });
+    expect(c.y + c.height).toBe(184);
+    expect(c.y + c.height).toBeLessThan((1117 - 720) / 2);
+  });
+  it("REPORT holds its values and the card's results stay pinned", () => {
+    expect(REPORT).toEqual({ width: 0.5, height: 0.13, top: 0.035 });
+    expect(CARD).toEqual({ width: 0.36, height: 0.13, top: 0.035 });
+    expect(cardBounds({ x: 0, y: 0, width: 1920, height: 1080 })).toEqual({ x: 615, y: 38, width: 691, height: 140 });
+  });
+  it("shouldShowReport: only open, not hidden, game in front", () => {
+    expect(shouldShowReport({ open: true, hidden: false, front: "jeu" })).toBe(true);
+    expect(shouldShowReport({ open: false, hidden: false, front: "jeu" })).toBe(false);
+    expect(shouldShowReport({ open: true, hidden: true, front: "jeu" })).toBe(false);
+    expect(shouldShowReport({ open: true, hidden: false, front: "code" })).toBe(false);
   });
 });

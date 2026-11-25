@@ -41,17 +41,33 @@ export function shouldShow(s: { live: boolean; hidden: boolean; front: Category 
 /** The pre-game card, as fractions of the primary display: centred, near the top, above the League client (centred at 1280 x 720 by default). */
 export const CARD = { width: 0.36, height: 0.13, top: 0.035 };
 
-export function cardBounds(display: Rect): Rect {
-  const width = Math.round(CARD.width * display.width);
-  const height = Math.round(CARD.height * display.height);
+/** A centred band near the top of the display, as fractions of it: the card's and the report's one formula. */
+function bandBounds(display: Rect, band: { width: number; height: number; top: number }): Rect {
+  const width = Math.round(band.width * display.width);
+  const height = Math.round(band.height * display.height);
   return {
     x: display.x + Math.round((display.width - width) / 2),
-    y: display.y + Math.round(CARD.top * display.height),
+    y: display.y + Math.round(band.top * display.height),
     width,
     height,
   };
 }
 
+export function cardBounds(display: Rect): Rect {
+  return bandBounds(display, CARD);
+}
+
 export function shouldShowCard(s: { staged: boolean; hidden: boolean; front: Category }): boolean {
   return s.staged && !s.hidden && s.front === "jeu";
+}
+
+/** The post-game report, as fractions of the primary display: half the width (the curve beside its rows), the card's height and top, so it also clears the League client's top. */
+export const REPORT = { width: 0.5, height: 0.13, top: 0.035 };
+
+export function reportBounds(display: Rect): Rect {
+  return bandBounds(display, REPORT);
+}
+
+export function shouldShowReport(s: { open: boolean; hidden: boolean; front: Category }): boolean {
+  return s.open && !s.hidden && s.front === "jeu";
 }
