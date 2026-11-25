@@ -20,7 +20,7 @@ export interface GameFacts {
   champion: string; position: Position | null; result: "Win" | "Lose"; seconds: number;
   cs: number; kills: number; assists: number; teamKills: number; vision: number;
   deathsEarly: number | null;   // the player's deaths at the first poll in [EARLY_S, EARLY_S + EARLY_WINDOW_S); null when not seen
-  seen: Seen[];
+  seen: readonly Seen[];
 }
 
 const mine = (s: GameSnapshot) => s.players[s.me];

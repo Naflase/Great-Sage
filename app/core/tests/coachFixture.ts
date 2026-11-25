@@ -1,7 +1,7 @@
 // Test-only builders for the League coach: a realistic ten-player Summoner's Rift game in Riot's raw
 // `allgamedata` shape (names already anonymised to Joueur1..10#TEST), and the snapshot it parses to.
 import { parseLive, type GameSnapshot, type SnapshotPlayer } from "../coach/liveData.js";
-import type { GameFacts, Seen } from "../coach/postgame.js";
+import type { GameFacts } from "../coach/postgame.js";
 
 const ROSTER: [string, string, string][] = [
   // [display name, key, position]; the first five are ORDER, the last five CHAOS.
@@ -79,5 +79,5 @@ export function player(over: Partial<SnapshotPlayer> = {}): SnapshotPlayer {
 export const FACTS_2001: Readonly<GameFacts> = Object.freeze({
   champion: "Garen", position: "TOP", result: "Win", seconds: 1201,
   cs: 80, kills: 2, assists: 3, teamKills: 6, vision: 7.5,
-  deathsEarly: null, seen: Object.freeze([]) as readonly Seen[] as Seen[],
+  deathsEarly: null, seen: Object.freeze([]),
 });

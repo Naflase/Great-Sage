@@ -142,7 +142,7 @@ describe("parseLessons refuses each bad entry alone", () => {
     ["four points", "garen", { day: DAY, points: ["deaths", "cs", "vision", "kp"] }],
     ["no points", "garen", { day: DAY, points: [] }],
     ["points that are not a list", "garen", { day: DAY, points: "cs" }],
-    ["an extra key", "garen", { day: DAY, points: ["cs"], riotId: "Faker#KR1" }],
+    ["an extra key", "garen", { day: DAY, points: ["cs"], riotId: "Joueur9#TEST" }],
     ["an entry that is a list", "garen", [DAY, ["cs"]]],
     ["an entry that is null", "garen", null],
   ];

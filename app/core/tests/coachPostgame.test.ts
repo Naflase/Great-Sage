@@ -93,6 +93,17 @@ describe("stepFollow", () => {
     });
   });
 
+  it("a start while following resets deathsEarly and seen: nothing of the first game reaches the second", () => {
+    const first = run([start(poll(30)), ...ticks([...walk(30, 850), ...walk(850, 899.2), ...walk(899.2, 900.4), ...walk(900.4, 960)])]).state!;
+    expect(first.deathsEarly).toBe(3);
+    expect(first.seen.map((x) => x.id)).toContain(TRINITY.id);
+    const next = stepFollow(first, start(at(40, { champion: "Darius", items: [CLEAVER] }), false)).state!;
+    expect(next).toEqual({ champion: "Darius", startedAt: 40, resumed: false, deathsEarly: null, seen: [{ id: 3071, price: 3000, minute: 0 }] });
+    const r = run([start(poll(30)), ...ticks(walk(30, 960)), start(at(40)), ...walk(40, 1199.8).map((t) => tick(at(t))), end(1201)]);
+    expect(r.facts?.deathsEarly).toBe(1);   // the second game's own count at 15:00
+    expect(r.facts?.seen.map((x) => x.id)).not.toContain(TRINITY.id);
+  });
+
   it("keeps the champion, the start time and the resumed flag of the start", () => {
     const { state } = run([start(at(85))]);
     expect(state).toEqual({
