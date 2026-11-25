@@ -174,12 +174,16 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] coach : les dégâts viennent de l'écran de fin du client, le score de vision de l'API locale (`wardScore`) : à confirmer (T14)
 - [ ] coach : les minutes d'achat sont celles où le Sage a vu l'objet
 - [ ] coach : pas de bilan pour une partie quittée, perdue de vue ou de moins de 5 min
-- [ ] coach : le bilan se masque à la voix ; se ferme à la sélection suivante, au début d'une partie, au retour au salon ou après 5 min
+- [ ] coach : le bilan se masque à la voix (« montre » le rappelle) ; se ferme à la sélection suivante, au début d'une partie, au retour au salon, à la fermeture de League ou après 5 min
 - [ ] coach : quand le client League n'était pas au premier plan pendant tout l'écran de fin, une sélection ARAM qui suit ne ferme pas le bilan ; il part après 5 min au plus
 - [ ] coach : les règles et seuils des points à retenir sont des valeurs de départ
 - [ ] coach : « un à trois points » est gardé : la spec dit « deux ou trois » ; un seul point net vaut mieux que rien (à trancher par toi)
 - [ ] coach : pas de résumé parlé du contenu (la voix japonaise ne fait que signaler)
-- [ ] coach : aucune commande pour oublier les points, sauf supprimer `coach-lessons.json`
+- [ ] coach : aucune commande pour oublier les points, sauf supprimer `coach-lessons.json` (pris en compte même Sage lancé)
+- [ ] coach : « cache » dit quand seul le bilan est là ne masque que ce bilan ; la sélection et la partie suivantes s'affichent ; pour tout cacher, redire « cache » pendant la sélection ou la partie (choix R22, à trancher par toi)
+- [ ] coach : une partie de la Faille contre l'IA ou personnalisée fait aussi un bilan et remplace les points du champion : l'API locale ne donne pas la file (à trancher par toi ; à voir en T14)
+- [ ] coach : le signal du bilan n'est pas dit si une autre phrase du coach ou un avis passe à la fin de la partie (comme les phrases des plans 21 à 23) : le bilan s'ouvre alors en silence (à trancher par toi)
+- [ ] coach : à 1440 × 900, la boîte du bilan descend d'environ 16 px sur la barre du haut du client (sans prendre de clic) : à mesurer en T14 avec la carte (à trancher par toi)
 - [ ] coach : la table des builds vide (plan 23 T20) laisse le bilan sans « plan contre réel »
 - [ ] coach : tout ce qui touche l'écran de fin de partie (chemin, champs, 404 tant qu'il n'est pas prêt, durée à 30 s près, phases) est à confirmer sur une vraie partie (plan 24 T14) ; chaque « à confirmer (plan 24 T14) » dans `app/`
 - [ ] test instable : le test « R33 » du guetteur du plan 23 dépend de sa graine de latence (existait déjà)
