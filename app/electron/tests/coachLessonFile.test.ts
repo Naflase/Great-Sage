@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -109,15 +109,78 @@ describe("the lessons store", () => {
     expect(s.read("Garen", DAY)).toEqual([]);
   });
 
-  it("the file is read once: deleted after the first read, read still answers", () => {
+  it("the file is read once per launch: a file put back after it was deleted is not read again", () => {
     const path = join(tmp(), LESSONS_FILE);
     lessonFile(path).write("Garen", ["cs"], DAY);
     const s = lessonFile(path);
     expect(s.read("Garen", DAY)).toEqual(["cs"]);
-    rmSync(path);
-    expect(s.read("Garen", DAY)).toEqual(["cs"]);
     writeFileSync(path, lessonsText(withLessons(NO_LESSONS, "Annie", ["kp"], DAY)));
     expect(s.read("Annie", DAY)).toEqual([]);   // not read again
+    expect(s.read("Garen", DAY)).toEqual(["cs"]);
+    rmSync(path);
+    writeFileSync(path, lessonsText(withLessons(NO_LESSONS, "Annie", ["kp"], DAY)));
+    expect(s.read("Annie", DAY)).toEqual([]);
+  });
+
+  it("the file deleted while the Sage runs (R23): its points are forgotten at once, never written back", () => {
+    const path = join(tmp(), LESSONS_FILE);
+    lessonFile(path).write("Annie", ["kp"], DAY);   // an earlier launch
+    const s = lessonFile(path);
+    expect(s.read("Annie", DAY)).toEqual(["kp"]);
+    rmSync(path);   // the user forgets the points
+    expect(s.read("Annie", DAY)).toEqual([]);   // the next select reminds nothing
+    expect(s.write("Garen", ["cs"], DAY)).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe('{"v":1,"champions":{"garen":{"day":"2026-11-21","points":["cs"]}}}');
+    // also when the memory came from this launch's own writes, and when the delete comes right before a write
+    const other = join(tmp(), LESSONS_FILE);
+    const t = lessonFile(other);
+    expect(t.write("Annie", ["kp"], DAY)).toBe(true);
+    rmSync(other);
+    expect(t.write("Garen", ["cs"], DAY)).toBe(true);
+    expect(Object.keys(JSON.parse(readFileSync(other, "utf8")).champions)).toEqual(["garen"]);
+  });
+
+  it("a write the disk refused is not forgotten for a file that was never there", () => {
+    const s = lessonFile(join(tmp(), "nope", LESSONS_FILE));
+    expect(s.write("Garen", ["cs"], DAY)).toBe(false);
+    expect(s.write("Annie", ["kp"], DAY)).toBe(false);
+    expect([s.read("Garen", DAY), s.read("Annie", DAY)]).toEqual([["cs"], ["kp"]]);   // the reminder still works in this launch
+  });
+
+  it.skipIf(process.getuid?.() === 0)("a first read that fails for another reason than a missing file (R23): nothing written that launch", () => {
+    const path = join(tmp(), LESSONS_FILE);
+    const before = lessonsText(withLessons(withLessons(NO_LESSONS, "Annie", ["kp"], DAY), "Lux", ["vision"], DAY));
+    writeFileSync(path, before, { mode: 0o600 });
+    chmodSync(path, 0o000);   // EACCES: the file is there, its points unseen
+    const s = lessonFile(path);
+    try {
+      expect(s.read("Annie", DAY)).toEqual([]);
+      expect(s.write("Garen", ["cs"], DAY)).toBe(false);
+    } finally {
+      chmodSync(path, 0o600);
+    }
+    expect(s.write("Darius", ["deaths"], DAY)).toBe(false);   // readable again: still not this launch
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(readdirSync(join(path, ".."))).toEqual([LESSONS_FILE]);
+    expect(s.read("Garen", DAY)).toEqual(["cs"]);   // memory only, for this launch's reminder
+    const next = lessonFile(path);   // the next launch reads the file whole
+    expect([next.read("Annie", DAY), next.read("Lux", DAY), next.read("Garen", DAY)]).toEqual([["kp"], ["vision"], []]);
+    expect(next.write("Garen", ["cs"], DAY)).toBe(true);
+    expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).champions).sort()).toEqual(["annie", "garen", "lux"]);
+  });
+
+  it("a content the read refuses (not the format, too big, a symlink) is replaced by the next write, as a parse refusal", () => {
+    const path = join(tmp(), LESSONS_FILE);
+    writeFileSync(path, "{oops");
+    expect(lessonFile(path).write("Garen", ["cs"], DAY)).toBe(true);
+    expect(lessonFile(path).read("Garen", DAY)).toEqual(["cs"]);
+  });
+
+  it("keep (R27): the champion's stored kinds this game could not judge reach the disk", () => {
+    const path = join(tmp(), LESSONS_FILE);
+    expect(lessonFile(path).write("Garen", ["cs", "vision"], DAY)).toBe(true);
+    expect(lessonFile(path).write("Garen", [], DAY, ["cs"])).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe('{"v":1,"champions":{"garen":{"day":"2026-11-21","points":["cs"]}}}');
   });
 
   it("the first write reads the file first: the other champions are kept", () => {

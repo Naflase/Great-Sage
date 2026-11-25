@@ -81,17 +81,32 @@ export function planFor(plan: MatchPlan | null, champion: string): MatchPlan | n
   return plan && (plan.champion === undefined || buildKey(plan.champion) === buildKey(champion)) ? plan : null;
 }
 
-/** The points to work on, fixed rules on the facts, in LESSON_ORDER, at most LESSONS_MAX. */
-export function lessonsOf(f: GameFacts, plan: MatchPlan | null): LessonKind[] {
+/**
+ * Each rule on the facts: `judged` when the game could tell (the early deaths seen, a CS target off support, 15:00 of
+ * game, KP_MIN_KILLS team kills), `holds` when the point is then one to work on.
+ */
+function rules(f: GameFacts, plan: MatchPlan | null): Record<LessonKind, { judged: boolean; holds: boolean }> {
   const target = planFor(plan, f.champion)?.csPerMin ?? null;
   const support = f.position === "UTILITY";
-  const holds: Record<LessonKind, boolean> = {
-    deaths: f.deathsEarly !== null && f.deathsEarly >= EARLY_DEATHS,
-    cs: target !== null && !support && perMinute(f.cs, f.seconds) < target - CS_GAP,
-    vision: f.seconds >= EARLY_S && perMinute(f.vision, f.seconds) < (support ? VISION_MIN_SUPPORT : VISION_MIN),
-    kp: f.teamKills >= KP_MIN_KILLS && (f.kills + f.assists) / f.teamKills < KP_MIN,
+  const deaths = f.deathsEarly !== null, cs = target !== null && !support, vision = f.seconds >= EARLY_S, kp = f.teamKills >= KP_MIN_KILLS;
+  return {
+    deaths: { judged: deaths, holds: deaths && f.deathsEarly! >= EARLY_DEATHS },
+    cs: { judged: cs, holds: cs && perMinute(f.cs, f.seconds) < target! - CS_GAP },
+    vision: { judged: vision, holds: vision && perMinute(f.vision, f.seconds) < (support ? VISION_MIN_SUPPORT : VISION_MIN) },
+    kp: { judged: kp, holds: kp && (f.kills + f.assists) / f.teamKills < KP_MIN },
   };
-  return LESSON_ORDER.filter((k) => holds[k]).slice(0, LESSONS_MAX);
+}
+
+/** The points to work on, fixed rules on the facts, in LESSON_ORDER, at most LESSONS_MAX. */
+export function lessonsOf(f: GameFacts, plan: MatchPlan | null): LessonKind[] {
+  const r = rules(f, plan);
+  return LESSON_ORDER.filter((k) => r[k].holds).slice(0, LESSONS_MAX);
+}
+
+/** The kinds this game could not judge, in LESSON_ORDER: a stored point of such a kind is kept at the write (R27). */
+export function unjudgedOf(f: GameFacts, plan: MatchPlan | null): LessonKind[] {
+  const r = rules(f, plan);
+  return LESSON_ORDER.filter((k) => !r[k].judged);
 }
 
 /** « À retenir : a · b · c », the last points dropped until the row fits `max` code points; a point is never clipped. */

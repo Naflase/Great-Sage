@@ -5,7 +5,7 @@ import type { MatchPlan } from "../coach/messages.js";
 import type { CoachEvent } from "../coach/session.js";
 import {
   CS_GAP, EARLY_DEATHS, EARLY_S, EARLY_WINDOW_S, KP_MIN, KP_MIN_KILLS, LESSONS_MAX, LESSON_ORDER, REPORT_MIN_S, SEEN_MAX,
-  VISION_MIN, VISION_MIN_SUPPORT, lessonsOf, perMinute, planFor, pointsRow, stepFollow,
+  VISION_MIN, VISION_MIN_SUPPORT, lessonsOf, perMinute, planFor, pointsRow, stepFollow, unjudgedOf,
   type Follow, type GameFacts,
 } from "../coach/postgame.js";
 import { FACTS_2001, snapshot } from "./coachFixture.js";
@@ -259,6 +259,36 @@ describe("lessonsOf", () => {
   it("vision: not before 15:00 of game", () => {
     expect(lessonsOf(f({ seconds: 840, vision: 5 }), null)).toEqual([]);           // 0,36/min, but a 14:00 game
     expect(lessonsOf(f({ seconds: 900, vision: 7 }), null)).toEqual(["vision"]);   // 0,47/min
+  });
+});
+
+describe("unjudgedOf (R27): the kinds a game could not judge", () => {
+  const plan: MatchPlan = { items: [], csPerMin: 7, champion: "Garen" };
+  const f = (over: Partial<GameFacts>): GameFacts => ({ ...FACTS_2001, ...over });
+
+  it("the 20:01 facts with a plan: no early deaths seen and six team kills, so deaths and kp", () => {
+    expect(unjudgedOf(FACTS_2001, plan)).toEqual(["deaths", "kp"]);
+  });
+
+  it("each rule's own condition: the early window seen, a CS target off support, 15:00 of game, ten team kills", () => {
+    const all = f({ deathsEarly: 0, teamKills: 10, kills: 5, assists: 5, vision: 30, cs: 200 });
+    expect(unjudgedOf(all, plan)).toEqual([]);
+    expect(lessonsOf(all, plan)).toEqual([]);   // every point judged, none to work on
+    expect(unjudgedOf({ ...all, deathsEarly: null }, plan)).toEqual(["deaths"]);
+    expect(unjudgedOf(all, null)).toEqual(["cs"]);
+    expect(unjudgedOf(all, { ...plan, csPerMin: null })).toEqual(["cs"]);
+    expect(unjudgedOf(all, { ...plan, champion: "Darius" })).toEqual(["cs"]);
+    expect(unjudgedOf({ ...all, position: "UTILITY" }, plan)).toEqual(["cs"]);   // no CS point for a support
+    expect(unjudgedOf({ ...all, seconds: 899 }, plan)).toEqual(["vision"]);
+    expect(unjudgedOf({ ...all, teamKills: 9 }, plan)).toEqual(["kp"]);
+  });
+
+  it("a kind is either judged or not: never both a point to work on and unjudged", () => {
+    const facts = [FACTS_2001, f({ deathsEarly: 4 }), f({ teamKills: 12, kills: 1, assists: 1 }), f({ seconds: 600 }), f({ position: "UTILITY" })];
+    for (const x of facts) for (const p of [plan, null]) {
+      const held = lessonsOf(x, p), open = unjudgedOf(x, p);
+      expect(held.filter((k) => open.includes(k))).toEqual([]);
+    }
   });
 });
 

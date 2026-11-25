@@ -90,14 +90,19 @@ export function parseLessons(text: string | null): LessonsFile {
 }
 
 /**
- * A copy where `champion` has `day` and `points` (no points: its entry removed, the old points forgotten), entries
- * older than LESSON_MAX_AGE_DAYS or dated after `day` removed, then the newest LESSON_CHAMPIONS_MAX kept (the entry
- * written first, so it wins a tie). A champion key or a day the format refuses: `f` itself, unchanged.
+ * A copy where `champion` has `day` and `points`, plus the kinds of `keep` its entry held (kinds this game could not
+ * judge, R27; this game's points first, at most LESSONS_MAX; nothing from an entry older than LESSON_MAX_AGE_DAYS);
+ * nothing left: its entry removed, the old points forgotten. Entries older than LESSON_MAX_AGE_DAYS or dated after
+ * `day` removed, then the newest LESSON_CHAMPIONS_MAX kept (the entry written first, so it wins a tie). A champion key
+ * or a day the format refuses: `f` itself, unchanged.
  */
-export function withLessons(f: LessonsFile, champion: string, points: readonly LessonKind[], day: string): LessonsFile {
+export function withLessons(f: LessonsFile, champion: string, points: readonly LessonKind[], day: string, keep: readonly LessonKind[] = []): LessonsFile {
   const key = keyOf(champion);
   if (key === null || dayNumber(day) === null) return f;
-  const kept = LESSON_ORDER.filter((k) => points.includes(k)).slice(0, LESSONS_MAX);
+  const fresh = LESSON_ORDER.filter((k) => points.includes(k));
+  const held = lessonsFor(f, key, day).filter((k) => keep.includes(k) && !fresh.includes(k));
+  const chosen = [...fresh, ...held].slice(0, LESSONS_MAX);
+  const kept = LESSON_ORDER.filter((k) => chosen.includes(k));
   const entries: Array<[string, LessonEntry]> = kept.length > 0 ? [[key, { day, points: kept }]] : [];
   for (const [k, e] of Object.entries(f.champions)) {
     if (k === key) continue;

@@ -60,6 +60,25 @@ describe("withLessons and lessonsFor", () => {
     expect(withLessons(garen(), "Garen", ["kp"], after(3)).champions).toEqual({ garen: { day: after(3), points: ["kp"] } });
   });
 
+  it("keep (R27): the entry's kinds this game could not judge stay, judged kinds replace", () => {
+    // Garen held cs and vision; this game had no CS target: cs stays, vision was judged fine and goes, kp is new
+    expect(withLessons(garen(), "Garen", ["kp"], after(3), ["cs", "deaths"]).champions).toEqual({ garen: { day: after(3), points: ["cs", "kp"] } });
+    // nothing to work on this game, cs unjudged: the entry keeps cs alone
+    expect(withLessons(garen(), "Garen", [], after(3), ["cs"]).champions).toEqual({ garen: { day: after(3), points: ["cs"] } });
+    // nothing held for that kind before: nothing kept
+    expect(withLessons(garen(), "Garen", [], after(3), ["deaths", "kp"]).champions).toEqual({});
+    // another champion's entry is never carried over
+    expect(withLessons(garen(), "Annie", ["kp"], DAY, ["cs", "vision"]).champions.annie).toEqual({ day: DAY, points: ["kp"] });
+  });
+
+  it("keep: an entry older than 60 days carries nothing; this game's points come first within three", () => {
+    expect(withLessons(garen(), "Garen", [], after(61), ["cs", "vision"]).champions).toEqual({});
+    expect(withLessons(garen(), "Garen", [], after(60), ["cs", "vision"]).champions.garen!.points).toEqual(["cs", "vision"]);
+    const four = withLessons(NO_LESSONS, "Garen", ["deaths"], DAY);
+    expect(withLessons(four, "Garen", ["cs", "vision", "kp"], after(1), ["deaths"]).champions.garen!.points).toEqual(["cs", "vision", "kp"]);
+    expect(withLessons(four, "Garen", ["cs", "kp"], after(1), ["deaths"]).champions.garen!.points).toEqual(["deaths", "cs", "kp"]);
+  });
+
   it("entries older than 60 days or dated after the day are removed", () => {
     let f = withLessons(NO_LESSONS, "Annie", ["deaths"], DAY);
     f = withLessons(f, "Ahri", ["cs"], after(1));
