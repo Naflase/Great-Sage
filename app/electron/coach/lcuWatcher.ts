@@ -7,7 +7,8 @@
 // the watcher for the launch; answers whose shape changed, or a champion-select read refused while the phase says champion
 // select, are said once. The player's puuid and region are read and held only while `wantsIdentity()` (profils) says so.
 // The end-of-game stats are read only on the end-of-game screen and only while `wantsEog()` says so, given once per end
-// of game; the end of a game is closed (`gone`) by the next lobby, select or game start, followed or not (plan 24 R6).
+// of game; the end of a game is closed (`gone`) by the next lobby, select or game start, followed or not (plan 24 R6), or
+// by the client closing (its lockfile gone, A-M1).
 // Logs carry codes and counts only: never the lockfile, the port, the password, a body or a name.
 import type { Category } from "../../core/activity.js";
 import {
@@ -22,6 +23,7 @@ import type { LiveResponse } from "./pinnedHttps.js";
 
 export const LCU_POLL_IDLE_MS = 3000; export const LCU_POLL_SELECT_MS = 1000; export const LCU_FAILURES_MAX = 3;
 /** Failed end-of-game reads allowed per end of game; a 404 (« not ready ») costs none (R17). */
+// to confirm (plan 24 T14): that the client answers 404 until its end-of-game stats are ready.
 export const EOG_TRIES = 5;
 export type LcuNotice = "tls" | "auth" | "shape";
 export interface LcuWatcher {
@@ -129,6 +131,7 @@ export function createLcuWatcher(o: {
   };
   const halt = (n: LcuNotice): void => {
     halted = true;
+    disarm();
     leave();
     drop();
     forget();
@@ -263,9 +266,10 @@ export function createLcuWatcher(o: {
 
   /**
    * One try at the end-of-game stats, in a round whose phase read said end of game. `wantsEog()` is asked again right
-   * before the request. A 404 is « not ready » and costs no try (R17); any other failure costs one; never a shape count,
-   * never a notice of its own (401 / 403 and TLS follow the rules of every read, in `get`). Stats given once, tagged with
-   * the champion and the game length they concern; the body itself never leaves `parseEog`.
+   * before the request. A 404 is « not ready » (to confirm (plan 24 T14)) and costs no try (R17); any other failure
+   * costs one; never a shape count, never a notice of its own (401 / 403 and TLS follow the rules of every read, in
+   * `get`). Stats given once, tagged with the champion and the game length they concern; the body itself never leaves
+   * `parseEog`.
    */
   async function readEog(c: LcuClient, mine: number): Promise<void> {
     if (eogTries <= 0) return;
@@ -307,7 +311,9 @@ export function createLcuWatcher(o: {
   async function round(mine: number): Promise<void> {
     const c = client ?? connect();
     if (!c) {
-      if (stage === "select") leave();   // the lockfile is gone: so is the client, and the select with it
+      // The lockfile is gone: so is the client, and the select or the end-of-game screen with it (A-M1). A game being
+      // loaded or played goes on without the client: the next lobby phase ends it.
+      if (stage === "select" || ended) leave();
       return;
     }
     if (stage !== "select" || o.now() - phaseAt >= LCU_POLL_IDLE_MS) {

@@ -101,6 +101,24 @@ describe("stepSession", () => {
     expect(state.ended).not.toBeNull();
     expect(stepSession(state, DOWN, 0).state.ended).toBeNull();
   });
+
+  it("(k) after the end, a failed poll then the same ended game starts no run", () => {
+    const { log, state } = run([snap(1130), snap(1131), snap(1201, [end(0)]), DOWN, snap(1206, [end(0)]), snap(1211, [end(0)]), DOWN, DOWN]);
+    expect(types(log)).toEqual([["start"], ["tick"], ["end"], [], [], [], [], []]);
+    expect(state.phase).toBe("idle");
+  });
+
+  it("a snapshot whose events already hold GameEnd never starts a run: from idle, nor in place of a followed game", () => {
+    expect(types(run([snap(1500, [end(0)])]).log)).toEqual([[]]);   // the Sage started on the victory screen
+    const other = snapshot({ time: 1500, events: [end(0)], players: snapshot().players.map((p, i) => player({ ...p, champion: `Other${i}` })) });
+    const swapped = run([snap(30), { kind: "snapshot", snapshot: other, dropped: 0 }, { kind: "snapshot", snapshot: other, dropped: 0 }]);
+    expect(types(swapped.log)).toEqual([["start"], ["end"], []]);
+    expect(swapped.log[1][0]).toMatchObject({ type: "end", result: null });   // the followed game is abandoned, as before
+    expect(swapped.state.phase).toBe("idle");
+    expect(types(run([snap(600), snap(100, [end(0)])]).log)[1]).toEqual(["end"]);   // time back: no new run for an ended game
+    // that game counts as ended, as one followed to its end: the next game starts once the Live API was down in between
+    expect(types(run([snap(1500, [end(0)]), snap(12), DOWN, snap(12)]).log)).toEqual([[], [], [], ["start"]]);
+  });
 });
 
 describe("gameKey", () => {

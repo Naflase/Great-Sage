@@ -942,6 +942,53 @@ describe("createLcuWatcher: end-of-game stats", () => {
     }
   });
 
+  it("League closed on its end-of-game screen (the lockfile gone): gone once, followed or not (A-M1)", async () => {
+    for (const followed of [true, false]) {
+      let lock: LcuAuth | null = AUTH;
+      const s = setup({ lockfile: () => lock });
+      if (followed) await toEnd(s);
+      else { s.fake.phase = "InProgress"; s.w.start(); await advance(4_000); s.fake.phase = "EndOfGame"; }
+      await advance(7_000);
+      expect(s.w.phase()).toBe("endOfGame");
+      const n = s.inputs.length;
+      lock = null;   // the user quits League from the end-of-game screen: its lockfile and its port go
+      s.fake.answer = () => ({ kind: "down", code: "ECONNREFUSED" });
+      await advance(7_000);
+      expect(s.kinds().slice(n)).toEqual(["gone"]);
+      await advance(15_000);
+      expect(s.kinds().slice(n)).toEqual(["gone"]);   // once
+      s.w.stop();
+    }
+  });
+
+  it("a halt during the end-of-game tries clears them, said once as lcu eog none", async () => {
+    const s = setup({ wantsEog: () => true });
+    await toEnd(s);
+    s.fake.answer = (read) => (read === "eog" ? NOT_READY : null);
+    for (let i = 0; i < 40 && s.reads("eog").length === 0; i++) await advance(100);
+    expect(s.reads("eog")).toHaveLength(1);
+    s.fake.answer = () => ({ kind: "tls", code: "CERT_HAS_EXPIRED", peer: null });
+    await advance(20_000);
+    expect(s.logs.some((l) => l.startsWith("lcu halted tls"))).toBe(true);
+    expect(s.logs.filter((l) => l.startsWith("lcu eog"))).toEqual(["lcu eog none"]);
+  });
+
+  it("the lockfile gone during a game the watcher followed from its select: nothing emitted (the game goes on without the client)", async () => {
+    let lock: LcuAuth | null = AUTH;
+    const s = setup({ lockfile: () => lock });
+    s.fake.phase = "ChampSelect";
+    s.w.start();
+    await advance(4_000);
+    s.fake.phase = "InProgress";
+    await advance(4_000);
+    expect(s.kinds().at(-1)).toBe("loading");
+    const n = s.inputs.length;
+    lock = null;
+    s.fake.answer = () => ({ kind: "down", code: "ECONNREFUSED" });
+    await advance(15_000);
+    expect(s.kinds().slice(n)).toEqual([]);
+  });
+
   it("an ignored select after a followed game's end: gone once", async () => {
     const s = setup();
     await toEnd(s);

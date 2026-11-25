@@ -26,8 +26,12 @@ export function gameKey(s: GameSnapshot): string {
 
 const highestId = (s: GameSnapshot): number => s.events.reduce((m, e) => Math.max(m, e.id), -1);
 type Step = { state: SessionState; events: CoachEvent[] };
+/** A game whose events already hold its end: its victory screen, never a run to follow (k). */
+const over = (s: GameSnapshot): boolean => s.events.some((e) => e.kind === "GameEnd");
 
+/** A run of `s`, unless `s` has already ended: then nothing starts, and that game counts as ended. */
 function begin(s: GameSnapshot, ended: string | null): Step {
+  if (over(s)) return { state: { ...INITIAL_SESSION, ended: gameKey(s) }, events: [] };
   return {
     state: { phase: "live", key: gameKey(s), ended, last: s, seen: highestId(s), misses: 0, lostAt: null },
     events: [{ type: "start", snapshot: s, resumed: s.time >= RESUMED_AFTER_S }],
