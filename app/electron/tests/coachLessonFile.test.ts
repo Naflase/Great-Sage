@@ -122,6 +122,21 @@ describe("the lessons store", () => {
     expect(s.read("Annie", DAY)).toEqual([]);
   });
 
+  it("a file put back during the launch after it was absent is read and merged before the next write", () => {
+    const path = join(tmp(), LESSONS_FILE);
+    const s = lessonFile(path);
+    expect(s.read("Garen", DAY)).toEqual([]);   // absent at the first use
+    writeFileSync(path, lessonsText(withLessons(NO_LESSONS, "Annie", ["kp"], DAY)));   // restored from a backup
+    expect(s.write("Garen", ["cs"], DAY)).toBe(true);
+    expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).champions).sort()).toEqual(["annie", "garen"]);
+    // also after a delete while running
+    rmSync(path);
+    expect(s.read("Annie", DAY)).toEqual([]);
+    writeFileSync(path, lessonsText(withLessons(NO_LESSONS, "Ahri", ["vision"], DAY)));
+    expect(s.write("Zed", ["cs"], DAY)).toBe(true);
+    expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).champions).sort()).toEqual(["ahri", "zed"]);
+  });
+
   it("the file deleted while the Sage runs (R23): its points are forgotten at once, never written back", () => {
     const path = join(tmp(), LESSONS_FILE);
     lessonFile(path).write("Annie", ["kp"], DAY);   // an earlier launch

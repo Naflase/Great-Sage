@@ -35,6 +35,14 @@ export function lessonFile(path: string): LessonStore {
       return missing(e);
     }
   };
+  const present = (): boolean => {
+    try {
+      lstatSync(path);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const load = (): LessonsFile => {
     if (held === null) {
       try {
@@ -63,6 +71,14 @@ export function lessonFile(path: string): LessonStore {
     },
     write(champion, points, day, keep = []) {
       try {
+        // A file put back during this launch, after the memory came from a missing or deleted one: read and merged
+        // before the write replaces it. A content the read refuses keeps the memory copy (the write replaces it).
+        if (!onDisk && !blocked && held !== null && present()) {
+          try {
+            held = parseLessons(readSmall(path, LESSONS_FILE_MAX_BYTES));
+            onDisk = true;
+          } catch { /* unreadable: the memory copy stays */ }
+        }
         const current = load();
         const next = withLessons(current, champion, points, day, keep);
         if (next === current) return false;   // a champion key or a day the format refuses: nothing written

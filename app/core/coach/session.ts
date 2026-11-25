@@ -44,9 +44,9 @@ function abandon(s: SessionState): CoachEvent[] {
 
 function follow(s: SessionState, snap: GameSnapshot): Step {
   const fresh = snap.events.filter((e) => e.id > s.seen);
-  const over = fresh.find((e) => e.kind === "GameEnd");
-  if (over && over.kind === "GameEnd") {
-    return { state: { ...INITIAL_SESSION, ended: s.key }, events: [{ type: "end", result: over.result, last: snap }] };
+  const end = fresh.find((e) => e.kind === "GameEnd");
+  if (end && end.kind === "GameEnd") {
+    return { state: { ...INITIAL_SESSION, ended: s.key }, events: [{ type: "end", result: end.result, last: snap }] };
   }
   return {
     state: { ...s, phase: "live", last: snap, seen: Math.max(s.seen, highestId(snap)), misses: 0, lostAt: null },

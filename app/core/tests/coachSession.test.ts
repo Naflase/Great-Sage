@@ -103,9 +103,9 @@ describe("stepSession", () => {
   });
 
   it("(k) after the end, a failed poll then the same ended game starts no run", () => {
-    const { log, state } = run([snap(1130), snap(1131), snap(1201, [end(0)]), DOWN, snap(1206, [end(0)]), snap(1211, [end(0)]), DOWN, DOWN]);
-    expect(types(log)).toEqual([["start"], ["tick"], ["end"], [], [], [], [], []]);
-    expect(state.phase).toBe("idle");
+    const { log, state } = run([snap(1130), snap(1131), snap(1201, [end(0)]), DOWN, snap(1206, [end(0)]), snap(1211, [end(0)]), DOWN, DOWN, snap(12)]);
+    expect(types(log)).toEqual([["start"], ["tick"], ["end"], [], [], [], [], [], ["start"]]);   // a new game without GameEnd still starts
+    expect(state.phase).toBe("live");
   });
 
   it("a snapshot whose events already hold GameEnd never starts a run: from idle, nor in place of a followed game", () => {
