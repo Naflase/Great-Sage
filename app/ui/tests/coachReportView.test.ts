@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { reportViewOf, type ReportView } from "../../core/coach/report.js";
-import { showReport } from "../coachReportView.js";
+import { reportHandler, showReport } from "../coachReportView.js";
 
 const html = readFileSync(join(import.meta.dirname, "../coachReport.html"), "utf8");
 const body = html.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
@@ -99,6 +99,27 @@ describe("coach report view", () => {
     expect(document.querySelector("svg")).toBeNull();
   });
 
+  it("the page's handler checks every payload with reportViewOf before painting: a forged one clears the report", () => {
+    const on = reportHandler(document.body);
+    on(JSON.parse(JSON.stringify(view())));   // as it comes through the preload
+    expect(rows()).toEqual(["un", "deux", "trois"]);
+    expect(document.querySelectorAll("#curve polyline")).toHaveLength(1);
+    for (const forged of [
+      { ...view(), rows: ["a", "b", "c", "d", "e", "f"] },   // six rows
+      { ...view(), curve: { points: [{ minute: 0, pct: 50 }, { minute: 0, pct: 60 }], tips: [] } },   // the same minute twice
+      { ...view(), kind: "card" }, "<b>report</b>", null,
+    ]) {
+      on(view());
+      on(forged);
+      expect(rows()).toEqual([]);
+      expect(report().hidden).toBe(true);
+      expect(document.querySelector("svg")).toBeNull();
+    }
+    on({ ...view(), rows: ["x".repeat(200), "a\u202eb"] });   // cleaned, then painted
+    expect(rows().map((r) => [...r!].length)).toEqual([60, 2]);
+    expect(rows()[1]).toBe("ab");
+  });
+
   it("the page loads nothing remote, carries coachCard.html's policy and its script", () => {
     const policy = (page: string) => /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(page)?.[1];
     const card = readFileSync(join(import.meta.dirname, "../coachCard.html"), "utf8");
@@ -106,6 +127,10 @@ describe("coach report view", () => {
     expect(policy(html)).toBe(policy(card));
     expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
     expect(html).toContain('<script src="coachReport.js"></script>');
+  });
+
+  it("the curve's dots are not clipped at the box's edges", () => {
+    expect(html).toMatch(/#plot svg \{[^}]*overflow: visible/);
   });
 
   it("rows never wrap and are clipped with an ellipsis; sizes are in vw / vh", () => {

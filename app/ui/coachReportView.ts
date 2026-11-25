@@ -1,4 +1,4 @@
-import type { ReportCurve, ReportView } from "../core/coach/report.js";
+import { reportViewOf, type ReportCurve, type ReportView } from "../core/coach/report.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -48,3 +48,6 @@ export function showReport(root: HTMLElement, v: ReportView | null): void {
   if (curve) curve.hidden = !v?.curve;
   if (box) box.hidden = v === null;
 }
+
+/** The page's one handler: each payload checked by reportViewOf, then painted; one it refuses leaves nothing painted. */
+export const reportHandler = (root: HTMLElement) => (raw: unknown): void => showReport(root, reportViewOf(raw));

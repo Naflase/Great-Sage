@@ -15,12 +15,13 @@
       #curve, #rows { flex: 1 1 0; min-width: 0; }
       #rows { flex-grow: 2; }
       #curve { flex-grow: 1; }
-      #plot svg { display: block; width: 100%; height: 38vh; }
+      /* a tip's dot at the first or last minute, or at 0 % or 100 %, is drawn whole past the box's edge */
+      #plot svg { display: block; width: 100%; height: 38vh; overflow: visible; }
       #plot polyline { fill: none; stroke: var(--ink); stroke-width: .3vw; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
       #plot .mid { stroke: var(--text); stroke-opacity: .4; stroke-width: .12vw; stroke-dasharray: .6vw .6vw; vector-effect: non-scaling-stroke; }
       #plot circle { fill: none; stroke: var(--text); stroke-width: .9vw; stroke-linecap: round; vector-effect: non-scaling-stroke; }
       #rows > div, #tips > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.45; }
-      #tips > div { font-size: 1.1vw; color: var(--ink); }
+      #tips > div { font-size: 1.2vw; color: var(--ink); }
     </style>
   </head>
   <body>
