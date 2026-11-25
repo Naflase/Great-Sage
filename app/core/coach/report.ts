@@ -42,6 +42,21 @@ function lessonText(k: LessonKind, f: GameFacts, plan: MatchPlan | null): string
   }
 }
 
+/**
+ * The row of the points to work on: for n = count down to 2, the long forms of the first n points if the row fits,
+ * else their short labels; only when no pair fits, the first long point alone (R21). A point is never clipped.
+ */
+function lessonsRow(kinds: readonly LessonKind[], f: GameFacts, plan: MatchPlan | null): string | null {
+  const long = kinds.map((k) => lessonText(k, f, plan));
+  for (let n = kinds.length; n >= 2; n--) {
+    for (const parts of [long.slice(0, n), kinds.slice(0, n).map((k) => t(`coach.lesson.short.${k}`))]) {
+      const row = t("coach.lessons", { points: parts.join(" · ") });
+      if (textLength(row) <= REPORT_ROW_MAX) return row;
+    }
+  }
+  return pointsRow(long.slice(0, 1), REPORT_ROW_MAX);
+}
+
 /** The planned items, each with the minute it was first in the inventory, « — » when never. */
 function plannedRow(plan: MatchPlan, seen: readonly Seen[]): string | null {
   const parts: string[] = [];
@@ -86,7 +101,7 @@ export function reportView(r: ReportInput, o: { curve: boolean }): ReportView | 
   const f = r.facts;
   const plan = planFor(r.plan, f.champion);
   const rows: Array<string | null> = [];
-  rows.push(pointsRow(lessonsOf(f, plan).map((k) => lessonText(k, f, plan)), REPORT_ROW_MAX));
+  rows.push(lessonsRow(lessonsOf(f, plan), f, plan));
   const csRate = rate(perMinute(f.cs, f.seconds));
   rows.push(plan?.csPerMin != null ? t("coach.msg.checkPlan", { rate: csRate, target: oneDecimal(plan.csPerMin) }) : t("coach.msg.check", { rate: csRate }));
   if (plan !== null && plan.items.length > 0) rows.push(plannedRow(plan, f.seen));

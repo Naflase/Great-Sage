@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n.js";
 import { parseItems } from "../coach/lcuData.js";
 import type { MatchPlan, PlannedItem } from "../coach/messages.js";
@@ -8,6 +8,13 @@ import type { EogStats } from "../coach/lcuData.js";
 import { CURVE_POINTS_MAX, REPORT_ROWS, REPORT_ROW_MAX, TIP_ROW_MAX, reportView, reportViewOf, type ReportInput } from "../coach/report.js";
 import { FACTS_2001 } from "./coachFixture.js";
 import { rawStatics } from "./coachLcuFixture.js";
+
+// A tip whose cause kind is « REFUSE » reads « coach.cause.REFUSE… »: this stand-in makes the real cleaner refuse that one text
+// (no real template gives a blank row), so the builder's drop of a refused tip row can be seen.
+vi.mock("../untrusted.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../untrusted.js")>();
+  return { ...real, cleanShort: (v: unknown, max: number) => (typeof v === "string" && v.includes("coach.cause.REFUSE") ? null : real.cleanShort(v, max)) };
+});
 
 afterEach(() => setLanguage("fr"));
 
@@ -60,6 +67,13 @@ describe("reportView rows", () => {
     expect(rowsOf({ facts, plan, itemName: names })).toContain("Hors plan : Gage de Sterak · Briseur de foulées 20 min");
     // all three would be 77 long: the last (30 min) is dropped, no name is clipped
   });
+  it("leaves an off-plan item whose name is refused out, and cuts a long name to 40 and drops the item that does not fit", () => {
+    const facts = withSeen([{ id: 6333, price: 3200, minute: null }]);
+    expect(rowsOf({ facts, itemName: () => "\u202E" })!.some((r) => r.startsWith("Hors plan"))).toBe(false);
+    expect(rowsOf({ facts, itemName: () => "x".repeat(200) })).toContain(`Hors plan : ${"x".repeat(40)}`);
+    const two = withSeen([{ id: 6333, price: 3200, minute: null }, { id: 3053, price: 3200, minute: 18 }]);   // two 40-letter names do not fit: the last goes, none is clipped
+    expect(rowsOf({ facts: two, itemName: (id) => (id === 6333 ? "x" : "y").repeat(40) })).toContain(`Hors plan : ${"x".repeat(40)}`);
+  });
   it("an item the plan names never counts as off plan, whatever its minute", () => {
     const rows = rowsOf({ facts: withSeen([{ id: 6631, price: 3300, minute: 20 }]) })!;
     expect(rows.some((r) => r.startsWith("Hors plan"))).toBe(false);
@@ -102,11 +116,31 @@ describe("reportView rows", () => {
     expect(rows.at(-1)).toBe("Vision 8 · kill participation 83% · 30% of damage");
   });
   it("keeps at most REPORT_ROWS rows, each within REPORT_ROW_MAX", () => {
-    const facts = { ...withSeen([{ id: 6333, price: 3200, minute: 18 }]), deathsEarly: 3 };
+    const facts = { ...withSeen([{ id: 6333, price: 3200, minute: 18 }]), deathsEarly: 3, vision: 20 };
     const rows = rowsOf({ facts })!;
     expect(rows.length).toBeLessThanOrEqual(REPORT_ROWS);
     for (const r of rows) expect([...r].length).toBeLessThanOrEqual(REPORT_ROW_MAX);
-    expect(rows[0]).toBe("À retenir : 3 morts avant 15 min");   // « · sbires 4,0/min (objectif 7) » would make it 64: the last point goes
+    expect(rows[0]).toBe("À retenir : morts tôt · sbires");   // the long forms would make 64: the short labels keep both points (R21)
+  });
+  it("fr, early deaths and CS: the short labels keep both points", () => {
+    expect(rowsOf({ facts: { ...FACTS_2001, deathsEarly: 3, vision: 20 } })![0]).toBe("À retenir : morts tôt · sbires");
+  });
+  it("three points to work on, in fr and en", () => {
+    const facts = { ...FACTS_2001, deathsEarly: 3, kills: 1, assists: 1, teamKills: 20 };   // deaths, vision and kill participation; no plan, no CS point
+    expect(rowsOf({ facts, plan: null })![0]).toBe("À retenir : morts tôt · vision · participation");
+    expect(rowsOf({ facts })![0]).toBe("À retenir : morts tôt · sbires · vision");   // deaths, CS and vision: the fourth point is cut by LESSONS_MAX
+    setLanguage("en");
+    expect(rowsOf({ facts, plan: null })![0]).toBe("To work on: early deaths · vision · kill participation");
+    expect(rowsOf({ facts })![0]).toBe("To work on: early deaths · CS · vision");
+  });
+  it("a pair whose long forms fit keeps them", () => {
+    const facts = { ...FACTS_2001, kills: 1, assists: 1, teamKills: 20 };   // vision and kill participation
+    expect(rowsOf({ facts, plan: null })![0]).toBe("À retenir : vision 0,4/min · participation 10 %");
+    setLanguage("en");
+    expect(rowsOf({ facts, plan: null })![0]).toBe("To work on: vision 0.4/min · kill participation 10%");
+  });
+  it("one point keeps its long form", () => {
+    expect(rowsOf({ plan: null })![0]).toBe("À retenir : vision 0,4/min");
   });
 });
 
@@ -123,6 +157,18 @@ describe("reportView curve", () => {
   it("a tip without a cause has the bare row", () => {
     const v = reportView(input({ curve: curve({ tips: [{ minute: 19, from: 58, to: 41, causes: [] }] }) }), { curve: true })!;
     expect(v.curve!.tips).toEqual([{ minute: 19, row: "19 min · 58 → 41 %" }]);
+  });
+  it("a tip row the cleaner refuses is dropped, the other tips stay", () => {
+    const tips = [
+      { minute: 18, from: 50, to: 58, causes: [{ kind: "REFUSE" as never, ours: true }] },
+      { minute: 19, from: 58, to: 41, causes: [] },
+    ];
+    const v = reportView(input({ curve: curve({ tips }) }), { curve: true })!;
+    expect(v.curve!.tips).toEqual([{ minute: 19, row: "19 min · 58 → 41 %" }]);
+  });
+  it("a tip row that is too long is cut to TIP_ROW_MAX", () => {
+    const v = reportView(input({ curve: curve({ tips: [{ minute: 19, from: 1e30, to: 41, causes: [] }] }) }), { curve: true })!;
+    expect([...v.curve!.tips[0].row]).toHaveLength(TIP_ROW_MAX);
   });
   it("no curve when the level is off", () => {
     expect(reportView(input({ curve: curve() }), { curve: false })!.curve).toBeNull();
