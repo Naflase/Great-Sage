@@ -99,6 +99,41 @@ const PAGE = {
   selectedPerkIds: [8010, 9111, 9104, 8014, 8444, 8242, 5005, 5008, 5001], subStyleId: 8400, uiPerks: [],
 };
 
+/** A game id of ten digits: the anonymiser must replace it and then find it nowhere. */
+export const SECRET_GAME_ID = 7123456789;
+
+/** One end-of-game player, named `Pseudo<n>`: the same identity fields as `localPlayer`, never a `Joueur<n>` placeholder. */
+function eogPlayer(n: number, championId: number, damage: number): Record<string, unknown> {
+  const name = `Pseudo${n}`;
+  return {
+    championId, summonerName: name, riotIdGameName: name, riotIdTagLine: "EUW", puuid: `SECRET-puuid-${String(n).padStart(31, "0")}`,
+    summonerId: 7_770_000 + n, spell1Id: 4, spell2Id: 12, items: [1054], stats: { TOTAL_DAMAGE_DEALT_TO_CHAMPIONS: damage, WARD_PLACED: 9 },
+  };
+}
+
+/**
+ * `/lol-end-of-game/v1/eog-stats-block` (to confirm (plan 24 T14)) of a won ranked game of 20:01 on Garen: my damage to
+ * champions 12 000, my team's 40 000. Every player carries a name, a Riot ID, a puuid, a summoner id, spells and items on
+ * purpose: the parser must read none of them, the anonymiser must replace every identity.
+ */
+export function rawEog(over: Record<string, unknown> = {}): any {
+  const localPlayer = (): Record<string, unknown> => ({
+    championId: 86, summonerName: "Pseudo1", riotIdGameName: "Pseudo1", riotIdTagLine: "EUW", puuid: SECRET_PUUID, summonerId: 777,
+    spell1Id: 4, spell2Id: 14, items: [3078], stats: { TOTAL_DAMAGE_DEALT_TO_CHAMPIONS: 12000, WARD_PLACED: 9 },
+  });
+  const mine = [localPlayer(), eogPlayer(2, 64, 8000), eogPlayer(3, 103, 10000), eogPlayer(4, 222, 6000), eogPlayer(5, 412, 4000)];
+  const theirs = [eogPlayer(6, 122, 9000), eogPlayer(7, 62, 11000), eogPlayer(8, 1, 7000), eogPlayer(9, 22, 5000), eogPlayer(10, 875, 3000)];
+  return {
+    gameId: SECRET_GAME_ID, reportGameId: SECRET_GAME_ID, gameLength: 1201, gameMode: "CLASSIC", queueType: "RANKED_SOLO_5x5", ranked: true,
+    localPlayer: localPlayer(),
+    teams: [
+      { teamId: 100, isPlayerTeam: true, isWinningTeam: true, players: mine },
+      { teamId: 200, isPlayerTeam: false, isWinningTeam: false, players: theirs },
+    ],
+    ...over,
+  };
+}
+
 /**
  * `/lol-perks/v1/pages`: each given entry is laid over a full editable page. Default: the user's own
  * current page and one preset page the client does not let anyone edit.

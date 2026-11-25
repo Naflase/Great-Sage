@@ -6,12 +6,12 @@ import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { LCU_HOST, LCU_PATHS, STATIC_READS, type LcuRead } from "../../core/coach/lcuData.js";
-import { rawChampSelect, rawStatics } from "../../core/tests/coachLcuFixture.js";
+import { rawChampSelect, rawEog, rawStatics } from "../../core/tests/coachLcuFixture.js";
 import { makeTestCerts } from "../../e2e/testCerts.js";
 import { createLcuClient } from "../coach/lcuClient.js";
 import type { LiveResponse } from "../coach/pinnedHttps.js";
 import {
-  createLcuRecorder, LCU_RECORD_EVERY_MS, LIVE_READS, readLcuRecording, recordRound, writeLcuRecording, type LcuRecordedLine,
+  createLcuRecorder, EOG_RECORD_SAMPLES, LCU_RECORD_EVERY_MS, LIVE_READS, readLcuRecording, recordRound, writeLcuRecording, type LcuRecordedLine,
 } from "../coach/lcuRecorder.js";
 
 const dirs: string[] = [];
@@ -61,7 +61,7 @@ describe("LCU recorder", () => {
   });
 
   it("outside champion select and loading only the phase is read", async () => {
-    for (const phase of ['"Lobby"', '"None"', '"ReadyCheck"', '"EndOfGame"']) {
+    for (const phase of ['"Lobby"', '"None"', '"ReadyCheck"', '"Matchmaking"']) {
       const { client, calls } = fake({ phase });
       expect(await recordRound(client, createLcuRecorder({ dir: tmp(), peer: () => null }), 0, { done: false })).not.toBeNull();
       expect(calls).toEqual(["phase"]);
@@ -190,5 +190,99 @@ describe("LCU recorder", () => {
     const live = join(tmp(), "live.jsonl.gz");
     writeFileSync(live, gzipSync(`${JSON.stringify({ kind: "header", v: 1, startedAt: "", anonymised: false, synthetic: false, peer: null })}\n`));
     expect(() => readLcuRecording(live)).toThrow();
+  });
+});
+
+describe("LCU recorder at the end of a game (to confirm (plan 24 T14))", () => {
+  /**
+   * A fake client: the phase follows `phases`, one per round (the last one repeats); the end-of-game stats answer with
+   * the next status of `eog` (200 once it runs out). It records each read and each property of it that is touched.
+   */
+  function scripted(phases: string[], eog: number[] = []) {
+    const calls: LcuRead[] = [];
+    const touched = new Set<PropertyKey>();
+    let p = 0;
+    let e = 0;
+    const target = {
+      get: async (read: LcuRead): Promise<LiveResponse> => {
+        calls.push(read);
+        if (read === "phase") return ok(JSON.stringify(phases[Math.min(p++, phases.length - 1)]));
+        if (read === "eog") { const status = eog[e++] ?? 200; return status === 200 ? ok(JSON.stringify(rawEog())) : { kind: "ok", status, body: "" }; }
+        const b = champSelectBodies()[read];
+        return b === undefined ? { kind: "ok", status: 404, body: "" } : ok(b);
+      },
+    };
+    const client = new Proxy(target, { get(t, k, r) { touched.add(k); return Reflect.get(t, k, r); } });
+    return { client, calls, touched };
+  }
+  // The recorder's own cadence: a round, then LCU_RECORD_EVERY_MS of sleep, plus 0-300 ms of latency, never regular.
+  const LATENCY = [130, 0, 270, 45, 300, 88, 212, 17, 164, 251];
+  async function rounds(f: ReturnType<typeof scripted>, n: number, statics: { done: boolean; eog?: number } = { done: false }) {
+    const rec = createLcuRecorder({ dir: tmp(), peer: () => null });
+    const perRound: LcuRead[][] = [];
+    let now = 50_000;
+    for (let i = 0; i < n; i++) {
+      const before = f.calls.length;
+      await recordRound(f.client, rec, now, statics);
+      perRound.push(f.calls.slice(before));
+      now += LCU_RECORD_EVERY_MS + LATENCY[i % LATENCY.length]!;
+    }
+    const lines = rec.stop() ? readLcuRecording(rec.path!) : [];
+    const eogSamples = lines.filter((l) => l.kind === "sample" && l.read === "eog");
+    return { perRound, eogSamples, lines, statics };
+  }
+
+  it("three rounds in end of game record three eog samples, a fourth none", async () => {
+    expect(EOG_RECORD_SAMPLES).toBe(3);
+    const f = scripted(["WaitingForStats", "PreEndOfGame", "EndOfGame", "EndOfGame"]);
+    const { perRound, eogSamples, statics } = await rounds(f, 4);
+    expect(perRound).toEqual([["phase", "eog"], ["phase", "eog"], ["phase", "eog"], ["phase"]]);
+    expect(eogSamples).toHaveLength(3);
+    expect(eogSamples.every((l) => l.kind === "sample" && l.status === 200 && JSON.parse(l.body).gameLength === 1201)).toBe(true);
+    expect(statics.eog).toBe(3);
+    expect(statics.done).toBe(false);   // the static lists are read in champion select or loading only
+  });
+
+  it("404, 404, 200, 200, 200 give three samples, then none: only an answer counts", async () => {
+    const f = scripted(["EndOfGame"], [404, 404, 200, 200, 200]);
+    const { perRound, eogSamples, lines } = await rounds(f, 7);
+    expect(perRound).toEqual([...Array(5).fill(["phase", "eog"]), ["phase"], ["phase"]]);
+    expect(eogSamples).toHaveLength(3);
+    expect(lines.filter((l) => l.kind === "gap")).toEqual([{ kind: "gap", t: 0, code: "status404" }]);
+  });
+
+  it("leaving end of game and coming back records again", async () => {
+    const f = scripted(["EndOfGame", "EndOfGame", "EndOfGame", "EndOfGame", "Lobby", "EndOfGame", "EndOfGame", "EndOfGame", "EndOfGame"]);
+    const { perRound, eogSamples } = await rounds(f, 9);
+    const end = [["phase", "eog"], ["phase", "eog"], ["phase", "eog"], ["phase"]];
+    expect(perRound).toEqual([...end, ["phase"], ...end]);
+    expect(eogSamples).toHaveLength(6);
+  });
+
+  it("a phase that cannot be read in end of game does not start the count again", async () => {
+    let n = 0;
+    const answers: Array<LiveResponse> = [ok('"EndOfGame"'), { kind: "down", code: "ECONNRESET" }, ok('"EndOfGame"'), ok('"EndOfGame"'), ok('"EndOfGame"')];
+    const calls: LcuRead[] = [];
+    const client = { get: async (read: LcuRead): Promise<LiveResponse> => { calls.push(read); return read === "phase" ? answers[n++]! : ok(JSON.stringify(rawEog())); } };
+    const rec = createLcuRecorder({ dir: tmp(), peer: () => null });
+    const statics = { done: false, eog: 0 };
+    for (let i = 0; i < answers.length; i++) await recordRound(client, rec, 50_000 + i * (LCU_RECORD_EVERY_MS + LATENCY[i]!), statics);
+    expect(calls.filter((r) => r === "eog")).toHaveLength(3);
+    expect(statics.eog).toBe(3);
+  });
+
+  it("in champion select no eog is read, and the count starts again", async () => {
+    const f = scripted(["ChampSelect", "InProgress"]);
+    const statics = { done: false, eog: 2 };
+    const { perRound } = await rounds(f, 2, statics);
+    expect(perRound).toEqual([["phase", ...LIVE_READS, ...STATIC_READS], ["phase", ...LIVE_READS]]);
+    expect(statics.eog).toBe(0);
+  });
+
+  it("only get is called, through a whole game", async () => {
+    const f = scripted(["ChampSelect", "InProgress", "WaitingForStats", "EndOfGame", "EndOfGame", "EndOfGame", "Lobby"], [404]);
+    await rounds(f, 8);
+    expect(f.calls).toContain("eog");
+    expect([...f.touched]).toEqual(["get"]);
   });
 });

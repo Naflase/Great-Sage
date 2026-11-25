@@ -10,8 +10,11 @@ import type { LcuRead } from "./lcuData.js";
 export const STATIC_KEEP = 40;
 
 const PUUID_KEYS: ReadonlySet<string> = new Set(["puuid", "obfuscatedPuuid"]);
-const ID_KEYS: ReadonlySet<string> = new Set(["summonerId", "accountId", "obfuscatedSummonerId"]);
-const NAME_KEYS: ReadonlySet<string> = new Set(["gameName", "summonerName", "displayName", "internalName", "summonerInternalName", "playerAlias"]);
+// to confirm (plan 24 T14): the end-of-game stats carry gameId, reportGameId, riotIdGameName, riotId and riotIdTagLine.
+const ID_KEYS: ReadonlySet<string> = new Set(["summonerId", "accountId", "obfuscatedSummonerId", "gameId", "reportGameId"]);
+const NAME_KEYS: ReadonlySet<string> = new Set([
+  "gameName", "summonerName", "displayName", "internalName", "summonerInternalName", "playerAlias", "riotIdGameName", "riotId",
+]);
 // to confirm (T19): chatDetails (the champion-select chat room: its id, password and token) is dropped whole,
 // and so is any key that looks like a credential, at any depth.
 const DROPPED_KEY = "chatDetails";
@@ -19,7 +22,7 @@ const CREDENTIAL_KEY = /password|token|jwt|secret/i;
 const isDropped = (k: string): boolean => k === DROPPED_KEY || CREDENTIAL_KEY.test(k);
 // A numeric id of at least this many digits is also searched, as a whole token, in the output.
 const NUMBER_MIN_DIGITS = 6;   // to confirm (T19): the shortest id of a real recording worth searching for
-const TAG_KEY = "tagLine";
+const TAG_KEYS: ReadonlySet<string> = new Set(["tagLine", "riotIdTagLine"]);
 const TAG = "TEST";
 const CUT_READS: ReadonlySet<LcuRead> = new Set<LcuRead>(["champions", "items", "perks", "styles"]);
 const OWN_PAGE = "Grand Sage";
@@ -65,7 +68,7 @@ export function anonymiseLcu(lines: readonly LcuRecordedLine[]): LcuRecordedLine
     if (typeof v === "string" && v !== "") {
       if (PUUID_KEYS.has(key)) { originals.add(v); return issue(same(puuids, v, (n) => `p${String(n).padStart(43, "0")}`)); }
       if (NAME_KEYS.has(key)) { originals.add(v); return issue(same(names, v.toLowerCase(), (n) => `Joueur${n}`)); }
-      if (key === TAG_KEY) { tagOriginals.add(v); return issue(TAG); }
+      if (TAG_KEYS.has(key)) { tagOriginals.add(v); return issue(TAG); }
       if (ID_KEYS.has(key)) { originals.add(v); return String(same(ids, v, (n) => n)); }
     } else if (typeof v === "number" && v !== 0 && ID_KEYS.has(key)) {
       if (Number.isSafeInteger(v) && String(Math.abs(v)).length >= NUMBER_MIN_DIGITS) numbers.add(String(Math.abs(v)));

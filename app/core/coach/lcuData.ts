@@ -18,6 +18,7 @@ export const LCU_PATHS = Object.freeze({
   summoner: "/lol-summoner/v1/current-summoner", region: "/riotclient/region-locale",
   champions: "/lol-game-data/assets/v1/champion-summary.json", items: "/lol-game-data/assets/v1/items.json",
   perks: "/lol-perks/v1/perks", styles: "/lol-perks/v1/styles", pages: "/lol-perks/v1/pages", inventory: "/lol-perks/v1/inventory",
+  eog: "/lol-end-of-game/v1/eog-stats-block",                                         // to confirm (plan 24 T14)
 } as const);
 export type LcuRead = keyof typeof LCU_PATHS;
 /** The client's own lists and the player's lookup key and region, read once per client (watcher and recorder). */
@@ -44,6 +45,10 @@ export interface ChampSelectView {
 }
 export interface ChampionInfo { key: string; name: string | null }   // key: the alias, as SnapshotPlayer.champion
 export interface GameItem { id: number; name: string; price: number; components: number[] }
+/** One player's damage to champions in one game, at most. To confirm (plan 24 T14). */
+export const EOG_DAMAGE_MAX = 1_000_000;
+/** The end of one game, from the client: the champion played, the length, the player's damage to champions and their team's total. */
+export interface EogStats { champion: number; seconds: number; damage: number; teamDamage: number }
 export interface OwnedPage { id: number; name: string; editable: boolean; current: boolean; primary: number; sub: number; perks: number[] }
 
 // to confirm (T19): LeagueClient:<pid>:<port>:<password>:https
@@ -69,6 +74,9 @@ const PAGES_MAX = 100;
 const PAGE_NAME_MAX = 40;
 const PAGE_PERKS_MAX = 12;
 const OWNED_PAGES_MAX = 100;
+const EOG_SECONDS_MAX = 14_400;                              // four hours
+const EOG_TEAMS = 2;                                         // to confirm (plan 24 T14)
+const EOG_DAMAGE = "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS";        // to confirm (plan 24 T14)
 const PUUID = /^[A-Za-z0-9_-]{40,100}$/;                     // to confirm (T19)
 /** The one definition of a puuid's shape: an opaque lookup key, checked before it is read or placed in a path. */
 export const isPuuid = (v: unknown): v is string => typeof v === "string" && PUUID.test(v);
@@ -301,4 +309,42 @@ export function parseSummoner(body: string): string | null {
 /** to confirm (T19): region-locale → region. */
 export function parseRegion(body: string): RiotPlatform | null {
   return REGIONS.get(own(json(body), "region")) ?? null;
+}
+
+/** A player's own stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS when it is a finite number 0..EOG_DAMAGE_MAX, else null. */
+function damageOf(player: unknown): number | null {
+  const d = own(own(player, "stats"), EOG_DAMAGE);
+  return typeof d === "number" && Number.isFinite(d) && d >= 0 && d <= EOG_DAMAGE_MAX ? d : null;
+}
+
+/**
+ * to confirm (plan 24 T14): eog-stats-block → gameLength (seconds), localPlayer.{championId, stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS},
+ * teams[2].{isPlayerTeam, players[].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS}. Nothing else is read: no name, Riot ID, puuid,
+ * summoner id, game id, item, spell or perk, and nothing of the other team's players.
+ */
+export function parseEog(body: string): EogStats | null {
+  return guard(() => {
+    const s = json(body);
+    if (!isObj(s)) return null;
+    const seconds = own(s, "gameLength");
+    const me = own(s, "localPlayer");
+    const champion = own(me, "championId");
+    const damage = damageOf(me);
+    const teams = objects(own(s, "teams"), EOG_TEAMS, EOG_TEAMS);
+    if (!isInt(seconds, 0, EOG_SECONDS_MAX) || !isObj(me) || !isId(champion) || damage === null || !teams) return null;
+    const mine = teams.filter((t) => own(t, "isPlayerTeam") === true);
+    if (mine.length !== 1) return null;
+    const players = objects(own(mine[0], "players"), 1, TEAM_MAX);
+    if (!players) return null;
+    let sum = 0;
+    for (const p of players) {
+      const d = damageOf(p);
+      if (d === null) return null;
+      sum += d;
+    }
+    const teamDamage = Math.round(sum);
+    const mineRounded = Math.round(damage);
+    // The local player is one of their team's players: a total below their own damage is not their team.
+    return teamDamage < mineRounded ? null : { champion, seconds, damage: mineRounded, teamDamage };
+  }, null);
 }

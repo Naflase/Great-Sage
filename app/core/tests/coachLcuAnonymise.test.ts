@@ -8,7 +8,7 @@ import type { LcuRead } from "../coach/lcuData.js";
 import { AnonymiseError } from "../coach/anonymise.js";
 import { anonymiseLcu, lcuFixtureProblems, STATIC_KEEP } from "../coach/lcuAnonymise.js";
 import { fixtureFiles } from "./coachFixtureFiles.js";
-import { rawChampSelect, rawGameflow, rawPages, rawStatics, SECRET_PUUID } from "./coachLcuFixture.js";
+import { rawChampSelect, rawEog, rawGameflow, rawPages, rawStatics, SECRET_GAME_ID, SECRET_PUUID } from "./coachLcuFixture.js";
 
 const header: LcuRecordedLine = { kind: "header", v: 1, source: "lcu", startedAt: "2026-01-01T00:00:00.000Z", anonymised: false, synthetic: false, peer: null };
 const sample = (read: LcuRead, body: unknown, t = 0): LcuRecordedLine => ({ kind: "sample", t, read, status: 200, body: JSON.stringify(body) });
@@ -210,6 +210,37 @@ describe("anonymiseLcu", () => {
     cs.myTeam[0].summonerId = 12_345;
     cs.gameId = 12_345;
     expect(() => anonymiseLcu([header, sample("champSelect", cs)])).not.toThrow();
+  });
+
+  it("an end-of-game sample loses every name, Riot ID, tag, puuid and game id; the same puuid has one placeholder in both reads", () => {
+    const out = anonymiseLcu([header, sample("champSelect", rawChampSelect()), sample("eog", rawEog(), 100)]);
+    const blob = text(out);
+    for (const s of ["Pseudo", "SECRET", String(SECRET_GAME_ID), "EUW"]) expect(blob).not.toContain(s);
+    const eog = bodiesOf(out, "eog")[0];
+    const me = eog.localPlayer;
+    expect(me.puuid).toMatch(/^p\d{43}$/);
+    expect(me.puuid).toBe(bodiesOf(out, "champSelect")[0].myTeam[0].puuid);
+    expect(me.riotIdTagLine).toBe("TEST");
+    expect(me.riotIdGameName).toMatch(/^Joueur\d+$/);
+    expect(me.summonerName).toBe(me.riotIdGameName);
+    expect(eog.teams[0].players[0]).toEqual(me);
+    expect(typeof eog.gameId).toBe("number");
+    expect(eog.reportGameId).toBe(eog.gameId);
+    // The facts the parser reads are kept as they were.
+    expect(me.championId).toBe(86);
+    expect(eog.gameLength).toBe(1201);
+    expect(eog.teams[1].players[4].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS).toBe(3000);
+    expect(lcuFixtureProblems(out)).toEqual([]);
+  });
+
+  it("a Riot ID, a report game id and a champion-select game id are replaced too", () => {
+    const body = { riotId: "Zed Fanatique#T0009", gameId: 8_123_456_789, reportGameId: 8_123_456_790 };
+    const cs = rawChampSelect();
+    cs.gameId = 9_123_456_789;
+    const out = anonymiseLcu([header, sample("eog", body), sample("champSelect", cs, 5)]);
+    const blob = text(out);
+    for (const s of ["Zed", "8123456789", "8123456790", "9123456789"]) expect(blob).not.toContain(s);
+    expect(bodiesOf(out, "eog")[0].riotId).toMatch(/^Joueur\d+$/);
   });
 
   it("does not modify its input and gives the same output twice", () => {

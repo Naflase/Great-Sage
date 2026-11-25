@@ -3,8 +3,8 @@
 // be settled from a real client. Only `get` is ever called. The lockfile password and the
 // Authorization header are known to the client alone: a line holds a read name, a status and a body,
 // and the header the certificate seen. Each line is appended as its own gzip member, so a crash loses
-// nothing and gunzipSync reads the file back whole. Raw files hold the champion-select identities
-// until they are anonymised; they live in a git-ignored folder and are never committed raw.
+// nothing and gunzipSync reads the file back whole. Raw files hold the champion-select and end-of-game
+// identities until they are anonymised; they live in a git-ignored folder and are never committed raw.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -17,6 +17,8 @@ export const LCU_MAX_RECORD_BYTES = 200 * 1024 * 1024;
 /** Read each round while the client is in champion select or loading. */
 export const LIVE_READS: readonly LcuRead[] = ["gameflow", "champSelect", "pages", "inventory"];
 const RECORDED_PHASES: ReadonlySet<ClientPhase> = new Set(["champSelect", "gameStart", "inProgress"]);
+/** End-of-game stats answered 200 kept per stay in the end-of-game phases; a 404 (not ready) does not count. */
+export const EOG_RECORD_SAMPLES = 3;
 
 export type LcuRecordedLine =
   | { kind: "header"; v: 1; source: "lcu"; startedAt: string; anonymised: boolean; synthetic: boolean; peer: PeerInfo | null }
@@ -90,13 +92,28 @@ export function createLcuRecorder(opts: { dir: string; peer(): PeerInfo | null; 
 
 /**
  * One round: the phase, then, in champion select or loading, the live reads, and the static reads
- * once per run. Returns the phase read, or null when it could not be read.
+ * once per run; at the end of a game, the end-of-game stats until `statics.eog` (absent: 0) answers of
+ * 200 were recorded, counted again from 0 once the client leaves the end of game. A phase that could
+ * not be read changes no count. Returns the phase read, or null when it could not be read.
  */
-export async function recordRound(client: Pick<LcuClient, "get">, rec: LcuRecorder, now: number, statics: { done: boolean }): Promise<ClientPhase | null> {
+export async function recordRound(
+  client: Pick<LcuClient, "get">, rec: LcuRecorder, now: number, statics: { done: boolean; eog?: number },
+): Promise<ClientPhase | null> {
   const first = await client.get("phase");
   rec.offer("phase", first, now);
   const phase = first.kind === "ok" && first.status === 200 ? parsePhase(first.body) : null;
-  if (phase === null || !RECORDED_PHASES.has(phase)) return phase;
+  if (phase === null) return null;
+  if (phase === "endOfGame") {
+    const count = statics.eog ?? 0;
+    if (count < EOG_RECORD_SAMPLES) {
+      const r = await client.get("eog");
+      rec.offer("eog", r, now);
+      if (r.kind === "ok" && r.status === 200) statics.eog = count + 1;
+    }
+    return phase;
+  }
+  statics.eog = 0;
+  if (!RECORDED_PHASES.has(phase)) return phase;
   for (const read of LIVE_READS) rec.offer(read, await client.get(read), now);
   if (!statics.done) {
     statics.done = true;

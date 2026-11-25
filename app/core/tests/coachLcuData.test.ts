@@ -3,11 +3,11 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  LCU_HOST, LCU_LOCKFILE, LCU_PATHS, LCU_USER, LOCKFILE_MAX_BYTES, PLATFORMS, RIFT_MAP, RIFT_QUEUES, pagePath,
-  parseChampSelect, parseChampions, parseGameflow, parseInventory, parseItems, parseLockfile, parsePages, parsePerks, parsePhase,
+  EOG_DAMAGE_MAX, LCU_HOST, LCU_LOCKFILE, LCU_PATHS, LCU_USER, LOCKFILE_MAX_BYTES, PLATFORMS, RIFT_MAP, RIFT_QUEUES, pagePath,
+  parseChampSelect, parseChampions, parseEog, parseGameflow, parseInventory, parseItems, parseLockfile, parsePages, parsePerks, parsePhase,
   parseRegion, parseStyles, parseSummoner,
 } from "../coach/lcuData.js";
-import { SECRET_PUUID, fullChampSelect, rawChampSelect, rawGameflow, rawPages, rawStatics } from "./coachLcuFixture.js";
+import { SECRET_PUUID, fullChampSelect, rawChampSelect, rawEog, rawGameflow, rawPages, rawStatics } from "./coachLcuFixture.js";
 
 // Claim under test: lcuData.ts is the only place that knows the League client, and its parsers are a
 // trust boundary: a body of any shape yields a bounded, validated value or null, never a throw, never an
@@ -31,6 +31,8 @@ describe("the client's facts", () => {
     expect(LCU_PATHS.champSelect).toBe("/lol-champ-select/v1/session");
     expect(LCU_PATHS.region).toBe("/riotclient/region-locale");
     expect(pagePath(42)).toBe("/lol-perks/v1/pages/42");
+    expect(LCU_PATHS.eog).toBe("/lol-end-of-game/v1/eog-stats-block");
+    expect(EOG_DAMAGE_MAX).toBe(1_000_000);
     expect(RIFT_MAP).toBe(11);
     expect([...RIFT_QUEUES].sort()).toEqual([400, 420, 430, 440, 490]);
     expect(RIFT_QUEUES.has(450)).toBe(false);
@@ -337,6 +339,95 @@ describe("pages, inventory, summoner and region", () => {
     expect(new Set(Object.values(table))).toEqual(new Set(PLATFORMS));
     for (const region of ["XX", "euw", "constructor", "__proto__", "", 1, null]) expect(parseRegion(J({ region }))).toBeNull();
     expect(parseRegion("{oops")).toBeNull();
+  });
+});
+
+describe("parseEog (to confirm (plan 24 T14))", () => {
+  const WANT = { champion: 86, seconds: 1201, damage: 12000, teamDamage: 40000 };
+  /** rawEog() with `edit` applied to a copy. */
+  const edited = (edit: (b: any) => void): string => { const b = rawEog(); edit(b); return J(b); };
+  const mates = (b: any): any[] => b.teams[0].players;
+
+  it("reads the champion, the length, my damage to champions and my team's", () => {
+    const got = parseEog(J(rawEog()));
+    expect(got).toEqual(WANT);
+    // No identity, no game id, no spell survives the parse.
+    const text = J(got);
+    for (const s of ["SECRET", "Pseudo", "7123456789", "777", "spell", "EUW"]) expect(text).not.toContain(s);
+  });
+
+  it("finds the player's team in either place and rounds the damage", () => {
+    expect(parseEog(edited((b) => b.teams.reverse()))).toEqual(WANT);
+    expect(parseEog(edited((b) => {
+      b.localPlayer.stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = 12000.4;
+      mates(b)[0].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = 12000.4;
+      mates(b)[1].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = 8000.3;
+    }))).toEqual({ ...WANT, teamDamage: 40001 });
+    expect(parseEog(edited((b) => { b.teams[0].players = [b.localPlayer]; }))).toEqual({ ...WANT, teamDamage: 12000 });
+    expect(parseEog(edited((b) => { b.gameLength = 0; }))).toEqual({ ...WANT, seconds: 0 });
+    expect(parseEog(edited((b) => { b.gameLength = 14_400; }))).toEqual({ ...WANT, seconds: 14_400 });
+  });
+
+  it("reads none of the identities: changing them changes nothing", () => {
+    const changed = edited((b) => {
+      for (const p of [b.localPlayer, ...b.teams.flatMap((t: any) => t.players)]) {
+        for (const k of ["summonerName", "riotIdGameName", "riotIdTagLine", "puuid", "summonerId", "spell1Id", "spell2Id", "items", "championName", "perks"]) delete p[k];
+      }
+      delete b.gameId;
+      b.teams[1].players = [{}];   // the other team's players are never read
+    });
+    expect(parseEog(changed)).toEqual(WANT);
+  });
+
+  it("refuses a body of the wrong shape, each fault alone", () => {
+    const refused: Array<[string, string]> = [
+      ["both teams are mine", edited((b) => { b.teams[1].isPlayerTeam = true; })],
+      ["neither team is mine", edited((b) => { b.teams[0].isPlayerTeam = false; })],
+      ["isPlayerTeam is not true itself", edited((b) => { b.teams[0].isPlayerTeam = "true"; })],
+      ["three teams", edited((b) => { b.teams.push({ ...b.teams[1] }); })],
+      ["one team", edited((b) => { b.teams.pop(); })],
+      ["teams not a list", edited((b) => { b.teams = { 0: b.teams[0], 1: b.teams[1] }; })],
+      ["six players", edited((b) => { mates(b).push({ ...mates(b)[4] }); })],
+      ["no player", edited((b) => { b.teams[0].players = []; })],
+      ["a player that is not an object", edited((b) => { mates(b)[3] = 6000; })],
+      ["my damage as a string", edited((b) => { b.localPlayer.stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = "12000"; })],
+      ["a mate's damage as a string", edited((b) => { mates(b)[2].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = "10000"; })],
+      ["my damage negative", edited((b) => { b.localPlayer.stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = -1; })],
+      ["a mate's damage negative", edited((b) => { mates(b)[1].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = -1; })],
+      ["my damage above the bound", edited((b) => { b.localPlayer.stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = 2e6; })],
+      ["a mate's damage above the bound", edited((b) => { mates(b)[4].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = 2e6; })],
+      ["a mate without stats", edited((b) => { delete mates(b)[4].stats; })],
+      ["a game of 20 000 s", edited((b) => { b.gameLength = 20000; })],
+      ["a negative length", edited((b) => { b.gameLength = -1; })],
+      ["a length that is not an integer", edited((b) => { b.gameLength = 1201.5; })],
+      ["champion 0", edited((b) => { b.localPlayer.championId = 0; })],
+      ["champion 86.5", edited((b) => { b.localPlayer.championId = 86.5; })],
+      ["no local player", edited((b) => { delete b.localPlayer; })],
+      ["my team below my own damage", edited((b) => { mates(b).forEach((p: any, i: number) => { p.stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = [3000, 2000, 2000, 1000, 1000][i]; }); })],
+      ["null", "null"], ["a list", "[]"], ["a string", '"x"'], ["not JSON", "{oops"], ["empty", ""],
+    ];
+    for (const [why, body] of refused) {
+      expect(() => parseEog(body), why).not.toThrow();
+      expect(parseEog(body), why).toBeNull();
+    }
+    expect(parseEog(undefined as unknown as string)).toBeNull();
+    // The bound itself is a damage; one more is not.
+    const atBound = (d: number) => edited((b) => { b.localPlayer.stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = d; mates(b)[0].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS = d; });
+    expect(parseEog(atBound(EOG_DAMAGE_MAX))).toEqual({ ...WANT, damage: EOG_DAMAGE_MAX, teamDamage: EOG_DAMAGE_MAX + 28_000 });
+    expect(parseEog(atBound(EOG_DAMAGE_MAX + 1))).toBeNull();
+  });
+
+  it("reads own fields only, never an inherited one", () => {
+    const { gameLength: _drop, ...rest } = rawEog();
+    const body = `{"__proto__":{"gameLength":1201},${J(rest).slice(1)}`;
+    expect(Object.hasOwn(JSON.parse(body), "gameLength")).toBe(false);
+    expect(parseEog(body)).toBeNull();
+    expect(polluted("gameLength", 1201, () => parseEog(J(rest)))).toBeNull();
+    // An inherited isPlayerTeam would make both teams mine.
+    expect(polluted("isPlayerTeam", true, () => parseEog(edited((b) => { delete b.teams[1].isPlayerTeam; })))).toEqual(WANT);
+    // An inherited damage would stand for a mate's missing one.
+    expect(polluted("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", 0, () => parseEog(edited((b) => { delete mates(b)[4].stats.TOTAL_DAMAGE_DEALT_TO_CHAMPIONS; })))).toBeNull();
+    expect(polluted("localPlayer", rawEog().localPlayer, () => parseEog(edited((b) => { delete b.localPlayer; })))).toBeNull();
   });
 });
 
