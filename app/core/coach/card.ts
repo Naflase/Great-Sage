@@ -25,7 +25,7 @@ function choiceRow(choices: readonly string[], make: (list: string[]) => string)
 }
 
 const lengthText = (l: Length): string => t(`coach.length.${l}`);
-const oneDecimal = (n: number): string => formatNumber(n, undefined, { maximumFractionDigits: 1 });
+export const oneDecimal = (n: number): string => formatNumber(n, undefined, { maximumFractionDigits: 1 });
 const list = (names: string[]): string =>
   names.length === 2 ? t("coach.plan.two", { a: names[0], b: names[1] }) : t("coach.plan.three", { a: names[0], b: names[1], c: names[2] });
 
