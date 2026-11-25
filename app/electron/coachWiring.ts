@@ -12,25 +12,29 @@ import { outnumberMessage } from "../core/coach/msgOutnumber.js";
 import { checkMessage, itemMessage } from "../core/coach/msgPlan.js";
 import { threatMessage } from "../core/coach/msgThreat.js";
 import { deathMessage, swingMessage } from "../core/coach/msgWin.js";
-import { shouldShow, shouldShowCard } from "../core/coach/placement.js";
+import { shouldShow, shouldShowCard, shouldShowReport } from "../core/coach/placement.js";
 import type { CoachEvent } from "../core/coach/session.js";
 import { COACH_FUNCTIONS, effective, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../core/coach/settings.js";
 import type { ChipView } from "../core/coach/view.js";
 import { loadWinModel, usableModel, type WinModel } from "../core/coach/winModel.js";
-import type { Builds } from "../core/coach/buildTable.js";
+import { buildKey, type Builds } from "../core/coach/buildTable.js";
 import type { CardView } from "../core/coach/card.js";
+import type { EogStats } from "../core/coach/lcuData.js";
 import { COACH_JP } from "../core/coach/lines.js";
 import type { MatchPlan as PlanForEngine } from "../core/coach/messages.js";
-import type { PreGamePlan } from "../core/coach/matchPlan.js";
-import { PREGAME_START, lastPlan, matchPlanFrom, offerOpen, stepPregame, type PregameCtx, type PregameInput, type PregameState } from "../core/coach/pregame.js";
+import { PREGAME_START, matchPlanFrom, offerOpen, stepPregame, type PregameCtx, type PregameInput, type PregameState } from "../core/coach/pregame.js";
+import { lessonsOf, planFor, stepFollow, type Follow, type GameFacts, type LessonKind } from "../core/coach/postgame.js";
+import { reportView, type ReportView } from "../core/coach/report.js";
 import { profileRows } from "../core/coach/riotWebData.js";
 import type { PeerInfo } from "./coach/liveClient.js";
 import type { LcuNotice, LcuWatcher } from "./coach/lcuWatcher.js";
+import type { LessonStore } from "./coach/lessonFile.js";
 import type { ProfilesFetch } from "./coach/profiles.js";
 import { keyFromClipboard, type RiotKeyStore } from "./coach/riotKey.js";
 import type { OfferReport, RuneWriter } from "./coach/runeWriter.js";
 import type { Watcher } from "./coach/watcher.js";
 import type { CoachCardPort } from "./coachCard.js";
+import type { CoachReportPort } from "./coachReport.js";
 import type { CoachWindowPort } from "./coachWindow.js";
 
 /**
@@ -388,7 +392,7 @@ export const LOADING_CARD_MAX_MS = 240_000;
 
 export interface Pregame {
   active(): boolean; setHidden(on: boolean): void; onCategory(c: Category): void; offered(): boolean; accept(): void;
-  matchPlan(): PlanForEngine | null; lastPlan(): PreGamePlan | null; settingsChanged(): void; dispose(): void;
+  matchPlan(): PlanForEngine | null; settingsChanged(): void; dispose(): void;
 }
 
 /**
@@ -399,12 +403,14 @@ export interface Pregame {
  * fetched once per game, at the loading screen, with a key known. The loading card leaves after LOADING_CARD_MAX_MS if the
  * in-game coach never takes over. Everything that arrives late is tagged with its run and dropped once that run ended.
  * A throw in a step is logged once as pregame-error; the card is cleared and the session starts again, the in-game
- * coach untouched.
+ * coach untouched. Plan 24: `lessons` (the lessons store's read) is asked only while « Bilan d'après-partie » is on,
+ * with the champion's lower-case key; absent, no reminder.
  */
 export function makePregame(d: {
   settings(): CoachSettings; watcher: LcuWatcher; coach: Pick<Coach, "subscribe"> | null; card(): CoachCardPort;
   builds: Builds; model: WinModel | null; speak(jp: string): void; writer: Pick<RuneWriter, "accept">;
   profiles: ProfilesFetch | null; riotKey: Pick<RiotKeyStore, "known">; announce(line: Line): void; log(line: string): void;
+  lessons?(champion: string): readonly LessonKind[];
 }): Pregame {
   let state: PregameState = PREGAME_START;
   let run = 0;                         // grows at each change of stage: a select, its loading screen, the game, the end
@@ -424,8 +430,17 @@ export function makePregame(d: {
   const keyNotice = riotKeyNotice({ announce: d.announce, log: () => log("riot-key-refused") });
   const actif = (): boolean => d.settings().actif === true;
   const on = (f: CoachFunction): boolean => effective(d.settings(), f);
-  // lessons: none yet; T10 gives it the store gated by apresPartie.
-  const ctx = (): PregameCtx => ({ lists: d.watcher.lists(), builds: d.builds, model: d.model, on, lessons: () => [] });
+  // The reminder: the session gives the client's alias (« Garen »), the store keys champions in lower case. Off: never read.
+  const reminder = (champion: string): readonly LessonKind[] => {
+    if (!on("apresPartie") || !d.lessons) return [];
+    try {
+      const kinds = d.lessons(buildKey(champion));
+      return Array.isArray(kinds) ? kinds : [];
+    } catch {
+      return [];
+    }
+  };
+  const ctx = (): PregameCtx => ({ lists: d.watcher.lists(), builds: d.builds, model: d.model, on, lessons: reminder });
   const port = (): CoachCardPort => { made = true; return d.card(); };
   const staged = (): boolean => state.stage === "select" || state.stage === "loading";
 
@@ -557,7 +572,6 @@ export function makePregame(d: {
       }, () => {});
     },
     matchPlan: () => { try { return matchPlanFrom(state, on); } catch { return null; } },
-    lastPlan: () => lastPlan(state),
     settingsChanged() {
       poll();
       if (!actif()) { step({ type: "gone" }); return; }   // the coach off: the run ends, the card goes
@@ -571,6 +585,215 @@ export function makePregame(d: {
       d.watcher.stop();
       polling = false;
       if (made) { try { d.card().destroy(); } catch { /* already gone */ } }
+    },
+  };
+}
+
+/** Plan 24: the report leaves the screen after this long, whatever else happens. */
+export const REPORT_MAX_MS = 300_000;
+/** End-of-game stats are the followed game's only when their length is within this many seconds of its own. */
+export const EOG_SLACK_S = 30;
+
+export interface Report {
+  /** An open report, shown or hidden, with the coach on: « cache » and « montre » reach it (R1). */
+  active(): boolean;
+  setHidden(on: boolean): void;
+  onCategory(c: Category): void;
+  settingsChanged(): void;
+  /** The last game's curve, kept only when « Bilan d'après-partie » was on at its end (plan 22's `__sageCoach.curve`). */
+  curve(): Curve | null;
+  dispose(): void;
+}
+
+/** What an open report is rebuilt from: stored facts, never translated text. */
+interface OpenReport { facts: GameFacts; plan: PlanForEngine | null; curve: Curve | null; eog: EogStats | null }
+
+/**
+ * Plan 24: the post-game report. Follows each game on the coach's events (facts in memory only, no identity) and records
+ * its curve when a usable model exists (plan 22's recordCurve). At the end of a game with a result and at least
+ * REPORT_MIN_S, with the coach and « Bilan d'après-partie » on right then, it writes the game's points to work on and opens
+ * the report: sent to its window, shown only while the front app is a game and « cache » is off, `reportReady` said once
+ * and only when it shows at that moment. End-of-game stats of the same champion and length add the damage, silently, also
+ * those received before the end (R5). It goes at the client's next select, game loading or lobby (R6), at the coach's
+ * next start, after REPORT_MAX_MS, or when the coach or the function goes off. A throw is logged once per launch as
+ * report-error, closes the report and drops the game followed; the coach's other listeners are untouched.
+ */
+export function makeReport(d: {
+  settings(): CoachSettings; coach: Pick<Coach, "subscribe">; model: WinModel | null; plan(): PlanForEngine | null;
+  lcu: Pick<LcuWatcher, "subscribe" | "subscribeEog" | "lists"> | null; window(): CoachReportPort; lessons: Pick<LessonStore, "write">;
+  speak(jp: string): void; today(): string; log(line: string): void;
+}): Report {
+  let follow: Follow | null = null;        // the game followed, from its start to its end
+  let plan: PlanForEngine | null = null;   // its plan, read once at its start
+  let pending: EogStats | null = null;     // end-of-game stats received while it was followed (R5)
+  let open: OpenReport | null = null;
+  let sent: ReportView | null = null;      // the view last sent to the window
+  let shown = false;
+  let hidden = false;                      // « cache » by voice
+  let front: Category = "autre";
+  let made = false;                        // the window's port was asked for
+  let disposed = false;
+  let broke = false;                       // report-error: once per launch
+  let writeFailed = false;                 // lessons-write-failed: once per launch
+  let run = 0;                             // grows at each open and close: tags the bound
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let curveState: CurveState = CURVE_START;
+  let curveBroken = false;                 // the model threw in this game: no curve until the next start
+  let curveLogged = false;                 // curve-error: once per launch
+  let kept: Curve | null = null;
+
+  const log = (line: string): void => { try { d.log(line); } catch { /* a log never breaks the coach */ } };
+  const on = (): boolean => effective(d.settings(), "apresPartie");   // the coach on, the function on and not withdrawn
+  const port = (): CoachReportPort => { made = true; return d.window(); };
+  const speak = (jp: string): void => { try { d.speak(jp); } catch { /* the window says it all the same */ } };
+
+  const apply = (): void => {
+    const want = open !== null && on() && shouldShowReport({ open: true, hidden, front });
+    if (want === shown) return;
+    shown = want;
+    if (want) port().show(); else port().hide();
+  };
+  const send = (v: ReportView | null): void => {
+    if (v === null && sent === null) return;   // nothing on the window: none made for nothing
+    sent = v;
+    port().report(v);
+  };
+  const unbound = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  /** The report goes, and with it what was kept for it: its stats, its bound, its view on the window. */
+  const close = (): void => {
+    unbound();
+    run++;
+    open = null;
+    pending = null;
+    try { send(null); } finally { apply(); }
+  };
+  const fail = (): void => {
+    if (!broke) { broke = true; log("report-error"); }
+    follow = null;   // this game gives no report: what was followed may be half stepped
+    plan = null;
+    try { close(); } catch { /* the window is gone */ }
+  };
+  const guard = (f: () => void): void => {
+    if (disposed) return;
+    try { f(); } catch { fail(); }
+  };
+
+  const itemName = (id: number): string | null => d.lcu?.lists()?.items.get(id)?.name ?? null;
+  const viewOf = (r: OpenReport): ReportView | null => reportView({ ...r, itemName }, { curve: d.model !== null });
+  /** Stats of this game: the same champion, through the client's own list, and the same length within EOG_SLACK_S. */
+  const sameGame = (s: EogStats, f: GameFacts): boolean =>
+    d.lcu !== null && buildKey(d.lcu.lists()?.champions.get(s.champion)?.key ?? "") === buildKey(f.champion)
+    && Math.abs(s.seconds - f.seconds) <= EOG_SLACK_S;
+  /** The open report's view built again from its facts, sent only when it changed; silently. */
+  const refresh = (): void => {
+    if (open === null) return;
+    const v = viewOf(open);
+    if (v === null) { close(); return; }
+    if (JSON.stringify(v) !== JSON.stringify(sent)) send(v);
+  };
+
+  /** Plan 22's curve, in its own try: a model that throws drops this game's curve only, logged once per launch. */
+  const stepTheCurve = (e: CoachEvent): Curve | null => {
+    if (d.model === null) return null;
+    if (e.type === "start") { curveState = CURVE_START; curveBroken = false; }
+    if (curveBroken) return null;
+    try {
+      const r = stepCurve(curveState, e, d.model);
+      curveState = r.state;
+      if (e.type === "end") kept = r.done && on() ? r.done : null;
+      return r.done ?? null;
+    } catch {
+      curveState = CURVE_START;
+      kept = null;
+      curveBroken = e.type !== "end";
+      if (!curveLogged) { curveLogged = true; log("curve-error"); }
+      return null;
+    }
+  };
+
+  const ended = (e: Extract<CoachEvent, { type: "end" }>, curve: Curve | null): void => {
+    const facts = follow === null ? null : stepFollow(follow, e).facts ?? null;
+    const gamePlan = plan, stats = pending;
+    follow = null;
+    plan = null;
+    pending = null;
+    // Read here, right before the lessons are written and the window used: off at the end, nothing at all.
+    if (facts === null || !on()) return;
+    let wrote = false;
+    try { wrote = d.lessons.write(facts.champion, lessonsOf(facts, gamePlan), d.today()) === true; } catch { wrote = false; }
+    if (!wrote && !writeFailed) { writeFailed = true; log("lessons-write-failed"); }
+    const r: OpenReport = { facts, plan: gamePlan, curve, eog: stats !== null && sameGame(stats, facts) ? stats : null };
+    const v = viewOf(r);
+    if (v === null) return;
+    open = r;
+    const at = ++run;
+    send(v);
+    timer = setTimeout(() => { timer = null; if (at === run) guard(close); }, REPORT_MAX_MS);
+    apply();
+    if (shown) speak(COACH_JP.reportReady);   // only when it shows now: a report first shown later says nothing
+  };
+
+  const unCoach = d.coach.subscribe((e) => {
+    if (disposed) return;
+    const curve = stepTheCurve(e);
+    guard(() => {
+      switch (e.type) {
+        case "start":
+          close();   // the last game's report goes at the next one's start
+          follow = stepFollow(null, e).state;
+          plan = follow === null ? null : planFor(d.plan(), follow.champion);
+          break;
+        case "tick":
+          follow = stepFollow(follow, e).state;
+          break;
+        case "end":
+          ended(e, curve);
+          break;
+      }
+    });
+  });
+  // The client's next select, a game's loading, or its end-of-game screen left for the lobby (R6): the report goes.
+  const unInputs = d.lcu?.subscribe((i) => {
+    if (i.type === "select" || i.type === "loading" || i.type === "gone") guard(close);
+  }) ?? (() => {});
+  const unEog = d.lcu?.subscribeEog((s) => guard(() => {
+    if (!on()) return;
+    if (open !== null) {
+      if (open.eog !== null || !sameGame(s, open.facts)) return;   // already given, or another game's: dropped
+      open = { ...open, eog: s };
+      refresh();
+    } else if (follow !== null) {
+      pending = s;   // before the end (R5): matched when the report opens
+    }
+  })) ?? (() => {});
+
+  return {
+    active: () => { try { return open !== null && d.settings().actif === true; } catch { return false; } },
+    setHidden(v) { hidden = v; guard(apply); },
+    onCategory(c) { front = c; guard(apply); },
+    settingsChanged() {
+      guard(() => {
+        if (!on()) { close(); return; }   // the coach or the function off (or withdrawn): the report goes
+        refresh();
+        apply();
+      });
+    },
+    curve: () => kept,
+    dispose() {
+      disposed = true;
+      unbound();
+      unCoach();
+      unInputs();
+      unEog();
+      open = null;
+      follow = null;
+      plan = null;
+      pending = null;
+      kept = null;
+      if (made) { try { d.window().destroy(); } catch { /* already gone */ } }
     },
   };
 }

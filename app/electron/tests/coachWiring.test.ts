@@ -5,7 +5,7 @@ import { setLanguage, t } from "../../core/i18n.js";
 import type { Line } from "../../core/lines.js";
 import { LINE_MS, type Engine } from "../../core/coach/engine.js";
 import type { CoachEvent, SessionPhase } from "../../core/coach/session.js";
-import { COACH_DEFAULTS, listedFunctions, type CoachAvailable, type CoachSettings } from "../../core/coach/settings.js";
+import { COACH_DEFAULTS, WITHDRAWN, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../../core/coach/settings.js";
 import { DEFAULT_POSITION } from "../../core/coach/placement.js";
 import type { ChipView } from "../../core/coach/view.js";
 import { snapshot } from "../../core/tests/coachFixture.js";
@@ -15,7 +15,8 @@ import { at, goldModel, PLACEHOLDER_FILE, placeholderModel } from "../../core/te
 import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winModel.js";
 import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
 import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, recordCurve, tlsNotice, winModelOf,
-  LCU_NOTICE_JP, LOADING_CARD_MAX_MS, RIOT_KEY_NOTICE_JP, devFakeRun, lcuNotice, makePregame, riotKeyActions, riotKeyNotice } from "../coachWiring.js";
+  LCU_NOTICE_JP, LOADING_CARD_MAX_MS, RIOT_KEY_NOTICE_JP, devFakeRun, lcuNotice, makePregame, riotKeyActions, riotKeyNotice,
+  EOG_SLACK_S, REPORT_MAX_MS, makeReport } from "../coachWiring.js";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,6 +43,20 @@ import type { LcuWatcher } from "../coach/lcuWatcher.js";
 import type { ProfilesFetch } from "../coach/profiles.js";
 import { createRiotKeyStore } from "../coach/riotKey.js";
 import { createRuneWriter, ownedPageFile, type OfferReport } from "../coach/runeWriter.js";
+import type { EogStats } from "../../core/coach/lcuData.js";
+import type { MatchPlan } from "../../core/coach/messages.js";
+import type { GameSnapshot } from "../../core/coach/liveData.js";
+import type { LessonKind } from "../../core/coach/postgame.js";
+import { lessonsFor, NO_LESSONS, withLessons, type LessonsFile } from "../../core/coach/lessons.js";
+import { reportView, type ReportView } from "../../core/coach/report.js";
+
+// reportView is the real one, wrapped so that a test can make it give no view (no row survives).
+vi.mock("../../core/coach/report.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../core/coach/report.js")>();
+  return { ...real, reportView: vi.fn(real.reportView) };
+});
+import type { CoachReportPort } from "../coachReport.js";
+import type { LessonStore } from "../coach/lessonFile.js";
 
 const LINE: Line = { jp: "告。一分後、バロン。", fr: "Baron 0:59" };
 const snap = snapshot({ time: 1141 });
@@ -864,6 +879,7 @@ const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve()
 function pregame(over: {
   settings?: Partial<CoachSettings>; model?: WinModel | null; profiles?: ProfilesFetch | null; known?: boolean; noCoach?: boolean;
   writer?: { accept(s: PregameState): Promise<OfferReport | null> }; lists?: () => ClientLists | null; builds?: Builds;
+  lessons?: (champion: string) => readonly LessonKind[];
 } = {}) {
   let settings: CoachSettings = { ...COACH_DEFAULTS, actif: true, ...over.settings };
   const listeners = new Set<(i: PregameInput) => void>();
@@ -903,6 +919,7 @@ function pregame(over: {
     settings: () => settings, watcher, coach: over.noCoach ? null : coach, card: cardFn, builds: over.builds ?? testBuilds(),
     model: over.model === undefined ? placeholderModel() : over.model, speak, writer,
     profiles: over.profiles === undefined ? null : over.profiles, riotKey: { known: () => over.known ?? true }, announce, log,
+    ...(over.lessons ? { lessons: over.lessons } : {}),
   });
   const emit = (i: PregameInput) => { for (const l of [...listeners]) l(i); };
   const coachEmit = (e: CoachEvent) => { for (const l of [...coachListeners]) l(e); };
@@ -1055,7 +1072,6 @@ describe("the pre-game coach in the app (plan 23, T16)", () => {
     s.emit({ type: "gone" });
     expect(s.last()).toBeNull();
     expect(s.visible()).toBe(false);
-    expect(s.p.lastPlan()).toBeNull();
   });
 
   it("a late champion-select poll after the loading phase is dropped, not a new run", () => {
@@ -1828,5 +1844,664 @@ describe("the Riot key menu's actions", () => {
     expect(menu(store.stored()).map((i) => i.enabled)).toEqual([true, true]);
     gone = true;
     expect(menu(store.stored()).map((i) => i.enabled)).toEqual([true, false]);
+  });
+});
+
+// ---- Plan 24: the post-game report in the app --------------------------------------------------------------------
+// Claim under test: makeReport follows each game from the coach's events; at the end of a game with a result and at least
+// REPORT_MIN_S, with the coach and « Bilan d'après-partie » on (re-checked there), it writes the game's points to work on
+// and opens the report: shown only with the front app a game and not hidden, reportReady said once and only when shown at
+// that moment; the matching end-of-game stats add the damage silently; it goes at the next select, game start or lobby,
+// after REPORT_MAX_MS, or with a switch off. It records the curve with a usable model only (plan 22's recordCurve).
+
+/** Seeded generator, deterministic across runs. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = a;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const pollRand = seeded(24);
+/** Game times of the polls after `from`, ending exactly at `to`, each 1.0 to 1.3 s after the previous one (never regular). */
+function walk(from: number, to: number): number[] {
+  const out: number[] = [];
+  let x = from;
+  while (to - x > 5.63) { x += 1 + 0.3 * pollRand(); out.push(x); }
+  const rest = to - x, n = Math.ceil(rest / 1.3);
+  for (let i = 1; i <= n; i++) out.push(i === n ? to : x + (rest * i) / n);
+  return out;
+}
+
+const GAME = snapshot();
+const gameAt = (time: number): GameSnapshot => ({ ...GAME, time });
+/** The fixture with an item lead that goldModel reads as pcts[i] during the i-th minute from `from`'s. */
+function byMinute(from: number, pcts: readonly number[]): (time: number) => GameSnapshot {
+  const made = new Map<number, GameSnapshot>();
+  return (time) => {
+    const pct = pcts[Math.min(pcts.length - 1, Math.floor(time / 60) - Math.floor(from / 60))];
+    if (!made.has(pct)) made.set(pct, at(pct, 0));
+    return { ...made.get(pct)!, time };
+  };
+}
+/**
+ * One game as the coach emits it: its start at `from` (18:50 by default, joined late), a poll every 1.0-1.3 s of game
+ * time, then its end at `end` (20:01) with `result`; `before` runs between the last tick and the end. Returns the count
+ * of events emitted.
+ */
+function playGame(c: { emit(e: CoachEvent): void }, o: {
+  from?: number; end?: number; result?: "Win" | "Lose" | null; before?: () => void; at?: (time: number) => GameSnapshot;
+} = {}): number {
+  const from = o.from ?? 1130, end = o.end ?? 1201, snap = o.at ?? gameAt;
+  c.emit({ type: "start", snapshot: snap(from), resumed: from >= 90 });
+  const ticks = walk(from, end).slice(0, -1);
+  for (const time of ticks) c.emit({ type: "tick", snapshot: snap(time), fresh: [] });
+  o.before?.();
+  c.emit({ type: "end", result: o.result === undefined ? "Win" : o.result, last: snap(end) });
+  return ticks.length + 2;
+}
+
+const TODAY = "2026-11-25";
+/** The fixture game's end-of-game stats: Garen (86 in the client's list), 20:01, 30 % of the team's damage. */
+const EOG: EogStats = { champion: 86, seconds: 1201, damage: 12000, teamDamage: 40000 };
+/** T5's « without a plan » rows of FACTS_2001, the facts the fixture game gives. */
+const WITHOUT_PLAN = ["À retenir : vision 0,4/min", "Sbires 4,0/min", "Vision 8 · participation 83 %"];
+const WITH_DAMAGE = "Vision 8 · participation 83 % · 30 % des dégâts";
+const GAREN_PLAN: MatchPlan = (() => {
+  const items = pgLists().items;
+  return { items: [3078, 6631, 3053].map((id) => ({ id, name: items.get(id)!.name, price: items.get(id)!.price, components: [] })), csPerMin: 7, champion: "Garen" };
+})();
+const reportFn = (on: boolean): Partial<CoachSettings> => ({ fonctions: { ...COACH_DEFAULTS.fonctions, apresPartie: on } });
+
+/** A lessons store in memory, with the file's own rules. */
+function memoryLessons() {
+  let file: LessonsFile = NO_LESSONS;
+  return {
+    write: vi.fn((champion: string, points: readonly LessonKind[], day: string): boolean => {
+      const next = withLessons(file, champion, points, day);
+      if (next === file) return false;
+      file = next;
+      return true;
+    }),
+    read: vi.fn((champion: string, day: string): LessonKind[] => lessonsFor(file, champion, day)),
+    file: () => file,
+  };
+}
+
+function reportRig(over: {
+  settings?: Partial<CoachSettings>; model?: WinModel | null; plan?: () => MatchPlan | null; noLcu?: boolean;
+  lessons?: Pick<LessonStore, "write">; front?: Category;
+} = {}) {
+  let settings: CoachSettings = { ...COACH_DEFAULTS, actif: true, ...over.settings };
+  const coachLs = new Set<(e: CoachEvent) => void>();
+  const coach = { subscribe: (l: (e: CoachEvent) => void) => { coachLs.add(l); return () => { coachLs.delete(l); }; } };
+  const inputs = new Set<(i: PregameInput) => void>();
+  const eogLs = new Set<(s: EogStats) => void>();
+  let lists: () => ClientLists | null = pgLists;
+  const lcu = {
+    subscribe: (l: (i: PregameInput) => void) => { inputs.add(l); return () => { inputs.delete(l); }; },
+    subscribeEog: (l: (s: EogStats) => void) => { eogLs.add(l); return () => { eogLs.delete(l); }; },
+    lists: () => lists(),
+  } satisfies Pick<LcuWatcher, "subscribe" | "subscribeEog" | "lists">;
+  const views: Array<ReportView | null> = [];
+  let visible = false;
+  const win = {
+    show: vi.fn(() => { visible = true; }), hide: vi.fn(() => { visible = false; }),
+    report: vi.fn((v: ReportView | null) => { views.push(v); }), destroy: vi.fn(),
+  } satisfies CoachReportPort;
+  const windowFn = vi.fn(() => win);
+  const store = memoryLessons();
+  const speak = vi.fn<(jp: string) => void>();
+  const log = vi.fn<(line: string) => void>();
+  const r = makeReport({
+    settings: () => settings, coach, model: over.model === undefined ? null : over.model, plan: over.plan ?? (() => null),
+    lcu: over.noLcu ? null : lcu, window: windowFn, lessons: over.lessons ?? store, speak, today: () => TODAY, log,
+  });
+  r.onCategory(over.front ?? "jeu");
+  return {
+    r, win, windowFn, store, speak, log, views, coachLs, inputs, eogLs,
+    emit: (e: CoachEvent) => { for (const l of [...coachLs]) l(e); },
+    input: (i: PregameInput) => { for (const l of [...inputs]) l(i); },
+    eog: (s: EogStats) => { for (const l of [...eogLs]) l(s); },
+    visible: () => visible,
+    last: () => views.at(-1) ?? null,
+    rowsNow: () => views.at(-1)?.rows ?? null,
+    setLists(f: () => ClientLists | null) { lists = f; },
+    set(s: Partial<CoachSettings>) { settings = { ...settings, ...s }; r.settingsChanged(); },
+    /** The settings as read now, before the app's settingsChanged reaches the report. */
+    setQuiet(s: Partial<CoachSettings>) { settings = { ...settings, ...s }; },
+  };
+}
+type Rp = ReturnType<typeof reportRig>;
+
+describe("the post-game report in the app (plan 24, T10)", () => {
+  it("holds the plan's starting values", () => {
+    expect({ REPORT_MAX_MS, EOG_SLACK_S }).toEqual({ REPORT_MAX_MS: 300_000, EOG_SLACK_S: 30 });
+  });
+
+  it("a won game shows the report and says reportReady once", () => {
+    const s = reportRig();
+    playGame(s);
+    expect(s.views).toEqual([{ kind: "report", curve: null, rows: WITHOUT_PLAN }]);
+    expect(s.visible()).toBe(true);
+    expect(s.r.active()).toBe(true);
+    expect(s.speak.mock.calls).toEqual([[COACH_JP.reportReady]]);
+    expect(s.store.write.mock.calls).toEqual([["Garen", ["vision"], TODAY]]);
+    expect(s.store.file()).toEqual({ v: 1, champions: { garen: { day: TODAY, points: ["vision"] } } });
+    // « cache » and « montre », the front app away and back, a switch, the damage: the window changes, nothing more is said
+    s.r.setHidden(true);
+    s.r.setHidden(false);
+    s.r.onCategory("code");
+    s.r.onCategory("jeu");
+    s.r.settingsChanged();
+    s.eog(EOG);
+    expect(s.visible()).toBe(true);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+    expect(s.log).not.toHaveBeenCalled();
+  });
+
+  it("apresPartie off: no report, no lessons write", () => {
+    for (const off of [reportFn(false), { actif: false }]) {
+      const s = reportRig({ settings: off });
+      playGame(s);
+      s.eog(EOG);
+      s.r.setHidden(false);
+      s.r.onCategory("jeu");
+      expect(s.windowFn).not.toHaveBeenCalled();
+      expect(s.store.write).not.toHaveBeenCalled();
+      expect(s.speak).not.toHaveBeenCalled();
+      expect(s.r.active()).toBe(false);
+    }
+  });
+
+  it("turned off between the last tick and the end: nothing written, nothing shown", () => {
+    for (const off of [reportFn(false), { actif: false }]) {
+      const s = reportRig();
+      playGame(s, { before: () => s.setQuiet(off) });   // read at the end, before the app's settingsChanged arrives
+      expect(s.windowFn).not.toHaveBeenCalled();
+      expect(s.store.write).not.toHaveBeenCalled();
+      expect(s.speak).not.toHaveBeenCalled();
+      expect(s.r.active()).toBe(false);
+    }
+  });
+
+  it("a remake (4:10) or an abandoned game: nothing shown, nothing written", () => {
+    const remake = reportRig();
+    playGame(remake, { from: 5, end: 250 });
+    const abandoned = reportRig();
+    playGame(abandoned, { result: null });
+    for (const s of [remake, abandoned]) {
+      expect(s.windowFn).not.toHaveBeenCalled();
+      expect(s.store.write).not.toHaveBeenCalled();
+      expect(s.speak).not.toHaveBeenCalled();
+      expect(s.r.active()).toBe(false);
+    }
+  });
+
+  it("the next champion select closes it", () => {
+    const s = reportRig();
+    playGame(s);
+    s.input(SELECT);
+    expect(s.views).toEqual([{ kind: "report", curve: null, rows: WITHOUT_PLAN }, null]);
+    expect(s.visible()).toBe(false);
+    expect(s.r.active()).toBe(false);
+    s.input(SELECT);
+    s.r.setHidden(false);
+    s.r.onCategory("jeu");
+    expect(s.views).toHaveLength(2);   // null sent once
+    expect(s.visible()).toBe(false);
+  });
+
+  it("the next game's start closes it", () => {
+    const s = reportRig();
+    playGame(s);
+    s.emit({ type: "start", snapshot: gameAt(5), resumed: false });
+    expect(s.last()).toBeNull();
+    expect(s.visible()).toBe(false);
+    expect(s.r.active()).toBe(false);
+  });
+
+  it("an ignored select or a lobby after the end closes it (R6), and so does a game's loading", () => {
+    for (const i of [{ type: "gone" }, { type: "loading" }] satisfies PregameInput[]) {
+      const s = reportRig();
+      playGame(s);
+      s.input(i);
+      expect(s.last(), i.type).toBeNull();
+      expect(s.visible(), i.type).toBe(false);
+      expect(s.r.active(), i.type).toBe(false);
+    }
+  });
+
+  it("the coach or « Bilan d'après-partie » turned off closes it; turned on again, it stays closed", () => {
+    for (const off of [{ actif: false }, reportFn(false)]) {
+      const s = reportRig();
+      playGame(s);
+      s.set(off);
+      expect(s.last()).toBeNull();
+      expect(s.visible()).toBe(false);
+      expect(s.r.active()).toBe(false);
+      s.set({ actif: true, ...reportFn(true) });
+      expect(s.views).toHaveLength(2);
+      expect(s.visible()).toBe(false);
+    }
+  });
+
+  it("the window reads « Bilan d'après-partie » again before it shows, even before the app's settingsChanged", () => {
+    const s = reportRig();
+    playGame(s);
+    s.r.onCategory("code");
+    s.setQuiet(reportFn(false));
+    s.r.onCategory("jeu");
+    s.r.setHidden(false);
+    expect(s.visible()).toBe(false);
+  });
+
+  it("no row survives: nothing shown, nothing said; a rebuilt view that has none closes the report", () => {
+    vi.mocked(reportView).mockReturnValueOnce(null);
+    const s = reportRig();
+    playGame(s);
+    expect(s.windowFn).not.toHaveBeenCalled();
+    expect(s.speak).not.toHaveBeenCalled();
+    expect(s.r.active()).toBe(false);
+    expect(s.store.write).toHaveBeenCalledTimes(1);   // the points to work on come from the facts, not from the view
+    playGame(s);
+    expect(s.visible()).toBe(true);
+    vi.mocked(reportView).mockReturnValueOnce(null);
+    s.r.settingsChanged();
+    expect(s.last()).toBeNull();
+    expect(s.visible()).toBe(false);
+    expect(s.r.active()).toBe(false);
+  });
+
+  it("a switch with both on rebuilds the view from the kept facts, sent only when it differs, silently", () => {
+    const s = reportRig();
+    playGame(s);
+    s.r.settingsChanged();
+    expect(s.views).toHaveLength(1);
+    setLanguage("en");
+    s.r.settingsChanged();
+    expect(s.views).toHaveLength(2);
+    expect(s.rowsNow()).toEqual(["To work on: vision 0.4/min", "CS 4.0/min", "Vision 8 · kill participation 83%"]);
+    s.r.settingsChanged();
+    expect(s.views).toHaveLength(2);
+    expect(s.visible()).toBe(true);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+  });
+
+  it("« cache » before the end: nothing shown and nothing said; « montre »: shown, still nothing said", () => {
+    const s = reportRig();
+    s.r.setHidden(true);
+    playGame(s);
+    expect(s.visible()).toBe(false);
+    expect(s.speak).not.toHaveBeenCalled();
+    expect(s.r.active()).toBe(true);   // R1: an open report, shown or hidden, so that « montre » reaches it
+    expect(s.rowsNow()).toEqual(WITHOUT_PLAN);
+    s.r.setHidden(false);
+    expect(s.visible()).toBe(true);
+    expect(s.speak).not.toHaveBeenCalled();
+    s.r.setHidden(true);
+    expect(s.visible()).toBe(false);
+    expect(s.r.active()).toBe(true);
+  });
+
+  it("the front app not a game at the end: nothing said, and nothing when it comes back", () => {
+    const s = reportRig({ front: "code" });
+    playGame(s);
+    expect(s.visible()).toBe(false);
+    s.r.onCategory("jeu");
+    expect(s.visible()).toBe(true);
+    expect(s.speak).not.toHaveBeenCalled();
+  });
+
+  describe("its time bound", () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("the report goes after REPORT_MAX_MS", () => {
+      const s = reportRig();
+      playGame(s);
+      vi.advanceTimersByTime(REPORT_MAX_MS - 1);
+      expect(s.visible()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(s.visible()).toBe(false);
+      expect(s.last()).toBeNull();
+      expect(s.r.active()).toBe(false);
+      s.r.setHidden(false);
+      s.r.onCategory("jeu");
+      s.r.settingsChanged();
+      expect(s.visible()).toBe(false);   // nothing brings it back
+      expect(s.speak).toHaveBeenCalledTimes(1);
+    });
+
+    it("the front app not a game: hidden; back within the bound: shown again", () => {
+      const s = reportRig();
+      playGame(s);
+      s.r.onCategory("code");
+      expect(s.visible()).toBe(false);
+      expect(s.r.active()).toBe(true);
+      vi.advanceTimersByTime(REPORT_MAX_MS / 2);
+      s.r.onCategory("jeu");
+      expect(s.visible()).toBe(true);
+      expect(s.speak).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(REPORT_MAX_MS / 2);
+      expect(s.visible()).toBe(false);   // the bound runs from the end of the game, not from the last show
+    });
+
+    it("the bound of a closed report never closes the next one early", () => {
+      const s = reportRig();
+      playGame(s);
+      vi.advanceTimersByTime(REPORT_MAX_MS / 2);
+      playGame(s);   // the next game: its start closes the first report
+      vi.advanceTimersByTime(REPORT_MAX_MS / 2 + 1000);
+      expect(s.visible()).toBe(true);
+      vi.advanceTimersByTime(REPORT_MAX_MS / 2);
+      expect(s.visible()).toBe(false);
+    });
+
+    it("dispose removes every subscription, clears the bound and destroys the window it made", () => {
+      const s = reportRig();
+      playGame(s);
+      s.r.dispose();
+      expect([s.coachLs.size, s.inputs.size, s.eogLs.size]).toEqual([0, 0, 0]);
+      expect(s.win.destroy).toHaveBeenCalledTimes(1);
+      const n = s.views.length;
+      vi.advanceTimersByTime(REPORT_MAX_MS);
+      expect(s.views).toHaveLength(n);
+      const none = reportRig();
+      none.r.dispose();
+      expect(none.windowFn).not.toHaveBeenCalled();
+    });
+  });
+
+  it("the end-of-game stats of the same game add the damage silently", () => {
+    const s = reportRig();
+    playGame(s);
+    s.eog(EOG);
+    expect(s.views).toHaveLength(2);
+    expect(s.rowsNow()!.at(-1)).toBe(WITH_DAMAGE);
+    expect(s.rowsNow()!.at(-1)!.endsWith("30 % des dégâts")).toBe(true);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+    s.eog({ ...EOG, damage: 20000 });   // once per report: other stats of the same game later change nothing
+    expect(s.views).toHaveLength(2);
+    expect(s.rowsNow()!.at(-1)).toBe(WITH_DAMAGE);
+  });
+
+  it("stats of Darius, or 300 s off, are dropped", () => {
+    const s = reportRig();
+    playGame(s);
+    s.eog({ ...EOG, champion: 122 });
+    s.eog({ ...EOG, seconds: 1201 + 300 });
+    s.eog({ ...EOG, seconds: 1201 + EOG_SLACK_S + 1 });
+    s.eog({ ...EOG, champion: 999 });   // not in the client's list
+    expect(s.views).toHaveLength(1);
+    s.eog({ ...EOG, seconds: 1201 - EOG_SLACK_S });   // within the slack: this game's, still taken after the dropped ones
+    expect(s.views).toHaveLength(2);
+    expect(s.rowsNow()!.at(-1)).toBe(WITH_DAMAGE);
+    // without the client's lists the champion cannot be matched: dropped
+    const blind = reportRig();
+    blind.setLists(() => null);
+    playGame(blind);
+    blind.eog(EOG);
+    expect(blind.views).toHaveLength(1);
+  });
+
+  it("stats arriving after the next select are dropped", () => {
+    const s = reportRig();
+    playGame(s);
+    s.input(SELECT);
+    s.eog(EOG);
+    expect(s.views).toEqual([{ kind: "report", curve: null, rows: WITHOUT_PLAN }, null]);
+    expect(s.visible()).toBe(false);
+  });
+
+  it("the switch is read again when stats arrive: off, even before the app's settingsChanged, they are dropped", () => {
+    const s = reportRig();
+    playGame(s);
+    s.setQuiet(reportFn(false));
+    s.eog(EOG);
+    expect(s.views).toHaveLength(1);
+    const p = reportRig();
+    playGame(p, { before: () => { p.setQuiet(reportFn(false)); p.eog(EOG); p.setQuiet(reportFn(true)); } });
+    expect(p.rowsNow()!.at(-1)).toBe(WITHOUT_PLAN[2]);   // not kept while off
+  });
+
+  it("stats before the end are used once the report opens (R5)", () => {
+    const s = reportRig();
+    playGame(s, { before: () => s.eog(EOG) });
+    expect(s.views).toHaveLength(1);
+    expect(s.rowsNow()!.at(-1)).toBe(WITH_DAMAGE);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+  });
+
+  it("stats kept before the end are that game's only: none from before its start, none of another champion", () => {
+    const s = reportRig();
+    s.eog(EOG);   // no game followed yet
+    playGame(s);
+    expect(s.rowsNow()!.at(-1)).toBe(WITHOUT_PLAN[2]);
+    s.input(SELECT);
+    s.eog(EOG);   // late, after the select
+    playGame(s);   // the next game: same champion, same length
+    expect(s.rowsNow()!.at(-1)).toBe(WITHOUT_PLAN[2]);
+    const d = reportRig();
+    playGame(d, { before: () => d.eog({ ...EOG, champion: 122 }) });
+    expect(d.rowsNow()!.at(-1)).toBe(WITHOUT_PLAN[2]);
+    d.eog(EOG);   // the right ones still come
+    expect(d.rowsNow()!.at(-1)).toBe(WITH_DAMAGE);
+  });
+
+  it("the plan of the champion played, read at its start", () => {
+    let plan: MatchPlan | null = GAREN_PLAN;
+    const s = reportRig({ plan: () => plan });
+    playGame(s, { before: () => { plan = null; } });   // gone from the pre-game coach before the end: the start's is kept
+    expect(s.rowsNow()).toEqual([
+      "À retenir : sbires 4,0/min (objectif 7) · vision 0,4/min", "Sbires 4,0/min · plan : 7",
+      "Plan : Trinité — · Briseur de foulées — · Gage de Sterak —", "Vision 8 · participation 83 %",
+    ]);
+    expect(s.store.write.mock.calls).toEqual([["Garen", ["cs", "vision"], TODAY]]);
+  });
+
+  it("the plan of another champion is not compared", () => {
+    const s = reportRig({ plan: () => ({ ...GAREN_PLAN, champion: "Darius" }) });
+    playGame(s);
+    expect(s.rowsNow()).toEqual(WITHOUT_PLAN);
+    expect(s.store.write.mock.calls).toEqual([["Garen", ["vision"], TODAY]]);
+  });
+
+  it("a lessons write that fails: logged once, the report still shown", () => {
+    let how: "refused" | "throws" = "refused";
+    const write = vi.fn((): boolean => { if (how === "throws") throw new Error("disk"); return false; });
+    const s = reportRig({ lessons: { write } });
+    playGame(s);
+    expect(s.visible()).toBe(true);
+    expect(s.rowsNow()).toEqual(WITHOUT_PLAN);
+    expect(s.log.mock.calls).toEqual([["lessons-write-failed"]]);
+    how = "throws";
+    playGame(s);
+    expect(s.visible()).toBe(true);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(s.log.mock.calls).toEqual([["lessons-write-failed"]]);
+    expect(s.speak).toHaveBeenCalledTimes(2);
+  });
+
+  it("a handler that throws: report-error logged once, the report closed, the in-game coach's other listeners still called", () => {
+    let broken = false;
+    const s = reportRig({ plan: () => { if (broken) throw new Error("plan"); return null; } });
+    const after = vi.fn();
+    s.coachLs.add(after);   // the in-game coach's next listener
+    playGame(s);
+    expect(s.visible()).toBe(true);
+    s.setLists(() => { throw new Error("lists"); });
+    expect(() => s.eog(EOG)).not.toThrow();
+    expect(s.log.mock.calls).toEqual([["report-error"]]);
+    expect(s.last()).toBeNull();
+    expect(s.visible()).toBe(false);
+    expect(s.r.active()).toBe(false);
+    s.setLists(pgLists);
+    broken = true;
+    const before = after.mock.calls.length;
+    let emitted = 0;
+    expect(() => { emitted = playGame(s); }).not.toThrow();   // its start throws: that game gives no report
+    expect(after.mock.calls.length - before).toBe(emitted);
+    expect(s.r.active()).toBe(false);
+    expect(s.views.at(-1)).toBeNull();
+    expect(s.log.mock.calls).toEqual([["report-error"]]);
+    broken = false;
+    playGame(s);
+    expect(s.visible()).toBe(true);   // the next game works again
+    expect(s.rowsNow()).toEqual(WITHOUT_PLAN);
+    expect(s.log.mock.calls).toEqual([["report-error"]]);
+  });
+
+  it("no League client watcher: the report without the damage", () => {
+    const s = reportRig({ noLcu: true });
+    playGame(s);
+    expect(s.rowsNow()).toEqual(WITHOUT_PLAN);
+    expect(s.inputs.size + s.eogLs.size).toBe(0);
+  });
+
+  describe("the curve (plan 22's recordCurve, now the report's own)", () => {
+    const curveGame = (s: Rp, result: "Win" | "Lose", pcts: number[], before?: () => void) =>
+      playGame(s, { from: 1080, end: 1080 + pcts.length * 60 - 30, result, at: byMinute(1080, pcts), before });
+
+    it("curve() keeps the last game's curve", () => {
+      const s = reportRig({ model: goldModel() });
+      expect(s.r.curve()).toBeNull();
+      curveGame(s, "Win", [50, 55, 60]);
+      expect(s.r.curve()?.result).toBe("Win");
+      expect(s.r.curve()?.points).toEqual([{ minute: 18, pct: 50 }, { minute: 19, pct: 55 }, { minute: 20, pct: 60 }]);
+      s.input(SELECT);   // the report closed: the curve stays
+      expect(s.r.curve()?.result).toBe("Win");
+      curveGame(s, "Lose", [40, 30]);
+      expect(s.r.curve()?.result).toBe("Lose");
+      expect(s.r.curve()?.points).toEqual([{ minute: 18, pct: 40 }, { minute: 19, pct: 30 }]);
+      s.r.dispose();
+      expect(s.r.curve()).toBeNull();
+    });
+
+    it("apresPartie off at the end: curve() null", () => {
+      const s = reportRig({ model: goldModel() });
+      curveGame(s, "Win", [50, 55]);
+      expect(s.r.curve()?.result).toBe("Win");
+      curveGame(s, "Lose", [40, 30], () => s.setQuiet(reportFn(false)));
+      expect(s.r.curve()).toBeNull();
+    });
+
+    it("a throwing model: curve-error logged once, curve() null, the report still shown without a curve, the next game recorded", () => {
+      const good = goldModel();
+      const model: { -readonly [K in keyof WinModel]: WinModel[K] } = { ...good, rows: [] };
+      const s = reportRig({ model });
+      expect(() => curveGame(s, "Win", [50, 55, 60])).not.toThrow();
+      expect(s.r.curve()).toBeNull();
+      expect(s.last()?.curve).toBeNull();
+      expect(s.last()?.rows.length).toBeGreaterThan(0);
+      expect(s.visible()).toBe(true);
+      expect(s.speak).toHaveBeenCalledTimes(1);
+      expect(() => curveGame(s, "Win", [50, 55])).not.toThrow();
+      expect(s.log.mock.calls).toEqual([["curve-error"]]);
+      model.rows = good.rows;
+      curveGame(s, "Lose", [45, 40]);
+      expect(s.r.curve()?.points).toEqual([{ minute: 18, pct: 45 }, { minute: 19, pct: 40 }]);
+      expect(s.last()?.curve?.points).toEqual([{ minute: 18, pct: 45 }, { minute: 19, pct: 40 }]);
+      model.rows = [];
+      curveGame(s, "Win", [50, 55]);
+      expect(s.r.curve()).toBeNull();
+      expect(s.log.mock.calls).toEqual([["curve-error"]]);
+    });
+
+    it("the curve needs a usable model, not the personal level", () => {
+      const s = reportRig({ model: goldModel() });   // the personal level off (the default)
+      curveGame(s, "Win", [50, 55, 80, 82]);
+      expect(s.last()?.curve).toEqual({
+        points: [{ minute: 18, pct: 50 }, { minute: 19, pct: 55 }, { minute: 20, pct: 80 }, { minute: 21, pct: 82 }],
+        tips: [{ minute: 20, row: "20 min · 55 → 80 %" }],
+      });
+      // model: null, the installed app's answer to the placeholder weights: no curve, the other rows, nothing stepped
+      const none = reportRig({ model: null });
+      curveGame(none, "Win", [50, 55, 80, 82]);
+      expect(none.last()?.curve).toBeNull();
+      expect(none.last()?.rows).toEqual(s.last()?.rows);
+      expect(none.r.curve()).toBeNull();
+      expect(none.visible()).toBe(true);
+      expect(none.log).not.toHaveBeenCalled();
+    });
+
+    it("apresPartie in WITHDRAWN: no report and no curve", () => {
+      const withdrawn = WITHDRAWN as Set<CoachFunction>;
+      withdrawn.add("apresPartie");
+      try {
+        const s = reportRig({ model: goldModel() });
+        curveGame(s, "Win", [50, 55, 60]);
+        s.eog(EOG);
+        expect(s.windowFn).not.toHaveBeenCalled();
+        expect(s.store.write).not.toHaveBeenCalled();
+        expect(s.speak).not.toHaveBeenCalled();
+        expect(s.r.curve()).toBeNull();
+      } finally {
+        withdrawn.delete("apresPartie");
+      }
+      expect(WITHDRAWN.size).toBe(0);
+    });
+  });
+});
+
+describe("the reminder on the pre-game card (plan 24, T10)", () => {
+  /** The lessons store as main.ts reads it: keyed by the lower-case champion key. */
+  const store = (kinds: readonly LessonKind[]) => vi.fn((c: string): readonly LessonKind[] => (c === "garen" ? kinds : []));
+  /** Plan 23's card of this draft (the opponent not sure yet), and with the reminder (its strong / weak row gives way). */
+  const PLAN_23 = [
+    "Face à Darius (probable) : 46 % sur 52 parties", "Départ : Lame de Doran ou Bouclier de Doran", "Fort avant 25 min · faible après 35 min",
+    "Objectif : 7 sbires/min", "Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant",
+  ];
+  const REMINDED = [
+    "Face à Darius (probable) : 46 % sur 52 parties", "Départ : Lame de Doran ou Bouclier de Doran", "Objectif : 7 sbires/min",
+    "À retenir : sbires · vision", "Runes : Conquérant · Poigne de l'immortel", "« oui » importe Conquérant",
+  ];
+  const reminded = (s: Pg) => s.views.some((v) => rows(v).some((r) => r.startsWith("À retenir")));
+
+  it("with apresPartie off the store's read is never called", () => {
+    const lessons = store(["cs", "vision"]);
+    const s = pregame({ settings: reportFn(false), lessons });
+    inSelect(s, FULL);
+    for (let i = 0; i < 5; i++) s.emit(FULL);
+    s.set(reportFn(false));   // a switch step
+    s.emit({ type: "loading" });
+    s.coachEmit(startOf("Garen"));
+    s.coachEmit({ type: "end", result: "Win", last: snapshot() });
+    s.emit({ type: "gone" });
+    inSelect(s, FULL);
+    expect(lessons).not.toHaveBeenCalled();
+    expect(reminded(s)).toBe(false);
+    expect(s.visible()).toBe(true);   // the plan card itself
+  });
+
+  it("on: the reminder row reaches the card, asked with the store's key; turned off, it goes silently", () => {
+    const lessons = store(["cs", "vision"]);
+    const s = pregame({ lessons });
+    inSelect(s, FULL);
+    expect(rows(s.last())).toEqual(REMINDED);
+    expect(new Set(lessons.mock.calls.map(([c]) => c))).toEqual(new Set(["garen"]));
+    expect(s.speak.mock.calls).toEqual([[COACH_JP.planReady]]);
+    const asked = lessons.mock.calls.length;
+    s.set(reportFn(false));
+    expect(rows(s.last())).toEqual(PLAN_23);
+    expect(lessons).toHaveBeenCalledTimes(asked);
+    expect(s.speak).toHaveBeenCalledTimes(1);
+  });
+
+  it("a store that throws: no reminder, the card shown", () => {
+    const s = pregame({ lessons: () => { throw new Error("disk"); } });
+    inSelect(s, FULL);
+    expect(s.visible()).toBe(true);
+    expect(reminded(s)).toBe(false);
+    expect(s.log).not.toHaveBeenCalled();
+  });
+
+  it("lessons absent: no reminder", () => {
+    const s = pregame();
+    inSelect(s, FULL);
+    expect(rows(s.last())).toEqual(PLAN_23);
   });
 });
