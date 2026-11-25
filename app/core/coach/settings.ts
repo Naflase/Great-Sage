@@ -8,7 +8,7 @@ export const COACH_FUNCTIONS = {
 } as const;
 export type CoachFunction = keyof typeof COACH_FUNCTIONS;
 /** What the menu can list (see listedFunctions); later plans append. */
-export const COACH_AVAILABLE = ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "pourcentage", "surnombre"] as const satisfies readonly CoachFunction[];
+export const COACH_AVAILABLE = ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "apresPartie", "pourcentage", "surnombre"] as const satisfies readonly CoachFunction[];
 export type CoachAvailable = (typeof COACH_AVAILABLE)[number];
 /** The one place to withdraw a function the day Riot forbids it or the other League helpers drop it: off everywhere, listed nowhere. */
 export const WITHDRAWN: ReadonlySet<CoachFunction> = new Set<CoachFunction>();

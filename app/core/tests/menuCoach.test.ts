@@ -27,6 +27,8 @@ describe("the coach page words (ring menu)", () => {
     ["active les runes", "coach:runes", true], ["rune", "coach:runes", true], ["pas d'import des runes", "coach:runes", false],
     ["coupe les profils", "coach:profils", false], ["profil", "coach:profils", true], ["player profiles", "coach:profils", true],
     ["profile", "coach:profils", true],
+    ["désactive le bilan d'après-partie", "coach:apresPartie", false], ["active le post-game report", "coach:apresPartie", true],
+    ["bilan d'après partie", "coach:apresPartie", true], ["désactive les bilans", "coach:bilans", false],
     ["pourcentage", "coach:pourcentage", true], ["désactive le pourcentage", "coach:pourcentage", false],
     ["win percentage", "coach:pourcentage", true],
     ["active le surnombre", "coach:surnombre", true], ["surnombre", "coach:surnombre", true], ["numbers advantage", "coach:surnombre", true],

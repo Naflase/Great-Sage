@@ -34,11 +34,11 @@ const menu = (t: T) => t.views.at(-1)!.menu;
 const keys = (t: T) => menu(t)?.items.map((i) => i.key) ?? [];
 const item = (t: T, key: string) => menu(t)?.items.find((i) => i.key === key);
 const subtitles = (t: T) => t.views.map((v) => v.subtitle?.fr).filter(Boolean);
-/** The page, coach on, personal level off: the « courant » functions only (plan 21's four, then plan 23's three). */
+/** The page, coach on, personal level off: the « courant » functions only (plan 21's four, plan 23's three, plan 24's one). */
 const COURANT = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coach:plan", "coach:runes",
-  "coach:profils", "coachPersonnel", "retour"];
-const ALL_NINE = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coach:plan", "coach:runes",
-  "coach:profils", "coachPersonnel", "coach:pourcentage", "coach:surnombre", "retour"];
+  "coach:profils", "coach:apresPartie", "coachPersonnel", "retour"];
+const ALL_TEN = ["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coach:plan", "coach:runes",
+  "coach:profils", "coach:apresPartie", "coachPersonnel", "coach:pourcentage", "coach:surnombre", "retour"];
 const openPage = (t: T) => { t.orch.dispatch({ type: "menuOpen" }); t.orch.dispatch({ type: "menuPick", key: "coach" }); };
 
 describe("the coach page of the ring menu", () => {
@@ -101,10 +101,10 @@ describe("the coach page of the ring menu", () => {
     expect(subtitles(t)).not.toContain(tr("coach.disabled"));
   });
 
-  it("personal level on, nine listed: the « personnel » switches come after « Usage personnel », with their kanji", () => {
+  it("personal level on, all ten listed: the « personnel » switches come after « Usage personnel », with their kanji", () => {
     const t = setup({ coach: switches({ start: { actif: true, personnel: true }, listed: (c) => listedFunctions(c, { modelReady: true }) }).port });
     openPage(t);
-    expect(keys(t)).toEqual(ALL_NINE);
+    expect(keys(t)).toEqual(ALL_TEN);
     expect(item(t, "coach:pourcentage")).toMatchObject({ k: "勝率", fr: tr("tray.coach.fn.pourcentage"), v: tr("menu.on"), on: true });
     expect(item(t, "coach:surnombre")).toMatchObject({ k: "数的", fr: tr("tray.coach.fn.surnombre"), v: tr("menu.on"), on: true });
   });
@@ -151,7 +151,7 @@ describe("the coach page of the ring menu", () => {
     expect(t.task.runs).toBe(0);
   });
 
-  it.each([["coach:apresPartie"], ["coach:pourcentage"]] as const)("a key outside the list is never written: %s", (key) => {
+  it.each([["coach:inconnu"], ["coach:pourcentage"]] as const)("a key outside the list is never written: %s", (key) => {
     const s = switches({ start: { actif: true } });
     const t = setup({ coach: s.port });
     openPage(t);
@@ -173,6 +173,31 @@ describe("the coach page of the ring menu", () => {
     expect(s.written).toEqual(["plan:false", "runes:false", "profils:false", "plan:true"]);
     expect(item(t, "coach:runes")).toMatchObject({ v: tr("menu.off"), on: false });
     expect(menu(t)?.page).toBe("coach");
+  });
+
+  it("the post-game report switch shows after « Profils » with 戦評, flips by click and by voice, and stays on the page", () => {
+    const s = switches({ start: { actif: true }, listed: (c) => listedFunctions(c, { modelReady: false }) });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    expect(keys(t)).toEqual(COURANT);
+    expect(item(t, "coach:apresPartie")).toMatchObject({ k: "戦評", fr: tr("tray.coach.fn.apresPartie"), v: tr("menu.on"), on: true });
+    t.orch.dispatch({ type: "menuPick", key: "coach:apresPartie" });
+    t.hear({ text: "active le post-game report" });
+    t.hear({ text: "désactive le bilan d'après-partie" });
+    t.hear({ text: "désactive les bilans" });
+    expect(s.written).toEqual(["apresPartie:false", "apresPartie:true", "apresPartie:false", "bilans:false"]);
+    expect(item(t, "coach:apresPartie")).toMatchObject({ v: tr("menu.off"), on: false });
+    expect(menu(t)?.page).toBe("coach");
+  });
+
+  it("the post-game report switch withdrawn: not shown, neither a click nor a word writes it", () => {
+    const s = switches({ start: { actif: true }, listed: (c) => listedFunctions(c, { modelReady: true, withdrawn: new Set(["apresPartie"]) }) });
+    const t = setup({ coach: s.port });
+    openPage(t);
+    expect(keys(t)).toEqual(COURANT.filter((k) => k !== "coach:apresPartie"));
+    t.orch.dispatch({ type: "menuPick", key: "coach:apresPartie" });
+    t.hear({ text: "désactive le bilan d'après-partie" });
+    expect(s.written).toEqual([]);
   });
 
   it("a pre-game switch withdrawn from the list is not shown, and neither a click nor a word writes it", () => {

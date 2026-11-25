@@ -1779,7 +1779,7 @@ export class Orchestrator {
       const c = this.coachSettings();
       const sw = (key: CoachKey, k: string, fr: string, on: boolean) => ({ key, k, fr, v: t(on ? "menu.on" : "menu.off"), on });
       const KANJI: Record<CoachAvailable, string> = { objectifs: "目標", duel: "対面", objets: "装備", bilans: "総括",
-        plan: "作戦", runes: "符文", profils: "戦歴", pourcentage: "勝率", surnombre: "数的" };
+        plan: "作戦", runes: "符文", profils: "戦歴", apresPartie: "戦評", pourcentage: "勝率", surnombre: "数的" };
       const shown = c?.actif ? this.coachListed(c) : [];
       const fn = (f: CoachAvailable) => sw(`coach:${f}`, KANJI[f], t(`tray.coach.fn.${f}`), c!.fonctions[f]);
       return { page: m.page, items: [sw("coachActif", "起動", t("tray.coach.on"), c?.actif === true),
