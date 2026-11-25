@@ -14,7 +14,7 @@ import type { Watcher } from "../coach/watcher.js";
 import { at, goldModel, PLACEHOLDER_FILE, placeholderModel } from "../../core/tests/coachWinFixture.js";
 import { loadWinModel, usableModel, type WinModel } from "../../core/coach/winModel.js";
 import { WIN_WEIGHTS } from "../../core/coach/winWeights.js";
-import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, recordCurve, tlsNotice, winModelOf,
+import { coachDefs, coachEndedHandler, coachMenuItem, feedChip, isCoachSpeechId, listedOnly, makeCoach, makePersonalGate, attachWinModel, placeholderAllowed, tlsNotice, winModelOf,
   LCU_NOTICE_JP, LOADING_CARD_MAX_MS, RIOT_KEY_NOTICE_JP, devFakeRun, lcuNotice, makePregame, riotKeyActions, riotKeyNotice,
   EOG_SLACK_S, REPORT_MAX_MS, makeReport } from "../coachWiring.js";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -416,22 +416,24 @@ describe("the win model in the app (plan 22, 8)", () => {
   });
 
   describe("the model wiring of main.ts", () => {
+    // plan 24: attachWinModel feeds the chip only; the curve is the post-game report's own (makeReport)
     const wire = (o: { fake: boolean; packaged: boolean }) => {
       const log = vi.fn<(line: string) => void>();
       const model = winModelOf({ weights: PLACEHOLDER_FILE, ...o, log });
       const s = setup({ settings: { personnel: true } });
-      const { curve } = attachWinModel(s.coach, model, { curveOn: () => true, log });
+      const subscribe = vi.spyOn(s.coach, "subscribe");
+      const attached = attachWinModel(s.coach, model, { log });
       s.coach.onCategory("jeu");
       s.emit({ type: "start", snapshot: at(58, 1000), resumed: true });
       s.emit({ type: "tick", snapshot: at(58, 1060), fresh: [] });
       s.emit({ type: "end", result: "Win", last: at(58, 1100) });
-      return { model, log, s, curve, chips: s.win.chip.mock.calls.filter(([v]) => v !== null) };
+      return { model, log, s, attached, subscribed: subscribe.mock.calls.length, chips: s.win.chip.mock.calls.filter(([v]) => v !== null) };
     };
 
     it("packaged with fake on: no model, nothing subscribed, model-refused logged once", () => {
       const r = wire({ fake: true, packaged: true });
       expect(r.model).toBeNull();
-      expect(r.curve).toBeNull();
+      expect(r.subscribed).toBe(0);
       expect(r.chips).toEqual([]);
       expect(r.log.mock.calls).toEqual([["model-refused"]]);
     });
@@ -440,20 +442,19 @@ describe("the win model in the app (plan 22, 8)", () => {
       for (const packaged of [true, false]) {
         const r = wire({ fake: false, packaged });
         expect(r.model).toBeNull();
-        expect(r.curve).toBeNull();
+        expect(r.subscribed).toBe(0);
         expect(r.chips).toEqual([]);
         expect(r.log.mock.calls).toEqual([["model-refused"]]);
       }
     });
 
-    it("fake and not packaged: the model is there, the chip is fed and the curve recorded, nothing logged", () => {
+    it("fake and not packaged: the model is there, the chip is fed through one subscription, nothing returned, nothing logged", () => {
       const r = wire({ fake: true, packaged: false });
       expect(r.model?.placeholder).toBe(true);
+      expect(r.subscribed).toBe(1);
       expect(r.chips).toHaveLength(1);
-      expect(r.curve?.last()?.points.length).toBeGreaterThan(0);
+      expect(r.attached).toBeUndefined();
       expect(r.log).not.toHaveBeenCalled();
-      r.curve?.dispose();
-      expect(r.curve?.last()).toBeNull();
     });
 
     it("weights that load to nothing: no model, in fake mode too, and nothing logged there (a development run)", () => {
@@ -468,79 +469,9 @@ describe("the win model in the app (plan 22, 8)", () => {
       const log = vi.fn<(line: string) => void>();
       const model = winModelOf({ weights: PLACEHOLDER_FILE, fake: true, packaged: false, log });
       expect(model).not.toBeNull();
-      expect(() => attachWinModel(null, model, { curveOn: () => true, log })).not.toThrow();
-      expect(attachWinModel(null, model, { curveOn: () => true, log }).curve).toBeNull();
+      expect(() => attachWinModel(null, model, { log })).not.toThrow();
+      expect(log).not.toHaveBeenCalled();
     });
-
-    it("the curve follows curveOn at the end of the game", () => {
-      const log = vi.fn<(line: string) => void>();
-      const model = winModelOf({ weights: PLACEHOLDER_FILE, fake: true, packaged: false, log });
-      const s = setup();
-      const { curve } = attachWinModel(s.coach, model, { curveOn: () => false, log });
-      s.emit({ type: "start", snapshot: at(58, 1000), resumed: true });
-      s.emit({ type: "end", result: "Win", last: at(58, 1100) });
-      expect(curve?.last()).toBeNull();
-    });
-  });
-
-  /** A coach stand-in: only what recordCurve listens to. */
-  const bus = () => {
-    const ls = new Set<(e: CoachEvent) => void>();
-    return {
-      subscribe: (l: (e: CoachEvent) => void) => { ls.add(l); return () => { ls.delete(l); }; },
-      emit: (e: CoachEvent) => { for (const l of [...ls]) l(e); },
-      size: () => ls.size,
-    };
-  };
-  const play = (b: ReturnType<typeof bus>, result: "Win" | "Lose", pcts: number[]) => {
-    b.emit({ type: "start", snapshot: at(pcts[0], 0), resumed: false });
-    pcts.slice(1).forEach((p, i) => b.emit({ type: "tick", snapshot: at(p, (i + 1) * 60), fresh: [] }));
-    b.emit({ type: "end", result, last: at(pcts[pcts.length - 1], pcts.length * 60 - 30) });
-  };
-
-  it("recordCurve keeps the last game's curve", () => {
-    const b = bus();
-    const curve = recordCurve(b, goldModel(), () => true);
-    expect(curve.last()).toBeNull();
-    play(b, "Win", [50, 55, 60]);
-    expect(curve.last()?.result).toBe("Win");
-    expect(curve.last()?.points).toEqual([{ minute: 0, pct: 50 }, { minute: 1, pct: 55 }, { minute: 2, pct: 60 }]);
-    play(b, "Lose", [40, 30]);
-    expect(curve.last()?.result).toBe("Lose");
-    expect(curve.last()?.points).toEqual([{ minute: 0, pct: 40 }, { minute: 1, pct: 30 }]);
-    curve.dispose();
-    expect(b.size()).toBe(0);
-  });
-
-  it("off at the end: no curve kept", () => {
-    const b = bus();
-    let on = true;
-    const curve = recordCurve(b, goldModel(), () => on);
-    play(b, "Win", [50, 55]);
-    expect(curve.last()?.result).toBe("Win");
-    on = false;
-    play(b, "Lose", [40, 30]);
-    expect(curve.last()).toBeNull();
-  });
-
-  it("a throwing model: curve-error logged once, last() null, the next game recorded", () => {
-    const b = bus();
-    const good = goldModel();
-    const model: { -readonly [K in keyof WinModel]: WinModel[K] } = { ...good, rows: [] };
-    const log = vi.fn<(line: string) => void>();
-    const curve = recordCurve(b, model, () => true, log);
-    expect(() => play(b, "Win", [50, 55, 60])).not.toThrow();
-    expect(curve.last()).toBeNull();
-    expect(() => play(b, "Win", [50, 55])).not.toThrow();
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(log.mock.calls[0][0]).toBe("curve-error");
-    model.rows = good.rows;
-    play(b, "Lose", [45, 40]);
-    expect(curve.last()?.points).toEqual([{ minute: 0, pct: 45 }, { minute: 1, pct: 40 }]);
-    model.rows = [];
-    play(b, "Win", [50, 55]);
-    expect(curve.last()).toBeNull();
-    expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("a switch not listed right now writes nothing (a stale tray menu after the personal level went off)", () => {
@@ -1852,7 +1783,7 @@ describe("the Riot key menu's actions", () => {
 // REPORT_MIN_S, with the coach and « Bilan d'après-partie » on (re-checked there), it writes the game's points to work on
 // and opens the report: shown only with the front app a game and not hidden, reportReady said once and only when shown at
 // that moment; the matching end-of-game stats add the damage silently; it goes at the next select, game start or lobby,
-// after REPORT_MAX_MS, or with a switch off. It records the curve with a usable model only (plan 22's recordCurve).
+// after REPORT_MAX_MS, or with a switch off. It records the curve with a usable model only (plan 22's curve recorder, now its own).
 
 /** Seeded generator, deterministic across runs. */
 function seeded(seed: number): () => number {
@@ -2362,7 +2293,7 @@ describe("the post-game report in the app (plan 24, T10)", () => {
     expect(s.inputs.size + s.eogLs.size).toBe(0);
   });
 
-  describe("the curve (plan 22's recordCurve, now the report's own)", () => {
+  describe("the curve (plan 22's curve recorder, now the report's own)", () => {
     const curveGame = (s: Rp, result: "Win" | "Lose", pcts: number[], before?: () => void) =>
       playGame(s, { from: 1080, end: 1080 + pcts.length * 60 - 30, result, at: byMinute(1080, pcts), before });
 

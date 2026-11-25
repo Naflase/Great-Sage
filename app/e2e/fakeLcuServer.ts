@@ -7,18 +7,22 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { LCU_HOST, LCU_PATHS, LCU_USER, pagePath } from "../core/coach/lcuData.js";
-import { rawChampSelect, rawGameflow, rawPages, rawStatics, SECRET_PUUID } from "../core/tests/coachLcuFixture.js";
+import { rawChampSelect, rawEog, rawGameflow, rawPages, rawStatics, SECRET_PUUID } from "../core/tests/coachLcuFixture.js";
 import { makeTestCerts, type TestCerts } from "./testCerts.js";
 
 export interface FakeLcuState {
   phase: string; gameflow: unknown; champSelect: unknown; pages: Array<Record<string, unknown>>; ownedPageCount: number;
   summoner: unknown; region: unknown; champions: unknown; items: unknown; perks: unknown; styles: unknown;
+  /** Plan 24: the end-of-game stats block; null answers 404 (« not ready »). to confirm (plan 24 T14) */
+  eog: unknown;
 }
 export interface FakeLcu {
   readonly port: number; readonly ca: string; readonly password: string;
   lockfile(dir: string): string;
   set(p: Partial<FakeLcuState>): void;
   readonly writes: Array<{ method: string; path: string; body: unknown; status: number }>;
+  /** Every GET path asked for, in order, answered or refused. */
+  readonly paths: string[];
   hits: number; refusedAuth: number;
   close(): Promise<void>;
 }
@@ -38,6 +42,7 @@ function defaults(): FakeLcuState {
     ownedPageCount: 3,
     summoner: { puuid: SECRET_PUUID }, region: { region: "EUW" },
     champions: statics.champions, items: statics.items, perks: statics.perks, styles: statics.styles,
+    eog: rawEog(),
   };
 }
 
@@ -57,12 +62,14 @@ export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuStat
   const sockets = new Set<Socket>();
   const expected = `Basic ${Buffer.from(`${LCU_USER}:${PASSWORD}`).toString("base64")}`;
   const writes: FakeLcu["writes"] = [];
+  const paths: string[] = [];
 
   const reads = (): Record<string, unknown> => ({
     [LCU_PATHS.phase]: state.phase, [LCU_PATHS.gameflow]: state.gameflow, [LCU_PATHS.champSelect]: state.champSelect,
     [LCU_PATHS.summoner]: state.summoner, [LCU_PATHS.region]: state.region, [LCU_PATHS.champions]: state.champions,
     [LCU_PATHS.items]: state.items, [LCU_PATHS.perks]: state.perks, [LCU_PATHS.styles]: state.styles,
     [LCU_PATHS.pages]: state.pages, [LCU_PATHS.inventory]: { ownedPageCount: state.ownedPageCount },
+    ...(state.eog === null ? {} : { [LCU_PATHS.eog]: state.eog }),
   });
 
   const server: Server = createServer({ cert: certs.cert, key: certs.key }, (req, res) => {
@@ -90,6 +97,7 @@ export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuStat
         writes.push(entry);
       }
       fake.hits++;
+      if (method === "GET") paths.push(path);
       if (req.headers.authorization !== expected) { fake.refusedAuth++; send(401); return; }
 
       if (method === "GET") {
@@ -124,7 +132,7 @@ export async function startFakeLcu(o: { dir: string; state?: Partial<FakeLcuStat
   });
 
   const fake: FakeLcu = {
-    port, ca: certs.ca, password: PASSWORD, writes, hits: 0, refusedAuth: 0,
+    port, ca: certs.ca, password: PASSWORD, writes, paths, hits: 0, refusedAuth: 0,
     lockfile(dir) {
       const path = join(dir, "lockfile");
       writeFileSync(path, `LeagueClient:1:${port}:${PASSWORD}:https`);

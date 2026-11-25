@@ -76,18 +76,22 @@ import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
 import { createWatcher } from "./coach/watcher.js";
 import { readWindowMode } from "./coach/windowMode.js";
 import { createCoachWindow, type CoachWindowPort } from "./coachWindow.js";
-import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, devFakeRun, lcuNotice, listedOnly, makeCoach, makePersonalGate, makePregame, riotKeyActions,
-  tlsNotice, winModelOf, type Coach, type Pregame } from "./coachWiring.js";
+import { attachWinModel, coachDefs, coachEndedHandler, coachMenuItem, devFakeRun, lcuNotice, listedOnly, makeCoach, makePersonalGate, makePregame, makeReport,
+  riotKeyActions, tlsNotice, winModelOf, type Coach, type Pregame, type Report } from "./coachWiring.js";
 import { createLcuClient, readLockfile } from "./coach/lcuClient.js";
 import { createLcuWatcher } from "./coach/lcuWatcher.js";
 import { createProfiles, PROFILES_LIMITS } from "./coach/profiles.js";
 import { createRiotKeyStore } from "./coach/riotKey.js";
 import { createRiotWeb, fetchRiotWebHttp } from "./coach/riotWeb.js";
 import { createRuneWriter, ownedPageFile } from "./coach/runeWriter.js";
+import { lessonFile, LESSONS_FILE } from "./coach/lessonFile.js";
 import { createCoachCard, type CoachCardPort } from "./coachCard.js";
+import { createCoachReport, type CoachReportPort } from "./coachReport.js";
 import { EMPTY_BUILDS, loadBuilds } from "../core/coach/buildTable.js";
 import { BUILDS } from "../core/coach/builds.js";
 import type { CardView } from "../core/coach/card.js";
+import { dayOf } from "../core/coach/lessons.js";
+import type { ReportView } from "../core/coach/report.js";
 import { createLimiter } from "../core/coach/limiter.js";
 import type { Line } from "../core/lines.js";
 import { RIOT_ROOT_CA_PEM } from "../core/coach/riotRootCa.js";
@@ -732,10 +736,12 @@ async function main(): Promise<void> {
   };
   let coachRef: Coach | null = null; // built just below, once the orchestrator it speaks through exists
   let pregameRef: Pregame | null = null; // plan 23: the pre-game coach, built with it
+  let reportRef: Report | null = null; // plan 24: the post-game report, built after the pre-game coach
   const orch = new Orchestrator(voice, ui, brain, {
     agents, rituals: ritualPorts,
-    coach: { active: () => (coachRef?.active() ?? false) || (pregameRef?.active() ?? false),
-      setHidden: (on) => { coachRef?.setHidden(on); pregameRef?.setHidden(on); },
+    // « cache » / « montre » reach an open report too, shown or hidden (plan 24 R1)
+    coach: { active: () => (coachRef?.active() ?? false) || (pregameRef?.active() ?? false) || (reportRef?.active() ?? false),
+      setHidden: (on) => { coachRef?.setHidden(on); pregameRef?.setHidden(on); reportRef?.setHidden(on); },
       // « oui » to the card's rune offer: offered() is read at once, accept() never waits for the write
       runes: { offered: () => pregameRef?.offered() ?? false, accept: () => pregameRef?.accept() },
       // the ring menu's « Coach League » page: the tray's own savers, defined below (called only once the app runs)
@@ -778,7 +784,8 @@ async function main(): Promise<void> {
   const coachWatcher = liveClient ? createWatcher({ client: liveClient, wanted: () => coachNow.actif, now: Date.now,
     onTlsFailure: tlsNotice({ announce: (l) => orch.announce(l), log }), log: coachLog }) : null;
   const fakeCoachLines: string[] = [];
-  // Plan 22: the win model. The placeholder weights are « no model » outside fake mode: no chip, no message 2 or 3, no curve.
+  // Plan 22: the win model. The placeholder weights are « no model » outside fake mode: no chip, no message 2 or 3, no curve
+  // (the post-game report is shown without it).
   const winModel = winModelOf({ weights: WIN_WEIGHTS, fake: FAKE, packaged: app.isPackaged, log: coachLog });
   const coachListed = () => listedFunctions(coachNow, { modelReady: winModel !== null });
   const realEngine = createEngine({ defs: coachDefs(winModel),
@@ -811,8 +818,9 @@ async function main(): Promise<void> {
   const lcuWatcher = lcuCa ? createLcuWatcher({
     lockfile: lcuLockfile ? () => readLockfile(undefined, lcuLockfile) : () => readLockfile(),
     connect: (auth) => createLcuClient({ ca: lcuCa, auth }),
-    wanted: () => coachNow.actif && (["plan", "runes", "profils", "pourcentage"] as const).some((f) => effective(coachNow, f)),
+    wanted: () => coachNow.actif && (["plan", "runes", "profils", "pourcentage", "apresPartie"] as const).some((f) => effective(coachNow, f)),
     wantsIdentity: () => effective(coachNow, "profils"), // the puuid and the region: only for the profiles
+    wantsEog: () => coachNow.actif && effective(coachNow, "apresPartie"), // plan 24: asked again before each end-of-game read
     now: Date.now, onNotice: lcuNotice({ announce: noticeLine, log }), log: coachLog,
   }) : null;
   // The user's Riot key: the Keychain in the real app, memory only in a fake run (the real Keychain is never touched there).
@@ -837,19 +845,40 @@ async function main(): Promise<void> {
     }
     return cardPort;
   };
+  // Plan 24: the points to work on, one small file in userData (a temporary one in e2e), read once per launch at its first use.
+  const lessons = lessonFile(join(app.getPath("userData"), LESSONS_FILE));
   const pregame = lcuWatcher ? makePregame({ settings: () => coachNow, watcher: lcuWatcher, coach, card: cardWindow, builds, model: winModel,
-    speak: coachSpeak, writer: runeWriter, profiles, riotKey: riotKeys, announce: noticeLine, log: coachLog }) : null;
+    speak: coachSpeak, writer: runeWriter, profiles, riotKey: riotKeys, announce: noticeLine, log: coachLog,
+    lessons: (c) => lessons.read(c, dayOf(new Date())) }) : null;
   pregameRef = pregame;
+  // Plan 24: the post-game report, built after the pre-game coach so that its coach listener runs after that one's (the
+  // plan of the game is read at the game's start). Its window is made at its first report only.
+  let reportPort: CoachReportPort | null = null;
+  let lastReport: ReportView | null = null; // e2e hook: the last view sent
+  let reportShown = false; // e2e hook: the window's last show or hide (a hidden test run never puts it on screen)
+  const reportWindow = (): CoachReportPort => {
+    if (!reportPort) {
+      const real = createCoachReport({ BrowserWindow, display: () => screen.getPrimaryDisplay().bounds,
+        preload: join(here, "coachReportPreload.cjs"), page: join(here, "../ui/coachReport.html") });
+      reportPort = { ...real, report: (v) => { lastReport = v; real.report(v); },
+        show: () => { reportShown = true; real.show(); }, hide: () => { reportShown = false; real.hide(); } };
+    }
+    return reportPort;
+  };
+  const report = coach ? makeReport({ settings: () => coachNow, coach, model: winModel, plan: () => pregameRef?.matchPlan() ?? null,
+    lcu: lcuWatcher, window: reportWindow, lessons, speak: coachSpeak, today: () => dayOf(new Date()), log: coachLog }) : null;
+  reportRef = report;
   // The tray's Riot key; the key read once from the Keychain when profils is effective (no network): known after a relaunch.
   const riotKeyMenu = riotKeyActions({ store: riotKeys, clipboard: { read: () => clipboard.readText(), clear: () => clipboard.clear() }, profiles,
     announce: (l) => orch.announce(l), changed: () => tray?.refreshMenu(), wanted: () => effective(coachNow, "profils") });
   riotKeyMenu.readOnce();
-  // the chip feed is unsubscribed by coach.dispose(); the curve's own dispose runs at quit
-  const { curve } = attachWinModel(coach, winModel, { curveOn: () => effective(coachNow, "apresPartie"), log: coachLog });
+  // the chip feed is unsubscribed by coach.dispose(); the curve is the report's, disposed with it at quit
+  attachWinModel(coach, winModel, { log: coachLog });
   const coachChanged = () => {
     coachNow = loadAppSettings(settingsFile).coach;
     coach?.settingsChanged();
     pregame?.settingsChanged();
+    report?.settingsChanged();
     riotKeyMenu.readOnce();
     tray?.refreshMenu();
     orch.refresh(); // the ring menu's coach page shows the same switches as the tray
@@ -886,12 +915,14 @@ async function main(): Promise<void> {
   }, coachListed(), riotKeyMenu.menu());
   if (COACH_FAKE) (globalThis as { __sageCoach?: unknown }).__sageCoach = { // e2e only
     lines: fakeCoachLines, phase: () => coachWatcher?.phase() ?? "idle", setPersonnel: setCoachPersonnel,
-    curve: () => curve?.last() ?? null,
+    curve: () => report?.curve() ?? null,
     // plan 23: the last card sent, the phrases said, the pre-game notices, and a « oui » as the voice would hear it
     card: () => lastCard, said: fakeSaid, notices: fakeNotices,
+    // plan 24: the last report view sent, and whether its window was last shown or hidden
+    report: () => lastReport, reportShown: () => reportShown,
     hear: (text: string) => orch.dispatch({ type: "heard", heard: { text, command: text, wake: true, stop: false, confirm: null } }),
   };
-  const onCategory = (c: Category) => { orch.setCategory(c); coach?.onCategory(c); pregame?.onCategory(c); lcuWatcher?.setFront(c); };
+  const onCategory = (c: Category) => { orch.setCategory(c); coach?.onCategory(c); pregame?.onCategory(c); report?.onCategory(c); lcuWatcher?.setFront(c); };
   // Fake mode never runs the host's claude/codex: a fixed report (SAGE_FAKE_PROVIDERS overrides it).
   const detect = () => (FAKE ? Promise.resolve(fakeProviderReport(process.env.SAGE_FAKE_PROVIDERS)) : detectProviders(realDetectDeps()));
   void detect().then((report) => { codexStatus = report.codex; orch.refresh(); });
@@ -1188,7 +1219,7 @@ async function main(): Promise<void> {
     event.preventDefault();
     quitting = true;
     orch.dispose(); // first: kills a running Codex task now (it runs detached and would outlive the app), see TaskHandle.shutdown
-    curve?.dispose();
+    report?.dispose(); // its curve and its window with it
     pregame?.dispose(); // the client's watcher and the card window with it
     coach?.dispose();
     liveClient?.close();

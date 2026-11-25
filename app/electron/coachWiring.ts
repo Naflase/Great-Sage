@@ -68,14 +68,12 @@ export function winModelOf(o: { weights: unknown; fake: boolean; packaged: boole
 }
 
 /**
- * Plan 22: the chip feed and the curve recorder, attached only when both a coach and a model exist. The chip feed is
- * unsubscribed by coach.dispose(); the curve's own dispose is the caller's (null when nothing was attached).
+ * Plan 22: the chip feed, attached only when both a coach and a model exist; coach.dispose() unsubscribes it. The curve
+ * of the game is the post-game report's own (makeReport, plan 24).
  */
-export function attachWinModel(coach: Coach | null, model: WinModel | null, o: { curveOn(): boolean; log(line: string): void }):
-  { curve: { last(): Curve | null; dispose(): void } | null } {
-  if (!coach || !model) return { curve: null };
+export function attachWinModel(coach: Coach | null, model: WinModel | null, o: { log(line: string): void }): void {
+  if (!coach || !model) return;
   feedChip(coach, model, o.log);
-  return { curve: recordCurve(coach, model, o.curveOn, o.log) };
 }
 
 export interface Coach {
@@ -236,42 +234,6 @@ export function feedChip(coach: Pick<Coach, "subscribe" | "chip">, model: WinMod
 export function coachDefs(model: WinModel | null): MessageDef<any>[] {
   const defs: MessageDef<any>[] = [objectivesMessage, itemMessage, checkMessage, duelMessage, threatMessage, outnumberMessage];
   return model ? [...defs, swingMessage(model), deathMessage(model)] : defs;
-}
-
-/**
- * Plan 22: the curve of the game, minute by minute, for the post-game window (plan 24). Steps on every coach event;
- * at the end it keeps the curve only while `on()` (« apresPartie »). One curve, the last game's, in memory only.
- * A model that throws is logged once as curve-error and that game's curve is dropped; the next game starts afresh.
- */
-export function recordCurve(coach: Pick<Coach, "subscribe">, model: WinModel, on: () => boolean, log?: (line: string) => void): { last(): Curve | null; dispose(): void } {
-  let state: CurveState = CURVE_START;
-  let broken = false;   // this game threw: nothing more until the next start
-  let logged = false;
-  let kept: Curve | null = null;
-  const unsubscribe = coach.subscribe((e) => {
-    if (e.type === "start") { state = CURVE_START; broken = false; }
-    if (broken) {
-      if (e.type === "end") broken = false;
-      return;
-    }
-    try {
-      const r = stepCurve(state, e, model);
-      state = r.state;
-      if (e.type === "end") kept = r.done && on() ? r.done : null;
-    } catch {
-      state = CURVE_START;
-      kept = null;
-      broken = e.type !== "end";
-      if (!logged) {
-        logged = true;
-        try { log?.("curve-error"); } catch { /* a logger must not break the coach */ }
-      }
-    }
-  });
-  return {
-    last: () => kept,
-    dispose() { unsubscribe(); state = CURVE_START; kept = null; },
-  };
 }
 
 /**
@@ -610,7 +572,7 @@ interface OpenReport { facts: GameFacts; plan: PlanForEngine | null; curve: Curv
 
 /**
  * Plan 24: the post-game report. Follows each game on the coach's events (facts in memory only, no identity) and records
- * its curve when a usable model exists (plan 22's recordCurve). At the end of a game with a result and at least
+ * its curve when a usable model exists (plan 22's curve, stepped here). At the end of a game with a result and at least
  * REPORT_MIN_S, with the coach and « Bilan d'après-partie » on right then, it writes the game's points to work on and opens
  * the report: sent to its window, shown only while the front app is a game and « cache » is off, `reportReady` said once
  * and only when it shows at that moment. End-of-game stats of the same champion and length add the damage, silently, also

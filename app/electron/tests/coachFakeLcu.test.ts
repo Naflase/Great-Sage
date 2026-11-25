@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LCU_HOST, LCU_PATHS, parseLockfile, pagePath } from "../../core/coach/lcuData.js";
+import { rawEog } from "../../core/tests/coachLcuFixture.js";
 import { startFakeLcu, type FakeLcu } from "../../e2e/fakeLcuServer.js";
 import { createLcuClient, SAGE_PAGE_NAME, type LcuClient, type PageBody } from "../coach/lcuClient.js";
 
@@ -122,6 +123,31 @@ describe("fake LCU", () => {
     expect(ok(await good.createPage(page())).status).toBe(200);
     expect(ok(await good.updatePage(5, page())).status).toBe(200);
     expect(fake.writes.map((w) => [w.method, w.status])).toEqual([["POST", 401], ["POST", 400], ["POST", 200], ["PUT", 200]]);
+  });
+
+  it("eog answers rawEog() by default and 404 when null", async () => {
+    const { fake, client } = await boot();
+    const r = ok(await client.get("eog"));
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual(rawEog());
+    fake.set({ eog: rawEog({ gameLength: 900 }) });
+    expect(JSON.parse(ok(await client.get("eog")).body).gameLength).toBe(900);
+    fake.set({ eog: null });
+    expect(ok(await client.get("eog")).status).toBe(404);
+  });
+
+  it("paths records the reads", async () => {
+    const { fake, client } = await boot();
+    expect(fake.paths).toEqual([]);
+    await client.get("phase");
+    await client.get("eog");
+    await client.createPage(page());   // a write is not a read
+    await client.get("phase");
+    expect(fake.paths).toEqual([LCU_PATHS.phase, LCU_PATHS.eog, LCU_PATHS.phase]);
+    const refused = createLcuClient({ ca: fake.ca, auth: { port: fake.port, password: "WrongPassword_1" } });
+    open.push({ fake, client: refused });
+    expect(ok(await refused.get("eog")).status).toBe(401);   // a read refused is still a read asked for
+    expect(fake.paths).toEqual([LCU_PATHS.phase, LCU_PATHS.eog, LCU_PATHS.phase, LCU_PATHS.eog]);
   });
 
   it("an unknown GET path and an unknown POST path answer 404", async () => {

@@ -145,7 +145,7 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
       await page.waitForSelector('#ring-menu[data-page="coach"] .node[data-key="coachPersonnel"]', { timeout: 15_000 });
       expect(await page.locator("#ring-menu .node").evaluateAll((nodes) => nodes.map((n) => (n as HTMLElement).dataset.key)))
         .toEqual(["coachActif", "coach:objectifs", "coach:duel", "coach:objets", "coach:bilans", "coach:plan", "coach:runes",
-          "coach:profils", "coachPersonnel", "retour"]);
+          "coach:profils", "coach:apresPartie", "coachPersonnel", "retour"]);
       expect(await page.textContent('#ring-menu .node[data-key="coachActif"] .v')).toBe("activé");
       await page.click('#ring-menu .node[data-key="retour"]');
       await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="coach"]', { timeout: 15_000 });
