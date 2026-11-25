@@ -2,9 +2,9 @@
 // The plan comes from plan 23; without one, n° 5 is silent.
 import { formatNumber, t } from "../i18n.js";
 import { cleanShort } from "../untrusted.js";
-import { buildKey } from "./buildTable.js";
 import { COACH_JP } from "./lines.js";
 import type { CoachContext, MatchPlan, MessageDef, PlannedItem } from "./messages.js";
+import { planFor } from "./postgame.js";
 
 export const CHECK_AT_S = [600, 1200]; export const CHECK_WINDOW_S = 30;
 const ITEM_NAME_MAX = 30;
@@ -12,10 +12,7 @@ const ITEM_VALID_S = 60;
 
 const mineOf = (ctx: CoachContext) => ctx.snapshot.players[ctx.snapshot.me];
 /** The plan of a champion select, only while it is for the champion actually played (a dodge may leave another's). */
-const planOf = (ctx: CoachContext): MatchPlan | null => {
-  const plan = ctx.plan;
-  return plan && (plan.champion === undefined || buildKey(plan.champion) === buildKey(mineOf(ctx).champion)) ? plan : null;
-};
+const planOf = (ctx: CoachContext): MatchPlan | null => planFor(ctx.plan, mineOf(ctx).champion);
 const owns = (ctx: CoachContext, id: number): boolean => mineOf(ctx).items.some((i) => i.id === id);
 /** What the item still costs: its price minus the owned components (each owned copy once), never below 0. */
 const goldLeft = (ctx: CoachContext, item: PlannedItem): number =>
