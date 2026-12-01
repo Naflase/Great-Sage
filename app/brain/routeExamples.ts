@@ -107,11 +107,11 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
   ]),
   ...plain("code", "en", [
     "fix the login bug", "add a share button", "rename the parse function", "write a test for the router", "refactor the weather module",
-    "delete the unused files", "make a commit", "push the changes to git", "create a branch for the new feature", "install the zod dependency",
+    "delete the unused files", "push the changes to git", "create a branch for the new feature", "install the zod dependency",
     "run the tests and fix the errors", "change the button color to blue", "implement the search", "update the readme", "move this file to the utils folder",
     "add a settings page", "merge the branch into main", "the wifi page loads forever", "the login button does nothing",
     "the build is broken", "the date shows wrong on the report", "tests are failing since this morning", "the app closes by itself",
-    "the translation is missing in the menu", "the time shown at the top is wrong", "it crashes when I click send",
+    "the translation is missing in the menu", "it crashes when I click send",
   ]),
   // design
   ...plain("design", "fr", [
