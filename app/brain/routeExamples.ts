@@ -98,10 +98,10 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
   // code (write, fix, change, test, build, git writes, installs; and complaints with no verb of change)
   ...plain("code", "fr", [
     "corrige le bug de connexion", "ajoute un bouton de partage", "renomme la fonction parse", "écris un test pour le routeur", "refactorise le module météo",
-    "supprime les fichiers inutiles", "fais un commit", "pousse les changements sur git", "crée une branche pour la nouvelle fonction",
+    "supprime les fichiers inutiles", "pousse les changements sur git", "crée une branche pour la nouvelle fonction",
     "installe la dépendance zod", "lance les tests et corrige les erreurs", "change la couleur du bouton en bleu", "implémente la recherche",
     "mets à jour le readme", "déplace ce fichier dans le dossier utils", "ajoute une page de réglages", "fusionne la branche dans main",
-    "l'heure affichée en haut est fausse", "la date du rapport est en anglais", "la page wifi charge sans fin", "ça plante quand je clique sur envoyer",
+    "la page wifi charge sans fin", "ça plante quand je clique sur envoyer",
     "les tests échouent depuis ce matin", "le build est cassé", "l'application se ferme toute seule", "il manque la traduction dans le menu",
     "la météo affichée est toujours la même",
   ]),
