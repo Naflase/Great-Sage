@@ -78,6 +78,10 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
     reason: "core/catalogue.ts is the French source of the skill catalogue; its English text lives in core/locales (skillText.ts localizes at display time).",
     files: {},
   },
+  inputVocabulary: {
+    reason: "Input vocabulary: example requests the router compares with what the user says; never displayed.",
+    files: {},
+  },
   speechParsers: {
     reason: "Words the user says (French or Japanese speech) that detectors match; they are input vocabulary, not output.",
     files: {
@@ -105,7 +109,7 @@ const scanSource = (file: string, source: string, allowed: Map<string, Set<strin
   for (const match of source.matchAll(TOKENS)) {
     if (match[0].startsWith("/") || !FRENCH.test(match[0])) continue;
     const text = match[0].slice(1, -1);
-    if (file === "core/catalogue.ts" || allowed.get(file)?.has(text)) continue;
+    if (file === "core/catalogue.ts" || file === "brain/routeExamples.ts" || allowed.get(file)?.has(text)) continue;
     const line = source.slice(0, match.index).split("\n").length;
     offenders.push(`${file}:${line}: ${JSON.stringify(text.slice(0, 120))} — utilise t() ou ajoute à la liste blanche avec raison`);
   }
