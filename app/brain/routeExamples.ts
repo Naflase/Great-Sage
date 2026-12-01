@@ -16,14 +16,14 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "quelle heure est-il", "il est quelle heure", "on est quel jour", "quel jour sommes-nous", "quelle est la date d'aujourd'hui",
     "quelle heure il est là", "donne-moi l'heure", "dis-moi l'heure qu'il est", "on est le combien aujourd'hui", "c'est quel jour aujourd'hui",
     "quelle est l'heure actuelle", "tu as l'heure", "quel jour de la semaine on est", "la date du jour s'il te plaît", "heure actuelle",
-    "il est quelle heure maintenant", "quelle date on est", "peux-tu me donner l'heure", "l'heure s'il te plaît", "quel jour on est aujourd'hui",
+    "il est quelle heure maintenant", "quelle date on est", "peux-tu me donner l'heure", "l'heure s'il te plaît", "on est quel jour de la semaine aujourd'hui",
     "quelle heure est-il ici", "quel est le jour d'aujourd'hui",
   ]),
   ...plain("heure", "en", [
     "what time is it", "what day is it", "what's today's date", "what is the date today", "tell me the time", "do you have the time",
     "what's the current time", "what day of the week is it", "what time is it now", "what's the time", "current time please", "what's the date",
     "what date is it today", "tell me today's date", "time please", "what day is today", "what time is it here", "could you tell me the time",
-    "what is the day today", "show me the clock", "what's the time right now", "which day is it",
+    "what is the day today", "what does the clock say", "what's the time right now", "which day is it",
   ]),
   // meteo
   ...plain("meteo", "fr", [
@@ -43,14 +43,14 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
   // wifi
   ...plain("wifi", "fr", [
     "quels réseaux wifi sont disponibles", "à quel wifi je suis connecté", "suis-je connecté à internet", "est-ce que je suis en ligne",
-    "liste les réseaux wifi autour de moi", "quel est le nom du réseau wifi actuel", "le wifi est-il activé", "y a-t-il du wifi ici",
+    "liste les réseaux wifi autour de moi", "quel est le nom du réseau wifi actuel", "le wifi fonctionne-t-il bien", "y a-t-il du wifi ici",
     "sur quel réseau je suis", "quels réseaux sont à portée", "est-ce que j'ai internet", "je suis connecté ou pas", "montre-moi les réseaux wifi",
     "quel réseau wifi j'utilise", "le mac est-il en ligne", "quels wifi je peux voir", "combien de réseaux wifi autour", "internet fonctionne-t-il",
     "je suis sur quel wifi", "y a-t-il un hotspot à proximité", "quel est mon ssid", "est-ce que le wifi marche", "quels sont les réseaux disponibles",
   ]),
   ...plain("wifi", "en", [
     "which wifi networks are around", "am I online", "what wifi am I connected to", "which network am I on", "am I connected to the internet",
-    "list the wifi networks nearby", "is the wifi on", "is there wifi here", "what's my ssid", "show available networks", "how many wifi networks are there",
+    "list the wifi networks nearby", "is the wifi working", "is there wifi here", "what's my ssid", "show available networks", "how many wifi networks are there",
     "is my mac online", "do I have internet", "which wifi am I on", "is the internet working", "what networks can you see", "is there a hotspot nearby",
     "what's the name of the current network", "are we connected", "which wifi is the mac using", "are there any wifi networks around", "am I still connected",
   ]),
@@ -63,7 +63,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     ["liste tout le contenu du dossier", "ls -a"], ["quels dossiers sont dans le projet", "ls"], ["donne la liste des fichiers", "ls"],
     ["combien y a-t-il de fichiers ici", "ls"], ["fichiers du dossier src", "ls src"], ["qu'y a-t-il dans le dossier app", "ls app"],
     ["liste les fichiers du dossier brain", "ls brain"], ["montre le dossier core", "ls core"], ["quels fichiers dans le dossier electron", "ls electron"],
-    ["les fichiers du dossier ui", "ls ui"], ["vois les fichiers du répertoire racine", "ls"],
+    ["les fichiers du dossier ui", "ls ui"], ["liste les fichiers du répertoire racine", "ls"],
   ]),
   ...withCommand("fichiers", "en", [
     ["how many files are in this folder", "ls"], ["show hidden files", "ls -a"], ["list the files in the docs folder", "ls docs"],
@@ -83,7 +83,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     ["cherche todo dans le projet", "rg -i todo"], ["affiche le chemin courant", "pwd"], ["montre les trois derniers commits", "git log --oneline -3"],
     ["quelles branches existent", "git branch"], ["liste les branches git", "git branch"], ["combien d'espace prend le projet", "du -sh ."],
     ["quelle est la taille du dossier src", "du -sh src"], ["cherche le mot erreur dans le projet", "rg -i erreur"], ["quel est l'état de git", "git status"],
-    ["quelle version de npm j'ai", "npm --version"], ["affiche le diff git", "git diff"],
+    ["quelle version de npm j'ai", "npm --version"], ["qu'est-ce qui a changé dans git", "git diff"],
   ]),
   ...withCommand("terminal", "en", [
     ["what's the git status", "git status"], ["which branch am I on", "git branch"], ["what version of node do I have", "node --version"],

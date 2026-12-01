@@ -72,11 +72,13 @@ describe("route examples", () => {
     }
   });
 
-  it("code has at least 3 examples per language with no verb of change", () => {
+  it("code, design and analyse have at least 3 examples per language with no verb of change", () => {
     const CHANGE = /\b(?:ajoute|corrige|modifie|change|cree|ecris|supprime|renomme|installe|lance|fais|refactor\w*|add|fix|change|create|write|delete|rename|install|run|make|update|implement\w*|rewrite|remove|build|commit|push)\b/;
-    for (const lang of ["fr", "en"] as const) {
-      const n = ROUTE_EXAMPLES.filter((e) => e.intent === "code" && e.lang === lang && !CHANGE.test(norm(e.text))).length;
-      expect(n, lang).toBeGreaterThanOrEqual(3);
+    for (const intent of ["code", "design", "analyse"] as const) {
+      for (const lang of ["fr", "en"] as const) {
+        const n = ROUTE_EXAMPLES.filter((e) => e.intent === intent && e.lang === lang && !CHANGE.test(norm(e.text))).length;
+        expect(n, `${intent}/${lang}`).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 
