@@ -148,19 +148,19 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] coach : T19, porte humaine : essai sur un vrai client League (chemins, champs et formats du client : lockfile, phases, sélection, pages de runes), à faire par le mainteneur
 - [ ] coach : T20, porte humaine : table des parties publiques construite avec une clé Riot (`npm run coach:matches`, puis `npm run coach:builds`), à faire par le mainteneur ; tant qu'elle n'a pas tourné, la table est vide (aucune carte en sélection des champions, aucune page de runes proposée)
 - [ ] coach : l'adversaire direct est deviné d'après les champions (le client ne donne pas les postes adverses)
-- [ ] coach : une clé Riot de développement dure 24 heures : profils éteints le lendemain
+- [x] coach : une clé Riot de développement dure 24 heures : profils éteints le lendemain (sans objet : profils retirés)
 - [ ] coach : un dossier League ailleurs que dans `/Applications` n'est pas trouvé
 - [ ] coach : le Sage lancé pendant l'écran de chargement n'a pas de premier pourcentage
 - [ ] coach : « oui » n'importe que la première page proposée
 - [ ] coach : un « oui » tapé dans le champ de saisie compte comme un accord, en attendant ta parole (à confirmer par toi)
 - [ ] coach : la carte ne suit pas une fenêtre du client déplacée
-- [ ] coach : la largeur d'une ligne de profil sur un écran 1920 reste à vérifier (56 caractères) : une ligne peut être coupée
+- [ ] coach : la largeur d'une ligne de profil sur un écran 1920 reste à vérifier (56 caractères) : une ligne peut être coupée (à reprendre si les profils reviennent)
 - [ ] coach : la clé Riot passe sur la ligne de commande de `security`, comme la clé des données : à durcir pour les deux clés ensemble
 - [ ] coach : la réécriture de la page de runes lit puis écrit : un renommage fait par toi entre les deux est écrasé (page du Sage seulement) ; un changement de compte League dans un même lancement crée une page de plus (à voir en T19)
-- [ ] coach : une récupération de profils encore en cours bloque celle de la partie suivante (rare : une partie qui finit moins de 70 s après son écran de chargement)
+- [ ] coach : une récupération de profils encore en cours bloque celle de la partie suivante (rare : une partie qui finit moins de 70 s après son écran de chargement) (à reprendre si les profils reviennent)
 - [ ] coach : une phrase qui contient « personnel » et un mot nouveau se résout sur le nouvel interrupteur
 - [ ] coach : chaque « à confirmer » jusqu'aux T19 et T20, dans tout `app/` (chercher « to confirm » et « To confirm »), dont l'échange de champions en fin de sélection
-- [ ] coach : l'usage d'une clé de développement par une app distribuée est à revoir avec Riot avant toute publication
+- [x] coach : l'usage d'une clé de développement par une app distribuée est à revoir avec Riot avant toute publication (fait : profils retirés)
 - [ ] coach : un « cache » dit quand aucune carte n'est à l'écran est pris et cache la carte suivante jusqu'à « montre »
 - [ ] coach : aucune réponse de l'API web de Riot n'est enregistrée pour régler `riotWebData.ts` en T19 (vérification à la main avec la clé, ou un enregistreur dans un plan suivant)
 - [ ] coach : les modules de maintenance (enregistreur du client, anonymiseur, agrégation des parties) sont livrés dans l'app comme code mort
@@ -189,12 +189,12 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] test instable : le test « R33 » du guetteur du plan 23 dépend de sa graine de latence (existait déjà)
 
 ### Règles de Riot, à trancher avant de rendre le dépôt public
-- [ ] Clé de développement : Riot écrit « You may not maintain a public product with a development API key. » (https://developer.riotgames.com/docs/portal). Les profils reposent sur une clé de développement collée par chaque utilisateur, et la table des builds comme les poids du modèle seraient construits avec une telle clé : pour une version publique il faut soit un produit enregistré avec une clé de production, soit retirer `profils` (`WITHDRAWN`) et garder table et poids vides. Le cas « chaque utilisateur colle sa propre clé » n'est traité nulle part par Riot.
+- [x] Clé de développement (fait : `profils` est dans `WITHDRAWN`, les profils sont retirés de l'app publique ; ils ne reviendront qu'avec un produit enregistré chez Riot et une clé de production). Riot écrit « You may not maintain a public product with a development API key. » (https://developer.riotgames.com/docs/portal). Les profils reposent sur une clé de développement collée par chaque utilisateur, et la table des builds comme les poids du modèle seraient construits avec une telle clé : pour une version publique il faut soit un produit enregistré avec une clé de production, soit retirer `profils` (`WITHDRAWN`, fait) et garder table et poids vides (reste à trancher pour la table et les poids). Le cas « chaque utilisateur colle sa propre clé » n'est traité nulle part par Riot.
 - [ ] Enregistrement du produit : « If your product serves players, you must register it with us regardless of whether or not your product uses official documented APIs. » (https://developer.riotgames.com/docs/lol), en déclarant les points d'accès du client League utilisés.
 - [ ] Mention légale de Riot : ajoutée aux README ; à afficher aussi dans l'app.
 - [ ] Lecture de la sélection par le client League : tolérée, « not officially supported » ; doute né de l'annonce du 29 septembre 2026 sur l'accès à la mémoire (« official API as the only allowed mechanism »).
 - [ ] Import des runes : aucune règle écrite trouvée ; pratique courante ; clé de retrait `runes`.
-- [ ] Profils à l'écran de chargement : fonctionnent avec le mode streamer respecté selon Riot (octobre 2025) ; une phrase des règles reste douteuse (« game-session-specific information that would be previously unknown to the player ») ; clé de retrait `profils`.
+- [x] Profils à l'écran de chargement : retirés (`profils` dans `WITHDRAWN`, voir ci-dessus). Ils fonctionnaient avec le mode streamer respecté selon Riot (octobre 2025) ; une phrase des règles reste douteuse (« game-session-specific information that would be previously unknown to the player ») ; clé de retrait `profils`.
 - [ ] Premier pourcentage avant la partie : non traité, douteux ; clé de retrait `pourcentage` (elle emporte aussi la pastille et les messages 2 et 3).
 - [ ] Rôle adverse déduit : non traité, doute faible ; pas de clé propre (retirer `plan` ou faire rendre null à `opponentOf`).
 - [ ] Limite d'appels : les conditions de Riot disent dix appels par dix secondes pour une clé de développement (« A Development Key shall not be permitted to make more than ten (10) network calls every ten (10) seconds. », https://developer.riotgames.com/terms), le portail vingt par seconde : le code suit la lecture stricte.

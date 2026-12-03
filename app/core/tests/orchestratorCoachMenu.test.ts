@@ -3,6 +3,9 @@ import { t as tr } from "../i18n.js";
 import { COACH_AVAILABLE, COACH_DEFAULTS, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../coach/settings.js";
 import { makePersonalGate } from "../../electron/coachWiring.js";
 import { endSpeech, say, setup, tick, type T } from "./orchestratorHarness.js";
+import { allowProfils, withProfilsWithdrawn } from "./coachProfilsHelper.js";
+
+allowProfils();
 
 /** The coach's switches kept in memory, as settings.json would; the personal level goes through the real warning gate. */
 function switches(o: { start?: Partial<CoachSettings>; answer?: number; failActif?: boolean; failFunction?: boolean;
@@ -208,6 +211,25 @@ describe("the coach page of the ring menu", () => {
     t.orch.dispatch({ type: "menuPick", key: "coach:runes" });
     t.hear({ text: "désactive les runes" });
     expect(s.written).toEqual([]);
+  });
+
+  it("profils as shipped (in WITHDRAWN): not on the page, personal level or not, and neither a click nor a word writes it", async () => {
+    await withProfilsWithdrawn(() => {
+      const s = switches({ start: { actif: true, personnel: true }, listed: (c) => listedFunctions(c, { modelReady: true }) });
+      const t = setup({ coach: s.port });
+      openPage(t);
+      expect(keys(t)).toEqual(ALL_TEN.filter((k) => k !== "coach:profils"));
+      t.orch.dispatch({ type: "menuPick", key: "coach:profils" });
+      t.hear({ text: "désactive les profils" });
+      t.hear({ text: "turn off the profiles" });
+      expect(s.written).toEqual([]);
+      expect(s.now().fonctions.profils).toBe(true);
+      // the same without a port that lists: the page itself refuses a withdrawn function
+      const bare = switches({ start: { actif: true } });
+      const t2 = setup({ coach: bare.port });
+      openPage(t2);
+      expect(keys(t2)).not.toContain("coach:profils");
+    });
   });
 
   it("a coach switch picked from another page is never written", () => {

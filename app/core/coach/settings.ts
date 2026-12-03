@@ -10,8 +10,12 @@ export type CoachFunction = keyof typeof COACH_FUNCTIONS;
 /** What the menu can list (see listedFunctions); later plans append. */
 export const COACH_AVAILABLE = ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "apresPartie", "pourcentage", "surnombre"] as const satisfies readonly CoachFunction[];
 export type CoachAvailable = (typeof COACH_AVAILABLE)[number];
-/** The one place to withdraw a function the day Riot forbids it or the other League helpers drop it: off everywhere, listed nowhere. */
-export const WITHDRAWN: ReadonlySet<CoachFunction> = new Set<CoachFunction>();
+/**
+ * The one place to withdraw a function the day Riot forbids it or the other League helpers drop it: off everywhere, listed nowhere.
+ * « profils »: Riot's rules say « You may not maintain a public product with a development API key », and the profiles need
+ * a development key pasted by each user. They come back only with a registered Riot product and a production key.
+ */
+export const WITHDRAWN: ReadonlySet<CoachFunction> = new Set<CoachFunction>(["profils"]);
 /** Offsets from the screen's top-right corner, fractions 0..0.5. */
 export interface CoachPosition { droite: number; haut: number }
 export interface CoachSettings { actif: boolean; personnel: boolean; fonctions: Record<CoachFunction, boolean>; position: CoachPosition }

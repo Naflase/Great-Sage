@@ -5,7 +5,7 @@ import { setLanguage, t } from "../../core/i18n.js";
 import type { Line } from "../../core/lines.js";
 import { LINE_MS, type Engine } from "../../core/coach/engine.js";
 import { END_AFTER_MS, INITIAL_SESSION, POLL_IDLE_MS, stepSession, type CoachEvent, type SessionPhase, type SessionState } from "../../core/coach/session.js";
-import { COACH_DEFAULTS, WITHDRAWN, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../../core/coach/settings.js";
+import { COACH_AVAILABLE, COACH_DEFAULTS, WITHDRAWN, effective, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "../../core/coach/settings.js";
 import { DEFAULT_POSITION } from "../../core/coach/placement.js";
 import type { ChipView } from "../../core/coach/view.js";
 import { snapshot } from "../../core/tests/coachFixture.js";
@@ -42,6 +42,8 @@ import { createLcuClient, SAGE_PAGE_NAME, type LcuClient } from "../coach/lcuCli
 import type { LcuWatcher } from "../coach/lcuWatcher.js";
 import type { ProfilesFetch } from "../coach/profiles.js";
 import { createRiotKeyStore } from "../coach/riotKey.js";
+import { createProfiles } from "../coach/profiles.js";
+import { allowProfils, withProfilsWithdrawn } from "../../core/tests/coachProfilsHelper.js";
 import { createRuneWriter, ownedPageFile, type OfferReport } from "../coach/runeWriter.js";
 import type { EogStats } from "../../core/coach/lcuData.js";
 import type { MatchPlan } from "../../core/coach/messages.js";
@@ -95,6 +97,10 @@ function inGame(s: ReturnType<typeof setup>) {
 }
 
 beforeEach(() => setLanguage("fr"));
+
+// « profils » is in the shipped WITHDRAWN set; the tests of the profiles code paths run with it allowed. The tests of the
+// withdrawal itself (« as shipped ») put it back with withProfilsWithdrawn.
+allowProfils();
 
 describe("the coach in the app", () => {
   it("a line is shown for 4000 ms and spoken once", () => {
@@ -717,6 +723,20 @@ describe("the tray's coach item", () => {
     expect(labels(listedWith)).toEqual([t("tray.coach.riotKey.paste"), t("tray.coach.riotKey.delete")]);
   });
 
+  it("profils as shipped (in WITHDRAWN): the tray never offers « paste » nor lists « Profils des joueurs », with every setting on", async () => {
+    await withProfilsWithdrawn(() => {
+      const now: CoachSettings = { ...COACH_DEFAULTS, actif: true, personnel: true };
+      const items = sub(coachMenuItem(now, acts(), listedFunctions(now, { modelReady: true }), riotKey(false)));
+      expect(labels(items)).not.toContain(t("tray.coach.fn.profils"));
+      const key = sub(items.find((i) => i.label === t("tray.coach.riotKey"))!);
+      expect(labels(key)).toEqual([t("tray.coach.riotKey.delete")]);
+      // even a caller that wrongly lists every function: the menu itself filters a withdrawn one
+      const forged = sub(coachMenuItem(now, acts(), [...COACH_AVAILABLE], riotKey(false)));
+      expect(labels(forged)).not.toContain(t("tray.coach.fn.profils"));
+      expect(labels(sub(forged.find((i) => i.label === t("tray.coach.riotKey"))!))).toEqual([t("tray.coach.riotKey.delete")]);
+    });
+  });
+
   it("« Supprimer la clé » disabled when no key is stored", () => {
     const key = sub(sub(coachMenuItem({ ...COACH_DEFAULTS, actif: true }, acts(), undefined, riotKey(false)))
       .find((i) => i.label === t("tray.coach.riotKey"))!);
@@ -1225,6 +1245,27 @@ describe("the pre-game coach in the app (plan 23, T16)", () => {
       expect(s.visible()).toBe(true);
     });
 
+    it("profils as shipped (in WITHDRAWN): the whole game fetches nothing, never asks Riot, shows no profile row", async () => {
+      await withProfilsWithdrawn(async () => {
+        const webGet = vi.fn(async () => ({ kind: "ok" as const, body: {} }));
+        const real = createProfiles({ web: { get: webGet }, now: Date.now, sleep: async () => {}, log: () => {},
+          wanted: () => effective({ ...COACH_DEFAULTS, actif: true }, "profils") });
+        const fetchSpy = vi.spyOn(real, "fetch");
+        const s = pregame({ profiles: real, known: true });   // a key is known and profils is on in the settings: still nothing
+        inSelect(s);
+        s.emit({ type: "loading" });
+        await flush();
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(webGet).not.toHaveBeenCalled();
+        expect(s.announce).not.toHaveBeenCalled();
+        const v = s.last();
+        expect(v === null || (v.kind === "loading" && v.allies.length === 0 && v.enemies.length === 0)).toBe(true);
+        // and a fetch asked for anyway (a stale caller) reaches Riot never: wanted() is false
+        expect(await real.fetch({ platform: "euw1", me: SECRET_PUUID, champions: new Map() })).toBeNull();
+        expect(webGet).not.toHaveBeenCalled();
+      });
+    });
+
     it("a loading screen without a followed select fetches nothing", () => {
       const f = fetcher(async () => PROFILES);
       const s = pregame({ profiles: f });
@@ -1651,6 +1692,19 @@ describe("the Riot key menu's actions", () => {
     off.a.readOnce();
     await flush();
     expect(off.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("profils as shipped (in WITHDRAWN): the Keychain is never read, whatever the settings say", async () => {
+    await withProfilsWithdrawn(async () => {
+      const real = createRiotKeyStore({ memory: true });
+      const get = vi.spyOn(real, "get");
+      const a = riotKeyActions({ store: real, clipboard: { read: () => "", clear: () => {} }, profiles: null, announce: vi.fn(), changed: vi.fn(),
+        wanted: () => effective({ ...COACH_DEFAULTS, actif: true }, "profils") });
+      a.readOnce();
+      a.readOnce();
+      await flush();
+      expect(get).not.toHaveBeenCalled();
+    });
   });
 
   it("the menu's state: with profils effective the delete entry follows the store's stored()", async () => {

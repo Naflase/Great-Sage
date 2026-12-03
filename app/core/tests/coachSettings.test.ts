@@ -12,6 +12,8 @@ function settingsPath(data?: unknown): string {
 }
 const all = Object.keys(COACH_FUNCTIONS) as CoachFunction[];
 const on = (over: Partial<CoachSettings> = {}): CoachSettings => ({ ...COACH_DEFAULTS, actif: true, ...over });
+/** The withdrawn set injected where a test is about a function that is itself withdrawn in the shipped app (profils). */
+const NONE: ReadonlySet<CoachFunction> = new Set();
 
 it("no file: the coach is off, the personal level is off, every function is on", () => {
   const c = loadAppSettings(settingsPath()).coach;
@@ -48,18 +50,18 @@ it("effective: off for all when the coach is off, courant on, personnel needs th
   expect(effective(on({ fonctions: { ...COACH_DEFAULTS.fonctions, objectifs: false } }), "objectifs")).toBe(false);
 });
 
-it("COACH_AVAILABLE lists the ten functions and ends with the two personal ones; nothing is withdrawn today", () => {
+it("COACH_AVAILABLE lists the ten functions and ends with the two personal ones; only profils is withdrawn today", () => {
   expect([...COACH_AVAILABLE]).toEqual(["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "apresPartie",
     "pourcentage", "surnombre"]);
   expect(COACH_AVAILABLE.slice(-2)).toEqual(["pourcentage", "surnombre"]);
-  expect([...WITHDRAWN]).toEqual([]);
+  expect([...WITHDRAWN]).toEqual(["profils"]);
 });
 
 it("the three pre-game functions are « courant »: on with the coach, without the personal level", () => {
   for (const f of ["plan", "runes", "profils"] as const) {
     expect(COACH_FUNCTIONS[f]).toBe("courant");
-    expect(effective(on(), f)).toBe(true);
-    expect(effective(COACH_DEFAULTS, f)).toBe(false);
+    expect(effective(on(), f, NONE)).toBe(true);
+    expect(effective(COACH_DEFAULTS, f, NONE)).toBe(false);
   }
   expect(effective(on(), "runes", new Set(["runes"]))).toBe(false);
   expect(effective(on(), "plan", new Set(["runes"]))).toBe(true);
@@ -70,8 +72,8 @@ it("apresPartie is « courant »: on with the coach, without the personal level 
   expect(effective(on(), "apresPartie")).toBe(true);
   expect(effective(COACH_DEFAULTS, "apresPartie")).toBe(false);
   expect(effective(on({ fonctions: { ...COACH_DEFAULTS.fonctions, apresPartie: false } }), "apresPartie")).toBe(false);
-  expect(listedFunctions(on(), { modelReady: false })).toEqual(["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils",
-    "apresPartie"]);
+  expect(listedFunctions(on(), { modelReady: false, withdrawn: NONE })).toEqual(["objectifs", "duel", "objets", "bilans", "plan", "runes",
+    "profils", "apresPartie"]);
   expect(listedFunctions(on(), { modelReady: true, withdrawn: new Set(["apresPartie"]) })).not.toContain("apresPartie");
   expect(effective(on(), "apresPartie", new Set(["apresPartie"]))).toBe(false);
 });
@@ -89,16 +91,29 @@ it("effective: a withdrawn function is off even with the personal level on", () 
 
 it("listedFunctions: courant always, personnel only with the level, pourcentage only with a model, nothing withdrawn", () => {
   const courant = ["objectifs", "duel", "objets", "bilans", "plan", "runes", "profils", "apresPartie"];
-  expect(listedFunctions(on(), { modelReady: true })).toEqual(courant);
-  expect(listedFunctions(on(), { modelReady: false })).toEqual(courant);
-  expect(listedFunctions(on({ personnel: true }), { modelReady: true })).toEqual([...courant, "pourcentage", "surnombre"]);
-  expect(listedFunctions(on({ personnel: true }), { modelReady: false })).toEqual([...courant, "surnombre"]);
+  expect(listedFunctions(on(), { modelReady: true, withdrawn: NONE })).toEqual(courant);
+  expect(listedFunctions(on(), { modelReady: false, withdrawn: NONE })).toEqual(courant);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: true, withdrawn: NONE })).toEqual([...courant, "pourcentage", "surnombre"]);
+  expect(listedFunctions(on({ personnel: true }), { modelReady: false, withdrawn: NONE })).toEqual([...courant, "surnombre"]);
   expect(listedFunctions(on({ personnel: true }), { modelReady: true, withdrawn: new Set(["surnombre"]) }))
     .toEqual([...courant, "pourcentage"]);
   expect(listedFunctions(on({ personnel: true }), { modelReady: true, withdrawn: new Set(["duel"]) }))
     .toEqual(["objectifs", "objets", "bilans", "plan", "runes", "profils", "apresPartie", "pourcentage", "surnombre"]);
   expect(listedFunctions(on(), { modelReady: true, withdrawn: new Set(["runes"]) }))
     .toEqual(["objectifs", "duel", "objets", "bilans", "plan", "profils", "apresPartie"]);
+});
+
+it("as shipped, profils is withdrawn: off with every setting on, never listed, whatever the level or the model (Riot: no development key in a public product)", () => {
+  expect(WITHDRAWN.has("profils")).toBe(true);
+  const everything = on({ personnel: true });
+  expect(everything.fonctions.profils).toBe(true);
+  expect(effective(everything, "profils")).toBe(false);
+  for (const modelReady of [true, false]) for (const c of [on(), everything]) {
+    expect(listedFunctions(c, { modelReady })).not.toContain("profils");
+  }
+  // every other function is still on and listed
+  expect(listedFunctions(everything, { modelReady: true })).toEqual(COACH_AVAILABLE.filter((f) => f !== "profils"));
+  for (const f of all.filter((k) => k !== "profils")) expect(effective(everything, f)).toBe(true);
 });
 
 it("hostile input gives the defaults", () => {
