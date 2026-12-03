@@ -19,6 +19,8 @@ export const fr_ui = {
   "ui.main.inputLabel": "Votre demande au {name}",
   "ui.main.inputPlaceholder": "Écrivez votre demande…",
   "ui.main.menuHint": "dis le nom ou clique · « stop » pour fermer",
+  // La mention légale demandée par Riot Games, sur la page Coach League du menu en anneau : le même texte anglais dans les deux langues, tel que Riot le formule ({name} : le nom du produit dans la langue active)
+  "ui.main.coachLegal": "{name} isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.",
   "ui.main.close": "Fermer",
   "ui.main.closeGrowthAria": "Fermer le panneau Croissance",
   "ui.main.yes": "Oui",

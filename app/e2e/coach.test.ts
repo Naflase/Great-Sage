@@ -149,12 +149,20 @@ describe.skipIf(!process.env.RUN_E2E)("League coach (fake Live API, hidden windo
       expect(await page.textContent('#ring-menu .node[data-key="coachActif"] .v')).toBe("activé");
       await page.click('#ring-menu .node[data-key="retour"]');
       await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="coach"]', { timeout: 15_000 });
+      expect(await page.locator("#ring-menu .legal").isVisible()).toBe(false); // the notice is for the coach page only
       await expect.poll(value, { timeout: 5_000, interval: 100 }).toBe("activé");
       await page.click('#ring-menu .node[data-key="coach"]');
       await page.waitForSelector('#ring-menu[data-page="coach"] .node[data-key="coachPersonnel"]', { timeout: 15_000 });
       await page.waitForTimeout(900); // the nodes' appearing animation
       mkdirSync(SHOTS, { recursive: true });
+      // Riot's legal notice sits on this page only, small, under the hint
+      const legal = page.locator("#ring-menu .legal");
+      await expect.poll(() => legal.isVisible(), { timeout: 5_000, interval: 100 }).toBe(true);
+      expect(await legal.textContent()).toMatch(/^Grand Sage isn't endorsed by Riot Games and doesn't reflect .* trademarks or registered trademarks of Riot Games, Inc\.$/);
+      expect(await legal.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeLessThanOrEqual(12);
       await page.screenshot({ path: join(SHOTS, "ring-menu-coach.png") });
+      mkdirSync(join(APP, "..", ".superpowers"), { recursive: true });
+      await page.screenshot({ path: join(APP, "..", ".superpowers", "coach-page.png") });
       await hidden(app);
       await resources.close(app);
     } finally { await fake.close(); }

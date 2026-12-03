@@ -2,6 +2,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { setLanguage } from "../../core/i18n.js";
+import { applyDom } from "../i18nDom.js";
 import { render } from "../render.js";
 import type { View } from "../../core/types.js";
 
@@ -63,5 +65,39 @@ describe("ring menu", () => {
     const section = css.slice(css.indexOf("/* ---- ring menu ---- */"), css.indexOf("/* ---- end ring menu ---- */"));
     expect(section).toMatch(/prefers-reduced-motion/);
     expect(section).not.toMatch(/background:\s*#fff\b/);
+  });
+
+  // The notice Riot requires of a product that uses its games and its API: the same English text in both languages, word for word.
+  // The product's name is the one shown in the language (« Grand Sage » in French, « Great Sage » in English: the naming rule).
+  const noticeOf = (name: string) => `${name} isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.`;
+  const RIOT_NOTICE = noticeOf("Grand Sage");
+  const coachPage: View = { ...base, menu: { page: "coach", items: [{ key: "coachActif", k: "起動", fr: "Activé", v: "activé", on: true }, { key: "retour", k: "戻る", fr: "Retour" }] } };
+  const legal = () => ring().querySelector<HTMLElement>(".legal");
+
+  it("the coach page shows Riot's legal notice, in French and in English, as small text that takes no click", () => {
+    for (const language of ["fr", "en"] as const) {
+      document.body.innerHTML = body;
+      setLanguage(language);
+      applyDom(document);
+      render(document, coachPage);
+      expect(ring().dataset.page).toBe("coach");
+      expect(legal()?.textContent).toBe(noticeOf(language === "fr" ? "Grand Sage" : "Great Sage"));
+      expect(legal()?.getAttribute("lang")).toBe("en");
+      expect(ring().querySelectorAll(".node .legal")).toHaveLength(0);
+    }
+    setLanguage("fr");
+  });
+
+  it("the notice is the one the READMEs carry, and shows on the coach page only", () => {
+    for (const readme of ["../../../README.md", "../../../README.fr.md"]) expect(readFileSync(join(import.meta.dirname, readme), "utf8")).toContain(RIOT_NOTICE);
+    expect(css).toMatch(/#ring-menu \.legal \{ display: none; \}/);
+    expect(css).toMatch(/#ring-menu\[data-page="coach"\] \.legal \{[^}]*display: block;[^}]*font: clamp\(9px, \.7vw, 11px\)/);
+    // small and discreet: no bold, no bright colour, no click
+    const rule = /#ring-menu\[data-page="coach"\] \.legal \{([^}]*)\}/.exec(css)![1]!;
+    expect(rule).not.toMatch(/font-weight|pointer-events:\s*auto|cursor/);
+    document.body.innerHTML = body;
+    applyDom(document);
+    render(document, { ...base, menu: { page: "main", items: [{ key: "coach", k: "指導", fr: "Coach League", v: "désactivé" }] } });
+    expect(ring().dataset.page).toBe("main");
   });
 });

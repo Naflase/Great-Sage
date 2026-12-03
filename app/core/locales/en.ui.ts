@@ -21,6 +21,8 @@ export const en_ui: Record<keyof typeof fr_ui, string> = {
   "ui.main.inputLabel": "Your request to the {name}",
   "ui.main.inputPlaceholder": "Type your request…",
   "ui.main.menuHint": "say the name or click · “stop” to close",
+  // Riot Games' required legal notice, shown on the League coach page of the ring menu (the same English text in both languages, as Riot words it; {name} is the product's name in the active language)
+  "ui.main.coachLegal": "{name} isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.",
   "ui.main.close": "Close",
   "ui.main.closeGrowthAria": "Close the Growth panel",
   "ui.main.yes": "Yes",

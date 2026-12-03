@@ -166,7 +166,7 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] coach : les modules de maintenance (enregistreur du client, anonymiseur, agrégation des parties) sont livrés dans l'app comme code mort
 - [ ] coach : trois tests de sockets gardent des bornes en temps réel
 - [ ] coach : extraire le bloc du coach de `main.ts` (`wireCoach()`)
-- [ ] coach : la mention légale de Riot est dans les README ; à afficher aussi dans l'app
+- [x] coach : la mention légale de Riot est dans les README et sur la page Coach League du menu en anneau
 - [ ] e2e : `e2e/coach.test.ts` écrit encore ses captures des plans 21 et 22 dans `.superpowers/` à chaque passage (celles du plan 23 seulement avec `SAGE_E2E_SHOTS`)
 
 ## Coach League (plan 24, à reprendre)
@@ -191,7 +191,7 @@ chaque ligne cochée `- [x]` est faite.
 ### Règles de Riot, à trancher avant de rendre le dépôt public
 - [x] Clé de développement (fait : `profils` est dans `WITHDRAWN`, les profils sont retirés de l'app publique ; ils ne reviendront qu'avec un produit enregistré chez Riot et une clé de production). Riot écrit « You may not maintain a public product with a development API key. » (https://developer.riotgames.com/docs/portal). Les profils reposent sur une clé de développement collée par chaque utilisateur, et la table des builds comme les poids du modèle seraient construits avec une telle clé : pour une version publique il faut soit un produit enregistré avec une clé de production, soit retirer `profils` (`WITHDRAWN`, fait) et garder table et poids vides (reste à trancher pour la table et les poids). Le cas « chaque utilisateur colle sa propre clé » n'est traité nulle part par Riot.
 - [ ] Enregistrement du produit : « If your product serves players, you must register it with us regardless of whether or not your product uses official documented APIs. » (https://developer.riotgames.com/docs/lol), en déclarant les points d'accès du client League utilisés.
-- [ ] Mention légale de Riot : ajoutée aux README ; à afficher aussi dans l'app.
+- [x] Mention légale de Riot : dans les README et sur la page Coach League du menu en anneau (en anglais, mot pour mot ; {name} suit la langue de l'app).
 - [ ] Lecture de la sélection par le client League : tolérée, « not officially supported » ; doute né de l'annonce du 29 septembre 2026 sur l'accès à la mémoire (« official API as the only allowed mechanism »).
 - [ ] Import des runes : aucune règle écrite trouvée ; pratique courante ; clé de retrait `runes`.
 - [x] Profils à l'écran de chargement : retirés (`profils` dans `WITHDRAWN`, voir ci-dessus). Ils fonctionnaient avec le mode streamer respecté selon Riot (octobre 2025) ; une phrase des règles reste douteuse (« game-session-specific information that would be previously unknown to the player ») ; clé de retrait `profils`.

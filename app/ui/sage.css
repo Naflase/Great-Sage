@@ -594,6 +594,10 @@ button { pointer-events: auto; }
 #ring-menu .node.off .v { color: #8a9aa6; }
 #ring-menu .hint { position: absolute; left: 50%; bottom: -6%; translate: -50% 0; font: italic clamp(12px, 1.1vw, 16px) Georgia, serif; color: #bfe9e3;
   white-space: nowrap; text-shadow: 0 0 6px #000; }
+/* Riot's legal notice: only on the League coach page, small and discreet, above the ring (the bottom holds the hint and the question's caption) */
+#ring-menu .legal { display: none; }
+#ring-menu[data-page="coach"] .legal { display: block; position: absolute; left: 50%; bottom: 100%; translate: -50% 0; width: 88%; margin: 0 0 1.2%; text-align: center;
+  font: clamp(9px, .7vw, 11px) / 1.4 -apple-system, "Helvetica Neue", sans-serif; color: rgba(191,233,227,.6); text-shadow: 0 0 6px #000; }
 #sage[data-theme="raphael"] #ring-menu .node { border-color: rgba(255,210,122,.6); }
 #sage[data-theme="raphael"] #ring-menu .node .k { text-shadow: 0 0 8px #ffc94a; }
 #sage[data-theme="raphael"] #ring-menu .ring { border-color: rgba(255,210,122,.5); }
