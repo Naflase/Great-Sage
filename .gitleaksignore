@@ -16,3 +16,10 @@ docs/superpowers/plans/2026-09-27-plan-6-memoire-apprise.md:aws-access-token:251
 735a941329f97d1ec1cd51fec72aa348812afdf8:app/core/tests/learnExtract.test.ts:stripe-access-token:105
 79c3f682f85dc3381cc9540407f06d267edefa88:editors/vscode/test/learnExtract.test.ts:private-key:358
 e03c02483a90edf3b58a77081d58f400703c23e9:editors/vscode/test/learnExtract.test.ts:stripe-access-token:304
+# Coach LoL: fake Riot keys and fake League client passwords of the tests and plans, not real credentials
+739bf77da7626e9f70e61aa46e008a9701d8798d:app/electron/tests/coachWiring.test.ts:generic-api-key:1489
+0d329d0045b72e2317c8b0001b04c1a84ba989cf:app/electron/tests/coachLcuClient.test.ts:generic-api-key:18
+f5d34c80230775ac194452ccb1bd20c8d4a78d54:app/core/tests/coachLcuData.test.ts:generic-api-key:43
+f5d34c80230775ac194452ccb1bd20c8d4a78d54:app/core/tests/coachLcuData.test.ts:generic-api-key:44
+0a9223f59d3476db8c56e4828d0dc2d5d0b2c2b7:app/scripts/tests/coachRiotFetch.test.ts:generic-api-key:17
+cb592783a0243d643914e064827b05ee1e7b6680:docs/superpowers/plans/2026-11-21-plan-23-coach-lol-avant-partie.md:generic-api-key:178
