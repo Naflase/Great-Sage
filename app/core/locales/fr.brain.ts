@@ -128,6 +128,7 @@ export const fr_brain = {
   "brain.task.failed": "Échec de la tâche.",
   "brain.task.done": "Tâche terminée.",
   "brain.task.error": "Erreur : {message}",
+  "brain.claude.missing": "Claude Code n'est pas installé sur ce Mac. Installe-le (claude.com/claude-code), lance « claude auth login » dans un terminal, puis réessaie ; ou dis « utilise Codex ».",
 
   // brain/codex.ts — Codex provider (read-only, project folder only)
   "brain.provider.codexMissing": "Codex n'est pas installé ou pas connecté. Dis « utilise Claude » ou change le fournisseur dans le menu.",

@@ -120,6 +120,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.task.failed": "The task failed.",
   "brain.task.done": "Task complete.",
   "brain.task.error": "Error: {message}",
+  "brain.claude.missing": "Claude Code is not installed on this Mac. Install it (claude.com/claude-code), run “claude auth login” in a terminal, then try again; or say “use Codex”.",
 
   // brain/codex.ts — Codex provider (read-only, project folder only)
   "brain.provider.codexMissing": "Codex is not installed or not signed in. Say “use Claude” or change the provider in the menu.",

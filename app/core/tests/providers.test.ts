@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { detectProviders, fakeProviderReport, recommend, realDetectDeps, searchPath, type DetectDeps, type ProviderReport } from '../providers.js';
 
 function deps(overrides: Partial<DetectDeps> = {}): DetectDeps {
@@ -73,6 +75,16 @@ describe('detectProviders', () => {
     expect(d.run).not.toHaveBeenCalledWith('claude', ['auth', 'status']);
   });
 
+  it('without the bundled binary (public build), ~/.claude alone is not Claude Code: absent', async () => {
+    const d = deps({ which: vi.fn(async (cmd) => cmd === 'claude' ? null : '/usr/bin/codex'), exists: vi.fn(() => true), claudeBundled: () => false });
+    expect((await detectProviders(d)).claude).toBe('absent');
+  });
+
+  it('with the bundled binary (personal build), ~/.claude still reads as installed', async () => {
+    const d = deps({ which: vi.fn(async () => null), exists: vi.fn(() => true), claudeBundled: () => true });
+    expect((await detectProviders(d)).claude).toBe('installe');
+  });
+
   it('treats malformed Claude status JSON as installed', async () => {
     const report = await detectProviders(deps({ run: vi.fn(async (cmd) => ({ code: 0, stdout: cmd === 'claude' ? '{' : '' })) }));
     expect(report.claude).toBe('installe');
@@ -99,6 +111,21 @@ describe('searchPath', () => {
 });
 
 describe('realDetectDeps', () => {
+  it('finds claude where the installers put it, even off PATH, and runs that one', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'sage-claude-home-'));
+    try {
+      const bin = join(home, '.local', 'bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho \'{"loggedIn":true}\'\n', { mode: 0o755 });
+      const d = realDetectDeps({ home, path: '/usr/bin:/bin', bundled: () => false });
+      expect(await d.which('claude')).toBe(join(bin, 'claude'));
+      expect(await d.run('claude', ['auth', 'status'])).toEqual({ code: 0, stdout: '{"loggedIn":true}\n' });
+      expect(d.claudeBundled?.()).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it('checks existing and missing filesystem paths', () => {
     const d = realDetectDeps();
     expect(d.exists(tmpdir())).toBe(true);
@@ -111,6 +138,8 @@ describe('recommend', () => {
     [{ claude: 'connecte', codex: 'connecte' }, 'claude'],
     [{ claude: 'installe', codex: 'connecte' }, 'codex'],
     [{ claude: 'absent', codex: 'absent' }, 'claude'],
+    [{ claude: 'absent', codex: 'installe' }, 'codex'],
+    [{ claude: 'installe', codex: 'installe' }, 'claude'],
   ] as [ProviderReport, 'claude' | 'codex'][])('recommends %s', (report, expected) => {
     expect(recommend(report)).toBe(expected);
   });

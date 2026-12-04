@@ -1,4 +1,5 @@
-import { query as sdkQuery, type CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+import { claudeQuery as sdkQuery } from "./claudeQuery.js";
 import type { QueryFn } from "./classify.js";
 import { withTimeout } from "./timeout.js";
 import { t } from "../core/i18n.js";

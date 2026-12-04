@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
-import { type CanUseTool, type SDKResultMessage, query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
+import { claudeQuery as sdkQuery } from "./claudeQuery.js";
 import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, type PauseGate, withTimeout } from "./confirm.js";
 import { describeTool, toolTarget } from "./describe.js";

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { bundledClaude, findClaude } from './claudeBinary.js';
 
 export type ProviderStatus = 'connecte' | 'installe' | 'absent';
 
@@ -14,6 +15,8 @@ export interface DetectDeps {
   which(cmd: string): Promise<string | null>;
   run(cmd: string, args: string[]): Promise<{ code: number; stdout: string }>;
   exists(path: string): boolean;
+  /** the Agent SDK's own Claude Code binary ships with this build (personal build); absent means "yes" */
+  claudeBundled?(): boolean;
 }
 
 export function searchPath(inherited: string | undefined, home: string): string {
@@ -49,8 +52,9 @@ export async function detectProviders(d: DetectDeps): Promise<ProviderReport> {
   try { claudePath = await d.which('claude'); } catch { /* treat lookup failure as unavailable */ }
   try { codexPath = await d.which('codex'); } catch { /* treat lookup failure as unavailable */ }
 
+  // ~/.claude without the CLI still runs tasks through the SDK's bundled binary; the public build has none: absent.
   const claudeConfigExists = (() => {
-    try { return d.exists(join(homedir(), '.claude')); } catch { return false; }
+    try { return (d.claudeBundled?.() ?? true) && d.exists(join(homedir(), '.claude')); } catch { return false; }
   })();
 
   const [claudeStatus, codexStatus] = await Promise.all([
@@ -68,6 +72,7 @@ export async function detectProviders(d: DetectDeps): Promise<ProviderReport> {
 export function recommend(report: ProviderReport): 'claude' | 'codex' {
   if (report.claude === 'connecte') return 'claude';
   if (report.codex === 'connecte') return 'codex';
+  if (report.claude === 'absent' && report.codex === 'installe') return 'codex'; // no Claude Code at all (public build)
   return 'claude';
 }
 
@@ -90,24 +95,27 @@ export function fakeProviderReport(raw: string | undefined): ProviderReport {
   return report;
 }
 
-export function realDetectDeps(): DetectDeps {
-  const env = { ...process.env, PATH: searchPath(process.env.PATH, homedir()) };
-  return {
-    which: (cmd) => new Promise((resolve) => {
+export function realDetectDeps(o: { home?: string; path?: string; bundled?: () => boolean } = {}): DetectDeps {
+  const home = o.home ?? homedir();
+  const env = { ...process.env, PATH: searchPath(o.path ?? process.env.PATH, home) };
+  // claude: the same lookup as the brain (core/claudeBinary.ts), so a CLI off PATH (~/.claude/local) is found and run.
+  const locate = (cmd: string): Promise<string | null> => cmd === 'claude'
+    ? Promise.resolve(findClaude({ home, path: env.PATH }))
+    : new Promise((resolve) => {
       execFile('which', [cmd], { timeout: 3000, env }, (error, stdout) => {
         resolve(!error && stdout.trim() ? stdout.trim() : null);
       });
-    }),
-    run: (cmd, args) => new Promise((resolve) => {
-      // Resolve commands with the same PATH via which before execution so Finder-launched apps find them.
-      execFile('which', [cmd], { timeout: 3000, env }, (lookupError, lookupStdout) => {
-        const executable = !lookupError && lookupStdout.trim() ? lookupStdout.trim() : cmd;
-        execFile(executable, args, { timeout: 3000, env }, (error, stdout) => {
+    });
+  return {
+    which: locate,
+    // Resolve commands with the same PATH before execution so Finder-launched apps find them.
+    run: (cmd, args) => locate(cmd).then((found) => new Promise((resolve) => {
+      execFile(found ?? cmd, args, { timeout: 3000, env }, (error, stdout) => {
         const code = error && typeof error.code === 'number' ? error.code : error ? 1 : 0;
         resolve({ code, stdout: stdout ?? '' });
-        });
       });
-    }),
+    })),
     exists: (path) => existsSync(path),
+    claudeBundled: o.bundled ?? (() => bundledClaude() !== null),
   };
 }

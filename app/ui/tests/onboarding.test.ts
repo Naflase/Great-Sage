@@ -110,6 +110,19 @@ describe("onboarding view", () => {
       } finally { setLanguage("fr"); }
     });
 
+    it("Claude Code absent (public build): the card says to install it or choose Codex, in French and English", async () => {
+      render(document, prov({ report: { claude: "absent", codex: "installe" } }), acts());
+      expect(card("claude").querySelector(".pst")!.textContent).toBe("non installé");
+      expect(card("claude").querySelector(".phint")!.textContent).toBe("Installe Claude Code (claude.com/claude-code), puis lance « claude auth login » dans un terminal. Ou choisis Codex.");
+      const { setLanguage } = await import("../../core/i18n.js");
+      setLanguage("en");
+      try {
+        document.getElementById("ob")!.removeAttribute("data-step");
+        render(document, prov({ report: { claude: "absent", codex: "installe" } }), acts());
+        expect(card("claude").querySelector(".phint")!.textContent).toBe("Install Claude Code (claude.com/claude-code), then run \"claude auth login\" in a terminal. Or choose Codex.");
+      } finally { setLanguage("fr"); }
+    });
+
     it("Codex found but not signed in says so", () => {
       render(document, prov({ report: { claude: "connecte", codex: "installe" } }), acts());
       expect(card("codex").querySelector(".pst")!.textContent).toBe("trouvé, non connecté");
