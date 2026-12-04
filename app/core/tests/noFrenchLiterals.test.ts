@@ -95,7 +95,8 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
 
 const FRENCH = /[àâçéèêëîïôùûüÿœ]|\b(?:bonjour|français|langue|croissance|mémoire|voix|retour|toujours|demander|réussite|compétence)\b/i;
 // Skip comments and regex literals (including quotes/backticks in character classes).
-const TOKENS = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/(?!\s)(?:\\[\s\S]|\[(?:\\[\s\S]|[^\]\\])*\]|[^/\\\n])+\/[dgimsuvy]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
+// A `[` in a regex literal always opens a class: never read as a plain character too (CodeQL js/redos).
+const TOKENS = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|\/(?!\s)(?:\\[\s\S]|\[(?:\\[\s\S]|[^\]\\])*\]|[^/\\\n[])+\/[dgimsuvy]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
 
 /** French-looking literals of one source, as `file:line: text` lines (empty when clean). */
 const scanSource = (file: string, source: string, allowed: Map<string, Set<string>>): string[] => {

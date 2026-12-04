@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MAX_LINES, addEntry, clearLog, logText } from "../voicelogView.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../voicelog.html"), "utf8");
 const entry = (text: string, outcome = "tâche lancée") => ({ at: new Date(2026, 8, 26, 18, 42, 5).getTime(), text, understood: "éveil ✓", outcome });
 
 describe("voice log window", () => {
   beforeEach(() => {
-    document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    document.body.innerHTML = bodyMarkup(HTML);
   });
 
   it("shows time, raw text, understanding and outcome as plain text", () => {

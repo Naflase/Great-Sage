@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderMemory } from "../memoireView.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../memoire.html"), "utf8");
 const view = {
@@ -14,7 +15,7 @@ const view = {
 
 describe("memory window", () => {
   beforeEach(() => {
-    document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    document.body.innerHTML = bodyMarkup(HTML);
   });
 
   it("shows the inner state in the header", () => {

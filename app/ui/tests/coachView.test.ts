@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showChip, showLine } from "../coachView.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const html = readFileSync(join(import.meta.dirname, "../coach.html"), "utf8");
-const body = html.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = bodyMarkup(html);
 
 describe("coach view", () => {
   beforeEach(() => { document.body.innerHTML = body; vi.useFakeTimers(); });

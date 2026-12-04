@@ -14,9 +14,10 @@ import { answerText, introFor } from "../recuperation.js";
 import { render } from "../render.js";
 import { renderSuggestions } from "../suggestionsView.js";
 import { addEntry } from "../voicelogView.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const dir = join(import.meta.dirname, "..");
-const body = (file: string) => readFileSync(join(dir, file), "utf8").replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = (file: string) => bodyMarkup(readFileSync(join(dir, file), "utf8"));
 const $ = (id: string) => document.getElementById(id)!;
 const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null };
 

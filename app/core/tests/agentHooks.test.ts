@@ -90,7 +90,7 @@ describe("agent hooks (fix round 1)", () => {
     expect(addOurHooks("claude", `{"a":${"[".repeat(60)}${"]".repeat(60)}}`, CMD).ok).toBe(true);
     for (const t of ['{"id":9007199254740993}', '{"a":1,"a":2}', '{"a":{"b":1,"\\u0062":2}}', '{"x":1e400}']) expect(addOurHooks("claude", t, CMD)).toEqual({ ok: false, reason: "perte" });
     expect(addOurHooks("claude", '{"a":[{"k":1},{"k":2}],"f":1.5,"n":-3}', CMD).ok).toBe(true);
-    const lossyWithOurs = JSON.stringify({ hooks: { Stop: [{ hooks: [user(CMD)] }] } }).replace("{", '{"id":9007199254740993,');
+    const lossyWithOurs = JSON.stringify({ hooks: { Stop: [{ hooks: [user(CMD)] }] } }).replace(/^\{/, '{"id":9007199254740993,');
     expect(removeOurHooks(lossyWithOurs)).toEqual({ ok: false, reason: "perte" });
   });
   it("diffs exactly past the old cap and refuses a diff it cannot compute exactly", () => {

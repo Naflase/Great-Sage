@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bodyMarkup } from "./htmlBody.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../onboarding.html"), "utf8");
 const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
@@ -10,7 +11,7 @@ const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Pr
 interface BootOpts { reducedFromMain?: unknown; media?: boolean; stateFails?: boolean; language?: Record<string, unknown>;
   setLanguage?: (lang: unknown) => Promise<unknown>; providers?: () => Promise<unknown>; setProvider?: (p: unknown) => Promise<unknown> }
 async function boot(opts: BootOpts): Promise<Record<string, ReturnType<typeof vi.fn>>> {
-  document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+  document.body.innerHTML = bodyMarkup(HTML);
   vi.stubGlobal("matchMedia", () => ({ matches: opts.media === true }));
   const bridge = {
     state: vi.fn(() => opts.stateFails ? Promise.reject(new Error("x"))

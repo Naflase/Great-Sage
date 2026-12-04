@@ -9,6 +9,7 @@ import type { View } from "../../core/types.js";
 import { applyDom } from "../i18nDom.js";
 import { PANEL_AFTER_HERALD_MS, PANEL_EXIT_MS, mountGrowthPanel } from "../growthPanel.js";
 import { render } from "../render.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const UI = join(import.meta.dirname, "..");
 const HTML = readFileSync(join(UI, "index.html"), "utf8");
@@ -37,7 +38,7 @@ const count = (g: GrowthView) => g.rangs.reduce((a, r) => a + r.skills.length, 0
 describe("Croissance panel", () => {
   beforeEach(() => {
     setLanguage("fr");
-    document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    document.body.innerHTML = bodyMarkup(HTML);
     applyDom(document);
     mountGrowthPanel(document, { close: () => {} });
   });

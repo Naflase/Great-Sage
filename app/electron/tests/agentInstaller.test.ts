@@ -256,7 +256,7 @@ describe("agent installer", () => {
   it("fix batch: a stale backup from an earlier connection is replaced by a new one for the new content", () => {
     const { files } = home();
     applyPlan(plan(planConnect("claude", files, CMD)), files);
-    writeFileSync(files.claude, readFileSync(files.claude, "utf8").replace("{", '{"theme":"dark",'));
+    writeFileSync(files.claude, readFileSync(files.claude, "utf8").replace(/^\{/, '{"theme":"dark",'));
     applyPlan(plan(planDisconnect("claude", files)), files); // not restored: the stale backup of ORIGINAL stays
     expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
     const NEW = '{\n  "model": "opus"\n}\n';
@@ -281,7 +281,7 @@ describe("agent installer", () => {
     const state = JSON.parse(readFileSync(second.files.state, "utf8"));
     delete state.ecrit.claude; // our entries in the file, but not recorded as our write
     writeFileSync(second.files.state, JSON.stringify(state), { mode: 0o600 });
-    writeFileSync(second.files.claude, ours.replace("{", '{"theme":"dark",'));
+    writeFileSync(second.files.claude, ours.replace(/^\{/, '{"theme":"dark",'));
     applyPlan(plan(planConnect("claude", second.files, CMD2)), second.files);
     expect(readFileSync(backupPath(second.files, "claude"), "utf8")).toBe(ORIGINAL);
   });
@@ -298,7 +298,7 @@ describe("agent installer", () => {
   it("final fix batch: an aborted reconnect never deletes the older backup", () => {
     const { files } = home();
     applyPlan(plan(planConnect("claude", files, CMD)), files); // backup A = ORIGINAL
-    writeFileSync(files.claude, readFileSync(files.claude, "utf8").replace("{", '{"theme":"dark",'));
+    writeFileSync(files.claude, readFileSync(files.claude, "utf8").replace(/^\{/, '{"theme":"dark",'));
     applyPlan(plan(planDisconnect("claude", files)), files); // edited: not restored, backup A stays
     expect(readFileSync(backupPath(files, "claude"), "utf8")).toBe(ORIGINAL);
     const B = '{\n  "model": "opus"\n}\n';

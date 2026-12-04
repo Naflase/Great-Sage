@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { render } from "../render.js";
 import type { View } from "../../core/types.js";
+import { bodyMarkup } from "./htmlBody.js";
 
-const body = readFileSync(join(import.meta.dirname, "../index.html"), "utf8").replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = bodyMarkup(readFileSync(join(import.meta.dirname, "../index.html"), "utf8"));
 const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
 const base: View = { phase: "travail", mode: "execution", command: "répare", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
   voiceOnline: true, micOnline: true, celebration: null, growth: null };

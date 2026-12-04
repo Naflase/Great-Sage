@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { View } from "../../core/types.js";
 import { render } from "../render.js";
+import { bodyMarkup } from "./htmlBody.js";
 const CSS = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
@@ -13,7 +14,7 @@ const SUMMARY = { status: "success" as const, jp: "解。", fr: "Fait.", chips: 
 
 describe("render", () => {
   beforeEach(() => {
-    document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    document.body.innerHTML = bodyMarkup(HTML);
   });
 
   it("the mute mark shows only in writing mode", () => {

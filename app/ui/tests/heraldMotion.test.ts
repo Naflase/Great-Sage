@@ -7,8 +7,9 @@ import { heraldTimings, playHerald, stopHerald } from "../heraldMotion.js";
 import { skip } from "../motion.js";
 import { render } from "../render.js";
 import type { View } from "../../core/types.js";
+import { bodyMarkup } from "./htmlBody.js";
 
-const body = readFileSync(join(import.meta.dirname, "../index.html"), "utf8").replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = bodyMarkup(readFileSync(join(import.meta.dirname, "../index.html"), "utf8"));
 const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
 const $ = (id: string) => document.getElementById(id)!;
 const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,

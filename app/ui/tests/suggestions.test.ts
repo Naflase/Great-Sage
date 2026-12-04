@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderImprovement } from "../ameliorationView.js";
 import { renderSuggestions } from "../suggestionsView.js";
+import { bodyMarkup } from "./htmlBody.js";
 
-const body = (file: string) => readFileSync(join(import.meta.dirname, `../${file}`), "utf8")
-  .replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = (file: string) => bodyMarkup(readFileSync(join(import.meta.dirname, `../${file}`), "utf8"));
 const item = (id: string, etat: string, titre = `<b>${id}</b>`) =>
   ({ id, cle: id, famille: "reglage" as const, titre, detail: "d", etat: etat as never, date: "2026-09-27T10:00:00.000Z", maj: "m", action: { type: "confirmation" as const } });
 

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { View } from "../../core/types.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
 const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null,
@@ -25,7 +26,7 @@ describe("screen bridge (review fixes)", () => {
   });
   let pushNotes: (n: unknown[]) => void = () => {};
   beforeAll(async () => {
-    document.body.innerHTML = HTML.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+    document.body.innerHTML = bodyMarkup(HTML);
     (window as any).sage = {
       onView: (cb: (v: View) => void) => { pushView = cb; },
       onPlay: (cb: (p: { id: string; url: string | null; ms: number }) => void) => { playFromMain = cb; },

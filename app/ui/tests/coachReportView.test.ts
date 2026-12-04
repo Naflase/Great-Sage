@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { reportViewOf, type ReportView } from "../../core/coach/report.js";
 import { reportHandler, showReport } from "../coachReportView.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const html = readFileSync(join(import.meta.dirname, "../coachReport.html"), "utf8");
-const body = html.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = bodyMarkup(html);
 
 const view = (over: Partial<ReportView> = {}): ReportView => ({
   kind: "report",

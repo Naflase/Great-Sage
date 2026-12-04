@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { showCard } from "../coachCardView.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const html = readFileSync(join(import.meta.dirname, "../coachCard.html"), "utf8");
-const body = html.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = bodyMarkup(html);
 
 describe("coach card view", () => {
   beforeEach(() => { document.body.innerHTML = body; });
