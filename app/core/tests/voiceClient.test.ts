@@ -87,6 +87,15 @@ describe("VoiceClient", () => {
     expect(await p).toEqual({ path: "/a.wav", duration: 2.5, voice: "voicevox+rvc", warnings: [] });
   });
 
+  it("ignores a spoken or error id that names no pending speech, prototype names included", () => {
+    const { sockets, ready } = setup();
+    ready();
+    for (const id of ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf"]) {
+      expect(() => sockets[0].receive({ type: "spoken", id, path: "/x", duration: 1 })).not.toThrow();
+      expect(() => sockets[0].receive({ type: "error", id })).not.toThrow();
+    }
+  });
+
   it("resolves null on a service error, when offline, on timeout and on disconnect", async () => {
     const { client, sockets, ready } = setup({ speakTimeoutMs: 20, retryMs: 10_000 });
     expect(await client.speak("x", "了。")).toBeNull(); // offline

@@ -205,7 +205,7 @@ export class VoiceClient {
     } else if (m.type === "spoken" || m.type === "error") {
       const id = String(m.id);
       const resolve = this.pending.get(id);
-      if (!resolve) return;
+      if (typeof resolve !== "function") return; // an id that names no pending speech
       this.pending.delete(id);
       resolve(m.type === "spoken"
         ? { path: String(m.path), duration: Number(m.duration) || 0, voice: String(m.voice ?? ""),

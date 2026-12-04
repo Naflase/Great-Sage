@@ -81,10 +81,27 @@ export const SUITE_MAX = 120;
 export const RELECTURE_MAX = 3;
 export const RELECTURE_ITEM_MAX = 140;
 
+/**
+ * `s.replace(/<[^>]*>/g, "")` in one pass: each `<` up to the next `>` goes; once no `>` is left,
+ * nothing more can close. The regex retried every `<` against the rest of the text: quadratic on
+ * a long run of `<` (CodeQL js/polynomial-redos).
+ */
+function stripTags(s: string): string {
+  let out = "";
+  let from = 0;
+  for (let open = s.indexOf("<"); open !== -1; open = s.indexOf("<", from)) {
+    const close = s.indexOf(">", open + 1);
+    if (close === -1) break;
+    out += s.slice(from, open);
+    from = close + 1;
+  }
+  return out + s.slice(from);
+}
+
 /** Text returned by Claude that may be shown or re-sent: tags removed, invisible characters stripped, cut to `max`. */
 export function cleanLine(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
-  return cleanShort(v.replace(/<[^>]*>/g, ""), max);
+  return cleanShort(stripTags(v), max);
 }
 
 /** At most RELECTURE_MAX clean items of at most RELECTURE_ITEM_MAX characters; anything else yields []. */

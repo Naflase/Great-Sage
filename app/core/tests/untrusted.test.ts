@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX, cleanNotionId, cleanShort, cleanChampionName, cleanRiotId, cleanGameName } from "../untrusted.js";
+import { CITY_MAX, TOPICS_MAX, TOPIC_MAX, cleanCity, cleanTopic, cleanAppName, cleanNotion, cleanNotions, cleanRuleKey, cleanTaskText, cleanTitle, TASK_TEXT_MAX, cleanNotionId, cleanShort, cleanLine, cleanChampionName, cleanRiotId, cleanGameName } from "../untrusted.js";
 
 // Claim under test: every non-null result is NFC, bounded in length and free of control,
 // bidi, zero-width and line-separator characters; app names carry no path separator; rule
@@ -219,5 +219,22 @@ describe("untrusted League text", () => {
       expect(cleanRiotId(name, tag)).toBeNull();
     }
     for (const s of [cleanRiotId("Joueur1", "TEST")!]) expect(s).not.toMatch(INVISIBLE);
+  });
+});
+
+describe("cleanLine", () => {
+  it("removes tags, keeps a lone angle bracket", () => {
+    expect(cleanLine("lance <b>les</b> tests", 40)).toBe("lance les tests");
+    expect(cleanLine("<<script>x", 40)).toBe("x");
+    expect(cleanLine("a < b", 40)).toBe("a < b");
+    expect(cleanLine("a < b > c <d", 40)).toBe("a  c <d");
+    expect(cleanLine("<only tags>", 40)).toBeNull();
+    expect(cleanLine(42, 40)).toBeNull();
+  });
+
+  it("answers at once on many opening brackets (CodeQL js/polynomial-redos)", () => {
+    const start = performance.now();
+    expect(cleanLine("<".repeat(100_000), 10)).toBe("<".repeat(10));
+    expect(performance.now() - start).toBeLessThan(100);
   });
 });
