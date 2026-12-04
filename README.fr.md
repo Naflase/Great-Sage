@@ -46,6 +46,21 @@ npm run package     # installe « Grand Sage.app » dans /Applications
 
 Autorise le micro quand macOS le demande. Le premier lancement vérifie ta voix et te laisse choisir le fournisseur.
 
+## Télécharger le .dmg (facultatif)
+
+Au lieu de `npm run package`, tu peux prendre l'app toute faite : télécharge `Great-Sage-<version>-arm64.dmg` depuis la page [Releases](https://github.com/Naflase/Great-Sage/releases) du dépôt (ou construis-la toi-même avec `npm run package:public` dans `app/`), ouvre-la et glisse **Grand Sage** dans **Applications**.
+
+Il te faut quand même :
+
+- **Claude Code** installé et connecté (`claude auth login`), ou **Codex** : l'app ne contient pas Claude Code et utilise celui de ton Mac.
+- **Un clone de ce dépôt**, préparé pour la voix comme dans le démarrage rapide ci-dessus. Au premier lancement, l'app te demande ce dossier une fois.
+
+L'app **n'est pas signée** avec un identifiant Apple Developer : macOS bloque la première ouverture. Fais un clic droit sur l'app, puis **Ouvrir**, ou lance :
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Grand Sage.app"
+```
+
 ## Premiers mots
 
 | Dis | Ce qui se passe |
