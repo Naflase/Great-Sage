@@ -12,7 +12,7 @@ import * as main from "../main.js";
 import * as learnBrain from "../../brain/learn.js";
 
 // Import the real wiring functions without starting Electron, opening windows or reading user data.
-vi.mock("electron", () => ({ app: { requestSingleInstanceLock: () => false, quit() {} } }));
+vi.mock("electron", () => ({ app: { requestSingleInstanceLock: () => false, quit() {}, getPath: () => "/nonexistent/sage-userdata" } }));
 vi.mock("../../brain/learn.js", () => ({
   planRoadmap: vi.fn(() => { throw new Error("network forbidden"); }),
   planTrajet: vi.fn(() => { throw new Error("network forbidden"); }),

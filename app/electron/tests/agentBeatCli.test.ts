@@ -309,6 +309,16 @@ describe("grand-sage-beat review fixes", () => {
       expect(appSettingsFile(join(repo, "pkg", "dist", "bin"), {})).toBe("/Users/u/sage/settings.json");
       expect(appSettingsFile(join(repo, "pkg", "dist", "bin"), { SAGE_ROOT: "/r" })).toBe("/r/settings.json");
     });
+    it("appSettingsFile, in a public app, uses the folder picked at first launch", () => {
+      const base = realpathSync(mkdtempSync(join(tmpdir(), "sage-root-")));
+      const clone = join(base, "Great-Sage");
+      mkdirSync(join(clone, "voice"), { recursive: true });
+      writeFileSync(join(clone, "settings.json"), "{}");
+      const picked = join(base, "project-root.json");
+      writeFileSync(picked, JSON.stringify({ root: clone }));
+      const bin = join(base, "Grand Sage.app", "Contents", "Resources", "app", "dist", "bin");
+      expect(appSettingsFile(bin, {}, picked)).toBe(join(clone, "settings.json"));
+    });
   });
 
   describe("fix round 2", () => {

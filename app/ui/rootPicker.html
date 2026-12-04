@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; style-src 'self' 'unsafe-inline'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="ui.root.title">Dossier du projet — Grand Sage</title>
+    <link rel="stylesheet" href="onboarding.css" />
+    <style>
+      .rootwrap .clone { margin: 22px 0 0; font: 12.5px Georgia, serif; color: #8fa9c8; }
+      .rootwrap .clone code { display: block; margin-top: 6px; padding: 8px 10px; font: 12px Menlo, monospace; color: #eef6ff;
+        border: 1px solid rgba(156,195,255,.35); background: rgba(5,12,26,.78); user-select: all; }
+      .rootwrap .hint:empty { visibility: hidden; }
+    </style>
+  </head>
+  <body>
+    <div id="ob" class="ob" data-step="root">
+      <div class="stars" aria-hidden="true"></div>
+      <div class="col" aria-hidden="true"></div>
+      <main class="wrap rootwrap">
+        <div class="dia" aria-hidden="true"></div>
+        <div class="dia-k" aria-hidden="true">告</div>
+        <div class="tag" aria-hidden="true" data-i18n="ui.root.tag">PREMIER LANCEMENT · DOSSIER</div>
+        <h1 class="t" data-i18n="ui.root.heading">Où est ton dossier Great-Sage ?</h1>
+        <p class="s" data-i18n="ui.root.lead">Ma voix, mes réglages et ma mémoire vivent dans le dépôt Great-Sage cloné sur ton Mac. Montre-moi ce dossier : je m'en souviendrai.</p>
+        <p class="clone"><span data-i18n="ui.root.cloneHint">Pas encore cloné ? Dans un terminal :</span>
+          <code>git clone https://github.com/Naflase/Great-Sage.git</code></p>
+        <p id="msg" class="hint a" role="status" aria-live="polite"></p>
+        <div class="bar">
+          <button type="button" id="choose" class="btn yes" data-i18n="ui.root.choose" data-i18n-aria-label="ui.root.chooseLabel" aria-label="Choisir le dossier Great-Sage cloné">CHOISIR LE DOSSIER</button>
+          <button type="button" id="quit" class="btn skip" data-i18n="ui.root.quit">QUITTER</button>
+        </div>
+      </main>
+    </div>
+    <script src="rootPicker.js"></script>
+  </body>
+</html>

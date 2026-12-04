@@ -1,3 +1,5 @@
+// First: decides the project folder before brain/settings.ts computes ROOT (folder picked at first launch, public build).
+import { pickedRootFile, rootFound } from "./rootBoot.js";
 import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, shell, systemPreferences } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -52,6 +54,8 @@ import { BACKUP_EVERY_MS, backup, backupDue, keychainKey, loadBackupConfig, rest
 import { type DataKeyDeps, type DataKeyPlan, defaultRunner, prepareDataKey } from "../core/dataKey.js";
 import { encryptAtRest, makeCodec, setDataCodec } from "../core/secureFile.js";
 import { RECOVERY_CHANNEL, installRecoveryIpc, recoverFromPhrase } from "./recoveryIpc.js";
+import { ROOT_PICK_CHANNEL, installRootPickerIpc, savePickedRoot } from "./rootPicker.js";
+import { looksLikeRoot } from "../core/sageRoot.js";
 import { narrate } from "../brain/narrate.js";
 import { nameSkill } from "../brain/nameSkill.js";
 import type { MemoryKind } from "../core/knowledge.js";
@@ -448,6 +452,41 @@ function openRecovery(deps: DataKeyDeps, protectedFiles: readonly string[], reas
   app.focus({ steal: true });
 }
 
+/**
+ * Public build, first launch: no project folder yet (no SAGE_ROOT, no sage-root.json, nothing picked). A window in the
+ * onboarding style asks for the cloned Great-Sage folder (native dialog, checked for voice/ and settings.json), stores it
+ * in userData and relaunches on it; closing the window quits. Nothing reads or writes the project tree before that.
+ * Fake mode (e2e): SAGE_FAKE_PICK_FOLDER stands in for the dialog, and the app quits instead of relaunching.
+ */
+function openRootPicker(): void {
+  let chosen = false;
+  const w = new BrowserWindow({
+    width: 760, height: 520, show: !isQuiet(), resizable: false, title: t("ui.root.title", { name: t("app.name") }), backgroundColor: "#04080f",
+    webPreferences: { preload: join(here, "rootPickerPreload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  installRootPickerIpc(ipcMain, w, {
+    choose: async () => {
+      if (FAKE) return process.env.SAGE_FAKE_PICK_FOLDER || null;
+      const r = await dialog.showOpenDialog(w, { title: t("ui.root.heading"), message: t("ui.root.dialogMessage"),
+        buttonLabel: t("ui.root.dialogButton"), defaultPath: homedir(), properties: ["openDirectory"] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    },
+    isRoot: (dir) => looksLikeRoot(dir),
+    save: (dir) => savePickedRoot(pickedRootFile, dir),
+    onChosen: (dir) => {
+      chosen = true;
+      log(`[racine] dossier du projet choisi : ${dir}\n`);
+      setTimeout(() => { if (!FAKE) app.relaunch(); app.exit(0); }, 800);
+    },
+  });
+  w.on("closed", () => {
+    ipcMain.removeHandler(ROOT_PICK_CHANNEL);
+    if (!chosen) app.exit(0);
+  });
+  void w.loadFile(join(here, "../ui/rootPicker.html"), { query: { lang: getLanguage() } });
+  app.focus({ steal: true });
+}
+
 /** The same encrypted stores and settings in real and fake mode; only the brain changes. */
 export function createLearnPorts(o: { learnFile: string; explainFile: string; settingsFile?: string; fake: boolean; paused(): unknown }): LearnPorts {
   const brain: LearnPorts["brain"] = o.fake ? {
@@ -516,6 +555,11 @@ async function main(): Promise<void> {
   await app.whenReady();
   installQuietMode();
   app.dock?.hide();
+  if (!rootFound) {
+    setLanguage(languageOf("auto", app.getLocale()));
+    openRootPicker();
+    return;
+  }
   // Fake mode reads and writes its temporary settings; real mode uses the existing atomic settings path.
   const settingsFile = FAKE ? process.env.SAGE_SETTINGS_FILE ?? join(tmpdir(), "sage-fake-settings.json") : undefined;
   if (settingsFile && !existsSync(settingsFile)) copyFileSync(join(ROOT, "settings.json"), settingsFile);

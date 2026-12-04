@@ -49,7 +49,7 @@ describe("ui dictionaries", () => {
 
 describe("static windows follow the language", () => {
   it("applyDom fills text and attributes; the French HTML already equals the French dictionary", () => {
-    for (const f of ["index.html", "memoire.html", "suggestions.html", "amelioration.html", "voicelog.html", "recuperation.html"]) {
+    for (const f of ["index.html", "memoire.html", "suggestions.html", "amelioration.html", "voicelog.html", "recuperation.html", "rootPicker.html"]) {
       document.body.innerHTML = body(f);
       const before = document.body.innerHTML;
       applyDom(document);

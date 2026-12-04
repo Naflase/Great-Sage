@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { agentName, beatsFor, locate, readHook, stopBeat, type PathProbe, type Recent } from "../core/agentBeat.js";
 import { hasOurHooks } from "../core/agentHooks.js";
 import { GAP_MS, LANGUAGE_ID, safeProject, safeRelPath } from "../core/beatRules.js";
 import type { Beat } from "../core/beats.js";
 import { TOKEN_FILE } from "../core/beatTransport.js";
-import { resolveRoot } from "../core/sageRoot.js";
+import { defaultPickedFile, resolveRoot } from "../core/sageRoot.js";
 import { GIT_TIMEOUT_MS, checkIgnoreArgs, gitEnv, probeArgs } from "./gitCheck.js";
 
 export const RECENTS_FILE = join(dirname(TOKEN_FILE), "agents-recents.json");
@@ -194,9 +195,13 @@ export function agentConnected(home: string, agent: string): boolean {
   return text !== null && hasOurHooks(text);
 }
 
-/** The app's settings.json, found from the command's own folder exactly like the app finds it (SAGE_ROOT, sage-root.json, repository). */
-export const appSettingsFile = (scriptDir: string, env: Record<string, string | undefined> = process.env): string =>
-  join(resolveRoot(scriptDir, env), "settings.json");
+/**
+ * The app's settings.json, found from the command's own folder exactly like the app finds it
+ * (SAGE_ROOT, sage-root.json, the folder picked at first launch, repository).
+ */
+export const appSettingsFile = (scriptDir: string, env: Record<string, string | undefined> = process.env,
+  pickedFile: string = defaultPickedFile(homedir())): string =>
+  join(resolveRoot(scriptDir, env, undefined, pickedFile), "settings.json");
 
 /** app.agents.pause === true; a missing, oversized or invalid file is not a pause (the app still drops agent beats on arrival). */
 export function readPause(file: string): boolean {
