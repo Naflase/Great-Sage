@@ -49,6 +49,12 @@ describe('skillCardSvg', () => {
     expect(markup).not.toMatch(/<script|onclick|onload|evil\.test/);
     expect(markup).toContain('href="#local"');
   });
+  it('reads a schema keyframes block at once, however it is nested (CodeQL js/redos)', () => {
+    const schema = `<svg viewBox="0 0 400 400"><style>@keyframes a{${'x{} '.repeat(26)}{</style><g class="m"/></svg>`;
+    const start = performance.now();
+    skillCardSvg({ ...opts, schema });
+    expect(performance.now() - start).toBeLessThan(200);
+  });
   it('uses six distinct frames and 60 radial strokes for default dial', () => {
     const doc = parse(skillCardSvg(opts));
     expect(doc.documentElement.getAttribute('viewBox')).toBe('0 0 960 360');
@@ -100,7 +106,7 @@ describe('skillCardSvg', () => {
   });
 });
 
-const keyframesOf = (markup: string) => [...markup.matchAll(/@keyframes[^{]*\{((?:[^{}]*\{[^{}]*\}\s*)+)\}/g)].map(m => m[1]).join('\n');
+const keyframesOf = (markup: string) => [...markup.matchAll(/@keyframes[^{]*\{((?:[^{}]*\{[^{}]*\})+\s*)\}/g)].map(m => m[1]).join('\n');
 describe('skill card frame (lot 4)', () => {
   it('no longer animates width, letter-spacing, stroke-dashoffset or steps(1)', () => {
     for (const schema of [opts.schema, ...Object.values(SKILL_SCHEMAS)]) {

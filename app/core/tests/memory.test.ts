@@ -142,3 +142,29 @@ describe("skill questions (spec compétences §3 bis)", () => {
     }
   });
 });
+
+// CodeQL js/polynomial-redos: the plain `\s+(.+?)[\s.!]*$` was cubic on a long run of spaces.
+describe("matchGrowthCommand on long runs of spaces", () => {
+  const spaces = " ".repeat(2000);
+  const tabs = "\t".repeat(2000);
+  it.each([
+    `remember:${spaces}a\nx`, `remember:a${tabs}x\n`, `retiens que${spaces}a\nx`, `oublie qu'${spaces}a\nx`, `oublie qu'a${tabs}x\n`,
+    `please forget that${spaces}a\nx`, `ajoute ${spaces}x`, `ajoute a${spaces}x`, `ajoute le site${spaces}x`, `add ${spaces}x`, `add a${spaces}x`,
+  ])("answers at once (%#)", (command) => {
+    const start = performance.now();
+    matchGrowthCommand(command);
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it("keeps its answers around long runs and blank texts", () => {
+    expect(matchGrowthCommand(`retiens que${spaces}je code.${spaces}`)).toEqual({ kind: "retiens", texte: "je code" });
+    expect(matchGrowthCommand(`oublie que${tabs}le café\n`)).toEqual({ kind: "oublie", texte: "le café" });
+    expect(matchGrowthCommand(`ajoute le site${spaces}YouTube${spaces}à mes raccourcis`)).toEqual({ kind: "ajouteSite", name: "YouTube" });
+    expect(matchGrowthCommand(`add the app${spaces}Discord to my shortcuts !`)).toEqual({ kind: "ajouteApp", name: "Discord" });
+    // nothing after the words: the plain form still matched, with a blank text
+    expect(matchGrowthCommand("remember:   ")).toEqual({ kind: "retiens", texte: "" });
+    expect(matchGrowthCommand("ajoute   à mes raccourcis")).toEqual({ kind: "ajouteApp", name: "" });
+    expect(matchGrowthCommand("remember:\n")).toBeNull();
+    expect(matchGrowthCommand("remember: a\nb")).toBeNull();
+  });
+});

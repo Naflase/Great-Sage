@@ -1,4 +1,5 @@
 import type { Period } from "./journal.js";
+import { phraseBefore, phraseToEnd } from "./phrasePattern.js";
 import { norm } from "./quick.js";
 import { findSkill } from "./skillKnowledge.js";
 
@@ -22,10 +23,13 @@ export type GrowthCommand =
   | { kind: "vecu"; periode: Period };
 
 // The remembered text keeps the user's own wording, so these run on the original sentence.
-const RETIENS = /^\s*(?:(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s+|['’]\s*)|(?:please\s+remember|(?:please\s+)?memorize)\s+that\s+|remember\s*:\s*)(.+?)[\s.!]*$/i;
-const OUBLIE = /^\s*(?:oublie\s+qu(?:e\s+|['’]\s*)|please\s+forget\s+that\s+|forget\s+what\s+i\s+(?:told|said\s+to)\s+you\s+(?:about|that)\s+)(.+?)[\s.!]*$/i;
-const AJOUTE = /^\s*ajoute\s+(le\s+site\s+|la\s+page\s+|l['’]\s*application\s+|l['’]\s*app\s+)?(.+?)\s+(?:à|a|dans)\s+mes\s+raccourcis[\s.!]*$/i;
-const ADD_EN = /^\s*add\s+(the\s+site\s+|the\s+page\s+|the\s+website\s+|the\s+app\s+|the\s+application\s+)?(.+?)\s+to\s+my\s+shortcuts[\s.!]*$/i;
+// Linear forms of `…\s+(.+?)[\s.!]*$` (phrasePattern.ts): same matches, same groups.
+const RETIENS = phraseToEnd(/\s*(?:(?:retiens|m[ée]morise|souviens[- ]toi)\s+(?:bien\s+)?qu(?:e\s|['’])|(?:please\s+remember|(?:please\s+)?memorize)\s+that\s|remember\s*:)/.source);
+const OUBLIE = phraseToEnd(/\s*(?:oublie\s+qu(?:e\s|['’])|please\s+forget\s+that\s|forget\s+what\s+i\s+(?:told|said\s+to)\s+you\s+(?:about|that)\s)/.source);
+const AJOUTE = phraseBefore(/\s*ajoute\s/.source, /(?:à|a|dans)\s+mes\s+raccourcis[\s.!]*$/.source,
+  [/le\s+site\s/.source, /la\s+page\s/.source, /l['’]\s*application\s/.source, /l['’]\s*app\s/.source], true);
+const ADD_EN = phraseBefore(/\s*add\s/.source, /to\s+my\s+shortcuts[\s.!]*$/.source,
+  [/the\s+site\s/.source, /the\s+page\s/.source, /the\s+website\s/.source, /the\s+app\s/.source, /the\s+application\s/.source], true);
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

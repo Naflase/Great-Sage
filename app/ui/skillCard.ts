@@ -35,7 +35,8 @@ function embedSchema(markup: string, prefix: string): { svg: string; css: string
   const styles = [...root.querySelectorAll('style')];
   const keyframes = new Map<string, string>();
   const sourceCss = styles.map(s => s.textContent ?? '').join('\n').replace(
-    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\}\s*)+)\}/g,
+    // the spaces between blocks belong to the next block's `[^{}]*`: no `\s*` inside the repeat (CodeQL js/redos)
+    /@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})+\s*)\}/g,
     (_, name: string, body: string) => { keyframes.set(name, body); return ''; },
   );
   const rules = [...sourceCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]

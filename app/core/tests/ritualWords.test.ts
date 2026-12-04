@@ -61,3 +61,27 @@ describe("matchRitualCommand", () => {
     expect(matchRitualCommand(command)).toBeNull();
   });
 });
+
+// CodeQL js/polynomial-redos: the plain `\s+(.+?)[\s.!]*$` was cubic on a long run of spaces.
+describe("matchRitualCommand on long runs of spaces", () => {
+  const spaces = " ".repeat(2000);
+  const tabs = "\t".repeat(2000);
+  it.each([
+    `planifie${spaces}a\nx`, `planifie a${tabs}x\n`, `schedule :${spaces}a\nx`, `delete the routine ${spaces}a\nx`, `delete the routine a${tabs}x\n`,
+    `${spaces}x`, `add a task:${spaces}a\nx`, `the task${spaces}x`, `mark${spaces}x`, `i live in${spaces}a\nx`,
+    `la routine${spaces}x`, `the routine x${spaces}y`, `my news: a${" ".repeat(30_000)}b`,
+  ])("answers at once (%#)", (command) => {
+    const start = performance.now();
+    matchRitualCommand(command);
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it("keeps its answers around long runs and blank texts", () => {
+    expect(matchRitualCommand(`planifie :${spaces}le rapport chaque lundi à 9h`)).toMatchObject({ kind: "planifie", texte: "le rapport chaque lundi à 9h" });
+    expect(matchRitualCommand(`delete the routine${tabs}morning.`)).toEqual({ kind: "supprimeRoutine", ref: "morning" });
+    expect(matchRitualCommand(`the task${spaces}deploy${spaces}is done`)).toEqual({ kind: "tacheFaite", texte: "deploy" });
+    expect(matchRitualCommand(`la routine${spaces}matin${spaces}peut modifier`)).toEqual({ kind: "routineExecution", ref: "matin", on: true });
+    expect(matchRitualCommand(`my news: chess${spaces}and${spaces}rust`)).toEqual({ kind: "actus", sujets: ["chess", "rust"] });
+    expect(matchRitualCommand("add a task:   ")).toBeNull();
+  });
+});

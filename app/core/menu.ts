@@ -102,8 +102,9 @@ const WORDS: Record<MenuPage, Array<[MenuKey, RegExp]>> = {
   ],
 };
 
+// `\s*(?:[.!]\s*)?$`, not `\s*[.!]?\s*$`: same phrases, without two runs of spaces competing (CodeQL js/polynomial-redos).
 /** « utilise Claude » / « use Codex » (a normalized phrase): sets that provider; the orchestrator intercepts it everywhere. */
-export const SPOKEN_PROVIDER = /^\s*(?:utilise|use)\s+(claude|codex)\s*[.!]?\s*$/i;
+export const SPOKEN_PROVIDER = /^\s*(?:utilise|use)\s+(claude|codex)\s*(?:[.!]\s*)?$/i;
 
 // « active la recherche libre » / « coupe la recherche libre » / « disable free search »: the whole phrase only, a verb then the switch's name
 const ON_VERBS = "activer?|actives|allumer?|allumes|enable|turn on|switch on";

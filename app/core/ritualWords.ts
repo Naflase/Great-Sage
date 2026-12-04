@@ -1,3 +1,4 @@
+import { phraseBefore, phraseToEnd } from "./phrasePattern.js";
 import { norm } from "./quick.js";
 import { parseSchedule, type ParsedSchedule } from "./schedules.js";
 
@@ -16,24 +17,29 @@ const ROUTINE_KINDS: ReadonlySet<RitualCommand["kind"]> = new Set(["planifie", "
 /** A Maître du temps phrase: recognised only when « routines » is owned (otherwise an ordinary request). */
 export const isRoutineCommand = (c: RitualCommand): c is RoutineCommand => ROUTINE_KINDS.has(c.kind);
 
+// Linear forms of `…\s+(.+?)[\s.!]*$` and `…\s+(.+?)\s+<words>[\s.!]*$` (phrasePattern.ts): same matches, same groups.
 const EXECUTION: [RegExp, boolean][] = [
-  [/^\s*la\s+routine\s+(.+?)\s+peut\s+modifier[\s.!]*$/i, true],
-  [/^\s*la\s+routine\s+(.+?)\s+(?:reste\s+en\s+analyse|ne\s+modifie\s+plus)[\s.!]*$/i, false],
-  [/^\s*(?:the\s+)?routine\s+(.+?)\s+may\s+edit[\s.!]*$/i, true],
-  [/^\s*(?:the\s+)?routine\s+(.+?)\s+(?:is\s+)?read[\s-]only[\s.!]*$/i, false],
+  [phraseBefore(/\s*la\s+routine\s/.source, /peut\s+modifier[\s.!]*$/.source), true],
+  [phraseBefore(/\s*la\s+routine\s/.source, /(?:reste\s+en\s+analyse|ne\s+modifie\s+plus)[\s.!]*$/.source), false],
+  [phraseBefore(/\s*(?:the\s+)?routine\s/.source, /may\s+edit[\s.!]*$/.source), true],
+  [phraseBefore(/\s*(?:the\s+)?routine\s/.source, /(?:is\s+)?read[\s-]only[\s.!]*$/.source), false],
 ];
 
 // Free text keeps the user's wording, as in memory.ts.
 const TEXTE: [RegExp, "ajouteTache" | "tacheFaite" | "supprimeTache" | "ville" | "actus"][] = [
-  [/^\s*(?:ajoute\s+(?:une|la)\s+t[âa]che|add\s+(?:a|the)\s+task|add\s+to\s+my\s+(?:to-?do|task)s?(?:\s+list)?)\s*:?\s+(.+?)[\s.!]*$/i, "ajouteTache"],
-  [/^\s*(?:raye\s+la\s+t[âa]che|cross\s+off(?:\s+the\s+task)?|check\s+off(?:\s+the\s+task)?)\s+(.+?)[\s.!]*$/i, "tacheFaite"],
-  [/^\s*(?:(?:the\s+)?task\s+)?(.+?)\s+is\s+(?:done|finished|complete|completed)[\s.!]*$/i, "tacheFaite"],
-  [/^\s*(.+?)\s+est\s+fait[\s.!]*$/i, "tacheFaite"],
-  [/^\s*mark\s+(.+?)\s+done[\s.!]*$/i, "tacheFaite"],
-  [/^\s*(?:supprime\s+la\s+t[âa]che|remove\s+the\s+task|delete\s+the\s+task)\s+(.+?)[\s.!]*$/i, "supprimeTache"],
-  [/^\s*(?:ma\s+ville\s+est|j['’]\s*habite\s+[àa]|my\s+city\s+is|i\s+live\s+in)\s+(.+?)[\s.!]*$/i, "ville"],
-  [/^\s*(?:mes\s+actus|my\s+news)\s*:\s*(.+?)[\s.!]*$/i, "actus"],
+  [phraseToEnd(/\s*(?:ajoute\s+(?:une|la)\s+t[âa]che|add\s+(?:a|the)\s+task|add\s+to\s+my\s+(?:to-?do|task)s?(?:\s+list)?)(?:\s*:)?\s/.source), "ajouteTache"],
+  [phraseToEnd(/\s*(?:raye\s+la\s+t[âa]che|cross\s+off(?:\s+the\s+task)?|check\s+off(?:\s+the\s+task)?)\s/.source), "tacheFaite"],
+  [phraseBefore("", /is\s+(?:done|finished|complete|completed)[\s.!]*$/.source, [/(?:the\s+)?task\s/.source]), "tacheFaite"],
+  [phraseBefore("", /est\s+fait[\s.!]*$/.source), "tacheFaite"],
+  [phraseBefore(/\s*mark\s/.source, /done[\s.!]*$/.source), "tacheFaite"],
+  [phraseToEnd(/\s*(?:supprime\s+la\s+t[âa]che|remove\s+the\s+task|delete\s+the\s+task)\s/.source), "supprimeTache"],
+  [phraseToEnd(/\s*(?:ma\s+ville\s+est|j['’]\s*habite\s+[àa]|my\s+city\s+is|i\s+live\s+in)\s/.source), "ville"],
+  [phraseToEnd(/\s*(?:mes\s+actus|my\s+news)\s*:/.source), "actus"],
 ];
+const PLANIFIE = phraseToEnd(/\s*(?:planifie|planifier|schedule)(?:\s*:)?\s/.source);
+const SUPPRIME_ROUTINE = phraseToEnd(/\s*(?:(?:supprime|supprimer|efface|effacer)\s+la\s+routine|delete\s+the\s+routine)\s/.source);
+// « et »/« and » between topics; one space before it is enough, the pieces are trimmed (a whole run was quadratic).
+const TOPIC_SPLIT = /,|(?:^|\s)(?:et|and)(?=\s|$)/i;
 
 /** A whole ritual phrase handled locally, or null. */
 export function matchRitualCommand(command: string): RitualCommand | null {
@@ -48,14 +54,14 @@ export function matchRitualCommand(command: string): RitualCommand | null {
       && (/^(?:tell|let|ask|remind|notify|wait|please|when|if|can|could|what|how|is|are|do|did)\b/i.test(texte) || /[?]/.test(texte))) return null;
     if (kind === "ville" && /^\s*i\s+live\s+in\b/i.test(command) && (/[?]|\band\b|,/i.test(texte) || texte.split(/\s+/).length > 3)) return null;
     if (kind === "actus") {
-      const sujets = texte.split(/,|(?:^|\s+)(?:et|and)(?=\s+|$)/i).map(s => s.trim()).filter(s => norm(s)).slice(0, TOPICS_MAX);
+      const sujets = texte.split(TOPIC_SPLIT).map(s => s.trim()).filter(s => norm(s)).slice(0, TOPICS_MAX);
       return sujets.length ? { kind, sujets } : null;
     }
     return { kind, texte };
   }
-  const plan = /^\s*(?:planifie|planifier|schedule)\s*:?\s+(.+?)[\s.!]*$/i.exec(command);
+  const plan = PLANIFIE.exec(command);
   if (plan && norm(plan[1])) return { kind: "planifie", texte: plan[1].trim(), routine: parseSchedule(plan[1]) };
-  const del = /^\s*(?:(?:supprime|supprimer|efface|effacer)\s+la\s+routine|delete\s+the\s+routine)\s+(.+?)[\s.!]*$/i.exec(command);
+  const del = SUPPRIME_ROUTINE.exec(command);
   if (del && norm(del[1])) return { kind: "supprimeRoutine", ref: del[1].trim() };
   for (const [pattern, on] of EXECUTION) {
     const m = pattern.exec(command);

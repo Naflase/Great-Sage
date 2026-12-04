@@ -19,7 +19,15 @@ describe("provider menu words", () => {
   it("one spoken provider pattern, named provider captured", () => {
     expect(SPOKEN_PROVIDER.exec("utilise codex")?.[1]).toBe("codex");
     expect(SPOKEN_PROVIDER.exec("use claude")?.[1]).toBe("claude");
+    expect(SPOKEN_PROVIDER.exec("use claude !  ")?.[1]).toBe("claude");
+    expect(SPOKEN_PROVIDER.exec("use claude ! x")).toBeNull();
     expect(SPOKEN_PROVIDER.test("utilise codex pour corriger ce bug")).toBe(false);
+  });
+
+  it("answers at once on a long run of spaces (CodeQL js/polynomial-redos)", () => {
+    const start = performance.now();
+    expect(SPOKEN_PROVIDER.exec(`use codex${" ".repeat(50_000)}x`)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(100);
   });
 
   it.each(["utilise Codex pour corriger ce bug", "use Claude to explain this"])(
