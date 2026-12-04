@@ -1,10 +1,13 @@
 // Builds "Grand Sage.app" for this Mac and installs it in /Applications (npm run package).
 //   --no-install      build only (the menu "Mettre à jour" builds while the Sage keeps running)
 //   --install-only    install the last build, after --wait-pid <pid> has exited; --open reopens it
+//   --public          the app for other people (npm run package:public): no sage-root.json (the user picks the cloned
+//                     folder at first launch), no Claude Code binary (the user's own CLI is used), ad hoc signature,
+//                     then release/Great-Sage-<version>-<arch>.dmg; never installed
 // The app carries the interface and the brain; the voice runtime, settings.json and data/ stay in this project folder.
 import { packager } from "@electron/packager";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sageIconPng } from "../electron/trayIcon.js";
 
@@ -40,6 +43,26 @@ function makeIcon(): string {
 /** Only files the running app needs: compiled code, production node_modules and package.json. */
 const KEEP = /^\/(package\.json$|dist(\/|$)|node_modules(\/|$))/;
 
+/**
+ * Public build, after the prune (the packager's prune keeps every production module whatever `ignore` says): removes the
+ * Agent SDK's platform packages (the Claude Code binary itself, Anthropic, all rights reserved), the development leftovers
+ * a custom `ignore` lets through (node_modules/.bin with esbuild, .package-lock.json, the vite caches) and the empty scope
+ * folders the prune leaves behind.
+ */
+function cleanPublicModules(buildPath: string): void {
+  const modules = join(buildPath, "node_modules");
+  const scope = join(modules, "@anthropic-ai");
+  if (existsSync(scope)) {
+    for (const name of readdirSync(scope)) if (name.startsWith("claude-agent-sdk-")) rmSync(join(scope, name), { recursive: true, force: true });
+  }
+  if (!existsSync(modules)) return;
+  for (const name of readdirSync(modules)) {
+    const dir = join(modules, name);
+    if (name.startsWith(".")) rmSync(dir, { recursive: true, force: true });
+    else if (name.startsWith("@") && statSync(dir).isDirectory() && readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
+  }
+}
+
 /** The macOS permission prompts, per system language (native InfoPlist.strings, picked by macOS itself). */
 const PERMISSION_TEXTS: Record<"en" | "fr", { NSMicrophoneUsageDescription: string; NSAppleEventsUsageDescription: string }> = {
   en: {
@@ -61,7 +84,11 @@ function writePermissionTexts(bundle: string): void {
 }
 
 const flag = (name: string) => process.argv.includes(name);
-const BUILT = join(OUT, `${NAME}-darwin-${process.arch === "arm64" ? "arm64" : "x64"}`, `${NAME}.app`);
+const ARCH = process.arch === "arm64" ? "arm64" : "x64";
+const BUILT = join(OUT, `${NAME}-darwin-${ARCH}`, `${NAME}.app`);
+/** The public build has its own folder: it never replaces the personal build that --install-only installs. */
+const OUT_PUBLIC = join(OUT, "public");
+const VERSION = (JSON.parse(readFileSync(join(APP_DIR, "package.json"), "utf8")) as { version: string }).version;
 
 async function waitForExit(pid: number, timeoutMs = 60_000): Promise<void> {
   if (!Number.isInteger(pid) || pid <= 0) throw new Error(`--wait-pid invalide : ${pid}`); // 0 would mean "my own group"
@@ -87,7 +114,60 @@ function install(bundle: string): void {
   process.stdout.write(`Installé : ${INSTALLED}\n`);
 }
 
+/** release/Great-Sage-<version>-<arch>.dmg: the app and an /Applications link, compressed (hdiutil, built into macOS). */
+function makeDmg(bundle: string): string {
+  const dmg = join(OUT, `Great-Sage-${VERSION}-${ARCH}.dmg`);
+  const stage = join(OUT_PUBLIC, "dmg");
+  rmSync(stage, { recursive: true, force: true });
+  mkdirSync(stage, { recursive: true });
+  execFileSync("ditto", [bundle, join(stage, `${NAME}.app`)]);
+  symlinkSync("/Applications", join(stage, "Applications"));
+  rmSync(dmg, { force: true });
+  execFileSync("hdiutil", ["create", "-volname", `Great Sage ${VERSION}`, "-srcfolder", stage, "-fs", "HFS+",
+    "-format", "UDZO", "-imagekey", "zlib-level=9", "-ov", dmg], { stdio: "inherit" });
+  rmSync(stage, { recursive: true, force: true });
+  return dmg;
+}
+
+/** The public app: no machine path, no Claude Code binary; unsigned for Apple (no Developer ID), ad hoc signed to launch on Apple Silicon. */
+async function buildPublic(): Promise<void> {
+  mkdirSync(OUT_PUBLIC, { recursive: true });
+  const [appPath] = await packager({
+    dir: APP_DIR,
+    out: OUT_PUBLIC,
+    name: NAME,
+    appBundleId: BUNDLE_ID,
+    appVersion: VERSION,
+    platform: "darwin",
+    arch: ARCH,
+    icon: makeIcon(),
+    overwrite: true,
+    asar: false, // same layout as the personal build
+    prune: true,
+    ignore: (p: string) => p !== "" && !KEEP.test(p),
+    afterPrune: [({ buildPath }) => cleanPublicModules(buildPath)],
+    extendInfo: {
+      LSUIElement: true,
+      CFBundleDevelopmentRegion: "en",
+      CFBundleLocalizations: Object.keys(PERMISSION_TEXTS),
+      ...PERMISSION_TEXTS.en,
+    },
+  });
+  const bundle = join(appPath, `${NAME}.app`);
+  const app = join(bundle, "Contents", "Resources", "app");
+  if (existsSync(join(app, "sage-root.json"))) throw new Error("sage-root.json dans l'app publique : construction arrêtée.");
+  if (existsSync(join(app, "node_modules", "@anthropic-ai", `claude-agent-sdk-darwin-${ARCH}`))) {
+    throw new Error("binaire Claude Code dans l'app publique : construction arrêtée.");
+  }
+  writePermissionTexts(bundle);
+  execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle]);
+  process.stdout.write(`Construit : ${bundle}\n`);
+  const dmg = makeDmg(bundle);
+  process.stdout.write(`Image disque : ${dmg} (${(statSync(dmg).size / 1_048_576).toFixed(1)} Mo)\n`);
+}
+
 async function main(): Promise<void> {
+  if (flag("--public")) return buildPublic();
   if (flag("--install-only")) {
     const i = process.argv.indexOf("--wait-pid");
     if (i >= 0) await waitForExit(Number(process.argv[i + 1]));

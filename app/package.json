@@ -13,6 +13,7 @@
     "app": "npm run build && electron .",
     "app:fake": "npm run build && SAGE_FAKE=1 electron .",
     "package": "npm run build && tsx scripts/package.ts",
+    "package:public": "rm -rf dist && npm run build && tsx scripts/package.ts --public",
     "coach:record": "tsx scripts/coach-record.ts",
     "coach:anonymise": "tsx scripts/coach-anonymise.ts",
     "coach:record-lcu": "tsx scripts/coach-record-lcu.ts",
