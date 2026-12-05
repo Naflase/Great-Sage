@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { setLanguage } from "../../core/i18n.js";
 import { answerText, initRootPicker, type RootPickAnswer } from "../rootPicker.js";
+import { bodyMarkup } from "./htmlBody.js";
 
 const html = readFileSync(join(import.meta.dirname, "..", "rootPicker.html"), "utf8");
-const body = html.replace(/^[\s\S]*<body>|<\/body>[\s\S]*$/g, "").replace(/<script[\s\S]*?<\/script>/g, "");
+const body = bodyMarkup(html);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 afterEach(() => { setLanguage("fr"); });
