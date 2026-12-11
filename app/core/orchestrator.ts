@@ -47,7 +47,7 @@ import type { Grants } from "../brain/policy.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
-import { DEFAULT_THEME, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
+import { DEFAULT_THEME, NIGHT_END, NIGHT_START, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
 import { owned } from "./obtention.js";
 import { NAME_CALL_GAP_MS, type NameCall, wakeLine } from "./nameCall.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
@@ -56,7 +56,7 @@ import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forget
   memoryView, undoLearning } from "./knowledge.js";
 import type { MemoryData } from "./memoryStore.js";
 import { EMPTY_PROGRESSION, type ProgressionData, recordNotions } from "./progressionStore.js";
-import { type JournalData, addEntry, commandText, dayKey, describeEntry, entriesFor, forgetInJournal, localSummary } from "./journal.js";
+import { type JournalData, addEntry, commandText, dayKey, describeEntry, entriesFor, forgetInJournal, hasRecentProject, localSummary } from "./journal.js";
 import { MOOD_LABELS, type Mood, moodOf, stageOf, toneLine } from "./persona.js";
 import { noteRemark, pickRemark } from "./remarks.js";
 import { type Suggestion, type SuggestionsData, addSuggestion, markProposed, nextToPropose, observe, setEtat, syncBacklog, requestSuggestion } from "./suggestions.js";
@@ -377,6 +377,7 @@ export class Orchestrator {
   private narration = 0;
   private narrationSeq = 0;
   private moodTimer: ReturnType<typeof setTimeout> | undefined;
+  private themeTimer: ReturnType<typeof setTimeout> | undefined;
   private suggestionsData: SuggestionsData | null = null;
   private lastHeard: { text: string; at: number } | null = null;
   private taskStartedAt = 0;
@@ -763,18 +764,24 @@ export class Orchestrator {
     }
   }
 
-  /** Stops the phrase being spoken when a video comes in front; it ends as if it had been heard. */
-  private cutSpeech(): void {
+  /** Stops current speech; a video replays the line later, while mute/stop must not replay it aloud. */
+  private cutSpeech(replay = true, keepCaption = false): void {
     const id = this.speaking;
-    if (!id || this.evolving) return; // the evolution sequence plays to its end (a few seconds)
+    if (!id) return;
+    const evolving = this.evolving;
     this.speaking = null;
     const s = this.state;
-    if (s.phase === "annonce" && s.announceId === id && this.speakingLine) { // an announcement or an answer cut short is told again after
+    if (replay && !evolving && s.phase === "annonce" && s.announceId === id && this.speakingLine) {
       this.announcements.unshift({ line: this.speakingLine, celebration: s.celebration?.kind === "skill" ? s.celebration : null });
       this.heldFrom++;
     }
     safely(() => this.ui.cut?.());
     if (this.hold?.id === id) this.hold = null; // the herald card leaves with its phrase
+    if (keepCaption && !evolving && this.speakingLine && s.phase !== "veille") {
+      if (id === this.lastSayId) this.voice.setListening(true);
+      this.ui.play(id, null, captionMs(this.speakingLine.fr, this.bonus.sousTitres));
+      return;
+    }
     this.speechDone(id);
   }
 
@@ -874,7 +881,7 @@ export class Orchestrator {
    * runs detached and would outlive the app), otherwise stopped (Claude).
    */
   dispose(): void {
-    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer, this.coachTimer]) clearTimeout(timer);
+    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.themeTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer, this.coachTimer]) clearTimeout(timer);
     this.coachSaying = null;
     this.noteTimer = undefined;
     this.noteDue = null;
@@ -1429,19 +1436,22 @@ export class Orchestrator {
 
   /** End of a task: journal, first time on the project, then at most one rare remark queued after the others. */
   private live(command: string, issue: "reussie" | "echouee" | "arretee", attempts = 1, toutAccepte = false): void {
-    const j = this.journalData;
-    if (!j) return;
+    let journal = this.journalData;
+    if (!journal) return;
+    const now = new Date(this.now());
     const projet = this.opts.memory?.projectDir ?? null;
-    if (projet && !j.entries.some((e) => e.type === "projet" && e.texte === projet)) this.note({ type: "projet", texte: projet });
-    this.note({ type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}), ...(attempts > 1 ? { tentatives: attempts } : {}),
-      ...(toutAccepte ? { toutAccepte: true as const } : {}) });
-    const { remark, journal } = pickRemark(this.journalData!, { now: new Date(this.now()), projet, command, success: issue === "reussie",
+    if (projet && !hasRecentProject(journal, projet, now)) journal = addEntry(journal, { type: "projet", texte: projet }, now);
+    journal = addEntry(journal, { type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}),
+      ...(attempts > 1 ? { tentatives: attempts } : {}), ...(toutAccepte ? { toutAccepte: true as const } : {}) }, now);
+    const { remark, journal: withRemark } = pickRemark(journal, { now, projet, command, success: issue === "reussie",
       tachesReussies: this.growthData?.compteurs.taches ?? 0 }, this.stage);
+    journal = withRemark;
+    if (remark) {
+      journal = addEntry(noteRemark(journal, remark.type, now), { type: "remarque", texte: remark.type }, now);
+      this.announcements.push({ line: remark.line, celebration: null, remark: true, ordinary: true });
+    }
     this.journalData = journal;
-    if (!remark) { this.saveJournal(); return; }
-    this.journalData = noteRemark(this.journalData!, remark.type, new Date(this.now()));
-    this.note({ type: "remarque", texte: remark.type });
-    this.announcements.push({ line: remark.line, celebration: null, remark: true, ordinary: true });
+    this.saveJournal();
   }
 
   /** A failed save is announced once and never blocks the Sage (same rule as the progression). False: the file is locked. */
@@ -1715,10 +1725,22 @@ export class Orchestrator {
   refresh(): void {
     this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
       this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView(),
-      skin: this.skin, lang: getLanguage(), output: outputOf(this.output), aide: this.aide, ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
+      skin: this.skin, lang: getLanguage(), output: outputOf(this.output), manualMute: this.output.manual, aide: this.aide,
+      ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
     // a mood fades by itself after its 2-hour window: check again while it is not at rest
     clearTimeout(this.moodTimer);
     if (this.journalData && this.mood !== "repos") this.moodTimer = setTimeout(() => this.refresh(), MOOD_RECHECK_MS);
+    clearTimeout(this.themeTimer);
+    const settings = this.opts.self?.theme?.();
+    if (settings?.themeAuto && activeThemes(this.ownedNow).includes("nuit")) {
+      const now = new Date(this.now());
+      const boundary = new Date(now);
+      const hour = now.getHours();
+      const nextHour = hour >= NIGHT_START || hour < NIGHT_END ? NIGHT_END : NIGHT_START;
+      boundary.setHours(nextHour, 0, 0, 50);
+      if (boundary <= now) boundary.setDate(boundary.getDate() + 1);
+      this.themeTimer = setTimeout(() => this.refresh(), Math.max(0, boundary.getTime() - now.getTime()));
+    }
   }
 
   /** Skills owned now; themes and abilities come from them (none without a progression). */
@@ -1735,6 +1757,33 @@ export class Orchestrator {
   private get skin(): ThemeSetting {
     const t = this.opts.self?.theme?.();
     return t ? themeFor(new Date(this.now()), t, this.ownedNow) : DEFAULT_THEME;
+  }
+
+  /** Theme choices for the tray; the ring menu and tray use the same saved settings and unlocked themes. */
+  trayTheme(): { current: ThemeSetting; choices: ThemeSetting[]; auto: boolean } | null {
+    const self = this.opts.self;
+    if (!self?.theme || !self.setTheme) return null;
+    const saved = self.theme();
+    const choices: ThemeSetting[] = [DEFAULT_THEME, ...activeThemes(this.ownedNow)];
+    const current = checkTheme(saved.theme, this.ownedNow) ?? DEFAULT_THEME;
+    return { current, choices, auto: saved.themeAuto };
+  }
+
+  setTrayTheme(theme: ThemeSetting): void {
+    const self = this.opts.self;
+    if (!self?.setTheme) return;
+    const checked = checkTheme(theme, this.ownedNow);
+    if (!checked) return;
+    safely(() => self.setTheme!(checked));
+    if (checked === DEFAULT_THEME) safely(() => self.setThemeAuto?.(false));
+    this.opts.onSettingsChanged?.();
+    this.refresh();
+  }
+
+  setTrayThemeAuto(on: boolean): void {
+    safely(() => this.opts.self?.setThemeAuto?.(on));
+    this.opts.onSettingsChanged?.();
+    this.refresh();
   }
 
   /** Options of the ring menu with what they currently are. */
@@ -1850,6 +1899,7 @@ export class Orchestrator {
     if (mode === "mute" || mode === "unmute") {
       const on = mode === "mute";
       this.output = { ...this.output, manual: on };
+      if (on) this.cutSpeech(false, true);
       if (self?.setMuet) save(() => self.setMuet!(on));
       line = { jp: "了。", fr: t(on ? "orchestrator.mute.on" : autoMuted(this.output) ? "orchestrator.mute.stillAuto" : "orchestrator.mute.off") };
     } else {
@@ -2064,7 +2114,11 @@ export class Orchestrator {
     // a held or hidden question must find the task on screen when the video ends: no menu over it meanwhile
     if (this.hidden && ((input.type === "heard" && input.heard.wake && !input.heard.mode) || input.type === "hotkey"
       || input.type === "escape" || input.type === "run" || input.type === "menuOpen")) this.dropHidden();
-    if (input.type === "menuOpen" && (this.held.length || (this.silent && this.attempt))) return;
+    if (input.type === "menuOpen" && this.silent && this.attempt) {
+      this.write("menu-video", { jp: "告。", fr: t("orchestrator.menu.video") });
+      return;
+    }
+    if (input.type === "menuOpen" && this.held.length) return;
     const previous = this.state;
     const before = previous.phase;
     if (input.type === "heard" && this.suggestionsData) {
@@ -2084,6 +2138,8 @@ export class Orchestrator {
       abilities: menuAbilities(abilities(this.ownedNow), { voice: this.voiceFeelOwned, grants: !!this.opts.self?.setGrant }), muet: this.output.manual, aide: this.aide,
       ...(this.state.menu?.page === "projets" && this.rituals ? { projects: this.rituals.projectNames() } : {}) });
     this.state = state;
+    if (input.type === "heard" && input.heard.wake && input.heard.stop && before === "annonce"
+      && previous.celebration?.kind !== "evolution") this.cutSpeech(false);
     if (state.phase === "menu" && before !== "menu") this.growth.bump("menu");
     if (input.type === "listenTimeout" && before === "ecoute") this.growth.bump("repetitions");
     if (before === "annonce" && state.phase === "veille") this.announceEnded = true;
@@ -2410,7 +2466,12 @@ export class Orchestrator {
       }
       case "retryTask": {
         const a = this.attempt;
-        if (!a || !a.sessionId) return;
+        if (!a) return;
+        if (!a.sessionId) {
+          this.finishTask(a, { type: "stopped" });
+          this.dispatch({ type: "brain", event: { type: "stopped" } });
+          return;
+        }
         a.n = e.attempt;
         a.refused = false;
         this.launch(a.coupure ? networkRetryPrompt(a.n, a.max) : retryPrompt(a.reason, a.n, a.max), { sessionId: a.sessionId, previous: a.e.command },

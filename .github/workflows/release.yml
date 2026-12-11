@@ -1,0 +1,101 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  validate-tag:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require tag to match app version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version=$(node -p "require('./app/package.json').version")
+          if [ "${RELEASE_TAG}" != "v${version}" ]; then
+            echo "::error::Release tag ${RELEASE_TAG} must match app/package.json version v${version}"
+            exit 1
+          fi
+
+  ci:
+    needs: validate-tag
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  package:
+    needs: [validate-tag, ci]
+    runs-on: macos-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run package:public
+      - name: Smoke-test disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(release/Great-Sage-*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "::error::Expected one release DMG, found ${#dmgs[@]}"
+            exit 1
+          fi
+          dmg="${dmgs[0]}"
+          hdiutil verify "${dmg}"
+
+          mount_point="${RUNNER_TEMP}/great-sage-dmg"
+          mkdir -p "${mount_point}"
+          trap 'hdiutil detach "${mount_point}" -quiet || true' EXIT
+          hdiutil attach "${dmg}" -readonly -nobrowse -quiet -mountpoint "${mount_point}"
+
+          app="${mount_point}/Grand Sage.app"
+          test -d "${app}"
+          test -x "${app}/Contents/MacOS/Grand Sage"
+          plutil -lint "${app}/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "${app}/Contents/Info.plist")" = "local.grand-sage.app"
+      - name: Create release checksum
+        working-directory: app
+        run: shasum -a 256 release/*.dmg | sed 's#release/##' > release/SHA256SUMS.txt
+      - name: Attest release artifacts
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            app/release/*.dmg
+            app/release/SHA256SUMS.txt
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release/*.dmg release/SHA256SUMS.txt \
+            --title "Great Sage ${GITHUB_REF_NAME}" \
+            --generate-notes

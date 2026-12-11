@@ -119,7 +119,7 @@ describe("rituals in the orchestrator", () => {
 
   it("Aurore greets with the morning search only when asked", async () => {
     const clock = { now: at(22, 8) };
-    const r = rituals({}, { prefs: { meteo: true, actus: null, ville: "Lyon", soir: null } });
+    const r = rituals({}, { prefs: { meteo: true, meteoSoir: null, actus: null, ville: "Lyon", soir: null } });
     const t = sage(r, clock, ["aurore"]);
     t.orch.moment(opening(clock.now));
     await settle();
@@ -139,7 +139,7 @@ describe("rituals in the orchestrator", () => {
 
   it("an offline brain falls back to the local greeting", async () => {
     const clock = { now: at(22, 8) };
-    const r = rituals({ write: async () => null, search: async () => null }, { prefs: { meteo: true, actus: ["tech"], ville: "Lyon", soir: null } });
+    const r = rituals({ write: async () => null, search: async () => null }, { prefs: { meteo: true, meteoSoir: null, actus: ["tech"], ville: "Lyon", soir: null } });
     const t = sage(r, clock, ["aube-crepuscule"]);
     t.orch.moment(opening(clock.now));
     await settle();
@@ -612,7 +612,7 @@ describe("rituals in the orchestrator", () => {
 
   it("forget all empties the rituals data too", () => {
     const clock = { now: at(22, 8) };
-    const r = rituals({}, { asked: ["meteo"], bonjours: ["x"], prefs: { meteo: true, actus: null, ville: "Lyon", soir: null } });
+    const r = rituals({}, { asked: ["meteo"], bonjours: ["x"], prefs: { meteo: true, meteoSoir: null, actus: null, ville: "Lyon", soir: null } });
     const t = sage(r, clock, [], { growth: growthPort(), memory: { load: () => structuredClone(EMPTY_MEMORY), save: () => {}, warning: null, projectDir: "/p" } });
     t.orch.moment(opening(clock.now));
     t.orch.forgetAllMemory();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   closeNote, EMPTY_NOTES, expireNotes, keepConfirms, nextExpiry, NOTE_MS, pushNote,
-  type Note, type NoteStack,
+  WAITING_MAX, type Note, type NoteStack,
 } from "../notes.js";
 
 const note = (id: string, extra: Partial<Note> = {}): Note => ({
@@ -13,6 +13,17 @@ const important = (id: string) => note(id, { important: true });
 const confirm = (id: string) => note(id, { confirm: { kind: "action", allowAll: true } });
 
 describe("written notes", () => {
+  it("bounds the waiting queue without evicting protected notes", () => {
+    let s = stack(important("i1"), important("i2"), important("i3"));
+    for (let i = 0; i < WAITING_MAX + 10; i++) s = pushNote(s, note(`o${i}`));
+    expect(s.waiting).toHaveLength(WAITING_MAX);
+    expect(s.waiting.every(n => n.important || n.confirm)).toBe(false);
+    for (let i = 0; i < 10; i++) s = pushNote(s, confirm(`c${i}`));
+    expect(s.waiting.filter(n => n.confirm)).toHaveLength(10);
+    for (let i = 0; i < WAITING_MAX + 1; i++) s = pushNote(s, important(`i${i + 4}`));
+    expect(s.waiting.filter(n => n.important)).toHaveLength(WAITING_MAX + 1);
+    expect(s.waiting.filter(n => n.confirm)).toHaveLength(10);
+  });
   it("an ordinary note leaves after 30 s, an important one stays", () => {
     const s = stack(note("o1"), important("i1"));
     expect(expireNotes(s, 30_099)).toEqual(s);

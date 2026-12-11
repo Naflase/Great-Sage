@@ -73,6 +73,7 @@ import { WorkHolder, startBeatsSafely } from "./workPort.js";
 import { MomentGate, type MomentKind } from "../core/moments.js";
 import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode } from "../core/outputMode.js";
+import { THEME_LABELS, type ThemeSetting } from "../core/themes.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
 import { appendBacklog as appendBacklogLine } from "./backlog.js";
 import type { Category } from "../core/activity.js";
@@ -301,7 +302,8 @@ let backupActions: { now(): void; restore(): void } | null = null;
 
 function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean,
   onUpdateFailed: () => void, modes: { now(): { muet: boolean; aide: AideCode }; set(mode: ModeWord): void },
-  coachItem: () => Electron.MenuItemConstructorOptions): Tray & { refreshMenu(): void } {
+  coachItem: () => Electron.MenuItemConstructorOptions,
+  theme: { now(): { current: ThemeSetting; choices: ThemeSetting[]; auto: boolean } | null; set(theme: ThemeSetting): void; setAuto(on: boolean): void }): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
   const refresh = () => {
     if (evolved()) {
@@ -325,6 +327,20 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
         { label: t("tray.confirmation.risky"), type: "radio", checked: current === "risque", click: choose("risque") },
         { label: t("tray.confirmation.auto"), type: "radio", checked: current === "auto", click: choose("auto") },
       ] },
+      ...(() => {
+        const now = theme.now();
+        if (!now || now.choices.length <= 1) return [];
+        return [{ label: t("menu.theme"), submenu: [
+          ...now.choices.map((value): Electron.MenuItemConstructorOptions => ({
+            label: THEME_LABELS[value],
+            type: "radio",
+            checked: now.current === value,
+            click: () => { theme.set(value); refresh(); },
+          })),
+          { type: "separator" },
+          { label: t("tray.themeAuto"), type: "checkbox", checked: now.auto, click: (item) => { theme.setAuto(item.checked); refresh(); } },
+        ] }] as Electron.MenuItemConstructorOptions[];
+      })(),
       ...modeMenuItems(modes.now(), modes.set),
       coachItem(),
       { label: t("tray.memory"), click: openMemoire },
@@ -631,7 +647,7 @@ async function main(): Promise<void> {
     render: (view) => {
       confirmationPending = view.confirm !== null;
       if (confirmationPending) typingOpen = false;
-      sendTo(win, "view", { ...view, animations: settings.animations });
+      sendTo(win, "view", { ...view, animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion) });
     },
     play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
     notes: (visible) => sendTo(win, "notes", visible),
@@ -1279,7 +1295,8 @@ async function main(): Promise<void> {
   });
   tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED),
     { now: () => ({ muet: muetNow.get(), aide: aideNow.get() }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }, // the tray shows the mode in use
-    coachTrayItem);
+    coachTrayItem,
+    { now: () => orch.trayTheme(), set: (theme) => orch.setTrayTheme(theme), setAuto: (on) => orch.setTrayThemeAuto(on) });
 
   page.whenLoaded(() => { // now if the page loaded during the start-up awaits, otherwise at its load; once either way
     orch.refresh();

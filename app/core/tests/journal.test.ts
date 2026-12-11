@@ -2,13 +2,22 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EMPTY_JOURNAL, MAX_ENTRIES, addEntry, forgetInJournal, commandText, dayKey, describeEntry, entriesFor, localSummary } from "../journal.js";
+import { EMPTY_JOURNAL, JOURNAL_DAYS, MAX_ENTRIES, addEntry, forgetInJournal, commandText, dayKey, describeEntry, entriesFor, hasRecentProject, localSummary } from "../journal.js";
 import { pickRemark, noteRemark } from "../remarks.js";
 import { loadJournal, saveJournal } from "../journalStore.js";
 
 const at = (day: number, hour: number, min = 0) => new Date(2026, 8, day, hour, min); // September 2026, local
 
 describe("journal entries", () => {
+  it("treats a project as new again after it leaves the 90-day journal window", () => {
+    const now = new Date("2026-12-15T09:00:00.000Z");
+    const old = addEntry(EMPTY_JOURNAL, { type: "projet", texte: "/project" },
+      new Date(now.getTime() - (JOURNAL_DAYS + 1) * 86_400_000));
+    const recent = addEntry(old, { type: "projet", texte: "/recent" }, now);
+    expect(hasRecentProject(recent, "/project", now)).toBe(false);
+    expect(hasRecentProject(recent, "/recent", now)).toBe(true);
+  });
+
   it("masks commands holding a secret and shortens long ones", () => {
     expect(commandText("analyse ce projet")).toBe("analyse ce projet");
     expect(commandText("le mot de passe est hunter2, connecte-toi")).toBe("(commande masquée)");

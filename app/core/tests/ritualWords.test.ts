@@ -4,6 +4,7 @@ import { matchRitualCommand } from "../ritualWords.js";
 describe("matchRitualCommand", () => {
   it.each([
     ["ajoute une tâche : Écrire le README", { kind: "ajouteTache", texte: "Écrire le README" }],
+    ["ajoute une tâche:Écrire le README", { kind: "ajouteTache", texte: "Écrire le README" }],
     ["Ajoute la tâche Réparer l’API !", { kind: "ajouteTache", texte: "Réparer l’API" }],
     ["add a task: Fix TypeScript", { kind: "ajouteTache", texte: "Fix TypeScript" }],
     ["ajoute une tache Tester OAuth", { kind: "ajouteTache", texte: "Tester OAuth" }],
@@ -42,10 +43,13 @@ describe("matchRitualCommand", () => {
     ["stop the weather", { kind: "arrete", quoi: "meteo" }],
     ["stop the news", { kind: "arrete", quoi: "actus" }],
     ["stop the evening review", { kind: "arrete", quoi: "soir" }],
-    ["donne-moi la météo le matin", { kind: "active", quoi: "meteo" }],
+    ["donne-moi la météo le matin", { kind: "active", quoi: "meteo", moment: "matin" }],
+    ["donne-moi la météo le soir", { kind: "active", quoi: "meteo", moment: "soir" }],
     ["donne-moi les actus le matin", { kind: "active", quoi: "actus" }],
     ["donne-moi le bilan du soir le soir", { kind: "active", quoi: "soir" }],
     ["give me the weather", { kind: "active", quoi: "meteo" }],
+    ["give me the weather in the morning", { kind: "active", quoi: "meteo", moment: "matin" }],
+    ["give me the weather in the evening", { kind: "active", quoi: "meteo", moment: "soir" }],
     ["give me the news", { kind: "active", quoi: "actus" }],
     ["give me the evening review", { kind: "active", quoi: "soir" }],
   ])("%s", (command, expected) => {

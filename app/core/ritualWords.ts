@@ -8,7 +8,8 @@ export type RitualCommand =
   | { kind: "ville"; texte: string } | { kind: "actus"; sujets: string[] }
   | { kind: "planifie"; texte: string; routine: ParsedSchedule | null } | { kind: "listeRoutines" } | { kind: "supprimeRoutine"; ref: string }
   | { kind: "routineExecution"; ref: string; on: boolean }
-  | { kind: "arrete"; quoi: "meteo" | "actus" | "soir" } | { kind: "active"; quoi: "meteo" | "actus" | "soir" };
+  | { kind: "arrete"; quoi: "meteo" | "actus" | "soir" }
+  | { kind: "active"; quoi: "meteo" | "actus" | "soir"; moment?: "matin" | "soir" };
 
 const TOPICS_MAX = 3;
 
@@ -27,7 +28,7 @@ const EXECUTION: [RegExp, boolean][] = [
 
 // Free text keeps the user's wording, as in memory.ts.
 const TEXTE: [RegExp, "ajouteTache" | "tacheFaite" | "supprimeTache" | "ville" | "actus"][] = [
-  [phraseToEnd(/\s*(?:ajoute\s+(?:une|la)\s+t[âa]che|add\s+(?:a|the)\s+task|add\s+to\s+my\s+(?:to-?do|task)s?(?:\s+list)?)(?:\s*:)?\s/.source), "ajouteTache"],
+  [phraseToEnd(/\s*(?:ajoute\s+(?:une|la)\s+t[âa]che|add\s+(?:a|the)\s+task|add\s+to\s+my\s+(?:to-?do|task)s?(?:\s+list)?)(?:\s*:\s*|\s+)/.source), "ajouteTache"],
   [phraseToEnd(/\s*(?:raye\s+la\s+t[âa]che|cross\s+off(?:\s+the\s+task)?|check\s+off(?:\s+the\s+task)?)\s/.source), "tacheFaite"],
   [phraseBefore("", /is\s+(?:done|finished|complete|completed)[\s.!]*$/.source, [/(?:the\s+)?task\s/.source]), "tacheFaite"],
   [phraseBefore("", /est\s+fait[\s.!]*$/.source), "tacheFaite"],
@@ -74,11 +75,17 @@ export function matchRitualCommand(command: string): RitualCommand | null {
   if (/^(?:ou j en etais|ou en etais je|on en etait ou|where was i|where did i leave off|where did we leave off)$/.test(n)) return { kind: "ouJenEtais" };
   if (/^(?:liste des taches|quelles sont mes taches|mes taches|my tasks|list my tasks|what are my tasks|show my tasks|what s on my to do list|my to do list)$/.test(n)) return { kind: "listeTaches" };
   const arrete = /^(?:arrete (la meteo|les actus|le bilan du soir)|(?:stop|no more) (?:the )?(weather|news|evening review)(?: report)?)$/.exec(n);
-  const active = /^(?:donne moi (la meteo|les actus|le bilan du soir)(?: le matin| le soir)?|give me the (weather|news|evening review)(?: in the (?:morning|evening))?|(?:turn on|enable) the (weather|news|evening review))$/.exec(n);
-  const preference = arrete ?? active;
-  if (preference) {
-    const quoi = preference[1] ?? preference[2] ?? preference[3];
-    return { kind: arrete ? "arrete" : "active", quoi: /meteo|weather/.test(quoi) ? "meteo" : /actus|news/.test(quoi) ? "actus" : "soir" };
+  if (arrete) {
+    const quoi = arrete[1] ?? arrete[2];
+    return { kind: "arrete", quoi: /meteo|weather/.test(quoi) ? "meteo" : /actus|news/.test(quoi) ? "actus" : "soir" };
+  }
+  const active = /^(?:donne moi (la meteo|les actus|le bilan du soir)(?: le (matin|soir))?|give me the (weather|news|evening review)(?: in the (morning|evening))?|(?:turn on|enable) the (weather|news|evening review))$/.exec(n);
+  if (active) {
+    const quoi = active[1] ?? active[3] ?? active[5];
+    const moment = active[2] === "matin" || active[2] === "soir" ? active[2]
+      : active[4] === "morning" ? "matin" : active[4] === "evening" ? "soir" : undefined;
+    return { kind: "active", quoi: /meteo|weather/.test(quoi) ? "meteo" : /actus|news/.test(quoi) ? "actus" : "soir",
+      ...(moment && /meteo|weather/.test(quoi) ? { moment } : {}) };
   }
   return null;
 }

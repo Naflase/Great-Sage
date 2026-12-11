@@ -1,4 +1,5 @@
 import type { Theme } from "./scene/geometry.js";
+import type { ThemeSetting } from "../core/themes.js";
 
 const C = 60;
 const TAU = Math.PI * 2;
@@ -22,15 +23,21 @@ const ripples = (color: string) =>
   [layer("ripple", `<circle cx="60" cy="60" r="48" fill="none" stroke="${color}" stroke-width="2"/>`),
     layer("ripple late", `<circle cx="60" cy="60" r="48" fill="none" stroke="${color}" stroke-width="2"/>`)].join("");
 
-function sage(): string {
-  const colors = ["#6ff5e8", "#6aa8ff", "#6dffa0"];
+function sage(night = false): string {
+  const colors = night ? ["#6f7c8a", "#8d99a8", "#434e5d"] : ["#6ff5e8", "#6aa8ff", "#6dffa0"];
+  const tilesColors = night ? ["#aeb7c2", "#838f9f", "#596575"] : ["#9ff7ee", "#8fbcff", "#8dffb4"];
+  const frame = night ? "#596575" : "#6dffa0";
+  const ripple = night ? "#6f7c8a" : "#5ff5e6";
+  const core = night
+    ? '<stop offset="0" stop-color="#f0f2f5"/><stop offset=".4" stop-color="#c5ccd5"/><stop offset=".7" stop-color="#687586" stop-opacity=".7"/><stop offset="1" stop-color="#252c35" stop-opacity="0"/>'
+    : '<stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#e8fffb"/><stop offset=".7" stop-color="#5ff5e6" stop-opacity=".6"/><stop offset="1" stop-color="#3fd88a" stop-opacity="0"/>';
   const rays = Array.from({ length: 16 }, (_, i) => {
     const a = (i * Math.PI) / 8 + 0.1, r = i % 2 ? 40 : 52;
     return `<line x1="${f(C + Math.cos(a) * 14)}" y1="${f(C + Math.sin(a) * 14)}" x2="${f(C + Math.cos(a) * r)}" y2="${f(C + Math.sin(a) * r)}" stroke="${["#ffffff", ...colors][i % 4]}" stroke-width=".9" opacity=".7"/>`;
   }).join("");
   const tiles = Array.from({ length: 7 }, (_, i) => {
     const a = (i * TAU) / 7, x = C + Math.cos(a) * 44, y = C + Math.sin(a) * 44 * 0.55;
-    const fill = i % 3 ? ["#9ff7ee", "#8fbcff", "#8dffb4"][i % 3] : "none";
+    const fill = i % 3 ? tilesColors[i % 3] : "none";
     return `<rect x="${f(x - 4)}" y="${f(y - 2.5)}" width="8" height="5" fill="${fill}" stroke="${colors[i % 3]}" stroke-width=".8" opacity=".9" transform="rotate(${i * 13 - 20} ${f(x)} ${f(y)})"/>`;
   }).join("");
   // a gyroscope ring: tilted wrapper, inner layer flattened and raised by a CSS scaleY
@@ -41,14 +48,13 @@ function sage(): string {
       <circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="${color}" stroke-width="${w}" filter="url(#mini-glow)"/>`,
     `--g: ${dur}s; --m: ${min}`)}</div>`;
   return `<div class="orb sage">
-    <svg class="layer" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">${defs("#021018",
-      '<stop offset="0" stop-color="#fff"/><stop offset=".4" stop-color="#e8fffb"/><stop offset=".7" stop-color="#5ff5e6" stop-opacity=".6"/><stop offset="1" stop-color="#3fd88a" stop-opacity="0"/>')}
-      <polygon points="${poly(6, 30, Math.PI / 6, 1.2)}" fill="none" stroke="#6dffa0" stroke-width="3" opacity=".75" transform="rotate(-15 60 60)" filter="url(#mini-shadow)"/></svg>
-    ${ripples("#5ff5e6")}
+    <svg class="layer" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">${defs(night ? "#10141a" : "#021018", core)}
+      <polygon points="${poly(6, 30, Math.PI / 6, 1.2)}" fill="none" stroke="${frame}" stroke-width="3" opacity=".75" transform="rotate(-15 60 60)" filter="url(#mini-shadow)"/></svg>
+    ${ripples(ripple)}
     ${layer("spin", `<g filter="url(#mini-shadow)">${rays}</g>`, "--t: 24s")}
     ${layer("spin rev", `<g filter="url(#mini-shadow)">${tiles}</g>`, "--t: 18s")}
-    ${ring(34, -20, 4.5, 7, 0.35, "#5ff5e6")}${ring(28, 40, 2.6, 9, 0.29, "#6aa8ff")}
-    ${layer("breathe", `<circle cx="60" cy="60" r="26" fill="url(#mini-core)"/><circle cx="60" cy="60" r="8" fill="#fff" filter="url(#mini-glow)"/>`)}
+    ${ring(34, -20, 4.5, 7, 0.35, colors[0]!)}${ring(28, 40, 2.6, 9, 0.29, colors[1]!)}
+    ${layer("breathe", `<circle cx="60" cy="60" r="26" fill="url(#mini-core)"/><circle cx="60" cy="60" r="8" fill="${night ? "#e4e8ed" : "#fff"}" filter="url(#mini-glow)"/>`)}
   </div>`;
 }
 
@@ -76,6 +82,6 @@ function raphael(): string {
 }
 
 /** Floating orb (form A), original design: our own static markup, no user data inside. */
-export function miniMarkup(theme: Theme): string {
-  return theme === "raphael" ? raphael() : sage();
+export function miniMarkup(theme: Theme, skin: ThemeSetting = "defaut"): string {
+  return theme === "raphael" ? raphael() : sage(skin === "nuit");
 }

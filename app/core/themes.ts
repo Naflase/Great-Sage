@@ -29,7 +29,7 @@ export const THEME_LABELS: Record<ThemeSetting, string> = {
   get defaut() { return t("themes.default"); }, get aube() { return t("themes.dawn"); }, get "plein-jour"() { return t("themes.day"); }, get crepuscule() { return t("themes.dusk"); }, get nuit() { return t("themes.night"); },
 };
 
-/** Colours of each birth theme (mirrored by `#sage[data-theme-skin]` in ui/sage.css): accent, panel background, subtitle text. */
+/** Colours of each birth theme (mirrored by `#sage[data-theme-skin]` in ui/sage.css and the miniature orb): accent, panel background, subtitle text. */
 export const THEME_PALETTES: Record<ThemeId, { accent: string; bg: string; text: string }> = {
   aube: { accent: "#ffb59a", bg: "#2b1b2a", text: "#ffe3d8" },
   "plein-jour": { accent: "#8ff6ff", bg: "#021018", text: "#ffffff" },

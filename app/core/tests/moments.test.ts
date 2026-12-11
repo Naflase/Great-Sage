@@ -76,4 +76,13 @@ describe("MomentGate", () => {
     gate.sleep(100);
     expect(gate.wake(1_200_100)).toEqual({ kind: "ouverture", at: 1_200_100, absentMs: null });
   });
+
+  it("clamps clock rollback so moments and absence stay monotonic", () => {
+    const gate = new MomentGate({ startLocked: false });
+    gate.open(100);
+    gate.sleep(200);
+    gate.sleep(150);
+    expect(gate.wake(60_101)).toEqual({ kind: "retour", at: 60_101, absentMs: 59_901 });
+    expect(gate.wake(50)).toBeNull();
+  });
 });

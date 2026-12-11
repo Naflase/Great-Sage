@@ -20,12 +20,21 @@ describe("learnFrom", () => {
     expect([more.gain.data.preferences.length, more.memory.lecons.length]).toEqual([150, 51]);
   });
 
+  it("retains a dictated project preference's slot for newly learned facts", () => {
+    const dictated = Array.from({ length: 110 }, (_, i) => ({ texte: `préférence ${i}`, date: "0" }));
+    const r = learnFrom(EMPTY_MEMORY, { ...EMPTY_GROWTH, preferences: dictated },
+      learned({ faits: ["tu aimes Rust"] }), P, 100_000, NOW);
+    expect(r.record?.faits).toEqual(["tu aimes Rust"]);
+    expect(r.gain.data.preferences).toHaveLength(111);
+    expect(r.gain.data.preferences.at(-1)).toMatchObject({ texte: "tu aimes Rust", origine: "auto" });
+  });
+
   it("keeps dictated preferences even when the lowered facts limit is smaller than their count", () => {
     const dictated = [{ texte: "je préfère les réponses courtes", date: "0" }, { texte: "mes tests utilisent vitest", date: "1" }];
     const growth: GrowthData = { ...EMPTY_GROWTH, preferences: [dictated[0], { texte: "tu utilises Rust", date: "0", origine: "auto" }, dictated[1]] };
     const r = learnFrom(EMPTY_MEMORY, growth, learned({ faits: ["tu aimes Python"] }), P, 1e9, NOW, { faits: 1, lecons: 50 });
     expect(r.record?.faits).toEqual(["tu aimes Python"]);
-    expect(r.gain.data.preferences).toEqual(dictated);
+    expect(r.gain.data.preferences).toEqual([...dictated, { texte: "tu aimes Python", date: NOW, origine: "auto" }]);
     expect(growth.preferences).toHaveLength(3);
   });
 
@@ -45,7 +54,7 @@ describe("learnFrom", () => {
     expect(r.memory).toBe(EMPTY_MEMORY);
   });
 
-  it("keeps at most 50 lessons and 100 facts, dropping the oldest auto facts first", () => {
+  it("keeps at most 50 lessons and 100 auto facts, dropping the oldest auto facts first", () => {
     let mem: MemoryData = EMPTY_MEMORY;
     let growth: GrowthData = { ...EMPTY_GROWTH, preferences: [{ texte: "dicté", date: "0" }] };
     for (let i = 0; i < 120; i++) {
@@ -54,7 +63,7 @@ describe("learnFrom", () => {
       growth = r.gain.data;
     }
     expect(mem.lecons).toHaveLength(MAX_LECONS);
-    expect(growth.preferences).toHaveLength(100);
+    expect(growth.preferences).toHaveLength(101);
     expect(growth.preferences[0].texte).toBe("dicté"); // dictated preferences are kept
   });
 });
@@ -69,6 +78,15 @@ describe("undo, forget and context", () => {
     expect(back.memory.projets[P].resume).toBe("Ancien résumé.");
     const none = undoLearning(first.memory, first.gain.data, first.record!);
     expect(none.memory.projets[P]).toBeUndefined();
+  });
+
+  it("undoLearning restores a project's original modification date after it was forgotten", () => {
+    const earlier = { resume: "Ancien résumé.", maj: "2026-09-20T10:00:00.000Z" };
+    const mem = { ...EMPTY_MEMORY, projets: { [P]: earlier } };
+    const learnedProject = learnFrom(mem, EMPTY_GROWTH, learned({ projet: "Nouveau résumé." }), P, 100_000, NOW);
+    const forgotten = forgetItem(learnedProject.memory, learnedProject.gain.data, "projet", P);
+    const restored = undoLearning(forgotten.memory, forgotten.growth, learnedProject.record!);
+    expect(restored.memory.projets[P]).toEqual(earlier);
   });
 
   it("« oublie ça » also takes back a fact that ended with a period", () => {

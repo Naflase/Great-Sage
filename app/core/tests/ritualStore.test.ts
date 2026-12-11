@@ -17,7 +17,7 @@ const strike = { id: task.id, commit: "abc123", at: "2026-10-22T10:00:00.000Z", 
 const project = () => ({ dictees: [task], rayees: [strike], refusees: [`${task.id}|abc123`] });
 const sample = (): RitualData => ({
   ...structuredClone(EMPTY_RITUALS),
-  prefs: { meteo: true, actus: ["jeux vidéo"], ville: "Saint-Étienne", soir: false },
+  prefs: { meteo: true, meteoSoir: true, actus: ["jeux vidéo"], ville: "Saint-Étienne", soir: false },
   asked: ["meteo", "actus"],
   stamps: { bonjour: "2026-10-22", rebonjour: 123, soir: null, nuit: 456, question: "2026-10-22", reprise: { "/project": "2026-10-22" } },
   bonjours: ["Hello"], taches: { "/project": project() },
@@ -52,7 +52,7 @@ describe("RitualStore", () => {
     new RitualStore(p, randomBytes(32)).save(sample());
     const before = readFileSync(p);
     const locked = new RitualStore(p, randomBytes(32));
-    locked.save(sample());
+    expect(locked.save(sample())).toBe(false);
     expect(locked.load()).toEqual(EMPTY_RITUALS);
     locked.save(sample());
     expect(readFileSync(p)).toEqual(before);

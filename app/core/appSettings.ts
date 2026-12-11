@@ -83,7 +83,9 @@ function readLoose(path: string, strict = false): Record<string, any> {
   try {
     const data: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (strict && (!data || typeof data !== "object" || Array.isArray(data))) throw new SyntaxError("settings.json: not an object");
-    return data as Record<string, any>;
+    return data !== null && typeof data === "object" && !Array.isArray(data)
+      ? data as Record<string, any>
+      : {};
   } catch (e) {
     if (strict) throw e;
     return {};

@@ -7,13 +7,13 @@ import { TASKS_PER_SOURCE, type Strike, type Task } from "./tasks.js";
 import { SCHEDULES_MAX, SCHEDULE_TEXT_MAX, type Schedule } from "./schedules.js";
 import { cleanCity, cleanTaskText, cleanTitle, cleanTopic, TOPICS_MAX } from "./untrusted.js";
 
-export interface RitualPrefs { meteo: boolean | null; actus: string[] | null; ville: string | null; soir: boolean | null }
+export interface RitualPrefs { meteo: boolean | null; meteoSoir: boolean | null; actus: string[] | null; ville: string | null; soir: boolean | null }
 export interface ProjectTasks { dictees: Task[]; rayees: Strike[]; refusees: string[] }
 export interface RitualData { version: 1; prefs: RitualPrefs; asked: HabitQuestion[]; stamps: RitualStamps; bonjours: string[]; taches: Record<string, ProjectTasks>; planifiees: Schedule[] }
 
 export const RECENT_GREETINGS = 5;
 export const EMPTY_RITUALS: RitualData = {
-  version: 1, prefs: { meteo: null, actus: null, ville: null, soir: null }, asked: [],
+  version: 1, prefs: { meteo: null, meteoSoir: null, actus: null, ville: null, soir: null }, asked: [],
   stamps: { bonjour: null, rebonjour: null, soir: null, nuit: null, question: null, reprise: {} }, bonjours: [], taches: {}, planifiees: [],
 };
 const PROJECTS_MAX = 30;
@@ -88,7 +88,7 @@ function coerce(raw: unknown): RitualData | null {
     .filter(([key, value]) => projectKey(key) && isObject(value)).slice(-PROJECTS_MAX)
     .map(([key, value]) => [key, tasks(value as Record<string, unknown>)]));
   return {
-    version: 1, prefs: { meteo: boolean(prefs.meteo), actus, ville: cleanCity(prefs.ville), soir: boolean(prefs.soir) },
+    version: 1, prefs: { meteo: boolean(prefs.meteo), meteoSoir: boolean(prefs.meteoSoir), actus, ville: cleanCity(prefs.ville), soir: boolean(prefs.soir) },
     asked: [...new Set(array(raw.asked).filter(question))],
     stamps: { bonjour: day(stamps.bonjour), rebonjour: timestamp(stamps.rebonjour), soir: day(stamps.soir),
       nuit: timestamp(stamps.nuit), question: day(stamps.question), reprise: reprise as Record<string, string> },
@@ -127,11 +127,11 @@ export class RitualStore {
     });
   }
 
-  save(d: RitualData): void {
-    this.withCodec(() => {
+  save(d: RitualData): boolean {
+    return this.withCodec(() => {
       // Probe with this store's codec even if another store has already checked the path.
-      if (readProtected(this.file).kind === "locked") return;
-      writeProtected(this.file, JSON.stringify(coerce(d) ?? structuredClone(EMPTY_RITUALS), null, 2) + "\n");
+      if (readProtected(this.file).kind === "locked") return false;
+      return writeProtected(this.file, JSON.stringify(coerce(d) ?? structuredClone(EMPTY_RITUALS), null, 2) + "\n");
     });
   }
 

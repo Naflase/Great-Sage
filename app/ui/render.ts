@@ -32,7 +32,7 @@ export function render(doc: Document, v: View): void {
   root.dataset.output = v.output ?? "";
   const mark = doc.getElementById("mute-mark");
   if (mark) {
-    mark.hidden = v.output !== "ecrit";
+    mark.hidden = v.output !== "ecrit" && v.manualMute !== true;
     mark.setAttribute("aria-label", t("ui.notes.muted"));
   }
   root.dataset.mood = v.mood ?? "repos";
@@ -116,10 +116,12 @@ export function render(doc: Document, v: View): void {
   root.dataset.stage = String(g?.stage ?? 0);
   const mini = doc.getElementById("mini");
   const theme = g?.evolved ? "raphael" : "sage";
+  const skin = v.skin ?? "defaut";
   const still = v.animations === "reduit" ? "on" : "off";
-  if (mini && (mini.dataset.theme !== theme || mini.dataset.still !== still)) {
-    mini.innerHTML = miniMarkup(theme); // static markup built by the app, never user text
+  if (mini && (mini.dataset.theme !== theme || mini.dataset.skin !== skin || mini.dataset.still !== still)) {
+    mini.innerHTML = miniMarkup(theme, skin); // static markup built by the app, never user text
     mini.dataset.theme = theme;
+    mini.dataset.skin = skin;
     mini.dataset.still = still;
   }
   root.dataset.celebration = v.celebration?.kind ?? "";
@@ -159,7 +161,7 @@ export function render(doc: Document, v: View): void {
       else stopHerald(herald);
     }
   }
-  showRetry(doc, v.retry ?? null, v.animations === "reduit");
+  showRetry(doc, v.confirm ? null : v.retry ?? null, v.animations === "reduit");
   const evoStep = v.celebration?.kind === "evolution" ? v.celebration.step : v.confirm?.kind === "evolution" ? "world" : null;
   showEvolution(doc, evoStep, v.animations === "reduit");
   showMenu(doc, v.phase === "menu" ? v.menu ?? null : null);

@@ -15,6 +15,12 @@ it("defaults: not muted, direct help, no context rules, titles never asked", () 
   expect(loadAppSettings(settingsPath())).toMatchObject({ muet: false, aideCode: "direct", contexte: {}, titresNavigateur: null });
 });
 
+it("a null root falls back to defaults while strict mode rejects it", () => {
+  const p = settingsPath(null);
+  expect(loadAppSettings(p)).toMatchObject({ muet: false, aideCode: "direct", contexte: {} });
+  expect(() => loadAppSettings(p, { strict: true })).toThrow();
+});
+
 it("reads muet, aideCode and valid context rules", () => {
   const p = settingsPath({ app: { muet: true, aideCode: "apprendre" }, contexte: {
     applications: { " VLC ": "jeu" }, titres: { " My Site ": "code" }, titresNavigateur: "oui",

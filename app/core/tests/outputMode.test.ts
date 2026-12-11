@@ -35,6 +35,8 @@ describe("output mode", () => {
     expect(keepNewest([1])).toEqual([1]);
     expect(keepNewest(queue, 2)).toEqual([4, 5]);
     expect(keepNewest(queue, 0)).toEqual([]);
+    expect(keepNewest(queue, Number.NaN)).toEqual([3, 4, 5]);
+    expect(keepNewest(queue, 2.5)).toEqual([3, 4, 5]);
     expect(keepNewest([])).toEqual([]);
     expect(queue).toEqual([1, 2, 3, 4, 5]);
     expect(keepNewest(queue, 10)).not.toBe(queue);

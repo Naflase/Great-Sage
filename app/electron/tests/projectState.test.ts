@@ -235,6 +235,22 @@ describe("project snapshot", () => {
     expect(result?.todo).toHaveLength(50);
   });
 
+  it("keeps complete TODO lines returned before git grep hits its output or time limit", async () => {
+    const f = fake();
+    const error = Object.assign(new Error("git grep exceeded its limit"), { stdout: "src/a.ts:3:// TODO: Add coverage\nsrc/b.ts:8:// TODO: Finish docs\n" });
+    f.exec.mockImplementation(async (_file, args) => {
+      if (args[HARDEN.length] === "grep") throw error;
+      if (args[HARDEN.length] === "config") return "";
+      if (args[HARDEN.length] === "status") return "";
+      if (args[HARDEN.length + 1] === "-1") return `Write tests\x1f2 hours ago\n`;
+      return "";
+    });
+    expect((await snapshot(DIR, f.exec, f.io))?.todo).toEqual([
+      { id: "add coverage", texte: "Add coverage", source: "todo" },
+      { id: "finish docs", texte: "Finish docs", source: "todo" },
+    ]);
+  });
+
   it("never logs the project path, including on failures", async () => {
     const spies = ["log", "info", "warn", "error", "debug", "trace", "dir", "table"].map((method) => vi.spyOn(console, method as "log").mockImplementation(() => {}));
     const f = fake();

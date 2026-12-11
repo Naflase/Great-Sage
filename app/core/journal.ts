@@ -45,6 +45,14 @@ export function addEntry(j: JournalData, e: Omit<JournalEntry, "date">, now: Dat
   return { ...j, entries: [...kept, { ...e, date: now.toISOString() }].slice(-MAX_ENTRIES) };
 }
 
+export function hasRecentProject(j: JournalData, project: string, now: Date): boolean {
+  const cutoff = now.getTime() - JOURNAL_DAYS * DAY;
+  return j.entries.some((entry) => {
+    const at = Date.parse(entry.date);
+    return entry.type === "projet" && entry.texte === project && at >= cutoff && at <= now.getTime();
+  });
+}
+
 export type Period = "aujourdhui" | "hier" | "semaine";
 
 export function entriesFor(j: JournalData, period: Period, now: Date): JournalEntry[] {

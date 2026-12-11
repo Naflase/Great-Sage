@@ -7,16 +7,20 @@ import { EMPTY_RITUALS, type RitualData } from "../ritualStore.js";
 import { matchRitualCommand, type RitualCommand } from "../ritualWords.js";
 import type { Schedule } from "../schedules.js";
 import type { Mode } from "../../brain/policy.js";
+import type { RitualInput } from "../../brain/ritual.js";
 
 const MONDAY_9 = new Date(2026, 10, 9, 9, 0).getTime();
 const routine = (o: Partial<Schedule> = {}): Schedule =>
   ({ id: "r1", jours: [1], heure: 9, minute: 0, commande: "ouvre mon mail", execution: false, derniere: null, ...o });
 
-function runner(skills: Ability[] = ["routines"], seed: Partial<RitualData> = {}) {
+function runner(skills: Ability[] = ["routines"], seed: Partial<RitualData> = {}, saveOk = true) {
   const store = { data: { ...structuredClone(EMPTY_RITUALS), ...seed } as RitualData };
+  const searches: Array<{ ville: string | null; sujets: string[] }> = [];
+  const written: RitualInput[] = [];
   const ports: RitualPorts = {
-    store: { load: () => structuredClone(store.data), save: (d) => { store.data = structuredClone(d); } },
-    snapshot: async () => null, write: async () => null, search: async () => null, activity: () => [],
+    store: { load: () => structuredClone(store.data), save: (d) => { if (saveOk) store.data = structuredClone(d); return saveOk; } },
+    snapshot: async () => null, write: async (input) => { written.push(input); return null; },
+    search: async (input) => { searches.push(input); return { meteo: "Soleil", infos: [] }; }, activity: () => [],
     settings: () => ({ soir: true, exclus: [] }), openProject: () => {},
   };
   const state = { now: MONDAY_9, free: true };
@@ -29,13 +33,40 @@ function runner(skills: Ability[] = ["routines"], seed: Partial<RitualData> = {}
     yesterday: () => [], habits: () => [], tone: () => "", name: () => null, summaries: () => ({}), beatDirs: () => [],
     ask: (key, line) => { asked.push({ key, line }); }, run: (r) => { runs.push(r); },
   };
-  return { r: new RitualRunner(ports, host), store, state, answers, asked, runs };
+  return { r: new RitualRunner(ports, host), store, state, answers, asked, runs, ports, searches, written };
 }
 
 const cmd = (text: string): RitualCommand => matchRitualCommand(text)!;
 const fr = (l: Line[]) => l.map((x) => x.fr);
 
 describe("routines in the ritual runner", () => {
+  it("does not announce a successful save when the protected ritual store refuses the write", () => {
+    const x = runner(["routines"], {}, false);
+    x.r.answer("meteo", true);
+    expect(x.answers).toHaveLength(1);
+    expect(x.answers[0].fr).toContain("verrouillés");
+  });
+
+  it("remembers evening weather separately and includes it in the evening report", async () => {
+    const x = runner(["matin-soir"], { prefs: { ...EMPTY_RITUALS.prefs, ville: "Lyon" } });
+    expect(await x.r.command(cmd("donne-moi la météo le soir"))).toBe(true);
+    expect(x.store.data.prefs.meteoSoir).toBe(true);
+
+    const now = new Date(MONDAY_9);
+    now.setHours(20, 50, 0, 0);
+    x.state.now = now.getTime();
+    x.ports.activity = () => Array.from({ length: 5 }, (_, i) => {
+      const active = new Date(now);
+      active.setDate(active.getDate() - i);
+      active.setHours(20, 45, 0, 0);
+      return active.getTime();
+    });
+    x.r.tick(now.getTime());
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(x.searches).toEqual([{ ville: "Lyon", sujets: [] }]);
+    expect(x.written[0]).toMatchObject({ kind: "soir", info: { meteo: "Soleil" } });
+  });
+
   it("without « routines »: no phrase is handled and nothing runs", async () => {
     const x = runner([], { planifiees: [routine()] });
     for (const p of ["planifie chaque lundi à 9 h, ouvre mon mail", "liste mes routines", "supprime la routine 1", "la routine 1 peut modifier"]) {

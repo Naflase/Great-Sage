@@ -655,11 +655,23 @@ describe("consciousness", () => {
   }
 
   it("writes the task, the first time on a project, into the journal", async () => {
-    const t = withJournal();
+    let saves = 0;
+    const journal = journalPort({}, { save: (data) => { saves++; journal.data = data; } });
+    const t = setup({ growth: growthPort(), memory: emptyMemory(), journal, now: () => new Date(2026, 8, 27, 10).getTime() });
     t.hear({ wake: true, command: "analyse ce projet" });
     await finishTask(t);
-    expect(t.journalStore.data.entries.map((e) => [e.type, e.texte, e.issue])).toEqual([
+    expect(journal.data.entries.map((e) => [e.type, e.texte, e.issue])).toEqual([
       ["projet", "/p", undefined], ["tache", "analyse ce projet", "reussie"]]);
+    expect(saves).toBe(1);
+  });
+
+  it("records a project again after its previous journal entry is over 90 days old", async () => {
+    const old = { date: new Date(2026, 5, 1, 10).toISOString(), type: "projet" as const, texte: "/p" };
+    const t = withJournal({ seed: { entries: [old] } });
+    t.hear({ wake: true, command: "analyse ce projet" });
+    await finishTask(t);
+    expect(t.journalStore.data.entries.filter((e) => e.type === "projet" && e.texte === "/p")).toHaveLength(1);
+    expect(t.journalStore.data.entries.at(-2)?.type).toBe("projet");
   });
 
   it("makes a rare remark after the announcement, never during the task", async () => {
@@ -1356,6 +1368,20 @@ describe("evolution into Raphael", () => {
       expect(t.spoken.at(-1), at).toBe(`world:${EVOLUTION_STEPS.at(-1)!.line!.jp}`);
     }
   }, 20_000);
+
+  it("a video cuts an evolution line without stopping the visual sequence", async () => {
+    const { t } = ready({ stepScale: 1 });
+    t.orch.flushAnnouncements();
+    await tick(NOTICE_STEP.ms + 100);
+    t.orch.dispatch({ type: "click", id: "evolution", ok: true });
+    await tick();
+    expect(t.views.at(-1)?.celebration?.kind).toBe("evolution");
+    const cuts = t.cuts.length;
+    t.orch.setCategory("video");
+    expect(t.cuts).toHaveLength(cuts + 1);
+    expect(t.views.at(-1)?.celebration?.kind).toBe("evolution");
+    t.orch.dispose();
+  });
 
   it("during the sequence a task or an announcement waits: nothing cuts it; stop jumps to the emblem", async () => {
     const { t } = ready({ stepScale: 1 });

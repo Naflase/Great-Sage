@@ -15,7 +15,7 @@ export const MAX_PROJETS = 30;
 export interface LearnedRecord {
   faits: string[];
   lecon: string | null;
-  projet: { dir: string; before: string | null } | null;
+  projet: { dir: string; before: MemoryData["projets"][string] | null } | null;
 }
 
 function merge(a: Gain, b: Gain): Gain {
@@ -46,7 +46,7 @@ export function learnFrom(mem: MemoryData, growth: GrowthData, raw: Learned, pro
   }
   let projet: LearnedRecord["projet"] = null;
   if (f.projet && f.projet !== memory.projets[projectDir]?.resume) {
-    projet = { dir: projectDir, before: memory.projets[projectDir]?.resume ?? null };
+    projet = { dir: projectDir, before: memory.projets[projectDir] ?? null };
     const entries = Object.entries({ ...memory.projets, [projectDir]: { resume: f.projet, maj: now } })
       .sort((a, b) => a[1].maj.localeCompare(b[1].maj)).slice(-MAX_PROJETS);
     memory = { ...memory, projets: Object.fromEntries(entries) };
@@ -65,7 +65,7 @@ export function undoLearning(mem: MemoryData, growth: GrowthData, rec: LearnedRe
   const projets = { ...mem.projets };
   if (rec.projet) {
     if (rec.projet.before === null) delete projets[rec.projet.dir];
-    else projets[rec.projet.dir] = { ...projets[rec.projet.dir], resume: rec.projet.before };
+    else projets[rec.projet.dir] = rec.projet.before;
   }
   return { memory: { ...mem, lecons, projets }, growth: g };
 }

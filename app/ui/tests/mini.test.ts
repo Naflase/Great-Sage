@@ -22,6 +22,13 @@ describe("miniMarkup", () => {
     expect((html.match(/<polygon/g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
 
+  it("uses the Night palette for the Great Sage without changing its layered geometry", () => {
+    const html = miniMarkup("sage", "nuit");
+    expect(html).toContain("#6f7c8a");
+    expect(html).not.toContain("#6ff5e8");
+    expect(parse(html).querySelectorAll("div.gyro")).toHaveLength(2);
+  });
+
   it("moves only by CSS transforms of whole layers: nothing animates inside an SVG (no repaint at rest)", () => {
     for (const theme of ["sage", "raphael"] as const) {
       const html = miniMarkup(theme);

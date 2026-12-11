@@ -1,13 +1,10 @@
 import type { GrowthData } from "./growth.js";
 
-/** Oldest auto-learned facts leave first; dictated preferences are kept. */
+/** Keep up to `max` auto-learned facts; dictated preferences do not consume those slots. */
 export function capFacts(d: GrowthData, max: number): GrowthData {
-  const prefs = [...d.preferences];
-  while (prefs.length > max) {
-    const i = prefs.findIndex((p) => p.origine === "auto");
-    if (i < 0) break;
-    prefs.splice(i, 1);
-  }
+  const automatic = d.preferences.filter((p) => p.origine === "auto");
+  const keepAutomatic = new Set(automatic.slice(-Math.max(0, Math.floor(max))));
+  const prefs = d.preferences.filter((p) => p.origine !== "auto" || keepAutomatic.has(p));
   return prefs.length === d.preferences.length ? d : { ...d, preferences: prefs };
 }
 

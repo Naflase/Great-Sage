@@ -81,10 +81,13 @@ export async function snapshot(dir: string, exec: ExecFn = run, fs: ProjectFs = 
     if (!info.isDirectory() || (info.mode & 0o444) === 0) return null;
     const root = await fs.realpath(dir);
     const result: ProjectSnapshot = { fichier: await readTasks(dir, root, fs), todo: [], git: null, commits: [] };
-    const git = async (args: string[]): Promise<string | null> => {
+    const git = async (args: string[], keepPartial = false): Promise<string | null> => {
       try {
         return await exec("git", [...HARDEN, ...args], { cwd: dir, env: gitEnv(), timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_BUFFER });
-      } catch { return null; }
+      } catch (error) {
+        const stdout = keepPartial && error && typeof error === "object" ? (error as { stdout?: unknown }).stdout : null;
+        return typeof stdout === "string" ? stdout : null;
+      }
     };
     const config = await git(["config", "--list", "--show-scope", "-z"]);
     // Repository filters can execute programs during status; user-installed filters are allowed.
@@ -108,8 +111,7 @@ export async function snapshot(dir: string, exec: ExecFn = run, fs: ProjectFs = 
         const sujet = cleanTaskText(line.slice(separator + 1));
         if (/^[0-9a-f]{40,64}$/i.test(hash) && sujet !== null) result.commits.push({ hash, sujet });
       }
-      const todos = await git(["grep", "-n", "-I", "-E", "TODO[:( ]", "--", "."]);
-      // If git grep exceeds the 1 MiB output or 1.5 s time limit, return no TODOs at all.
+      const todos = await git(["grep", "-n", "-I", "-E", "TODO[:( ]", "--", "."], true);
       result.todo = parseTodoLines((todos ?? "").split(/\r?\n/).slice(0, TASKS_PER_SOURCE).join("\n"));
     }
     const final = await fs.stat(dir);

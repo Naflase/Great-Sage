@@ -14,6 +14,7 @@ export interface NoteStack { visible: Note[]; waiting: Note[] }
 
 export const NOTE_MS = 30_000;
 export const NOTE_MAX = 3;
+export const WAITING_MAX = 20;
 export const EMPTY_NOTES: NoteStack = { visible: [], waiting: [] };
 
 const ordinary = (n: Note): boolean => !n.important && !n.confirm;
@@ -26,7 +27,15 @@ export function pushNote(s: NoteStack, n: Note): NoteStack {
     return { ...s, waiting: s.waiting.map(item => item.id === n.id ? n : item) };
   }
   if (s.visible.length < NOTE_MAX) return { ...s, visible: [...s.visible, n] };
-  if (s.waiting.length) return { ...s, waiting: [...s.waiting, n] };
+  if (s.waiting.length) {
+    let waiting = [...s.waiting, n];
+    const ordinaryCount = waiting.filter(ordinary).length;
+    if (ordinaryCount > WAITING_MAX) {
+      const dropIndex = waiting.findIndex(ordinary);
+      waiting = waiting.filter((_, i) => i !== dropIndex);
+    }
+    return { ...s, waiting };
+  }
   const oldest = s.visible.findIndex(ordinary);
   if (oldest < 0) return { ...s, waiting: [...s.waiting, n] };
   return { ...s, visible: [...s.visible.filter((_, i) => i !== oldest), n] };

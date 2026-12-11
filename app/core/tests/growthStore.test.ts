@@ -158,11 +158,11 @@ it("caps hand-edited facts, keeping dictated preferences before newer automatic 
   const dictated = { texte: "utilise pnpm", date: "d" };
   const automatic = Array.from({ length: 110 }, (_, i) => ({ texte: `fait ${i}`, date: "d", origine: "auto" }));
   writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences: [dictated, ...automatic, null, { texte: 42 }, { texte: "x", date: false }] }));
-  expect(loadGrowth(p).data.preferences).toEqual([dictated, ...automatic.slice(11)]);
+  expect(loadGrowth(p).data.preferences).toEqual([dictated, ...automatic.slice(10)]);
 });
 
 
-it("preserves skill-raised fact caps and never evicts dictated preferences", () => {
+it("preserves skill-raised automatic fact caps and never evicts dictated preferences", () => {
   const p = join(dir(), "croissance.json");
   const preferences = Array.from({ length: 260 }, (_, i) => ({ texte: `fait ${i}`, date: "d", origine: "auto" }));
   writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences, competences: [{ id: "palais-memoire", date: "d" }] }));
@@ -170,6 +170,14 @@ it("preserves skill-raised fact caps and never evicts dictated preferences", () 
   const dictated = preferences.map(({ texte, date }) => ({ texte, date }));
   writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences: dictated }));
   expect(loadGrowth(p).data.preferences).toEqual(dictated);
+});
+
+it("keeps automatic facts when dictated preferences already exceed the fact cap", () => {
+  const p = join(dir(), "croissance.json");
+  const dictated = Array.from({ length: 110 }, (_, i) => ({ texte: `préférence ${i}`, date: "d" }));
+  const automatic = { texte: "fait automatique", date: "d", origine: "auto" };
+  writeFileSync(p, JSON.stringify({ ...EMPTY_GROWTH, preferences: [...dictated, automatic] }));
+  expect(loadGrowth(p).data.preferences).toEqual([...dictated, automatic]);
 });
 
 

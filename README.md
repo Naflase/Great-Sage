@@ -61,6 +61,17 @@ The app is **not signed** with an Apple Developer ID, so macOS blocks the first 
 xattr -dr com.apple.quarantine "/Applications/Grand Sage.app"
 ```
 
+Each automated release is built from a `v<app version>` tag after CI passes. The release includes `SHA256SUMS.txt` and a GitHub Actions build-provenance attestation; download both the checksum file and DMG to verify them:
+
+```sh
+shasum -a 256 -c SHA256SUMS.txt
+gh attestation verify Great-Sage-*.dmg \
+  --repo Naflase/Great-Sage \
+  --signer-workflow Naflase/Great-Sage/.github/workflows/release.yml
+```
+
+The attestation establishes provenance, not Apple Developer ID signing or notarization.
+
 ## First words
 
 | Say | What happens |

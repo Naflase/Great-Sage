@@ -19,7 +19,7 @@ import { TOPICS_MAX, cleanCity, cleanTaskText, cleanTitle, cleanTopic } from "./
 
 /** What the rituals need from outside the core (main.ts wires them; tests pass fakes). */
 export interface RitualPorts {
-  store: { load(): RitualData; save(d: RitualData): void; /** Erases the file and its set-aside copies; false when it could not (locked). */ forget?(): boolean };
+  store: { load(): RitualData; save(d: RitualData): boolean | void; /** Erases the file and its set-aside copies; false when it could not (locked). */ forget?(): boolean };
   snapshot(dir: string): Promise<ProjectSnapshot | null>;
   /** brain/ritual.ts writeRitual: Claude without tools; null → the local phrase. */
   write(i: RitualInput): Promise<Line | null>;
@@ -122,9 +122,22 @@ export class RitualRunner {
     return this.loaded;
   }
 
-  private update(change: (d: RitualData) => RitualData): void {
+  private saveWarning(): void {
+    this.host.answer({ jp: "了。保存できませんでした。", fr: t("ritualStore.writeFailed") });
+  }
+
+  private update(change: (d: RitualData) => RitualData): boolean {
     this.loaded = change(this.data);
-    try { this.ports.store.save(this.loaded); } catch { /* kept for the session */ }
+    try {
+      if (this.ports.store.save(this.loaded) === false) {
+        this.host.answer({ jp: "了。保存できませんでした。", fr: t("ritualStore.locked") });
+        return false;
+      }
+      return true;
+    } catch {
+      this.saveWarning();
+      return false;
+    }
   }
 
   private stamp(s: Partial<RitualData["stamps"]>): void {
@@ -269,7 +282,12 @@ export class RitualRunner {
       return line ?? this.local("bonjour", now);
     }
     if (p.kind === "rebonjour") return (await this.written(this.input("rebonjour"))) ?? this.local("rebonjour", now);
-    if (p.kind === "soir") return (await this.written(this.input("soir"))) ?? { jp: "一日が終わりに近づいています。", fr: t("ritual.soir.1") };
+    if (p.kind === "soir") {
+      const prefs = this.data.prefs;
+      const ville = prefs.meteoSoir === true ? prefs.ville : null;
+      const info = ville !== null ? await this.ports.search({ ville, sujets: [] }).catch(() => null) : null;
+      return (await this.written({ ...this.input("soir"), info })) ?? { jp: "一日が終わりに近づいています。", fr: t("ritual.soir.1") };
+    }
     if (p.kind === "reprise" && p.dir) return this.resumeLine(p.dir, true);
     return null;
   }
@@ -339,8 +357,7 @@ export class RitualRunner {
     if (!ok) return this.host.answer(routineLine("notSaved"));
     const list = addSchedule(this.data.planifiees, p, new Date(this.host.now()));
     if (list === "plein") return this.host.answer(routineLine("full", { max: SCHEDULES_MAX }));
-    this.update((d) => ({ ...d, planifiees: list }));
-    this.host.answer(routineLine("saved"));
+    if (this.update((d) => ({ ...d, planifiees: list }))) this.host.answer(routineLine("saved"));
   }
 
   /** The question closed without an answer (Escape, timeout): nothing is saved; a routine asked for Exécution runs in Analyse. */
@@ -373,11 +390,11 @@ export class RitualRunner {
     const found = findSchedule(list, c.ref);
     if (!found) this.host.answer(routineLine("unknown"));
     else if (c.kind === "supprimeRoutine") {
-      this.update((d) => ({ ...d, planifiees: removeSchedule(d.planifiees, found.id) }));
-      this.host.answer(routineLine("removed", { commande: found.commande }));
+      if (this.update((d) => ({ ...d, planifiees: removeSchedule(d.planifiees, found.id) })))
+        this.host.answer(routineLine("removed", { commande: found.commande }));
     } else {
-      this.update((d) => ({ ...d, planifiees: d.planifiees.map((x) => (x.id === found.id ? { ...x, execution: c.on } : x)) }));
-      this.host.answer(routineLine(c.on ? "execOn" : "execOff", { commande: found.commande }));
+      if (this.update((d) => ({ ...d, planifiees: d.planifiees.map((x) => (x.id === found.id ? { ...x, execution: c.on } : x)) })))
+        this.host.answer(routineLine(c.on ? "execOn" : "execOff", { commande: found.commande }));
     }
     return true;
   }
@@ -417,12 +434,12 @@ export class RitualRunner {
   /** « oui » / « non » to a habit question (voice or click). */
   answer(q: HabitQuestion, ok: boolean): void {
     const asked = (d: RitualData): HabitQuestion[] => (d.asked.includes(q) ? d.asked : [...d.asked, q]);
-    this.update((d) => ({ ...d, asked: asked(d), prefs: this.preference(d.prefs, q, ok) }));
-    this.host.answer(ok ? this.followUp(q) : preferenceLine("saved"));
+    if (this.update((d) => ({ ...d, asked: asked(d), prefs: this.preference(d.prefs, q, ok) })))
+      this.host.answer(ok ? this.followUp(q) : preferenceLine("saved"));
   }
 
   private preference(p: RitualData["prefs"], q: HabitQuestion, on: boolean): RitualData["prefs"] {
-    if (q === "meteo") return { ...p, meteo: on };
+    if (q === "meteo") return { ...p, meteo: on, ...(on ? {} : { meteoSoir: false }) };
     if (q === "actus") return { ...p, actus: on ? p.actus ?? [] : null };
     return { ...p, soir: on };
   }
@@ -526,8 +543,8 @@ export class RitualRunner {
     return { open: open.filter((x) => !ids.has(x.id)), struck: open.filter((x) => ids.has(x.id)) };
   }
 
-  private updateTasks(dir: string, change: (t: ProjectTasks) => ProjectTasks): void {
-    this.update((d) => ({ ...d, taches: { ...d.taches, [dir]: change(d.taches[dir] ?? EMPTY_TASKS) } }));
+  private updateTasks(dir: string, change: (t: ProjectTasks) => ProjectTasks): boolean {
+    return this.update((d) => ({ ...d, taches: { ...d.taches, [dir]: change(d.taches[dir] ?? EMPTY_TASKS) } }));
   }
 
   private struckLines(struck: Task[]): Line[] {
@@ -562,16 +579,16 @@ export class RitualRunner {
       case "ville": {
         const ville = cleanCity(c.texte);
         if (ville === null) return false; // not a city after all: an ordinary request for the brain
-        this.update((d) => ({ ...d, prefs: { ...d.prefs, ville } }));
-        this.host.answer({ jp: "了解しました。", fr: t("ritual.city.saved", { city: ville }) });
+        if (this.update((d) => ({ ...d, prefs: { ...d.prefs, ville } })))
+          this.host.answer({ jp: "了解しました。", fr: t("ritual.city.saved", { city: ville }) });
         return true;
       }
       case "actus": {
         const sujets = [...new Set(c.sujets.map(cleanTopic).filter((s): s is string => s !== null))].slice(0, TOPICS_MAX);
         if (!sujets.length) this.host.answer({ jp: "話題が分かりませんでした。", fr: t("ritual.topics.unclear") });
         else {
-          this.update((d) => ({ ...d, prefs: { ...d.prefs, actus: sujets }, asked: d.asked.includes("actus") ? d.asked : [...d.asked, "actus"] }));
-          this.host.answer(preferenceLine("saved"));
+          if (this.update((d) => ({ ...d, prefs: { ...d.prefs, actus: sujets }, asked: d.asked.includes("actus") ? d.asked : [...d.asked, "actus"] })))
+            this.host.answer(preferenceLine("saved"));
         }
         return true;
       }
@@ -579,8 +596,10 @@ export class RitualRunner {
       case "active": {
         const on = c.kind === "active";
         const q = c.quoi;
-        this.update((d) => ({ ...d, prefs: this.preference(d.prefs, q, on), asked: d.asked.includes(q) ? d.asked : [...d.asked, q] }));
-        this.host.answer(on ? this.followUp(q) : preferenceLine("stopped", q));
+        const saved = this.update((d) => ({ ...d, prefs: q === "meteo" && c.kind === "active" && c.moment
+          ? { ...d.prefs, [c.moment === "matin" ? "meteo" : "meteoSoir"]: on }
+          : this.preference(d.prefs, q, on), asked: d.asked.includes(q) ? d.asked : [...d.asked, q] }));
+        if (saved) this.host.answer(on ? this.followUp(q) : preferenceLine("stopped", q));
         return true;
       }
     }
@@ -616,12 +635,13 @@ export class RitualRunner {
       return true;
     }
     const task = cleanTaskText(found.texte) ?? "";
+    let saved = true;
     if (c.kind === "supprimeTache" && found.source === "dictee") {
-      this.updateTasks(dir, (p) => ({ ...p, dictees: p.dictees.filter((x) => x.id !== found.id) }));
+      saved = this.updateTasks(dir, (p) => ({ ...p, dictees: p.dictees.filter((x) => x.id !== found.id) }));
     } else { // a file or TODO task is never edited in the project: it is struck in the Sage's memory
-      this.updateTasks(dir, (p) => ({ ...p, rayees: [...p.rayees, { id: found.id, commit: MANUAL, at: new Date(this.host.now()).toISOString(), auto: false }] }));
+      saved = this.updateTasks(dir, (p) => ({ ...p, rayees: [...p.rayees, { id: found.id, commit: MANUAL, at: new Date(this.host.now()).toISOString(), auto: false }] }));
     }
-    this.host.answer(joinLines([...before, taskLine(c.kind === "supprimeTache" ? "removed" : "done", { task })]));
+    if (saved) this.host.answer(joinLines([...before, taskLine(c.kind === "supprimeTache" ? "removed" : "done", { task })]));
     return true;
   }
 
@@ -634,8 +654,10 @@ export class RitualRunner {
       return true;
     }
     const id = norm(task);
-    if (!p.dictees.some((x) => x.id === id)) this.updateTasks(dir, (x) => ({ ...x, dictees: [...x.dictees, { id, texte: task, source: "dictee" }] }));
-    this.host.answer(taskLine("added", { task }));
+    const already = p.dictees.some((x) => x.id === id);
+    if (already) this.host.answer(taskLine("added", { task }));
+    else if (this.updateTasks(dir, (x) => ({ ...x, dictees: [...x.dictees, { id, texte: task, source: "dictee" }] })))
+      this.host.answer(taskLine("added", { task }));
     return true;
   }
 
@@ -647,8 +669,8 @@ export class RitualRunner {
       this.host.answer(taskLine("unknown"));
       return true;
     }
-    this.updateTasks(dir, (x) => ({ ...x, rayees: x.rayees.filter((s) => s !== last && !(s.id === last.id && s.commit === last.commit)),
-      refusees: last.auto ? [...new Set([...x.refusees, `${last.id}|${last.commit}`])] : x.refusees }));
+    if (!this.updateTasks(dir, (x) => ({ ...x, rayees: x.rayees.filter((s) => s !== last && !(s.id === last.id && s.commit === last.commit)),
+      refusees: last.auto ? [...new Set([...x.refusees, `${last.id}|${last.commit}`])] : x.refusees }))) return true;
     const known = this.snaps.get(dir)?.tasks.find((x) => x.id === last.id);
     this.host.answer(taskLine("unstruck", { task: cleanTaskText(known?.texte ?? last.id) ?? "" }));
     return true;

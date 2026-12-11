@@ -27,5 +27,6 @@ export function channelFor(out: Output, solicited: boolean): Channel {
 }
 
 export function keepNewest<T>(queue: readonly T[], max = HELD_MAX): T[] {
+  if (!Number.isFinite(max) || !Number.isInteger(max)) return queue.slice(-HELD_MAX);
   return max <= 0 ? [] : queue.slice(-max);
 }

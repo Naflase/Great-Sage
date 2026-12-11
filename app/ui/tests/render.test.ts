@@ -27,6 +27,8 @@ describe("render", () => {
     render(document, { ...base, output: "voix" });
     expect(($("mute-mark") as HTMLElement).hidden).toBe(true);
     expect($("sage").dataset.output).toBe("voix");
+    render(document, { ...base, output: "silence", manualMute: true });
+    expect(($("mute-mark") as HTMLElement).hidden).toBe(false);
   });
 
   it("shows the inner state on the root, at rest by default", () => {
@@ -69,6 +71,26 @@ describe("render", () => {
     expect(mini.dataset.theme).toBe("raphael");
     render(document, { ...base, growth: { code: null, points: 1, objectif: 1, ratio: 1, stage: 4, evolved: true, available: false, rangs: [], preferences: [], journal: [] } as View["growth"], animations: "reduit" });
     expect(mini.dataset.still).toBe("on");
+  });
+
+  it("applies the night palette to the miniature and rebuilds it when the skin changes", () => {
+    render(document, { ...base, skin: "nuit" });
+    const mini = $("mini");
+    expect(mini.dataset.skin).toBe("nuit");
+    expect(mini.innerHTML).toContain("#6f7c8a");
+    render(document, { ...base, skin: "defaut" });
+    expect(mini.dataset.skin).toBe("defaut");
+    expect(mini.innerHTML).not.toContain("#6f7c8a");
+  });
+
+  it("hides the retry overlay immediately when a confirmation arrives", () => {
+    render(document, {
+      ...base,
+      phase: "confirmation",
+      confirm: { id: "c1", kind: "action", detail: "Edit file.ts", reason: "modification" },
+      retry: { stage: "retrying", attempt: 2, max: 3 },
+    });
+    expect($("retry").getAttribute("data-stage")).toBe("");
   });
 
   it("reflects phase, mode and voice status on the root", () => {

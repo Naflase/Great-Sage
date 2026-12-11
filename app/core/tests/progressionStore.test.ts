@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { t } from "../i18n.js";
-import { EMPTY_PROGRESSION, MAX_NOTIONS, loadProgression, recordNotions, saveProgression } from "../progressionStore.js";
+import { EMPTY_PROGRESSION, MAX_NOTIONS, NOTION_RETENTION_DAYS, loadProgression, recordNotions, saveProgression } from "../progressionStore.js";
 import { PLAIN_CODEC, PROTECTED_DATA_FILES, isEncrypted, makeCodec, setDataCodec } from "../secureFile.js";
 import type { Notion } from "../untrusted.js";
 
@@ -66,6 +66,17 @@ describe("progression.json", () => {
     expect(data.notions[names[0]].vues).toBe(2);
   });
 
+  it("prefers notions touched now when all timestamps are equal", () => {
+    let data = EMPTY_PROGRESSION;
+    for (let i = 0; i < MAX_NOTIONS; i++) {
+      const suffix = String.fromCharCode(97 + (i % 26)).repeat(1) + String.fromCharCode(97 + Math.floor(i / 26));
+      data = recordNotions(data, [{ nom: `old ${suffix}`, difficulte: 2 }], NOW);
+    }
+    data = recordNotions(data, [{ nom: "new notion", difficulte: 2 }], NOW);
+    expect(Object.keys(data.notions)).toHaveLength(MAX_NOTIONS);
+    expect(data.notions["new notion"]).toBeDefined();
+  });
+
   it("round trip through the codec, file mode 0600, no plaintext", () => {
     const p = file();
     setDataCodec(makeCodec(randomBytes(32)));
@@ -107,6 +118,26 @@ describe("progression.json", () => {
     const data = loadProgression(p).data;
     expect(Object.keys(data.notions)).toHaveLength(200);
     expect(data.notions[names[0]]).toBeUndefined();
+  });
+
+  it("clamps future timestamps so a hand-edited date cannot pin a notion", () => {
+    const p = file();
+    const future = new Date(NOW.getTime() + 10 * 365 * 86_400_000).toISOString();
+    writeFileSync(p, JSON.stringify({ version: 1, notions: {
+      "future notion": { ...stat, dernier: future },
+      "current notion": stat,
+    } }));
+    expect(loadProgression(p, NOW).data.notions["future notion"].dernier).toBe(NOW.toISOString());
+  });
+
+  it("expires notions older than the retention window", () => {
+    const p = file();
+    const old = new Date(NOW.getTime() - (NOTION_RETENTION_DAYS + 1) * 86_400_000).toISOString();
+    writeFileSync(p, JSON.stringify({ version: 1, notions: {
+      "stale notion": { ...stat, dernier: old },
+      "recent notion": stat,
+    } }));
+    expect(Object.keys(loadProgression(p, NOW).data.notions)).toEqual(["recent notion"]);
   });
 
   it("returns independent defaults when absent", () => {

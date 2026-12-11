@@ -150,6 +150,8 @@ export interface View {
   animations?: "complet" | "reduit";
   /** Where the Sage answers now: voice, written only (mute mark on the orb) or silence. */
   output?: Output;
+  /** Manual mute remains visible while video silence takes precedence over the output channel. */
+  manualMute?: boolean;
   /** settings.json app.aideCode: answer directly or teach (menu « Aide au code »). */
   aide?: AideCode;
   /** Inner state, shown on the orb only (spec conscience §5). */

@@ -151,6 +151,34 @@ describe("mode words in the orchestrator", () => {
     expect(t.task.runs).toBe(0);
   });
 
+  it("stop cuts an announcement that is still being synthesized", async () => {
+    const t = setup();
+    await say(t, "quelle heure est-il");
+    expect(t.cuts).toEqual([]);
+    t.hear({ wake: true, command: "stop", stop: true });
+    await tick();
+    expect(t.cuts).toEqual(["cut"]);
+    expect(t.views.at(-1)!.phase).toBe("veille");
+  });
+
+  it("turning on mute cuts active speech immediately", async () => {
+    const t = setup({ self: modeSelf().port });
+    await say(t, "quelle heure est-il");
+    t.orch.setMode("mute");
+    await tick();
+    expect(t.cuts).toEqual(["cut"]);
+    expect(t.views.at(-1)!.output).toBe("ecrit");
+  });
+
+  it("explains that the menu cannot open over a task during a video", async () => {
+    const t = setup();
+    await say(t, "corrige les tests");
+    t.orch.setCategory("video");
+    t.orch.dispatch({ type: "menuOpen" });
+    expect(t.views.at(-1)!.phase).toBe("reflexion");
+    expect(t.notes.flat().map((n) => n.fr)).toContain("Le menu ne peut pas s’ouvrir pendant une vidéo.");
+  });
+
   it("starts muted when settings say so, and a failing save keeps the mode for the session", async () => {
     const port = selfPort({ muet: () => true, setMuet: () => { throw new Error("disk full"); } });
     const t = setup({ self: port });

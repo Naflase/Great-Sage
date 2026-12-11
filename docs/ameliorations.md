@@ -15,8 +15,8 @@ chaque ligne cochée `- [x]` est faite.
 - [x] Un nom en bas de l'écran peut passer sous les sous-titres
 
 ## Mémoire apprise (projet 3a)
-- [ ] Avec plus de 100 préférences dictées, un fait appris est annoncé puis retiré aussitôt, à chaque tâche
-- [ ] Annuler un apprentissage de projet après l'avoir oublié dans la fenêtre laisse une entrée sans date
+- [x] Avec plus de 100 préférences dictées, un fait appris est annoncé puis retiré aussitôt, à chaque tâche
+- [x] Annuler un apprentissage de projet après l'avoir oublié dans la fenêtre laisse une entrée sans date
 - [x] Une valeur inattendue venant de la fenêtre Mémoire peut faire planter le processus principal
 - [x] Les habitudes enregistrent les commandes telles quelles, sans filtre des secrets ; « oui » peut devenir une habitude
 - [x] « n'utilise plus pnpm » est pris pour un doublon de « utilise pnpm »
@@ -31,8 +31,8 @@ chaque ligne cochée `- [x]` est faite.
 - [x] La remarque « échecs » dit toujours « 3 fois » ; une remarque bloquée par les limites est perdue
 - [ ] Un récit arrivé après une annonce de l'application pourrait réinitialiser l'écran d'une nouvelle tâche
 - [ ] Échap coupe le récit mais la demande à Claude continue jusqu'à 20 s
-- [ ] Un projet sorti du journal après 90 jours redevient « nouveau »
-- [ ] Plusieurs écritures du journal à chaque fin de tâche
+- [x] Un projet sorti du journal après 90 jours redevient « nouveau »
+- [x] Plusieurs écritures du journal à chaque fin de tâche
 - [x] Un journal modifié à la main et non trié garde les mauvaises 2 000 entrées
 - [ ] La règle « session » mesure les pauses entre fins de tâches
 - [x] suggestions : les variantes du nom avec accents (« dé vansage ») ne sont pas normalisées pareil côté app et côté Python
@@ -45,8 +45,8 @@ chaque ligne cochée `- [x]` est faite.
 - [x] amélioration : mettre en évidence les fichiers de test modifiés par Claude dans la fenêtre
 - [x] réessai : si l'état « échec d'une tentative » est refusé hors tâche active, la tâche reste orpheline (pas de journal)
 - [x] réessai : la reprise attend la fin de la phrase ; une phrase remplacée pourrait bloquer la reprise (ajouter un minuteur de secours)
-- [ ] réessai : le panneau couvre une confirmation qui arriverait dans les 1,9 premières secondes d'une reprise
-- [ ] réessai : « retryTask » sans identifiant de session retourne sans fermer la tâche (cas impossible aujourd'hui)
+- [x] réessai : le panneau couvre une confirmation qui arriverait dans les 1,9 premières secondes d'une reprise
+- [x] réessai : « retryTask » sans identifiant de session retourne sans fermer la tâche (cas impossible aujourd'hui)
 - [ ] réessai : la question « continuer ? » repart de zéro à chaque tentative
 - [x] évolution : une phrase qui arrive en retard peut empêcher la fin de l'annonce finale (vérifier lastSayId dans say())
 - [x] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
@@ -56,7 +56,7 @@ chaque ligne cochée `- [x]` est faite.
 - [x] évolution : le jeton evolutionRun repart de 0 (utiliser un compteur + un drapeau)
 - [x] apparitions : titre de suggestion long qui déborde de l'annonce ; la question du Sage affiche « Notice : » au lieu de « Question : »
 - [x] apparitions : règle #wake en double ; fine ligne du volet sur Failed
-- [ ] apparences : l'écran ne reçoit que le réglage de l'app (le réglage macOS « Réduire les animations » n'est lu qu'au démarrage et pas envoyé à l'écran ; le CSS le couvre en grande partie)
+- [x] apparences : l'écran ne reçoit que le réglage de l'app (le réglage macOS « Réduire les animations » n'est lu qu'au démarrage et pas envoyé à l'écran ; le CSS le couvre en grande partie)
 - [x] annonces : un titre long passe à la ligne vers la moitié de l'écran au lieu de 70 % (ajouter width: max-content)
 - [x] évolution : « J'ai déjà évolué » n'est pas une phrase préparée (petit délai)
 - [x] évolution : reconnaître aussi « tu peux évoluer », « demande l'évolution », « évolue maintenant »
@@ -69,9 +69,9 @@ chaque ligne cochée `- [x]` est faite.
 ## Premier lancement (onboarding)
 - [x] « Nom reçu » : effet réel — à l'entrée en écoute, sous-titre « Je t'écoute, <nom>. » et phrase japonaise si une prononciation en katakana est donnée (au plus une fois toutes les 5 minutes, seulement si le Sage peut dire le nom)
 - [x] « Voix choisie » : entrée de menu « Voix » (vitesse lente/normale/rapide, intonation douce/normale/expressive), enregistrée dans `settings.json` et appliquée à chaud par le service voix (message `settings`)
-- [ ] Le thème Nuit n'est pas appliqué à l'orbe du bureau (couleurs en dur dans le SVG de `mini.ts`)
-- [ ] Le thème automatique change au prochain rafraîchissement de la vue, pas à 21 h pile
-- [ ] Entrée « Thème » seulement dans le menu en anneau, pas dans le menu du tray
+- [x] Le thème Nuit n'est pas appliqué à l'orbe du bureau (couleurs en dur dans le SVG de `mini.ts`)
+- [x] Le thème automatique change au prochain rafraîchissement de la vue, pas à 21 h pile
+- [x] Entrée « Thème » seulement dans le menu en anneau, pas dans le menu du tray
 - [ ] Détection automatique du dossier de modèle de voix (surveillance de fichiers) en plus du bouton Rafraîchir
 - [ ] Emplacement du dossier de voix quand l'application est empaquetée (aujourd'hui `voices/rvc/` à la racine du projet)
 - [ ] Cadres par compétence à ajuster avec l'utilisateur (aujourd'hui un cadre par famille)
@@ -81,31 +81,34 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] Muet automatique quand une autre application utilise le micro : abandonné. macOS n'expose qu'un drapeau par périphérique (`kAudioDevicePropertyDeviceIsRunningSomewhere`), toujours vrai pendant l'écoute continue du Sage. Piste : aide native CoreAudio `kAudioProcessPropertyIsRunningInput` (macOS 14.2+), en excluant le PID du service vocal
 
 ## Base contexte, muet et apprendre (plan 16, à reprendre)
-- [ ] moments : horloge non monotone (un retour d'horloge en arrière n'est pas gardé)
+- [x] moments : horloge non monotone (un retour d'horloge en arrière n'est pas gardé)
 - [ ] textes : clés de traduction du plan 16 non regroupées sous des commentaires de section
-- [ ] sortie : `keepNewest` ne garde pas un plafond NaN ou fractionnaire (inatteignable aujourd'hui)
+- [x] sortie : `keepNewest` ne garde pas un plafond NaN ou fractionnaire (inatteignable aujourd'hui)
 - [ ] voix : `parse_mode` typé `str | None` au lieu d'un Literal ; pas de test « stop » + mot de mode ensemble
 - [ ] contexte : figer `DEFAULT_RULES` et `BROWSERS` ; `Object.hasOwn` redondant ; minuscules sans NFC réappliqué ; commentaire du test Safari + jeu Steam
 - [ ] mots : commentaire périmé dans `typed.ts` ; ordre des imports
 - [ ] titres : les lettres de remplissage Hangul passent le nettoyage (comparaison seulement, sans danger)
-- [ ] réglages : un `settings.json` qui vaut `null` fait échouer `loadAppSettings` ; commentaire de `update()` placé au-dessus de `plain()`
-- [ ] progression : bloc « mise de côté » dupliqué depuis `loadMemory` ; commentaires « five files » périmés ; une date `dernier` future épingle une entrée ; conservation limitée au nombre seulement
+- [x] réglages : un `settings.json` qui vaut `null` fait échouer `loadAppSettings`
+- [ ] réglages : commentaire de `update()` placé au-dessus de `plain()`
+- [ ] progression : bloc « mise de côté » dupliqué depuis `loadMemory` ; commentaires « five files » périmés
+- [x] progression : une date `dernier` future épingle une entrée
+- [x] progression : conservation limitée au nombre seulement
 - [ ] confirmations : un `onChange` qui s'abonne puis lève une erreur laisse un rappel inerte
 - [ ] contexte : sondage en pause pendant la question de permission ; une question refusée n'est jamais reposée ; un tick de la nouvelle chaîne peut rejoindre un ancien sondage silencieux
 - [ ] e2e moments : pas de délai d'attente avant la seconde vérification
-- [ ] muet : la marque de muet disparaît pendant une vidéo même si le muet manuel est actif
-- [ ] menu : ouvrir le menu pendant une vidéo avec une tâche en cours ne fait rien, sans phrase écrite pour le dire
-- [ ] muet : activer le muet ne coupe pas la phrase déjà en cours (seule la vidéo la coupe)
-- [ ] évolution : la séquence garde sa voix quand une vidéo passe au premier plan (couper la voix, garder l'image)
-- [ ] messages écrits : la file d'attente `waiting` n'a pas de plafond (plafonner les ordinaires, jamais les importants)
+- [x] muet : la marque de muet disparaît pendant une vidéo même si le muet manuel est actif
+- [x] menu : ouvrir le menu pendant une vidéo avec une tâche en cours ne fait rien, sans phrase écrite pour le dire
+- [x] muet : activer le muet ne coupe pas la phrase déjà en cours (seule la vidéo la coupe)
+- [x] évolution : la séquence garde sa voix quand une vidéo passe au premier plan (couper la voix, garder l'image)
+- [x] messages écrits : la file d’attente `waiting` n'a pas de plafond (plafonner les ordinaires, jamais les importants)
 - [ ] suggestions : un mot de mode dit moins de 2 s après le début d'une tâche compte comme une « coupure »
 
 ## Rituels et reprise de code (plan 17, à reprendre)
-- [ ] tâches : « ajoute une tâche:X » sans espace après les deux-points n'est pas reconnu
-- [ ] météo : le suffixe « le matin / le soir » de « donne-moi la météo » est ignoré
-- [ ] projet : une recherche `git grep` qui dépasse 1 Mio ou 1,5 s ne donne aucun `TODO` (au lieu d'un résultat partiel)
+- [x] tâches : « ajoute une tâche:X » sans espace après les deux-points n'est pas reconnu
+- [x] météo : le suffixe « le matin / le soir » de « donne-moi la météo » est ignoré
+- [x] projet : une recherche `git grep` qui dépasse 1 Mio ou 1,5 s ne donne aucun `TODO` (au lieu d'un résultat partiel)
 - [ ] orchestrator : `orchestrator.ts` dépasse environ 1 950 lignes, à découper
-- [ ] rituels : un `rituels.json` verrouillé (déchiffrement impossible) ne prévient pas l'utilisateur, comme `progression.json`
+- [x] rituels : un `rituels.json` verrouillé (déchiffrement impossible) ne prévient pas l'utilisateur, comme `progression.json`
 
 ## Effets des lots B, C, D (plan 20, à reprendre)
 - [ ] offre de suite : effacée seulement au démarrage d'une tâche (elle pourrait apparaître plus tard, hors contexte) ; les tâches d'amélioration comptent dans le rythme d'Empathie ; l'offre se lit « Suggestion : Je peux enchaîner : … ? »
