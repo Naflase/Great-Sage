@@ -68,7 +68,7 @@ describe("isExecutableFile", () => {
     expect(isExecutableFile(real, "darwin")).toBe(true);
     expect(isExecutableFile(join(d, "claude"), "darwin")).toBe(true);
   });
-  it("refuses a non-executable file, a folder, a missing path and a dangling link", () => {
+  it.skipIf(process.platform === "win32")("refuses a non-executable file, a folder, a missing path and a dangling link", () => {
     const d = tmp();
     writeFileSync(join(d, "plain"), "");
     chmodSync(join(d, "plain"), 0o644);

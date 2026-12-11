@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, win32 } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { bundledClaude, findClaude } from './claudeBinary.js';
 
 export type ProviderStatus = 'connecte' | 'installe' | 'absent';
@@ -25,11 +25,12 @@ export function searchPath(inherited: string | undefined, home: string, platform
   if (platform === 'win32') {
     return [...new Set([...paths, win32.join(home, '.local', 'bin')])].join(separator);
   }
+  const joinPath = posix.join;
   return [...new Set([
     ...paths,
     '/opt/homebrew/bin',
     '/usr/local/bin',
-    join(home, '.local/bin'),
+    joinPath(home, '.local/bin'),
   ])].join(separator);
 }
 
