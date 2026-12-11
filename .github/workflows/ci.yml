@@ -96,8 +96,8 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix ../../app
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
+      - run: npm test
 
   voice:
     runs-on: ubuntu-latest
