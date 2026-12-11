@@ -166,7 +166,36 @@ async function buildPublic(): Promise<void> {
   process.stdout.write(`Image disque : ${dmg} (${(statSync(dmg).size / 1_048_576).toFixed(1)} Mo)\n`);
 }
 
+/** A portable Windows build; installation and macOS signing tools are not used. */
+async function buildWindows(publicBuild: boolean): Promise<void> {
+  const out = publicBuild ? OUT_PUBLIC : OUT;
+  mkdirSync(out, { recursive: true });
+  const [appPath] = await packager({
+    dir: APP_DIR,
+    out,
+    name: NAME,
+    appBundleId: BUNDLE_ID,
+    appVersion: VERSION,
+    platform: "win32",
+    arch: "x64",
+    overwrite: true,
+    asar: false,
+    prune: true,
+    ignore: (p: string) => p !== "" && !KEEP.test(p),
+    ...(publicBuild ? {
+      afterPrune: [({ buildPath }) => cleanPublicModules(buildPath)],
+    } : {
+      afterCopy: [({ buildPath }) => writeFileSync(join(buildPath, "sage-root.json"), JSON.stringify({ root: ROOT }))],
+    }),
+  });
+  process.stdout.write(`Portable Windows build: ${join(appPath, `${NAME}.exe`)}\n`);
+}
+
 async function main(): Promise<void> {
+  if (flag("--windows") || process.platform === "win32") {
+    if (flag("--install-only")) throw new Error("Windows builds are portable folders; --install-only is macOS-only.");
+    return buildWindows(flag("--public"));
+  }
   if (flag("--public")) return buildPublic();
   if (flag("--install-only")) {
     const i = process.argv.indexOf("--wait-pid");

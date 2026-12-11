@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run(["afplay", str(result.path)], check=False)
             return 0
 
-        server = VoiceServer(speaker, cache, world=world)
+        server = VoiceServer(speaker, cache, world=world, model_signature=rvc.signature)
         if not args.no_listen:
             try:
                 debug_dir = Path(args.debug_audio) if args.debug_audio else None

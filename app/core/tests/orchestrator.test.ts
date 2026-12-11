@@ -646,7 +646,7 @@ describe("learned memory", () => {
 describe("consciousness", () => {
   const at = (h: number) => new Date(2026, 8, 27, h).toISOString();
   const failed2 = [{ date: at(9), type: "tache" as const, texte: "a", issue: "echouee" as const }, { date: at(9), type: "tache" as const, texte: "b", issue: "echouee" as const }];
-  function withJournal(opts: { now?: () => number; narrate?: (j: string[], p: string, t: string) => Promise<{ jp: string; fr: string } | null>;
+  function withJournal(opts: { now?: () => number; narrate?: (j: string[], p: string, t: string, signal: AbortSignal) => Promise<{ jp: string; fr: string } | null>;
     seed?: Partial<JournalData>; growth?: Partial<GrowthData> } = {}) {
     const growth = growthPort(opts.growth);
     const journal = journalPort(opts.seed);
@@ -723,17 +723,42 @@ describe("consciousness", () => {
 
   it("Escape cancels the narration: no late announcement", async () => {
     let finish: (v: { jp: string; fr: string } | null) => void = () => {};
-    const t = withJournal({ narrate: () => new Promise((r) => { finish = r; }),
+    let signal: AbortSignal | undefined;
+    const t = withJournal({ narrate: (_j, _p, _tone, abortSignal) => {
+      signal = abortSignal;
+      return new Promise((r) => { finish = r; });
+    },
       seed: { entries: [{ date: at(9), type: "tache", texte: "a", issue: "reussie" }] } });
     t.hear({ wake: true, command: "raconte ta journée" });
     expect(t.orch.phase).toBe("reflexion");
     t.orch.dispatch({ type: "escape" });
     await tick();
+    expect(signal?.aborted).toBe(true);
     expect(t.spoken.at(-1)).toBe("了。中止しました。");
     const count = t.spoken.length;
     finish({ jp: "解。遅い。", fr: "trop tard" });
     await tick();
     expect(t.spoken).toHaveLength(count);
+  });
+
+  it("aborts and ignores a narration when a new task starts", async () => {
+    let finish: (v: { jp: string; fr: string } | null) => void = () => {};
+    let signal: AbortSignal | undefined;
+    const t = withJournal({ narrate: (_j, _p, _tone, abortSignal) => {
+      signal = abortSignal;
+      return new Promise((r) => { finish = r; });
+    }, seed: { entries: [{ date: at(9), type: "tache", texte: "a", issue: "reussie" }] } });
+    t.hear({ wake: true, command: "raconte ta journée" });
+    t.orch.dispatch({ type: "run", command: "analyse une nouvelle tâche" });
+    expect(t.task.command).toBe("analyse une nouvelle tâche");
+    expect(signal?.aborted).toBe(true);
+    await finishTask(t);
+    await endSpeech(t);
+    const taskView = t.views.at(-1);
+    finish({ jp: "解。遅い。", fr: "récit en retard" });
+    await tick();
+    expect(t.views.at(-1)).toEqual(taskView);
+    expect(t.spoken).not.toContain("解。遅い。");
   });
 
   it("shows its inner state in the view and the Mémoire window", () => {
@@ -822,6 +847,19 @@ describe("suggestions", () => {
     clock += 4000;
     t.hear({ wake: true, command: "lance les tests" });
     expect(t.store.data.observations.variantes["de vansage"]).toHaveLength(1);
+  });
+
+  it("does not count ambient speech or a mode change as an interruption", () => {
+    let clock = new Date(2026, 8, 27, 10).getTime();
+    const t = withSuggestions({ now: () => clock });
+    t.hear({ wake: true, command: "lance les tests" });
+    clock += 500;
+    t.hear({ text: "bruit ambiant" });
+    t.hear({ wake: true, command: "tais-toi", mode: "mute" });
+    expect(t.store.data.observations.coupures).toEqual([]);
+    clock += 500;
+    t.hear({ wake: true, command: "stop", stop: true });
+    expect(t.store.data.observations.coupures).toHaveLength(1);
   });
 
   it("proposes a detected suggestion by voice after an announcement, and applies it on « oui »", async () => {
@@ -1137,8 +1175,22 @@ describe("retry", () => {
     expect(t.task.runs).toBe(2);
     expect(t.task.command).toBe("La tentative précédente a échoué : Le build casse encore. Trouve la cause de cet échec et corrige-la pour réussir la tâche ; si cette approche ne peut pas aboutir, essaie-en une autre. Tentative 2/3.");
     expect(t.task.context).toEqual({ sessionId: "sess-9", previous: "répare le build" });
-    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: false, aide: "direct", pause: t.orch.pauseGate });
+    expect(t.task.extra).toMatchObject({ mode: "execution", acceptAll: false, aide: "direct", pause: t.orch.pauseGate });
     expect(t.spoken).toContain("失敗。再度実行します。");
+  });
+
+  it("keeps the elapsed continuation delay when a failed task resumes", async () => {
+    let clock = new Date(2026, 8, 27, 10).getTime();
+    const t = setup({ now: () => clock });
+    begin(t);
+    const answer = askConfirm(t, "continue-1", { kind: "continue" });
+    t.orch.dispatch({ type: "click", id: "continue-1", ok: true });
+    expect(await answer).toBe(true);
+    t.task.emit({ type: "confirmed", id: "continue-1", ok: true });
+    clock += 45_000;
+    await failAttempt(t);
+    expect(t.task.runs).toBe(2);
+    expect(t.task.extra?.longTaskElapsedMs).toBe(45_000);
   });
 
   it("success on the second attempt is reported as such, and counted once", async () => {
@@ -1213,7 +1265,7 @@ describe("retry", () => {
     await answer;
     t.task.emit({ type: "confirmed", id: "c1", ok: true });
     await failAttempt(t);
-    expect(t.task.extra).toEqual({ mode: "execution", acceptAll: true, aide: "direct", pause: t.orch.pauseGate });
+    expect(t.task.extra).toMatchObject({ mode: "execution", acceptAll: true, aide: "direct", pause: t.orch.pauseGate });
   });
 
   it("an improvement of the Sage's own code is never retried", async () => {
@@ -1816,7 +1868,7 @@ describe("compétences — bonus", () => {
     await endSpeech(t);
     expect(t.task.runs).toBe(2);
     expect(t.task.command).toBe(networkRetryPrompt(2, 3)); // never « Trouve la cause… » for a cut
-    expect(t.task.extra).toEqual({ mode: "analyse", acceptAll: false, aide: "direct", pause: t.orch.pauseGate });
+    expect(t.task.extra).toMatchObject({ mode: "analyse", acceptAll: false, aide: "direct", pause: t.orch.pauseGate });
     t.task.emit(netCut);
     await tick();
     expect(t.task.runs).toBe(2);

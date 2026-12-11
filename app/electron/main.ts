@@ -1,6 +1,6 @@
 // First: decides the project folder before brain/settings.ts computes ROOT (folder picked at first launch, public build).
 import { pickedRootFile, rootFound } from "./rootBoot.js";
-import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, shell, systemPreferences } from "electron";
+import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, safeStorage, screen, shell, systemPreferences } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -24,6 +24,7 @@ import { UPDATE_FAILED } from "../core/lines.js";
 import { FakeVoice, fakeBrain, fakeLookupSite, fakeNameSkill, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
+import { rvcPaths } from "./rvcPaths.js";
 import { appendFileSync, copyFileSync, mkdirSync, openSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { lookupSite } from "../brain/lookup.js";
@@ -87,6 +88,7 @@ import { createLcuClient, readLockfile } from "./coach/lcuClient.js";
 import { createLcuWatcher } from "./coach/lcuWatcher.js";
 import { createProfiles, PROFILES_LIMITS } from "./coach/profiles.js";
 import { createRiotKeyStore } from "./coach/riotKey.js";
+import { createSafeStorageRunner } from "./safeStorageRunner.js";
 import { createRiotWeb, fetchRiotWebHttp } from "./coach/riotWeb.js";
 import { createRuneWriter, ownedPageFile } from "./coach/runeWriter.js";
 import { lessonFile, LESSONS_FILE } from "./coach/lessonFile.js";
@@ -107,10 +109,15 @@ import { WIN_WEIGHTS } from "../core/coach/winWeights.js";
 import { fakeFrontEntry, loadLatch, makeMoments, makeRulesSource, makeTitleAccess, modeMenuItems, readContextRules, noteCloseHandler, sessionSetting, taskModes } from "./contextWiring.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const credentialRunner = () => process.platform === "win32"
+  ? createSafeStorageRunner(safeStorage, join(app.getPath("userData"), "credentials.json"))
+  : defaultRunner;
 const FAKE = process.env.SAGE_FAKE === "1";
-// Opened from the Finder, the app has neither the Terminal's PATH (ffmpeg, Homebrew) nor a visible stderr.
-process.env.PATH = withToolPaths(process.env.PATH, homedir());
-const LOG_DIR = join(homedir(), "Library", "Logs", "Grand Sage");
+// Opened from Finder, the app has neither the Terminal's PATH (ffmpeg, Homebrew) nor a visible stderr.
+if (process.platform === "darwin") process.env.PATH = withToolPaths(process.env.PATH, homedir());
+const LOG_DIR = process.platform === "darwin"
+  ? join(homedir(), "Library", "Logs", "Grand Sage")
+  : join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Grand Sage", "logs");
 function log(line: string): void {
   if (!app.isPackaged) return void process.stderr.write(line);
   try {
@@ -393,7 +400,7 @@ async function unlockData(protectedFiles: readonly string[]): Promise<boolean> {
     return true;
   }
   const userData = app.getPath("userData");
-  const deps: DataKeyDeps = { run: defaultRunner, recoveryFile: join(userData, "cle-secours.json") };
+  const deps: DataKeyDeps = { run: credentialRunner(), recoveryFile: join(userData, "cle-secours.json") };
   const noted = join(userData, "cle-secours-notee");
   let plan: DataKeyPlan;
   try {
@@ -580,6 +587,15 @@ async function main(): Promise<void> {
   const settingsFile = FAKE ? process.env.SAGE_SETTINGS_FILE ?? join(tmpdir(), "sage-fake-settings.json") : undefined;
   if (settingsFile && !existsSync(settingsFile)) copyFileSync(join(ROOT, "settings.json"), settingsFile);
   const settings = loadAppSettings(settingsFile);
+  const configuredRvcDir = (() => {
+    try {
+      const data = JSON.parse(readFileSync(settingsFile ?? join(ROOT, "settings.json"), "utf8"));
+      const value = data?.voice_service?.rvc_dir;
+      return typeof value === "string" ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   const systemLang = languageOf("auto", app.getLocale());
   setLanguage(languageOf(settings.language, app.getLocale()));
   // Fake mode (demos, end-to-end tests) never touches the user's real progression.
@@ -588,6 +604,7 @@ async function main(): Promise<void> {
   // First launch: decided before the overlay exists, so the desktop orb is never shown under the onboarding.
   const onboardingFile = FAKE ? process.env.SAGE_ONBOARDING_FILE ?? join(dirname(growthFile), "onboarding.json")
     : join(ROOT, "data", "onboarding.json");
+  const modelPaths = rvcPaths(FAKE ? dirname(onboardingFile) : ROOT, app.getPath("userData"), app.isPackaged && !FAKE, configuredRvcDir);
   // The name lives outside the project tree (userData), where no Claude task works and no backup walks.
   const identityFile = FAKE ? process.env.SAGE_IDENTITY_FILE ?? join(dirname(growthFile), "identite.json")
     : join(app.getPath("userData"), "identite.json");
@@ -631,6 +648,7 @@ async function main(): Promise<void> {
 
   const service = FAKE ? null : startVoiceService({
     command: settings.python, args: ["-m", "voice"], cwd: ROOT, log,
+    ...(modelPaths.serviceDir ? { env: { SAGE_RVC_DIR: modelPaths.serviceDir } } : {}),
   });
   const fakeVoice = FAKE ? new FakeVoice() : null;
   const realVoice = FAKE ? null : new VoiceClient(`ws://127.0.0.1:${settings.voicePort}`, {
@@ -662,7 +680,8 @@ async function main(): Promise<void> {
       // the provider read when the task started (its retries keep it), else the setting now
       return pickRunner(extra?.provider ?? s.provider, { claude: runTask, codex: runCodexTask })({ command,
         settings: applyFactors({ ...s, ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
-        preferences, resume: context, memory, restricted: workdir !== undefined, ...taskModes(extra) });
+        preferences, resume: context, memory, restricted: workdir !== undefined,
+        ...(extra?.longTaskElapsedMs !== undefined ? { longTaskElapsedMs: extra.longTaskElapsedMs } : {}), ...taskModes(extra) });
     },
   };
 
@@ -815,7 +834,7 @@ async function main(): Promise<void> {
     open: (target) => void openTarget(target, openDeps),
     growth, work, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, progression, onMemoryChanged: () => sendMemory(),
-    journal, narrate: FAKE ? fakeNarrate : (j, p, t) => narrate(j, p, t),
+    journal, narrate: FAKE ? fakeNarrate : (j, p, t, signal) => narrate(j, p, t, undefined, undefined, undefined, signal),
     nameSkill: FAKE ? fakeNameSkill : (req) => nameSkill(req.lignes, req.consigne),
     // read through the protected store at the moment of the greeting (at most every 5 min); the name is never logged
     nameCall: () => loadIdentity(identityFile).identity,
@@ -886,7 +905,7 @@ async function main(): Promise<void> {
     now: Date.now, onNotice: lcuNotice({ announce: noticeLine, log }), log: coachLog,
   }) : null;
   // The user's Riot key: the Keychain in the real app, memory only in a fake run (the real Keychain is never touched there).
-  const riotKeys = createRiotKeyStore(COACH_FAKE ? { memory: true } : { run: defaultRunner });
+  const riotKeys = createRiotKeyStore(COACH_FAKE ? { memory: true } : { run: credentialRunner() });
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
   // No web call at all in a fake run; the profiles stop as soon as the coach or profils is switched off (A-I1), and keep
   // to Riot's ten calls every ten seconds for a development key (A-M7).
@@ -1014,7 +1033,7 @@ async function main(): Promise<void> {
   if (FAKE) (globalThis as { __sageProject?: unknown }).__sageProject = (p: Parameters<Orchestrator["projectOpened"]>[0]) => orch.projectOpened(p); // e2e only
 
   // Activity context (spec §5.2): only a category leaves frontApp.ts; never in fake mode (no lsappinfo, osascript or permission).
-  const contextWatcher = FAKE ? null : new ContextWatcher({
+  const contextWatcher = FAKE || process.platform !== "darwin" ? null : new ContextWatcher({
     exec: execRunner, // execFile without a shell, 1.5 s deadline, clean environment
     // settings.json contexte, read again whenever the file changed on disk (by hand too)
     rules: makeRulesSource(() => statSync(settingsFile ?? join(ROOT, "settings.json")).mtimeMs,
@@ -1053,15 +1072,6 @@ async function main(): Promise<void> {
     get status() { return { connected: true, voicevox: true, rvc: fakeRvc, listening: false }; },
     rescan: async () => { fakeRvc = true; return { connected: true, voicevox: true, rvc: true, listening: false }; },
   };
-  const rvcDirSetting = (): string | undefined => {
-    try {
-      const text = readIf(settingsFile ?? join(ROOT, "settings.json"));
-      const v = text ? (JSON.parse(text) as { voice_service?: { rvc_dir?: unknown } }).voice_service?.rvc_dir : undefined;
-      return typeof v === "string" ? v : undefined;
-    } catch {
-      return undefined;
-    }
-  };
   startOnboardingWindow = () => {
     const askLanguage = firstLaunch && !onboarding.finishedAt;
     const only = providerOnly; // the one-time offer: the file stays done, and the flag is written now so it is never offered twice
@@ -1082,7 +1092,7 @@ async function main(): Promise<void> {
       if (only) obWin.once("ready-to-show", () => { if (!obWin.isDestroyed()) obWin.showInactive(); });
       onboardingWin = obWin;
       installOnboardingIpc(ipcMain, obWin, {
-        root: FAKE ? dirname(onboardingFile) : ROOT, rvcDir: rvcDirSetting(),
+        root: modelPaths.onboardingRoot, rvcDir: modelPaths.onboardingDir,
         store: { path: onboardingFile, get: () => onboarding, set: (d) => { onboarding = d; } },
         voice: onboardingVoice,
         ...(only ? { only: "provider" as const } : {}),
@@ -1182,7 +1192,7 @@ async function main(): Promise<void> {
   // encrypted backup of data/*.json to the private repository, once a day (key in the macOS Keychain)
   const backupDir = join(app.getPath("userData"), "sauvegarde");
   const backupOpts = (remote: string) => ({ dataDir: join(ROOT, "data"), workDir: join(backupDir, "depot"), remote,
-    sshKey: join(backupDir, "cle_github"), key: keychainKey() });
+    sshKey: join(backupDir, "cle_github"), key: keychainKey(credentialRunner()) });
   let backingUp = false;
   const runBackup = async (asked: boolean) => {
     const c = loadBackupConfig(backupDir);
@@ -1235,7 +1245,10 @@ async function main(): Promise<void> {
   });
   fakeVoice?.onHeard(onHeard);
   realVoice?.onHeard(onHeard);
-  realVoice?.onStatus(() => {
+  realVoice?.onStatus((status) => {
+    if (onboardingWin && !onboardingWin.isDestroyed()) {
+      onboardingWin.webContents.send("onboarding:voiceStatus", { voicevox: status.voicevox, rvc: status.rvc });
+    }
     if (onboardingActive) realVoice.setListening(false);
     orch.refresh();
   });

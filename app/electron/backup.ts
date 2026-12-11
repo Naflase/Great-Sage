@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { t } from "../core/i18n.js";
+import type { Runner } from "../core/dataKey.js";
 import { type DataCodec, PROTECTED_DATA_FILES, isEncrypted, readData, writeData } from "../core/secureFile.js";
 
 /**
@@ -149,13 +150,19 @@ export async function restore(o: BackupOptions): Promise<BackupResult> {
 const SERVICE = "Grand Sage — sauvegarde";
 
 /** The key lives in the macOS Keychain; created at the first backup. */
-export function keychainKey(): () => Promise<Buffer> {
+export function keychainKey(credentialRunner?: Runner): () => Promise<Buffer> {
   return async () => {
-    const found = await run("security", ["find-generic-password", "-s", SERVICE, "-a", "memoire", "-w"], "/");
+    const args = ["find-generic-password", "-s", SERVICE, "-a", "memoire", "-w"];
+    const found = credentialRunner
+      ? await credentialRunner("security", args)
+      : await run("security", args, "/");
     const hex = found.code === 0 ? found.out.trim() : "";
     if (/^[0-9a-f]{64}$/.test(hex)) return Buffer.from(hex, "hex");
     const fresh = randomBytes(32).toString("hex");
-    const add = await run("security", ["add-generic-password", "-U", "-s", SERVICE, "-a", "memoire", "-w", fresh], "/");
+    const addArgs = ["add-generic-password", "-U", "-s", SERVICE, "-a", "memoire", "-w", fresh];
+    const add = credentialRunner
+      ? await credentialRunner("security", addArgs)
+      : await run("security", addArgs, "/");
     if (add.code !== 0) throw new Error(t("backup.reason.keychain"));
     return Buffer.from(fresh, "hex");
   };

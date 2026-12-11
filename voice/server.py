@@ -34,13 +34,14 @@ class VoiceServer:
     """WebSocket front of the voice service. Protocol: voice/README.md."""
 
     def __init__(self, speaker, cache_dir: Path, listener=None, status: Callable[[], dict] | None = None,
-                 keep: int = 50, world=None):
+                 keep: int = 50, world=None, model_signature: Callable[[], str] | None = None):
         self.speaker = speaker
         self.world = world
         self.cache_dir = cache_dir
         self.keep = keep
         self.listener = listener
         self.status = status or (lambda: {"voicevox": False, "rvc": False, "listening": False})
+        self.model_signature = model_signature
         self.clients: set = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self._speak_lock = asyncio.Lock()
@@ -57,6 +58,18 @@ class VoiceServer:
     async def _broadcast(self, message: dict) -> None:
         for ws in list(self.clients):
             await self._send(ws, message)
+
+    async def watch_model_changes(self, interval: float = 1.0) -> None:
+        """Publish fresh readiness when model files or another reported service status changes."""
+        previous_status = await asyncio.to_thread(self.status)
+        previous_signature = await asyncio.to_thread(self.model_signature) if self.model_signature else None
+        while True:
+            await asyncio.sleep(interval)
+            status = await asyncio.to_thread(self.status)
+            signature = await asyncio.to_thread(self.model_signature) if self.model_signature else None
+            if status != previous_status or signature != previous_signature:
+                await self._broadcast({"type": "ready", **status})
+                previous_status, previous_signature = status, signature
 
     def on_heard(self, heard: Heard) -> None:
         """Called from the listener thread."""
@@ -224,4 +237,12 @@ class VoiceServer:
 
     async def serve(self, host: str, port: int) -> None:
         server = await self.start(host, port)
-        await server.serve_forever()
+        watcher = asyncio.create_task(self.watch_model_changes())
+        try:
+            await server.serve_forever()
+        finally:
+            watcher.cancel()
+            try:
+                await watcher
+            except asyncio.CancelledError:
+                pass

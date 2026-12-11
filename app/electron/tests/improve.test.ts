@@ -56,10 +56,10 @@ describe("improver", () => {
     commitIn(bad, ".gitignore", "x\n");
     expect(await imp.verify(bad)).toEqual({ ok: false, reason: "fichier interdit modifié : .gitignore" });
     await imp.discard(bad);
-    const failing = makeImprover({ repo: r, base, checks: [["node", ["-e", "process.exit(1)"]]], sandboxAllow: [] });
+    const failing = makeImprover({ repo: r, base, checks: [["node", ["-e", 'console.log("fatal: private git state"); process.exit(1)']]], sandboxAllow: [] });
     const red = await failing.prepare("b3");
     commitIn(red, "app/a.txt", "3\n");
-    expect((await failing.verify(red)).ok).toBe(false);
+    expect(await failing.verify(red)).toEqual({ ok: false, reason: "Les vérifications automatiques (personnalisées) n'ont pas abouti. La modification n'a pas été appliquée." });
     await failing.discard(red);
     expect(existsSync(red)).toBe(false);
     expect(readFileSync(join(r, "app", "a.txt"), "utf8")).toBe("1\n");

@@ -23,6 +23,10 @@ What it does:
 - Claude Code installed and signed in, or OpenAI's Codex CLI signed in.
 - A VOICEVOX engine you download yourself. An RVC voice model is optional.
 
+## Windows (experimental)
+
+Windows releases include a per-user installer (`Great-Sage-<version>-Setup.exe`) that creates Start menu and optional desktop shortcuts. It is not Authenticode-signed, so Windows SmartScreen may show a warning. This remains an experimental desktop build, not full Windows feature parity: the voice runtime, automatic foreground-app context, app launching and sandboxed automatic improvements still depend on macOS services. Use macOS for a complete experience.
+
 ## Quick start
 
 All commands start from the repository root.

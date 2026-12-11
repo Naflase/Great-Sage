@@ -89,7 +89,12 @@ describe("CanvasDrawer", () => {
       surfaces.push({ w, h, log: calls });
       const sf = fakeSurface(calls); sf.canvas.width = Math.round(w); sf.canvas.height = Math.round(h); return sf;
     });
-    d.resize(1440, 900, 2); d.draw(frame({ theme: "raphael" }));
+    d.resize(1440, 900, 2);
+    d.draw(frame({ theme: "raphael" }));
+    expect(surfaces.filter((sf) => sf.log.some((c) => c[0] === "strokeText"))).toHaveLength(1);
+    d.draw(frame({ theme: "raphael", t: 1.016 }));
+    expect(surfaces.filter((sf) => sf.log.some((c) => c[0] === "strokeText"))).toHaveLength(2);
+    d.draw(frame({ theme: "raphael", t: 1.032 }));
     const bands = surfaces.filter((sf) => sf.log.some((c) => c[0] === "strokeText"));
     expect(bands).toHaveLength(3);
     expect(bands[0].w).toBeCloseTo((455 + 46 * 1.5) * layout(1440, 900).s * 4);
@@ -97,6 +102,34 @@ describe("CanvasDrawer", () => {
     const images = log.filter((c) => c[0] === "drawImage" && Number(c[2]) < 0);
     expect(images[0]).toHaveLength(6);
     expect(Number(images[0][4])).toBeCloseTo(Math.round(bands[0].w) / 2);
+  });
+
+  it("keeps Raphael band turns seekable after their staged construction", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => fakeSurface());
+    d.resize(1440, 900, 1);
+    for (let i = 0; i < 3; i++) d.draw(frame({ theme: "raphael", t: 1 + i / 60 }));
+    const rotations = () => log.filter((c) => c[0] === "rotate").map((c) => Number(c[1]));
+    log.length = 0;
+    d.draw(frame({ theme: "raphael", t: 4 }));
+    const forward = rotations();
+    log.length = 0;
+    d.draw(frame({ theme: "raphael", t: 2 }));
+    log.length = 0;
+    d.draw(frame({ theme: "raphael", t: 4 }));
+    expect(rotations()).toEqual(forward);
+  });
+
+  it("keeps all Raphael bands in the single reduced-motion frame", () => {
+    const surfaces: Array<string[][]> = [];
+    const d = new CanvasDrawer(fakeSurface(), () => {
+      const log: string[][] = [];
+      surfaces.push(log);
+      return fakeSurface(log);
+    });
+    d.resize(1440, 900, 1);
+    d.draw(frame({ theme: "raphael", reduced: true }));
+    expect(surfaces.filter((log) => log.some((c) => c[0] === "strokeText"))).toHaveLength(3);
   });
 
   it("sizes the canvas for the pixel density", () => {

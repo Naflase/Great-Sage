@@ -28,6 +28,12 @@ const GIT_MS = 120_000;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const BRANCH = /^sage\/amelioration-[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
+function checkName(cmd: string, args: string[]): string {
+  if (cmd === "npx" && args[0] === "vitest") return t("improve.check.tests");
+  if (cmd === "npx" && args[0] === "tsc") return t("improve.check.types");
+  return t("improve.check.generic");
+}
+
 export interface ImprovePort {
   prepare(id: string): Promise<string>;
   verify(dir: string): Promise<{ ok: boolean; reason: string }>;
@@ -80,7 +86,7 @@ export function makeImprover(o: {
       if (!ID.test(id)) throw new Error(t("improve.reason.badId"));
       const dir = join(o.base, id);
       const r = await git(o.repo, "worktree", "add", "-b", branchOf(dir), "--", dir, IMPROVE_BRANCH);
-      if (r.code !== 0) throw new Error(`copie impossible : ${r.out.trim().slice(0, 200)}`);
+      if (r.code !== 0) throw new Error(t("improve.reason.prepareFailed"));
       if (existsSync(modules) && existsSync(join(dir, "app")) && !existsSync(join(dir, "app", "node_modules"))) {
         try { symlinkSync(modules, join(dir, "app", "node_modules"), "dir"); } catch { /* the checks will say what is missing */ }
       }
@@ -103,7 +109,7 @@ export function makeImprover(o: {
       const tested = await head(dir);
       for (const [cmd, args] of checks) {
         const r = await sandboxed(cmd, args, dir);
-        if (r.code !== 0) return { ok: false, reason: t("improve.reason.stepFailed", { command: [cmd, ...args].join(" "), out: r.out.trim().slice(-300) }) };
+        if (r.code !== 0) return { ok: false, reason: t("improve.reason.stepFailed", { check: checkName(cmd, args) }) };
       }
       if ((await dirty(dir)).length || (await head(dir)) !== tested) return { ok: false, reason: t("improve.reason.copyChangedDuringTests") };
       verified.set(dir, tested);
@@ -133,7 +139,7 @@ export function makeImprover(o: {
           if (done !== text) {
             writeFileSync(md, done);
             const c = await git(dir, ...IDENT, "commit", "-q", "-m", t("improve.docsCommitMessage", { line: ligne.slice(0, 60) }), "--", "docs/ameliorations.md");
-            if (c.code !== 0) return { ok: false, reason: t("improve.reason.mergeFailed", { out: c.out.trim().slice(0, 200) }) };
+            if (c.code !== 0) return { ok: false, reason: t("improve.reason.mergeFailed") };
           }
         }
       }
@@ -142,7 +148,7 @@ export function makeImprover(o: {
       const forbidden = files.find(FORBIDDEN);
       if (forbidden) return { ok: false, reason: t("improve.reason.forbidden", { file: forbidden }) };
       const m = await git(o.repo, "merge", "--ff-only", "--", branchOf(dir));
-      if (m.code !== 0) return { ok: false, reason: t("improve.reason.mergeFailed", { out: m.out.trim().slice(0, 200) }) };
+      if (m.code !== 0) return { ok: false, reason: t("improve.reason.mergeFailed") };
       await this.discard(dir);
       return { ok: true, reason: "" };
     },
@@ -166,7 +172,7 @@ export function makeImprover(o: {
 
     async publish() {
       const r = await git(o.repo, "push", "origin", "main");
-      return r.code === 0 ? { ok: true, reason: "" } : { ok: false, reason: r.out.trim().slice(0, 200) };
+      return r.code === 0 ? { ok: true, reason: "" } : { ok: false, reason: t("improve.reason.publishFailed") };
     },
   };
 }

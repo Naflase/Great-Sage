@@ -95,7 +95,7 @@ it("two anonymous callbacks get distinct stable keys", () => {
 });
 
 it("rejects sensitive and unsafe paths", () => {
-  for (const path of [".env", "config/.env.local", "keys/id_rsa", "../x.ts", "/x.ts", "a\\b.ts"]) expect(canExplain(path)).toBe(false);
+  for (const path of [".env", "config/.env.local", "keys/id_rsa", "../x.ts", "/x.ts", "..\\x.ts"]) expect(canExplain(path)).toBe(false);
   expect(canExplain("src/server.ts")).toBe(true);
 });
 

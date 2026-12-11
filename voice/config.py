@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
@@ -48,11 +49,16 @@ def load_settings(path: Path | None = None) -> Settings:
     path = path or ROOT / "settings.json"
     settings = Settings()
     if not path.exists():
+        user_rvc_dir = os.environ.get("SAGE_RVC_DIR")
+        if user_rvc_dir:
+            settings.rvc_dir = user_rvc_dir
         return settings
     section = json.loads(path.read_text(encoding="utf-8")).get("voice_service", {})
     nested = {"voice": VoiceSettings, "listen": ListenSettings}
     flat = {k: v for k, v in section.items() if k not in nested}
     settings = _merge(settings, flat)
+    if "rvc_dir" not in flat and os.environ.get("SAGE_RVC_DIR"):
+        settings.rvc_dir = os.environ["SAGE_RVC_DIR"]
     for key in nested:
         if key in section:
             values = dict(section[key])

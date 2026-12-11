@@ -8,6 +8,8 @@ export const ENTRY_TYPES: EntryType[] = ["tache", "appris", "oubli", "competence
 
 export interface JournalEntry {
   date: string;
+  /** Start of a task, when known; lets session remarks distinguish work from pauses. */
+  debut?: string;
   type: EntryType;
   texte: string;
   projet?: string;

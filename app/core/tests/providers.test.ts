@@ -98,20 +98,26 @@ describe('detectProviders', () => {
 
 describe('searchPath', () => {
   it('appends preferred locations in order and deduplicates', () => {
-    expect(searchPath('/bin:/opt/homebrew/bin:/custom', '/Users/test')).toBe(
+    expect(searchPath('/bin:/opt/homebrew/bin:/custom', '/Users/test', 'darwin')).toBe(
       '/bin:/opt/homebrew/bin:/custom:/usr/local/bin:/Users/test/.local/bin',
     );
   });
 
   it.each([undefined, ''])('handles an empty inherited PATH (%s)', (inherited) => {
-    expect(searchPath(inherited, '/Users/test')).toBe(
+    expect(searchPath(inherited, '/Users/test', 'darwin')).toBe(
       '/opt/homebrew/bin:/usr/local/bin:/Users/test/.local/bin',
+    );
+  });
+
+  it('uses Windows PATH separators and home paths', () => {
+    expect(searchPath('C:\\Windows\\System32;C:\\Tools', 'C:\\Users\\test', 'win32')).toBe(
+      'C:\\Windows\\System32;C:\\Tools;C:\\Users\\test\\.local\\bin',
     );
   });
 });
 
 describe('realDetectDeps', () => {
-  it('finds claude where the installers put it, even off PATH, and runs that one', async () => {
+  it.skipIf(process.platform === 'win32')('finds claude where the installers put it, even off PATH, and runs that one', async () => {
     const home = mkdtempSync(join(tmpdir(), 'sage-claude-home-'));
     try {
       const bin = join(home, '.local', 'bin');

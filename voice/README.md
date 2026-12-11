@@ -14,7 +14,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 | client → service | `{"type":"settings","speed":0.95,"intonation":0.8}` — change la vitesse (0,5 à 1,5) et/ou l'intonation (0 à 2) à chaud, sans redémarrer ; une valeur hors bornes ou non numérique est refusée en entier (`error`), rien n'est appliqué |
 | client → service | `{"type":"ping"}` |
 | client → service | `{"type":"rescan"}` — relire le dossier du modèle RVC et renvoyer l'état courant (rechargement paresseux à la prochaine synthèse) |
-| service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion et après `rescan` |
+| service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion, après `rescan` et quand le dossier/modèle change |
 | service → client | `{"type":"spoken","id","path","duration","voice","warnings":[...]}` |
 | service → client | `{"type":"heard","text","wake","command","stop","confirm","mode"}` à chaque phrase entendue ; `mode` vaut `"mute"`, `"unmute"`, `"learn"`, `"direct"` ou `null` |
 | service → client | `{"type":"error","id":"<id ou null>","message":"<français>"}` |
@@ -38,6 +38,13 @@ jamais gardée comme phrase préparée.
 
 `voice` vaut `voicevox+rvc`, `voicevox` (pas de modèle RVC ou échec RVC) ou
 `kyoko` (VOICEVOX indisponible) ; `warnings` explique chaque repli.
+
+Le dossier de modèles est `voices/rvc/` en développement. Dans l'application empaquetée,
+il se trouve dans le dossier utilisateur de l'application (`userData/voices/rvc/`), accessible
+par le bouton « Ouvrir le dossier ». Un `voice_service.rvc_dir` existant dans `settings.json`
+reste prioritaire ; `SAGE_RVC_DIR` fournit le dossier par défaut quand aucun réglage n'est défini.
+Le service surveille les changements de modèle et signale automatiquement son état ; « Rafraîchir »
+reste disponible pour relancer la détection manuellement.
 
 ## Lancer
 

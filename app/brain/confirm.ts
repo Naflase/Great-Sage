@@ -15,7 +15,7 @@ export type Confirmer = (req: ConfirmRequest, signal: AbortSignal) => Promise<An
 /** Suspends the refusal delay (e.g. while a video is in front). `onChange` returns the unsubscribe function. */
 export interface PauseGate {
   paused(): boolean;
-  onChange(cb: (paused: boolean) => void): () => void;
+  onChange(cb: (paused: boolean) => void, registerCleanup?: (unsubscribe: () => void) => void): () => void;
 }
 
 /**
@@ -61,7 +61,8 @@ export function withTimeout(confirmer: Confirmer, ms: number, gate?: PauseGate):
       signal.addEventListener("abort", onAbort);
       if (gate) {
         try {
-          unsubscribe = gate.onChange(follow);
+          const registered = gate.onChange(follow, (leave) => { unsubscribe = leave; });
+          if (typeof registered === "function") unsubscribe = registered;
           follow(gate.paused());
         } catch {
           return finish(false); // a broken gate is a refusal, never an endless wait

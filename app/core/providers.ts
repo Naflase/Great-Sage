@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { bundledClaude, findClaude } from './claudeBinary.js';
 
 export type ProviderStatus = 'connecte' | 'installe' | 'absent';
@@ -19,13 +19,18 @@ export interface DetectDeps {
   claudeBundled?(): boolean;
 }
 
-export function searchPath(inherited: string | undefined, home: string): string {
+export function searchPath(inherited: string | undefined, home: string, platform = process.platform): string {
+  const separator = platform === 'win32' ? ';' : ':';
+  const paths = (inherited ?? '').split(separator).filter(Boolean);
+  if (platform === 'win32') {
+    return [...new Set([...paths, win32.join(home, '.local', 'bin')])].join(separator);
+  }
   return [...new Set([
-    ...(inherited ?? '').split(':').filter(Boolean),
+    ...paths,
     '/opt/homebrew/bin',
     '/usr/local/bin',
     join(home, '.local/bin'),
-  ])].join(':');
+  ])].join(separator);
 }
 
 function isLoggedIn(stdout: string): boolean {
@@ -102,7 +107,7 @@ export function realDetectDeps(o: { home?: string; path?: string; bundled?: () =
   const locate = (cmd: string): Promise<string | null> => cmd === 'claude'
     ? Promise.resolve(findClaude({ home, path: env.PATH }))
     : new Promise((resolve) => {
-      execFile('which', [cmd], { timeout: 3000, env }, (error, stdout) => {
+      execFile(process.platform === 'win32' ? 'where.exe' : 'which', [process.platform === 'win32' ? `${cmd}.exe` : cmd], { timeout: 3000, env }, (error, stdout) => {
         resolve(!error && stdout.trim() ? stdout.trim() : null);
       });
     });

@@ -26,27 +26,33 @@ export const DEP_NAME = /^[@a-z0-9][a-z0-9@._/-]{0,127}$/;
 // Control characters (C0, DEL, C1), soft hyphen, zero-width and bidi marks, line / paragraph separators, word joiner, BOM.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/;
 
-export const isSensitivePath = (rel: string): boolean => SENSITIVE_PATH.test(rel);
+const portablePath = (value: string): string => value.replace(/\\/g, "/");
+
+export const isSensitivePath = (rel: string): boolean => SENSITIVE_PATH.test(portablePath(rel));
 
 /** looksSecret one « / » segment at a time: on a whole path its base64 rule (which counts « / » as a character) trips on
  * camelCase folders with digits, and its « pin / password … digit » rules match across folders (« pin/PinInput2.tsx »).
  * Accepted cost: a base64 token containing « / » is split across segments and not caught; key formats and hex runs still are. */
-export const secretPath = (p: string): boolean => p.split("/").some(looksSecret);
+export const secretPath = (p: string): boolean => portablePath(p).split("/").some(looksSecret);
 
 /** A file name that reads like an order once - _ / . and camelCase humps are spaces (like emergent.ts clean). */
 export const orderPath = (p: string): boolean =>
-  looksLikePermission(p) || looksLikePermission(p.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_/.]+/g, " "));
+  looksLikePermission(portablePath(p)) || looksLikePermission(portablePath(p).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_/.]+/g, " "));
 
 /** A path relative to the project, inside it, never a protected file, a secret or an order. */
 export function safeRelPath(rel: string): boolean {
-  if (!rel || rel.length > MAX_PATH || rel.startsWith("/") || rel.startsWith("~") || rel.includes("\\") || CONTROL.test(rel)) return false;
-  if (rel.split("/").some((s) => s === "" || s === "." || s === "..")) return false;
-  return !isSensitivePath(rel) && !secretPath(rel) && !orderPath(rel);
+  const path = portablePath(rel);
+  if (!path || path.length > MAX_PATH || path.startsWith("/") || path.startsWith("~") || /^[a-z]:/i.test(path) || CONTROL.test(path)) return false;
+  if (path.split("/").some((s) => s === "" || s === "." || s === "..")) return false;
+  return !isSensitivePath(path) && !secretPath(path) && !orderPath(path);
 }
 
 /** An absolute project folder, not the root, with no empty, « . » or « .. » segment, no protected folder, no secret, no order. */
 export function safeProject(abs: string): boolean {
-  if (!abs.startsWith("/") || abs === "/" || abs.length > MAX_PATH || abs.includes("\\") || CONTROL.test(abs)) return false;
-  if (abs.split("/").slice(1).some((s) => s === "" || s === "." || s === "..")) return false;
-  return !SENSITIVE_DIR.test(abs) && !secretPath(abs) && !orderPath(abs);
+  const path = portablePath(abs);
+  const drive = /^[a-z]:\//i.test(path);
+  if ((!path.startsWith("/") && !drive) || path === "/" || /^[a-z]:\/$/i.test(path) || path.length > MAX_PATH || CONTROL.test(path)) return false;
+  const segments = drive ? path.slice(3).split("/") : path.slice(1).split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) return false;
+  return !SENSITIVE_DIR.test(path) && !secretPath(path) && !orderPath(path);
 }

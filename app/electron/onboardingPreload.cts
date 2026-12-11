@@ -5,6 +5,14 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("onboarding", {
   state: () => ipcRenderer.invoke("onboarding:state"),
   rescan: () => ipcRenderer.invoke("onboarding:rescan"),
+  onVoiceStatus: (callback: (status: { voicevox: boolean; rvc: boolean }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, value: unknown) => {
+      const status = value && typeof value === "object" ? value as Record<string, unknown> : {};
+      callback({ voicevox: status.voicevox === true, rvc: status.rvc === true });
+    };
+    ipcRenderer.on("onboarding:voiceStatus", listener);
+    return () => ipcRenderer.removeListener("onboarding:voiceStatus", listener);
+  },
   openFolder: () => ipcRenderer.invoke("onboarding:openFolder"),
   setName: (name: string, say: boolean, reading?: string) =>
     ipcRenderer.invoke("onboarding:setName", String(name), say === true, typeof reading === "string" ? reading : undefined),

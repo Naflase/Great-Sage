@@ -1,5 +1,5 @@
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Confirmer } from "../confirm.js";
 import type { BrainEvent } from "../events.js";
 import type { Mode } from "../policy.js";
@@ -229,6 +229,30 @@ describe("parseSummary", () => {
 });
 
 describe("review fix: long-task check after the task ends", () => {
+  it("uses the time already spent before a retry for the first continuation prompt", async () => {
+    vi.useFakeTimers();
+    try {
+      const { events, handle } = setup({
+        mode: "execution",
+        settings: { longTaskMs: 60 },
+        confirmer: async (req) => req.kind !== "continue",
+        script: async function* (o) {
+          await new Promise((resolve) => o.abortController?.signal.addEventListener("abort", resolve, { once: true }));
+          throw new Error("aborted");
+        },
+        over: { longTaskElapsedMs: 45 },
+      });
+      const done = handle.done;
+      await vi.advanceTimersByTimeAsync(15);
+      const asked = events.some((event) => event.type === "confirm" && event.kind === "continue");
+      handle.stop();
+      await done;
+      expect(asked).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("emits nothing after the terminal event and never re-arms", async () => {
     const asked: string[] = [];
     const { events, handle } = setup({

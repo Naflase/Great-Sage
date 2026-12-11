@@ -11,7 +11,7 @@ chaque ligne cochée `- [x]` est faite.
 - [x] Un fichier relu ne réaffiche pas son nom
 - [x] Petit saut de l'animation après une confirmation ; un effet arrivé pendant une confirmation n'est jamais dessiné
 - [x] Les chemins Windows (antislash) vont tous dans le même secteur
-- [ ] Bref à-coup à la première image de Raphael (trois bandes calligraphiques construites d'un coup)
+- [x] Bref à-coup à la première image de Raphael (trois bandes calligraphiques construites d'un coup)
 - [x] Un nom en bas de l'écran peut passer sous les sous-titres
 
 ## Mémoire apprise (projet 3a)
@@ -34,12 +34,12 @@ chaque ligne cochée `- [x]` est faite.
 - [x] Un projet sorti du journal après 90 jours redevient « nouveau »
 - [x] Plusieurs écritures du journal à chaque fin de tâche
 - [x] Un journal modifié à la main et non trié garde les mauvaises 2 000 entrées
-- [ ] La règle « session » mesure les pauses entre fins de tâches
+- [x] La règle « session » utilise les débuts et fins de tâches, en ignorant les pauses de plus de 30 minutes
 - [x] suggestions : les variantes du nom avec accents (« dé vansage ») ne sont pas normalisées pareil côté app et côté Python
 - [x] suggestions : le service vocal ne vérifie pas que wake_variants est bien une liste de textes
 - [x] réglages : saveConfirmation écrit settings.json sans passer par un fichier temporaire (écriture non atomique)
 - [x] amélioration : la fenêtre coupe les différences à 60 000 caractères sans le dire
-- [ ] amélioration : messages d'échec parfois techniques (sortie git brute)
+- [x] amélioration : messages d'échec parfois techniques (sortie git brute)
 - [x] amélioration : les tâches d'amélioration comptent dans le journal, la croissance et les statistiques de confirmation
 - [x] suggestions : une suggestion « échouée » peut être recréée aussitôt par la détection suivante
 - [x] amélioration : mettre en évidence les fichiers de test modifiés par Claude dans la fenêtre
@@ -47,7 +47,7 @@ chaque ligne cochée `- [x]` est faite.
 - [x] réessai : la reprise attend la fin de la phrase ; une phrase remplacée pourrait bloquer la reprise (ajouter un minuteur de secours)
 - [x] réessai : le panneau couvre une confirmation qui arriverait dans les 1,9 premières secondes d'une reprise
 - [x] réessai : « retryTask » sans identifiant de session retourne sans fermer la tâche (cas impossible aujourd'hui)
-- [ ] réessai : la question « continuer ? » repart de zéro à chaque tentative
+- [x] réessai : la question « continuer ? » repart de zéro à chaque tentative
 - [x] évolution : une phrase qui arrive en retard peut empêcher la fin de l'annonce finale (vérifier lastSayId dans say())
 - [x] évolution : le réglage macOS « Réduire les animations » ne raccourcit pas la séquence (seul le réglage de l'app le fait)
 - [x] croissance : afficher « Évolution disponible » (GrowthView.available) et pouvoir la demander avant 24 h
@@ -72,8 +72,8 @@ chaque ligne cochée `- [x]` est faite.
 - [x] Le thème Nuit n'est pas appliqué à l'orbe du bureau (couleurs en dur dans le SVG de `mini.ts`)
 - [x] Le thème automatique change au prochain rafraîchissement de la vue, pas à 21 h pile
 - [x] Entrée « Thème » seulement dans le menu en anneau, pas dans le menu du tray
-- [ ] Détection automatique du dossier de modèle de voix (surveillance de fichiers) en plus du bouton Rafraîchir
-- [ ] Emplacement du dossier de voix quand l'application est empaquetée (aujourd'hui `voices/rvc/` à la racine du projet)
+- [x] Détection automatique du dossier de modèle de voix (surveillance de fichiers) en plus du bouton Rafraîchir
+- [x] Emplacement du dossier de voix quand l'application est empaquetée (dossier utilisateur de l'application, avec compatibilité `voice_service.rvc_dir`)
 - [ ] Cadres par compétence à ajuster avec l'utilisateur (aujourd'hui un cadre par famille)
 - [x] animations : mesureur de flashs (`RUN_FLASH=1 npx vitest run e2e/flashMeter.test.ts`, depuis `app/`) et règles statiques de `animationRules.test.ts` (pas de steps(1), pas de période < 333 ms, délais hérités listés)
 
@@ -93,21 +93,21 @@ chaque ligne cochée `- [x]` est faite.
 - [ ] progression : bloc « mise de côté » dupliqué depuis `loadMemory` ; commentaires « five files » périmés
 - [x] progression : une date `dernier` future épingle une entrée
 - [x] progression : conservation limitée au nombre seulement
-- [ ] confirmations : un `onChange` qui s'abonne puis lève une erreur laisse un rappel inerte
-- [ ] contexte : sondage en pause pendant la question de permission ; une question refusée n'est jamais reposée ; un tick de la nouvelle chaîne peut rejoindre un ancien sondage silencieux
+- [x] confirmations : un `onChange` qui s'abonne puis lève une erreur laisse un rappel inerte
+- [x] contexte : sondage suspendu pendant la question de permission ; un refus n'est pas reposé et une ancienne chaîne ne publie pas après redémarrage
 - [ ] e2e moments : pas de délai d'attente avant la seconde vérification
 - [x] muet : la marque de muet disparaît pendant une vidéo même si le muet manuel est actif
 - [x] menu : ouvrir le menu pendant une vidéo avec une tâche en cours ne fait rien, sans phrase écrite pour le dire
 - [x] muet : activer le muet ne coupe pas la phrase déjà en cours (seule la vidéo la coupe)
 - [x] évolution : la séquence garde sa voix quand une vidéo passe au premier plan (couper la voix, garder l'image)
 - [x] messages écrits : la file d’attente `waiting` n'a pas de plafond (plafonner les ordinaires, jamais les importants)
-- [ ] suggestions : un mot de mode dit moins de 2 s après le début d'une tâche compte comme une « coupure »
+- [x] suggestions : un mot de mode dit moins de 2 s après le début d'une tâche compte comme une « coupure »
 
 ## Rituels et reprise de code (plan 17, à reprendre)
 - [x] tâches : « ajoute une tâche:X » sans espace après les deux-points n'est pas reconnu
 - [x] météo : le suffixe « le matin / le soir » de « donne-moi la météo » est ignoré
 - [x] projet : une recherche `git grep` qui dépasse 1 Mio ou 1,5 s ne donne aucun `TODO` (au lieu d'un résultat partiel)
-- [ ] orchestrator : `orchestrator.ts` dépasse environ 1 950 lignes, à découper
+- [ ] orchestrator : `orchestrator.ts` dépasse 2 700 lignes, à découper (premier extrait : le contrôleur du délai des confirmations)
 - [x] rituels : un `rituels.json` verrouillé (déchiffrement impossible) ne prévient pas l'utilisateur, comme `progression.json`
 
 ## Effets des lots B, C, D (plan 20, à reprendre)

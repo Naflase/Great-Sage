@@ -12,8 +12,17 @@ const SCHEMA = {
 
 /** « Qu'as-tu vécu … » (spec conscience §2): Claude, without tools and isolated, tells a short account of the journal. */
 export async function narrate(journal: string[], periode: string, ton: string, run: QueryFn = sdkQuery, model?: string,
-  timeoutMs = 20_000): Promise<{ jp: string; fr: string } | null> {
-  return withTimeout((abortController) => ask(journal, periode, ton, run, model, abortController), timeoutMs);
+  timeoutMs = 20_000, signal?: AbortSignal): Promise<{ jp: string; fr: string } | null> {
+  return withTimeout((abortController) => {
+    if (signal?.aborted) {
+      abortController.abort();
+      return Promise.resolve(null);
+    }
+    const abort = () => abortController.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    return ask(journal, periode, ton, run, model, abortController)
+      .finally(() => signal?.removeEventListener("abort", abort));
+  }, timeoutMs);
 }
 
 async function ask(journal: string[], periode: string, ton: string, run: QueryFn, model: string | undefined,

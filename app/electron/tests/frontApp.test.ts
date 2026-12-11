@@ -197,6 +197,36 @@ describe("ContextWatcher", () => {
     expect(t.seen).toEqual(["autre"]);
   });
 
+  it("pauses polling while title permission is open and does not ask again after refusal", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (value: "oui" | "non") => void;
+      let asked = 0;
+      const { exec, calls } = fakeExec(["Safari"], () => "YouTube");
+      const titles: TitleAccess = {
+        state: () => null,
+        ask: () => { asked++; return new Promise((resolve) => { answer = resolve; }); },
+      };
+      const { w, seen } = watcher(exec, { titles, mayAsk: true });
+      const frontPolls = () => calls.filter((call) => call.cmd === "/usr/bin/lsappinfo" && call.args[0] === "front").length;
+      w.start();
+      await vi.advanceTimersByTimeAsync(FRONT_POLL_MS);
+      expect(asked).toBe(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(frontPolls()).toBe(1);
+
+      answer("non");
+      await vi.advanceTimersByTimeAsync(FRONT_POLL_MS);
+      expect(frontPolls()).toBe(2);
+      expect(asked).toBe(1);
+      expect(calls.some((call) => call.cmd === "/usr/bin/osascript")).toBe(false);
+      expect(seen).toEqual(["autre"]);
+      w.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never logs nor returns the name or the title", async () => {
     const spies = [
       ...(["log", "info", "warn", "error", "debug", "trace"] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {})),

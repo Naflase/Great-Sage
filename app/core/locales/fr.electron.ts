@@ -105,11 +105,16 @@ export const fr_electron = {
   "improve.reason.noChange": "aucun changement",
   "improve.reason.forbidden": "fichier interdit modifié : {file}",
   "improve.reason.noSandbox": "bac à sable macOS indisponible : tests non lancés",
-  "improve.reason.stepFailed": "échec de {command} : {out}",
+  "improve.check.tests": "tests",
+  "improve.check.types": "types",
+  "improve.check.generic": "personnalisées",
+  "improve.reason.prepareFailed": "impossible de préparer une copie de travail ; vérifie que le dépôt est disponible",
+  "improve.reason.stepFailed": "Les vérifications automatiques ({check}) n'ont pas abouti. La modification n'a pas été appliquée.",
   "improve.reason.copyChangedDuringTests": "la copie a changé pendant les tests",
   "improve.reason.notOnMain": "le dépôt n'est pas sur main",
   "improve.reason.copyChangedSinceTests": "la copie a changé depuis les tests",
-  "improve.reason.mergeFailed": "fusion impossible (main a bougé ?) : {out}",
+  "improve.reason.mergeFailed": "impossible d'appliquer la modification ; le projet a peut-être changé depuis la vérification",
+  "improve.reason.publishFailed": "la modification est appliquée localement, mais n'a pas pu être publiée sur GitHub",
   "improve.diffCut": "\n\nDifférence coupée à 60 000 caractères.",
 
   // Scripted demo brain (electron/fake.ts)

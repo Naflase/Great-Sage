@@ -30,6 +30,21 @@ describe("startVoiceService", () => {
     await svc.stop(); // already exited: returns at once
   });
 
+  it("adds configured environment variables without dropping the parent environment", async () => {
+    const lines: string[] = [];
+    const svc = startVoiceService({
+      command: node,
+      args: ["-e", "console.error(JSON.stringify([process.env.SAGE_RVC_DIR, process.env.PATH]));"],
+      cwd: process.cwd(),
+      env: { SAGE_RVC_DIR: "/user-data/voices/rvc" },
+      log: (line) => lines.push(line),
+    });
+    expect(await svc.exited).toBe(0);
+    const [directory, path] = JSON.parse(lines.join("").trim());
+    expect(directory).toBe("/user-data/voices/rvc");
+    expect(path).toBe(process.env.PATH);
+  });
+
   it("a missing interpreter does not throw", async () => {
     const lines: string[] = [];
     const svc = startVoiceService({ command: "/nonexistent/python", args: [], cwd: process.cwd(), log: (l) => lines.push(l) });

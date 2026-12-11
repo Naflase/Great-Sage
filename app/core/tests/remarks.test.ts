@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_JOURNAL, type JournalData, addEntry, commandText } from "../journal.js";
+import { EMPTY_JOURNAL, type JournalData, type JournalEntry, addEntry, commandText } from "../journal.js";
 import { noteRemark, pickRemark, remarkLine } from "../remarks.js";
 
 const at = (day: number, h: number, m = 0) => new Date(2026, 8, day, h, m);
@@ -44,6 +44,26 @@ describe("remark rules", () => {
     let j = EMPTY_JOURNAL;
     for (let m = 0; m <= 130; m += 20) j = task(j, new Date(2026, 8, 27, 9, m), "reussie", `t${m}`);
     expect(pickRemark(j, ctx(new Date(2026, 8, 27, 11, 10), { command: "t130" }), "froid").remark?.type).toBe("session");
+  });
+
+  it("measures pauses between task start and finish, not the time spent on each task", () => {
+    const timedTask = (debut: string, date: string): JournalEntry => ({
+      type: "tache", texte: "travail", issue: "reussie", debut, date,
+    });
+    const j = { ...EMPTY_JOURNAL, entries: [
+      timedTask("2026-09-27T08:00:00.000Z", "2026-09-27T09:00:00.000Z"),
+      timedTask("2026-09-27T09:05:00.000Z", "2026-09-27T09:50:00.000Z"),
+      timedTask("2026-09-27T09:55:00.000Z", "2026-09-27T10:10:00.000Z"),
+      timedTask("2026-09-27T10:20:00.000Z", "2026-09-27T10:40:00.000Z"),
+    ] };
+    expect(pickRemark(j, ctx(new Date("2026-09-27T10:40:00.000Z")), "froid").remark?.type).toBe("session");
+
+    const longBreak = { ...j, entries: [
+      timedTask("2026-09-27T08:00:00.000Z", "2026-09-27T09:00:00.000Z"),
+      timedTask("2026-09-27T09:35:00.000Z", "2026-09-27T10:35:00.000Z"),
+      timedTask("2026-09-27T10:40:00.000Z", "2026-09-27T11:10:00.000Z"),
+    ] };
+    expect(pickRemark(longBreak, ctx(new Date("2026-09-27T11:10:00.000Z")), "froid").remark).toBeNull();
   });
 });
 

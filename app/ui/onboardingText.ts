@@ -72,7 +72,7 @@ export const ONBOARDING_TEXT = live({
     statusLabel: msg("ui.ob.voice.statusLabel"),
     ext: ".pth",
     indexExt: ".index",
-    path: "voices/rvc/",
+    path: msg("ui.ob.voice.modelFolder"),
   },
   name: {
     tag: msg("onboarding.name.tag"),

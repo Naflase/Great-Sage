@@ -39,6 +39,7 @@ import { INITIAL, ask, panelPinned, reduce, toView } from "./state.js";
 import type { Celebration, Effect, Heard, Input, Phase, SageState, View } from "./types.js";
 import { type Bonuses, BASE_BONUSES, bonuses } from "./bonuses.js";
 import { MAX_ATTEMPTS, networkRetryPrompt, retryPrompt, retryReason } from "./retry.js";
+import { PauseGateController } from "./pauseGate.js";
 import { CONFIRMATION_LABELS, GRANT_KEYS, GRANT_OF, SPOKEN_PROVIDER, type CoachKey, allowed, coachPageSpoken, isCoachKey, menuAbilities, spokenCoach, spokenGrant } from "./menu.js";
 import { COACH_FUNCTIONS, listedFunctions, type CoachAvailable, type CoachFunction, type CoachSettings } from "./coach/settings.js";
 import { asksUsualTask, detectTrust, offersUsualTask, proposedLevel, taskGrants } from "./trust.js";
@@ -114,6 +115,8 @@ export interface RunExtra {
   aide?: AideCode;
   /** Who runs the task, read when it started (BrainPort.provider): every attempt keeps it. */
   provider?: ProviderId;
+  /** Time since the last « continuer ? » answer, carried over when this task is retried. */
+  longTaskElapsedMs?: number;
   /** Lot B skills owned when the task started (core/afterTask.ts): every attempt keeps them. */
   aptitudes?: Aptitudes;
   /** Trust grants of this attempt (the switch on AND the skill owned, read when it starts); absent: none. */
@@ -282,7 +285,7 @@ export interface OrchestratorOptions {
   onMemoryChanged?: () => void;
   journal?: JournalPort;
   /** « qu'as-tu vécu … »: Claude's account of the journal, or null (local summary instead). */
-  narrate?: (journal: string[], periode: string, ton: string) => Promise<Line | null>;
+  narrate?: (journal: string[], periode: string, ton: string, signal: AbortSignal) => Promise<Line | null>;
   suggestions?: SuggestionsPort;
   self?: SelfPort;
   /** Current Codex availability from detectProviders; only connected or installed Codex can be selected. */
@@ -376,6 +379,7 @@ export class Orchestrator {
   /** Token of the narration in flight (0 = none): a cancelled or late one is ignored. */
   private narration = 0;
   private narrationSeq = 0;
+  private narrationController: AbortController | null = null;
   private moodTimer: ReturnType<typeof setTimeout> | undefined;
   private themeTimer: ReturnType<typeof setTimeout> | undefined;
   private suggestionsData: SuggestionsData | null = null;
@@ -393,7 +397,7 @@ export class Orchestrator {
   /** The task being attempted (spec réessai §3): what a new attempt needs. */
   private attempt: { e: Extract<Effect, { type: "startTask" }>; n: number; mode: Mode | null; sessionId: string | null;
     refused: boolean; acceptAll: boolean; reason: string; max: number; netRetries: number; coupure: boolean;
-    longue: boolean; testsFailed: boolean; firstFailure: string | null;
+    longue: boolean; testsFailed: boolean; firstFailure: string | null; longTaskAnchorAt: number;
     /** How the Sage helped when the task started: its retries keep it, and only « apprendre » records notions. */
     aide: AideCode;
     /** Who runs this task (read when it started): its retries go to the same one. */
@@ -438,7 +442,6 @@ export class Orchestrator {
   private handleEvent: ((event: BrainEvent) => void) | null = null;
   /** The task's questions as the brain asked them: a question on screen when a video starts is hidden and asked again after. */
   private confirmEvents = new Map<string, Extract<BrainEvent, { type: "confirm" }>>();
-  private pauseListeners = new Set<(paused: boolean) => void>();
   private momentSeen: Moment | null = null;
   /** A question that is not the task's (menu, suggestion, evolution, site) hidden during a video, and the state parked meanwhile. */
   private hidden: { state: SageState } | null = null;
@@ -456,7 +459,6 @@ export class Orchestrator {
   private noteDue: number | null = null;
   private noteArmedAt = 0;
   /** What the pause gate last told its listeners. */
-  private toldPaused = false;
   private draining = false;
   private learnReviewLine: Line | null = null;
   /** A phrase heard after « Que veux-tu construire ? », waiting for « oui » (the goal) or anything else (Claude gets it). */
@@ -469,16 +471,17 @@ export class Orchestrator {
   private readonly learnRunner: LearnRunner | null;
   private learnSeq = 0;
   /** Suspends the refusal delay of a question while a video is in front; never throws. */
-  private readonly gate: PauseGate = {
-    paused: () => this.gatePaused,
-    onChange: (cb) => {
-      this.pauseListeners.add(cb);
-      return () => { this.pauseListeners.delete(cb); };
-    },
-  };
+  private readonly gate = new PauseGateController(() => this.gatePaused);
 
   private now(): number {
     return (this.opts.now ?? Date.now)();
+  }
+
+  private cancelNarration(): void {
+    this.narration = 0;
+    const controller = this.narrationController;
+    this.narrationController = null;
+    controller?.abort();
   }
 
   /** The screen can play a phrase now (see UiPort.ready). */
@@ -498,10 +501,7 @@ export class Orchestrator {
 
   /** Tells the gate's listeners when the pause changes (each listener isolated: the gate never throws). */
   private notifyGate(): void {
-    const paused = this.gatePaused;
-    if (paused === this.toldPaused) return;
-    this.toldPaused = paused;
-    for (const cb of [...this.pauseListeners]) safely(() => cb(paused));
+    this.gate.notify();
   }
 
   get pauseGate(): PauseGate {
@@ -1435,13 +1435,14 @@ export class Orchestrator {
   }
 
   /** End of a task: journal, first time on the project, then at most one rare remark queued after the others. */
-  private live(command: string, issue: "reussie" | "echouee" | "arretee", attempts = 1, toutAccepte = false): void {
+  private live(command: string, issue: "reussie" | "echouee" | "arretee", attempts = 1, toutAccepte = false, startedAt?: number): void {
     let journal = this.journalData;
     if (!journal) return;
     const now = new Date(this.now());
     const projet = this.opts.memory?.projectDir ?? null;
     if (projet && !hasRecentProject(journal, projet, now)) journal = addEntry(journal, { type: "projet", texte: projet }, now);
     journal = addEntry(journal, { type: "tache", texte: commandText(command), issue, ...(projet ? { projet } : {}),
+      ...(startedAt !== undefined && Number.isFinite(startedAt) && startedAt <= now.getTime() ? { debut: new Date(startedAt).toISOString() } : {}),
       ...(attempts > 1 ? { tentatives: attempts } : {}), ...(toutAccepte ? { toutAccepte: true as const } : {}) }, now);
     const { remark, journal: withRemark } = pickRemark(journal, { now, projet, command, success: issue === "reussie",
       tachesReussies: this.growthData?.compteurs.taches ?? 0 }, this.stage);
@@ -1633,11 +1634,15 @@ export class Orchestrator {
       const entries = j ? entriesFor(j, cmd.periode, new Date(this.now())) : [];
       const periode = cmd.periode === "aujourdhui" ? t("journal.today") : cmd.periode === "hier" ? t("journal.yesterday") : t("journal.week");
       if (!entries.length || !this.opts.narrate) return this.reply(localSummary(entries, cmd.periode));
+      this.cancelNarration();
       const token = ++this.narrationSeq;
       this.narration = token;
-      void this.opts.narrate(entries.map(describeEntry), periode, toneLine(this.stage)).catch(() => null).then((line) => this.whenSeen(() => {
+      const controller = new AbortController();
+      this.narrationController = controller;
+      void this.opts.narrate(entries.map(describeEntry), periode, toneLine(this.stage), controller.signal).catch(() => null).then((line) => this.whenSeen(() => {
         if (this.narration !== token) return; // cancelled by Escape / "stop", or superseded
         this.narration = 0;
+        this.narrationController = null;
         this.reply(line ?? localSummary(entries, cmd.periode));
       }));
       return;
@@ -2128,7 +2133,9 @@ export class Orchestrator {
         const v = variantFrom(this.lastHeard.text, h.command);
         if (v) d = observe(d, { variante: v }, new Date(now));
       }
-      if ((before === "reflexion" || before === "travail") && now - this.taskStartedAt < 2000) d = observe(d, { coupure: true }, new Date(now));
+      if ((before === "reflexion" || before === "travail") && now - this.taskStartedAt < 2000
+        && input.heard.wake && !input.heard.mode && (input.heard.command.trim() || input.heard.stop)
+        && this.attempt?.e.workdir === undefined) d = observe(d, { coupure: true }, new Date(now));
       if (d !== this.suggestionsData) this.saveSuggestions(d);
       this.lastHeard = h.wake ? null : { text: h.text, at: now };
     }
@@ -2317,7 +2324,7 @@ export class Orchestrator {
       const notions = event.summary.notions;
       safely(() => this.saveProgression(recordNotions(this.progressionData ?? EMPTY_PROGRESSION, notions, new Date(this.now()))));
     }
-    if (mine) safely(() => this.live(e.command, issue, a.n, a.acceptAll));
+    if (mine) safely(() => this.live(e.command, issue, a.n, a.acceptAll, this.taskStartedAt));
     const suite = event.type === "done" ? nextStepOffer(event.summary, abilities(this.ownedNow), mine) : null;
     if (suite && this.suggestionsData) {
       const r = requestSuggestion(this.suggestionsData, { cle: `suite:${norm(suite)}`, famille: "projet", titre: t("afterTask.offer", { suite }),
@@ -2371,6 +2378,7 @@ export class Orchestrator {
       const step = event.type === "tool" ? stepText(can, event.step) : null;
       if (step) this.subtitle = { jp: "", fr: step };
       if (event.type === "confirm") this.confirmEvents.set(event.id, event);
+      if (event.type === "confirmed" && event.ok && this.confirmEvents.get(event.id)?.kind === "continue") a.longTaskAnchorAt = this.now();
       if (event.type === "session" && event.sessionId) a.sessionId = event.sessionId;
       if (event.type === "mode") a.mode = event.mode;
       if (event.type === "confirm") this.confirmReasons.set(event.id, event.reason);
@@ -2436,6 +2444,7 @@ export class Orchestrator {
   private run(e: Effect): void {
     switch (e.type) {
       case "startTask": {
+        this.cancelNarration();
         // a heard phrase only, after shortcuts, routines and rituals (the reducer's order): never a suggestion or a question
         if (this.inputType === "heard" && !e.routine && e.workdir === undefined && e.prompt === undefined
           && (this.learnGoal(e.command) || this.learnCommand(e.command))) return;
@@ -2451,14 +2460,15 @@ export class Orchestrator {
         if (!e.workdir && !e.routine) this.observeSites(sitesIn(e.command));
         this.taskFiles = [];
         this.growth.startTask(!e.workdir, this.inputType === "heard" && !e.routine, context !== undefined);
-        this.taskStartedAt = this.now();
-        this.taskStarts = recentStarts(this.taskStarts, this.now());
+        const startedAt = this.now();
+        this.taskStartedAt = startedAt;
+        this.taskStarts = recentStarts(this.taskStarts, startedAt);
         this.offerId = null; // a new request: an earlier offer is stale
         const aptitudes = e.workdir ? undefined
           : taskAptitudes(abilities(this.ownedNow), this.taskStarts, this.suggestionsData?.observations.coupures ?? [], new Date(this.now()));
         this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
           max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
-          longue: false, testsFailed: false, firstFailure: null, aide: e.workdir ? "direct" : this.aide,
+          longue: false, testsFailed: false, firstFailure: null, longTaskAnchorAt: startedAt, aide: e.workdir ? "direct" : this.aide,
           ...(provider !== undefined ? { provider } : {}), ...(aptitudes ? { aptitudes } : {}),
           ...(!e.workdir && offersUsualTask(this.journalData, e.command, new Date(this.now()), abilities(this.ownedNow)) ? { usual: "due" as const } : {}) };
         this.launch(e.prompt ?? e.command, context, e.mode ? { ...this.factors(e), mode: e.mode } : this.factors(e)); // a routine's mode
@@ -2475,7 +2485,7 @@ export class Orchestrator {
         a.n = e.attempt;
         a.refused = false;
         this.launch(a.coupure ? networkRetryPrompt(a.n, a.max) : retryPrompt(a.reason, a.n, a.max), { sessionId: a.sessionId, previous: a.e.command },
-          { mode: a.mode ?? undefined, acceptAll: a.acceptAll, ...this.factors(a.e) });
+          { mode: a.mode ?? undefined, acceptAll: a.acceptAll, longTaskElapsedMs: Math.max(0, this.now() - a.longTaskAnchorAt), ...this.factors(a.e) });
         return;
       }
       case "stopTask":
@@ -2492,7 +2502,7 @@ export class Orchestrator {
           this.held = []; // a stopped task's held questions are never shown; its « stopped » still comes
           this.task.stop();
         } else if (this.narration) { // Escape / "stop" while narrating
-          this.narration = 0;
+          this.cancelNarration();
           this.reply(NARRATION_CANCELLED);
         } else if (this.siteLookup) { // Escape / "stop" while looking a site up
           this.siteLookup = 0;
