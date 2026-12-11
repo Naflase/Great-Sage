@@ -10,13 +10,14 @@ export interface VoiceServiceOptions {
   command: string;
   args: string[];
   cwd: string;
+  env?: NodeJS.ProcessEnv;
   stopTimeoutMs?: number;
   log?: (line: string) => void;
 }
 
 /** Runs `python -m voice` as a child process; stop() sends SIGTERM (the service cleans up VOICEVOX), then SIGKILL. */
 export function startVoiceService(o: VoiceServiceOptions): VoiceService {
-  const child = spawn(o.command, o.args, { cwd: o.cwd, stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(o.command, o.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["ignore", "ignore", "pipe"] });
   let done = false;
   const exited = new Promise<number | null>((resolve) => {
     child.once("exit", (code) => {

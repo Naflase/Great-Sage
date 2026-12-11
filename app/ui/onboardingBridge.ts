@@ -16,6 +16,8 @@ export interface OnboardingBridge {
   /** Saves brain.provider in main, which accepts "claude" and "codex" only; false when refused or not saved. */
   setProvider(provider: "claude" | "codex"): Promise<boolean>;
   rescan(): Promise<{ voicevox: boolean; rvc: boolean }>;
+  /** Automatic readiness updates, including model files added or changed while this window is open. */
+  onVoiceStatus(callback: (status: { voicevox: boolean; rvc: boolean }) => void): () => void;
   openFolder(): Promise<void>;
   /** `reading`: optional katakana pronunciation, validated again in main. */
   setName(name: string, say: boolean, reading?: string): Promise<{ ok: boolean; name: string | null }>;

@@ -20,6 +20,7 @@ export interface RemarkContext {
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const PER_DAY = 4;
+const SESSION_BREAK_MS = 30 * 60 * 1000;
 
 type Variants = Record<Stage, (n: number) => Line>;
 const LINES: Record<RemarkType, Variants> = {
@@ -72,6 +73,32 @@ export function noteRemark(j: JournalData, type: RemarkType, now: Date): Journal
     ...(j.remarques.pending ? { pending: j.remarques.pending.filter((p) => p.type !== type) } : {}) } };
 }
 
+function sessionDuration(tasks: JournalData["entries"], now: number): number | null {
+  const intervals = tasks
+    .filter((entry) => entry.type === "tache")
+    .map((entry) => {
+      const end = Date.parse(entry.date);
+      const recordedStart = entry.debut === undefined ? end : Date.parse(entry.debut);
+      const start = Number.isFinite(recordedStart) && recordedStart <= end ? recordedStart : end;
+      return { start, end };
+    })
+    .filter(({ start, end }) => Number.isFinite(start) && Number.isFinite(end) && end <= now)
+    .sort((a, b) => a.end - b.end);
+  const last = intervals.at(-1);
+  if (!last) return null;
+
+  let start = last.start;
+  let nextStart = last.start;
+  for (let i = intervals.length - 2; i >= 0; i--) {
+    const previous = intervals[i]!;
+    const pause = nextStart - previous.end;
+    if (pause > SESSION_BREAK_MS) break;
+    start = previous.start;
+    nextStart = previous.start;
+  }
+  return last.end - start;
+}
+
 /** Selects a remark and returns a journal with eligible deferred candidates; never mutates the input. */
 export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { remark: { type: RemarkType; line: Line } | null; journal: JournalData } {
   const { now } = ctx;
@@ -100,12 +127,8 @@ export function pickRemark(j: JournalData, ctx: RemarkContext, stage: Stage): { 
     }],
     ["cap", () => (ctx.success && [10, 100, 1000].includes(ctx.tachesReussies) ? ctx.tachesReussies : null)],
     ["session", () => {
-      let start = now.getTime();
-      for (let k = tasks.length - 1; k > 0; k--) {
-        if (tasks[k].t.getTime() - tasks[k - 1].t.getTime() > 30 * 60 * 1000) break;
-        start = tasks[k - 1].t.getTime();
-      }
-      return now.getTime() - start >= 2 * HOUR ? 2 : null;
+      const duration = sessionDuration(j.entries, now.getTime());
+      return duration !== null && duration >= 2 * HOUR ? 2 : null;
     }],
   ];
   const pending = new Map((j.remarques.pending ?? [])

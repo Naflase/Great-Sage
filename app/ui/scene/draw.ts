@@ -42,7 +42,7 @@ export const browserSurface: MakeSurface = (w, h) => {
 interface Ray { a: number; r1: number; r2: number; w: number; color: string; alpha: number; group: number }
 interface Tile { orbit: number; a: number; w: number; h: number; tilt: number; fill: boolean; color: string }
 interface Feather { a: number; dur: number; delay: number; rx: number; ry: number }
-interface Sprites { theme: Theme; veil: Surface | null; core: Surface | null; bands: Array<Surface | null> }
+interface Sprites { theme: Theme; failure: boolean; veil: Surface | null; core: Surface | null; bands: Array<Surface | null>; bandsBuilt: number }
 
 function poly(n: number, r: number, rot: number, sy = 1): Array<[number, number]> {
   return Array.from({ length: n }, (_, k) => [Math.cos(rot + (k * TAU) / n) * r, Math.sin(rot + (k * TAU) / n) * r * sy]);
@@ -111,7 +111,7 @@ export class CanvasDrawer implements Drawer {
     ctx.clearRect(0, 0, this.L.w, this.L.h);
     const failure = f.failure === true;
     const P = paletteOf(f.theme, failure);
-    const sp = this.ensure(f.theme, failure);
+    const sp = this.ensure(f.theme, failure, f.reduced === true);
     const { cx, cy, w, h } = this.L;
     const a = f.announce ?? 0;
     ctx.save();
@@ -138,10 +138,13 @@ export class CanvasDrawer implements Drawer {
 
   // ---- sprites (drawn once per theme and size) ----
 
-  private ensure(theme: Theme, failure: boolean): Sprites {
+  private ensure(theme: Theme, failure: boolean, completeBands = false): Sprites {
     const key = `${theme}${failure ? ":failure" : ""}`;
     const cached = this.sprites.get(key);
-    if (cached) return cached;
+    if (cached) {
+      this.buildBands(cached, completeBands);
+      return cached;
+    }
     const P = paletteOf(theme, failure);
     const { w, h, s } = this.L;
     const veil = this.make(w, h);
@@ -168,13 +171,27 @@ export class CanvasDrawer implements Drawer {
       core.ctx.fillStyle = g;
       core.ctx.fillRect(0, 0, coreR * 2, coreR * 2);
     }
-    const bands = theme === "raphael"
-      ? [[455, 46, P.rings[0], 0.75], [395, 34, P.rings[1], 0.45], [330, 22, P.rings[0], 0.6]].map(([r, size, color, alpha]) =>
-        this.band(Number(r) * s, Number(size) * s, String(color), Number(alpha)))
-      : [];
-    const made: Sprites = { theme, veil, core, bands };
+    const made: Sprites = { theme, failure, veil, core, bands: theme === "raphael" ? [null, null, null] : [], bandsBuilt: 0 };
     this.sprites.set(key, made);
+    this.buildBands(made, completeBands);
     return made;
+  }
+
+  private buildBands(sp: Sprites, complete: boolean): void {
+    if (sp.theme !== "raphael") return;
+    const P = paletteOf(sp.theme, sp.failure);
+    const { s } = this.L;
+    const specs: Array<[number, number, string, number]> = [
+      [455, 46, P.rings[0], 0.75],
+      [395, 34, P.rings[1], 0.45],
+      [330, 22, P.rings[0], 0.6],
+    ];
+    const limit = complete ? specs.length : Math.min(specs.length, sp.bandsBuilt + 1);
+    while (sp.bandsBuilt < limit) {
+      const [r, size, color, alpha] = specs[sp.bandsBuilt];
+      sp.bands[sp.bandsBuilt] = this.band(r * s, size * s, color, alpha);
+      sp.bandsBuilt++;
+    }
   }
 
   /** A ring of calligraphy (our own Latin words), outlined with a soft glow. */

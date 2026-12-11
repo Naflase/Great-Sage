@@ -103,6 +103,8 @@ export interface RunTaskOptions {
   mode?: Mode;
   /** « oui pour tout » was answered in an earlier attempt of the same task. */
   acceptAll?: boolean;
+  /** Time already spent since the last « continuer ? » answer before this resumed attempt. */
+  longTaskElapsedMs?: number;
   /** While paused (a video in front), the confirmation delay is suspended and restarts from zero afterwards. */
   pause?: PauseGate;
   /** Coding help mode: "apprendre" adds the learning guidance and asks for notion tags; "direct" by default. */
@@ -204,16 +206,17 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           : { behavior: "deny", message: t(o.aptitudes?.autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") };
       };
 
-      const armLongTaskCheck = () => {
+      const armLongTaskCheck = (delay = o.settings.longTaskMs) => {
         if (finished) return;
         timer = setTimeout(async () => {
           const keepGoing = await ask("continue", "", "", t("brain.task.longTask"));
           if (finished) return; // the task ended while the question was pending
           if (keepGoing) armLongTaskCheck();
           else stop();
-        }, o.settings.longTaskMs);
+        }, delay);
       };
-      armLongTaskCheck();
+      const elapsed = Number.isFinite(o.longTaskElapsedMs) ? Math.max(0, o.longTaskElapsedMs ?? 0) : 0;
+      armLongTaskCheck(Math.max(0, o.settings.longTaskMs - elapsed));
 
       let result: SDKResultMessage | undefined;
       const messages = run({

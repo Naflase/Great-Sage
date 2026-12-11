@@ -35,10 +35,19 @@ class RvcConverter:
         found = find_model(self.model_dir)
         if found is None:
             return ""
-        return "|".join(f"{p.name}:{p.stat().st_size}:{p.stat().st_mtime_ns}" for p in found if p is not None)
+        parts = []
+        for path in found:
+            if path is None:
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                return ""
+            parts.append(f"{path.name}:{stat.st_size}:{stat.st_mtime_ns}")
+        return "|".join(parts)
 
     def _load(self, pth: Path, index: Path | None):
-        key = (pth, pth.stat().st_mtime, index)
+        key = tuple((path, path.stat().st_size, path.stat().st_mtime_ns) for path in (pth, index) if path is not None)
         if self._rvc is not None and self._loaded_key == key:
             return self._rvc
         allow_hubert_checkpoint()

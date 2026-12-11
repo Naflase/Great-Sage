@@ -9,7 +9,8 @@ const flush = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Pr
 
 /** Boots the real entry point (ui/onboarding.ts) with a fake bridge and media query. */
 interface BootOpts { reducedFromMain?: unknown; media?: boolean; stateFails?: boolean; language?: Record<string, unknown>;
-  setLanguage?: (lang: unknown) => Promise<unknown>; providers?: () => Promise<unknown>; setProvider?: (p: unknown) => Promise<unknown> }
+  setLanguage?: (lang: unknown) => Promise<unknown>; providers?: () => Promise<unknown>; setProvider?: (p: unknown) => Promise<unknown>;
+  onVoiceStatus?: (cb: (status: { voicevox: boolean; rvc: boolean }) => void) => () => void }
 async function boot(opts: BootOpts): Promise<Record<string, ReturnType<typeof vi.fn>>> {
   document.body.innerHTML = bodyMarkup(HTML);
   vi.stubGlobal("matchMedia", () => ({ matches: opts.media === true }));
@@ -19,6 +20,7 @@ async function boot(opts: BootOpts): Promise<Record<string, ReturnType<typeof vi
     providers: vi.fn(opts.providers ?? (() => Promise.resolve({ report: { claude: "connecte", codex: "installe" }, recommended: "claude" }))),
     setProvider: vi.fn(opts.setProvider ?? (() => Promise.resolve(true))),
     rescan: vi.fn(), openFolder: vi.fn(), setName: vi.fn(), finish: vi.fn(), done: vi.fn(),
+    onVoiceStatus: vi.fn(opts.onVoiceStatus ?? (() => () => {})),
     setLanguage: vi.fn(opts.setLanguage ?? ((lang: unknown) => Promise.resolve({ ok: true, lang }))),
   };
   (window as unknown as { onboarding: unknown }).onboarding = bridge;
@@ -168,6 +170,18 @@ describe("onboarding entry: provider step", () => {
     expect(bridge.setProvider).toHaveBeenCalledTimes(1);
     expect(bridge.setProvider).toHaveBeenCalledWith("codex");
     expect(step()).toBe("voice");
+  });
+
+  it("updates voice discovery when the service reports a model change", async () => {
+    let notify!: (status: { voicevox: boolean; rvc: boolean }) => void;
+    await toProvider({ onVoiceStatus: (cb) => { notify = cb; return () => {}; } });
+    document.querySelector<HTMLButtonElement>(".pfoot ~ .btn.skip")!.click();
+    await flush();
+    expect(step()).toBe("voice");
+    notify({ voicevox: true, rvc: true });
+    await flush();
+    expect([...document.querySelectorAll("button")].map((button) => button.textContent)).toContain("CONTINUER");
+    expect(document.querySelector(".row")!.textContent).toContain("TROUVÉ");
   });
 
   it("a refused or failed save keeps the step with an error, and a retry works", async () => {

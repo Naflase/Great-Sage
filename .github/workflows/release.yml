@@ -83,19 +83,24 @@ jobs:
           test -x "${app}/Contents/MacOS/Grand Sage"
           plutil -lint "${app}/Contents/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw -o - "${app}/Contents/Info.plist")" = "local.grand-sage.app"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-installer
+          path: app/release
       - name: Create release checksum
         working-directory: app
-        run: shasum -a 256 release/*.dmg | sed 's#release/##' > release/SHA256SUMS.txt
+        run: shasum -a 256 release/*.dmg release/*.exe | sed 's#release/##' > release/SHA256SUMS.txt
       - name: Attest release artifacts
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
             app/release/*.dmg
+            app/release/*.exe
             app/release/SHA256SUMS.txt
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release/*.dmg release/SHA256SUMS.txt \
+          gh release create "${GITHUB_REF_NAME}" release/*.dmg release/*.exe release/SHA256SUMS.txt \
             --title "Great Sage ${GITHUB_REF_NAME}" \
             --generate-notes

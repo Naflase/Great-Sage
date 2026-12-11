@@ -83,6 +83,10 @@ const actions: OnboardingActions = {
   },
 };
 
+window.onboarding.onVoiceStatus((voice) => {
+  if (state.step === "voice") dispatch({ type: "voiceStatus", voice });
+});
+
 function onStep(): void {
   if (state.step === "provider" && state.report === null) {
     void window.onboarding.providers().then(

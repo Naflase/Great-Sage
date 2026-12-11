@@ -73,6 +73,51 @@ async def test_rescan_refreshes_ready_from_model_folder_without_socket(tmp_path)
     ]
 
 
+async def test_model_watcher_announces_file_changes_without_rescan(tmp_path):
+    model = tmp_path / "sage.pth"
+    rvc = RvcConverter(tmp_path)
+    state = {"voicevox": True, "listening": False}
+    server = VoiceServer(FakeSpeaker(), tmp_path, status=lambda: {**state, "rvc": rvc.available()},
+                         model_signature=rvc.signature)
+    received = asyncio.Event()
+
+    class Client:
+        sent = []
+
+        async def send(self, raw):
+            self.sent.append(json.loads(raw))
+            received.set()
+
+    client = Client()
+    server.clients.add(client)
+    watcher = asyncio.create_task(server.watch_model_changes(interval=0.01))
+    try:
+        await asyncio.sleep(0.02)
+        model.write_bytes(b"model")
+        await asyncio.wait_for(received.wait(), timeout=1)
+        assert client.sent == [{"type": "ready", "voicevox": True, "rvc": True, "listening": False}]
+        received.clear()
+        index = tmp_path / "sage.index"
+        index.write_bytes(b"index")
+        await asyncio.wait_for(received.wait(), timeout=1)
+        assert client.sent[-1] == {"type": "ready", "voicevox": True, "rvc": True, "listening": False}
+        received.clear()
+        model.write_bytes(b"edited model")
+        await asyncio.wait_for(received.wait(), timeout=1)
+        assert client.sent[-1] == {"type": "ready", "voicevox": True, "rvc": True, "listening": False}
+        received.clear()
+        model.unlink()
+        await asyncio.wait_for(received.wait(), timeout=1)
+        assert client.sent[-1] == {"type": "ready", "voicevox": True, "rvc": False, "listening": False}
+        index.unlink()
+    finally:
+        watcher.cancel()
+        try:
+            await watcher
+        except asyncio.CancelledError:
+            pass
+
+
 async def test_rescan_keeps_invalid_and_unknown_errors_without_socket(tmp_path):
     async def messages():
         yield 'invalid json'

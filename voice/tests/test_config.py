@@ -4,7 +4,8 @@ import pytest
 from voice.config import ROOT, load_settings
 
 
-def test_defaults_when_file_missing(tmp_path):
+def test_defaults_when_file_missing(tmp_path, monkeypatch):
+    monkeypatch.delenv("SAGE_RVC_DIR", raising=False)
     s = load_settings(tmp_path / "absent.json")
     assert s.voicevox_url == "http://127.0.0.1:50021"
     assert s.host == "127.0.0.1" and s.port == 8765
@@ -12,6 +13,18 @@ def test_defaults_when_file_missing(tmp_path):
     assert s.voice.effect == 1.0 and s.voice.use_rvc is True and s.voice.pitch == 0
     assert s.listen.language == "fr"
     assert s.rvc_dir == str(ROOT / "voices/rvc")
+
+
+def test_user_rvc_directory_is_used_only_when_not_configured(tmp_path, monkeypatch):
+    user_dir = tmp_path / "user-data" / "voices" / "rvc"
+    monkeypatch.setenv("SAGE_RVC_DIR", str(user_dir))
+    absent = load_settings(tmp_path / "absent.json")
+    assert absent.rvc_dir == str(user_dir)
+
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"voice_service": {"rvc_dir": "legacy-models"}}), encoding="utf-8")
+    configured = load_settings(settings)
+    assert configured.rvc_dir == "legacy-models"
 
 
 def test_file_overrides_and_ignores_unknown_keys(tmp_path):

@@ -170,13 +170,21 @@ describe("withTimeout with a pause gate", () => {
     });
 
     it("a gate that answers during subscription and then throws settles once", async () => {
-      const broken: PauseGate = { paused: () => false, onChange: (cb) => { cb(true); cb(false); throw new Error("late"); } };
+      const callbacks = new Set<(paused: boolean) => void>();
+      const broken: PauseGate = { paused: () => false, onChange: (cb, onCleanup) => {
+        callbacks.add(cb);
+        onCleanup?.(() => callbacks.delete(cb));
+        cb(true);
+        cb(false);
+        throw new Error("late");
+      } };
       const settle = vi.fn();
       const p = withTimeout(never, 30_000, broken)(req, ctrl.signal);
       p.then(settle);
       await expect(p).resolves.toBe(false);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(settle).toHaveBeenCalledTimes(1);
+      expect(callbacks.size).toBe(0);
       expect(vi.getTimerCount()).toBe(0);
     });
   });

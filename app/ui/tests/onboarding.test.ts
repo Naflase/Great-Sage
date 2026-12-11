@@ -219,7 +219,7 @@ describe("onboarding view", () => {
   it("voice, missing: two rows, hint, OUVRIR / RAFRAÎCHIR / PASSER, no CONTINUER", () => {
     render(document, st({ step: "voice", voice: { voicevox: true, rvc: false } }), acts());
     expect([...document.querySelectorAll(".row")].map((r) => r.textContent)).toEqual(["Moteur VOICEVOXTROUVÉ", "Modèle de voix (RVC)ABSENT"]);
-    expect(document.querySelector(".hint")!.textContent).toBe("Dépose un fichier .pth (et son .index) dans : voices/rvc/, puis clique sur Rafraîchir.");
+    expect(document.querySelector(".hint")!.textContent).toBe("Dépose un fichier .pth (et son .index) dans le dossier des modèles de voix, puis clique sur Rafraîchir.");
     expect(buttons()).toEqual(["OUVRIR LE DOSSIER", "RAFRAÎCHIR", "PASSER"]);
     expect(buttons()).not.toContain("CONTINUER");
     expect(document.querySelector(".bu.no")).not.toBeNull();

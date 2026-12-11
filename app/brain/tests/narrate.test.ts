@@ -33,4 +33,22 @@ describe("narrate", () => {
     expect(await narrate(JOURNAL, "hier", "Ton : froid.", q, undefined, 50)).toBeNull();
     expect(Date.now() - t0).toBeLessThan(1000);
   });
+
+  it("aborts the Claude request when its caller cancels the narration", async () => {
+    const external = new AbortController();
+    let internal: AbortController | undefined;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const q = fakeQuery(async function* (o) {
+      internal = o.abortController;
+      started();
+      await new Promise((resolve) => internal?.signal.addEventListener("abort", resolve, { once: true }));
+      throw new Error("aborted");
+    });
+    const result = narrate(JOURNAL, "hier", "Ton : froid.", q, undefined, 60_000, external.signal);
+    await running;
+    external.abort();
+    await expect(result).resolves.toBeNull();
+    expect(internal?.signal.aborted).toBe(true);
+  });
 });

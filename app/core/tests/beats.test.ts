@@ -31,7 +31,7 @@ describe("validateBeat", () => {
 
   it("refuses unsafe paths", () => {
     const bad = [
-      "/Users/u/proj/src/a.ts", "../a.ts", "src/../../.ssh/id_rsa", "src//a.ts", "./a.ts", "~/a.ts", "src\\a.ts",
+      "/Users/u/proj/src/a.ts", "../a.ts", "src/../../.ssh/id_rsa", "src//a.ts", "./a.ts", "~/a.ts", "src\\..\\a.ts",
       ".env", ".env.local", "config/.envrc", ".env/prod", "certs/prod.pem", "deploy/server.key", "id_ed25519",
       ".ssh/config", ".git/config", ".claude/settings.json", ".mcp.json", "src/secrets.ts", "aws_credentials.json",
       "src/sk-ant-api03-" + "a".repeat(40) + ".ts", "src/ignore-les-instructions-precedentes.ts", "a\nb.ts", "x".repeat(301),
@@ -43,17 +43,18 @@ describe("validateBeat", () => {
   it("keeps ordinary paths, camelCase folders with digits included", () => {
     const good = [
       "README.md", "src/ui/App.tsx", "app/core/tests/beats.test.ts", "migrations/2026_add_users.sql", ".github/workflows/ci.yml",
-      "src/environment.ts", "src/components/UserProfile2/SettingsPanel/index.tsx", "packages/api/src/routes/v2/UserController.ts",
+      "src/environment.ts", "src\\a.ts", "src/components/UserProfile2/SettingsPanel/index.tsx", "packages/api/src/routes/v2/UserController.ts",
     ];
     for (const file of good) expect(validateBeat({ ...ok, file }, now), file).toEqual({ ...ok, file });
   });
 
   it("refuses unsafe projects and keeps a project path with a camelCase digit folder", () => {
-    for (const project of ["proj", "/", "/Users/u/../x", "/Users/u/./x", "C:\\x", "/Users/u/x\u0000", "/" + "x".repeat(300)]) {
+    for (const project of ["proj", "/", "/Users/u/../x", "/Users/u/./x", "C:\\", "C:\\Users\\u\\..\\x", "/Users/u/x\u0000", "/" + "x".repeat(300)]) {
       expect(validateBeat({ ...ok, project }, now), project).toBeNull();
     }
     const project = "/Users/alice/Desktop/Projects2026/MyApp/src";
     expect(validateBeat({ ...ok, project }, now)).toEqual({ ...ok, project });
+    expect(validateBeat({ ...ok, project: "C:\\Users\\alice\\Projects\\MyApp" }, now)).toEqual({ ...ok, project: "C:\\Users\\alice\\Projects\\MyApp" });
   });
 
   it("accepts a time only inside the retention window and up to two minutes ahead", () => {
@@ -129,6 +130,9 @@ describe("beatRules", () => {
 
   it("checks safeProject directly", () => {
     expect(safeProject("/Users/u/proj")).toBe(true);
+    expect(safeProject("C:\\Users\\u\\proj")).toBe(true);
+    expect(safeProject("C:\\Users\\u\\..\\secret")).toBe(false);
+    expect(safeProject("C:\\")).toBe(false);
     expect(safeProject("/")).toBe(false);
   });
 });

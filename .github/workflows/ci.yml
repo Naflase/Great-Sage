@@ -76,6 +76,45 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  app-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run core/tests/providers.test.ts core/tests/claudeBinary.test.ts core/tests/beats.test.ts electron/tests/safeStorageRunner.test.ts
+      - run: npm run build
+      - run: npm run package:windows:public
+      - name: Build Windows installer
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $version = node -p "require('./package.json').version"
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { throw "Inno Setup compiler not found: $compiler" }
+          & $compiler "/DAppVersion=$version" "scripts/windows-installer.iss"
+          $installer = "release/installer/Great-Sage-$version-Setup.exe"
+          if (!(Test-Path $installer)) { throw "Installer was not produced: $installer" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: windows-installer
+          path: app/release/installer/Great-Sage-*-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
   vscode:
     runs-on: ubuntu-latest
     timeout-minutes: 12
