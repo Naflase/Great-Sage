@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   app-check:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 12
     defaults:
       run:
@@ -90,8 +90,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: editors/vscode/package-lock.json
+          cache-dependency-path: |
+            app/package-lock.json
+            editors/vscode/package-lock.json
       - run: npm ci
+      - run: npm ci --prefix ../../app
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
