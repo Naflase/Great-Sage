@@ -53,10 +53,10 @@ describe.skipIf(!bundledClaude())("every call of the real Claude Code meets the 
   }, 60_000);
 
   it.each(["toujours", "auto"] as const)("a sensitive file read by a command is asked once, and refused on no (%s)", async (level) => {
-    const { asked, results } = await real(project(), level, [bash("cat .env"), bash("cd app"), bash("cat ../.env"), bash("cat b.txt")]);
+    const { asked, results } = await real(project(), level, [bash("cat .env"), bash("cd app"), bash("cat ../.env"), bash("cat b.txt"), bash("cat ../a.txt")]);
     expect(asked).toEqual(["Bash cat .env", "Bash cat ../.env"]);
     expect(results.map((r) => r.text).join()).not.toContain("SECRET");
-    expect(results[3].text).toBe("inside"); // the working folder is kept between two commands
+    expect(results.slice(3).map((r) => r.text)).toEqual(["inside", "hello"]); // the working folder is kept between two commands
   }, 60_000);
 
   it("one question per call, and « oui pour tout » counts for the next ones", async () => {

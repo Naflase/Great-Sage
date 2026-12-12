@@ -183,15 +183,15 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       const pinned = (tool: string, input: Record<string, unknown>) => (SUBAGENT_TOOLS.has(tool) ? { ...input, run_in_background: false } : input);
       const { projectDir } = o.settings;
       // Subagent calls are judged here too (the SDK forwards them, with their agent id): same rules, same grants.
-      const judge = (tool: string, input: Record<string, unknown>, at = level()): Decision =>
+      const judge = (tool: string, input: Record<string, unknown>, cwd = projectDir, at = level()): Decision =>
         o.restricted && tool === "Bash" && RESTRICTED_BASH.test(String(input.command ?? ""))
           ? { action: "deny", reason: t("brain.task.restricted") }
-          : decide(tool, input, mode, at, projectDir, grants);
+          : decide(tool, input, mode, at, projectDir, grants, cwd);
       const denied = (tool: string, input: Record<string, unknown>, reason: string) =>
         emit({ type: "denied", tool, detail: describeTool(tool, input, projectDir), reason });
 
       /** Decisions of the hook that need the user, by call: canUseTool asks, and does not decide a second time. */
-      const decided = new Map<string, Decision>();
+      const decided = new Map<string, { d: Decision; cwd: string }>();
       // Claude Code runs by itself what it finds read-only in its folder, without canUseTool. This hook sees every call.
       // It never waits for the user: Claude Code gives a hook a limited time (then it refuses), and a pause has none.
       // An error must be answered « deny »: without an answer, the call would go ahead.
@@ -202,15 +202,16 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           if (event.hook_event_name !== "PreToolUse" || INTERNAL_TOOLS.has(event.tool_name)) return {};
           const tool = event.tool_name;
           const input = event.tool_input as Record<string, unknown>;
-          const d = judge(tool, input);
+          const { cwd } = event; // it follows the « cd » of the earlier commands
+          const d = judge(tool, input, cwd);
           if (d.action === "allow") return answer("allow", { updatedInput: pinned(tool, input) });
           if (d.action === "deny") {
             denied(tool, input, d.reason);
             return answer("deny", { permissionDecisionReason: d.reason });
           }
-          decided.set(event.tool_use_id, d);
+          decided.set(event.tool_use_id, { d, cwd });
           // Below "auto", Claude Code still decides alone for a command that only looks around (ls, git status).
-          if (tool === "Bash" && level() !== "auto" && !dangerousBash(String(input.command ?? ""), projectDir)) return {};
+          if (tool === "Bash" && level() !== "auto" && !dangerousBash(String(input.command ?? ""), projectDir, cwd)) return {};
           return answer("ask", { permissionDecisionReason: d.reason });
         } catch {
           return answer("deny", { permissionDecisionReason: t("brain.task.unreadable") });
@@ -219,7 +220,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
 
       const canUseTool: CanUseTool = async (toolName, input, options) => {
         const allow = { behavior: "allow" as const, updatedInput: pinned(toolName, input) };
-        const d = decided.get(options.toolUseID) ?? judge(toolName, input);
+        const { d, cwd } = decided.get(options.toolUseID) ?? { d: judge(toolName, input), cwd: projectDir };
         decided.delete(options.toolUseID);
         if (d.action === "allow") return allow;
         if (d.action === "deny") {
@@ -227,7 +228,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           return { behavior: "deny", message: d.reason };
         }
         // « tout accepter » may have been answered while this call waited
-        const auto = !o.restricted && judge(toolName, input, "auto").action === "allow";
+        const auto = !o.restricted && judge(toolName, input, cwd, "auto").action === "allow";
         if (acceptAll && auto) return allow;
         const ok = await ask("action", toolName, describeTool(toolName, input, projectDir), d.reason, auto);
         return ok ? allow : { behavior: "deny", message: t(o.aptitudes?.autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") };

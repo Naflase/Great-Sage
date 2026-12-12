@@ -129,12 +129,14 @@ function readTargets(tool: string, input: Record<string, unknown>): string[] {
 }
 
 export function decide(tool: string, input: Record<string, unknown>, mode: Mode, confirmation: Confirmation,
-  projectDir: string, grants: Grants = NO_GRANTS): Decision {
+  projectDir: string, grants: Grants = NO_GRANTS, cwd: string = projectDir): Decision {
+  /** A path as the tool reads it: from the folder the session is in. */
+  const at = (path: string) => (path.startsWith("~") ? path : resolve(cwd, path));
   // The app's own private state (core/privateFiles.ts) is refused in every mode and at every confirmation level.
-  const priv = privateAccessReason(tool, input, projectDir);
+  const priv = privateAccessReason(tool, input, projectDir, cwd);
   if (priv) return { action: "deny", reason: priv };
   if (READ_ONLY.has(tool)) {
-    if (readTargets(tool, input).some((t) => !isInside(projectDir, t))) {
+    if (readTargets(tool, input).some((t) => !isInside(projectDir, at(t)))) {
       return { action: "ask", reason: t("policy.reason.readOutside") };
     }
     return { action: "allow" };
@@ -142,8 +144,8 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   if (mode === "analyse") return { action: "deny", reason: t("policy.reason.analyse") };
   if (WRITE_TOOLS.has(tool)) {
     const target = String(input.file_path ?? input.notebook_path ?? "");
-    if (!target || !isInside(projectDir, target)) return { action: "ask", reason: t("policy.reason.writeOutsideFolder") };
-    if (SENSITIVE.test(relative(resolve(projectDir), resolve(projectDir, target)))) {
+    if (!target || !isInside(projectDir, at(target))) return { action: "ask", reason: t("policy.reason.writeOutsideFolder") };
+    if (SENSITIVE.test(relative(resolve(projectDir), resolve(projectDir, at(target))))) {
       return { action: "ask", reason: t("policy.reason.sensitive") };
     }
     return confirmation === "toujours" ? { action: "ask", reason: t("policy.reason.fileEdit") } : { action: "allow" };
@@ -151,7 +153,7 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   if (tool === "Bash") {
     const command = String(input.command ?? "");
     if (confirmation === "auto") {
-      const danger = dangerousBash(command, projectDir);
+      const danger = dangerousBash(command, projectDir, cwd);
       return danger ? { action: "ask", reason: danger } : { action: "allow" };
     }
     const risk = riskyBash(command);

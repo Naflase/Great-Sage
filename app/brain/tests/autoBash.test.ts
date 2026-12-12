@@ -148,3 +148,39 @@ describe("auto: paths that were not seen", () => {
     for (const command of ["cat data/*.json", "grep -r x data", "cd data"]) expect(auto(command, dir), command).toBe("allow");
   });
 });
+
+describe("auto: a path is read from the folder the command runs in", () => {
+  mkdirSync(join(D, "app/deep"));
+  symlinkSync("../../other", join(D, "app/applink"));
+  writeFileSync(join(D, "app/b.ts"), "x");
+  const from = (cwd: string, command: string) => decide("Bash", { command }, "execution", "auto", D, undefined, join(D, cwd)).action;
+
+  it.each([
+    ["", "cd app && cat ../README.md"], ["", "cd app && npm test && cd .."], ["", "cd app && cd deep && cat ../../README.md"], ["app", "cat ../README.md"], ["app", "cd .. && npm test"],
+    ["app/deep", "cd ../.. && ls"], ["app", "git checkout main"], ["", "cd app && git checkout main"], ["", "cd app; cat b.ts"], ["", "cat app/../README.md"], ["app", "ls ../src && cat b.ts"], ["", "pushd app && cat ../README.md"],
+  ])("does not ask from %j: %s", (cwd, command) => {
+    expect(from(cwd, command)).toBe("allow");
+  });
+
+  it.each([
+    ["", "cat ../other/key"], ["app", "cat ../../other/key"], ["app", "cd ../.."], ["", "cd app && cat ../../other/key"], ["", "cd app && cat applink/key"], ["app", "cat applink/key"], ["app", "cp b.ts applink/a"],
+    ["app", "echo x > applink/key"], ["", "cat app/applink/../key"], ["", "cd app/applink/.. && ls"], ["app", "cat ../.env"], ["app", "cat ../data/*"], ["data", "cat *.json"], ["data", "cat on*"], ["app", "cd ../data"],
+    ["src", "git checkout a.ts"], ["", "cd src && git checkout a.ts"], ["", "git -C src checkout a.ts"], ["", "git -C app -C ../src checkout a.ts"],
+    // the cd may not have run: both folders count
+    ["", "ls x && cd app; cat ../README.md"], ["", "cd nowhere; cat ../README.md"], ["", "ls || cd app; cat ../README.md"], ["", "cd app | ls; cat ../README.md"], ["app", "cd .. ; cat ../README.md"],
+    ["", "cd app src && ls"], ["", "pushd app && popd && cat ../README.md"], ["", "pushd app/applink"], ["", "chdir .."],
+  ])("asks from %j: %s", (cwd, command) => {
+    expect(from(cwd, command)).toBe("ask");
+  });
+
+  it("the file tools too", () => {
+    const at = (tool: string, input: Record<string, unknown>, cwd: string) => decide(tool, input, "execution", "auto", D, undefined, join(D, cwd)).action;
+    expect(at("Read", { file_path: "../README.md" }, "app")).toBe("allow");
+    expect(at("Read", { file_path: "../../other/key" }, "app")).toBe("ask");
+    expect(at("Read", { file_path: "../other/key" }, "")).toBe("ask");
+    expect(at("Write", { file_path: "../.env" }, "app")).toBe("ask");
+    expect(at("Write", { file_path: "../a.ts" }, "app")).toBe("allow");
+    expect(at("Grep", { pattern: "x" }, "data")).toBe("deny");
+    expect(at("Grep", { pattern: "x" }, "app")).toBe("allow");
+  });
+});

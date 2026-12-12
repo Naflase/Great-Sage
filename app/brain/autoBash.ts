@@ -1,19 +1,15 @@
-import { existsSync, lstatSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
-import { isSensitivePath } from "../core/beatRules.js";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { type MessageKey, t } from "../core/i18n.js";
-import { mentionsPrivateFile, privateFilePaths } from "../core/privateFiles.js";
-import { SENSITIVE, isInside, realish } from "./projectPaths.js";
+import { OUTSIDE, PRIVATE, type Place, type Reason, URLS, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
 import { type Command, type Word, parseShell } from "./shellWords.js";
 
 // What a shell command must still ask at the "auto" level (and after « oui pour tout »). A line read with certainty
 // (shellWords.ts) is judged command by command; any other line keeps the text search. In doubt, the answer is a question.
 // This reads text: it is not a sandbox, and a script of the project can do anything once started.
 
-type Reason = MessageKey | null;
 const RM = "policy.reason.rm", GIT = "policy.reason.gitIrreversible", KILL = "policy.reason.kill", SYSTEM = "policy.reason.system",
-  SCRIPT = "policy.reason.script", DISK = "policy.reason.diskWipe", INDIRECT = "policy.reason.indirect", OUTSIDE = "policy.reason.pathOutside";
+  SCRIPT = "policy.reason.script", DISK = "policy.reason.diskWipe", INDIRECT = "policy.reason.indirect";
 
 /** Commands that always ask, also with a suffix (kill-port). Lowercase: « RM » is /bin/rm on a Mac disk. */
 const NAMES: Array<[RegExp, MessageKey]> = [
@@ -68,9 +64,6 @@ function searchText(text: string): Reason {
   return INLINE.test(plain) && INLINE_DANGER.test(text) ? INDIRECT : null;
 }
 
-/** Addresses that are not files. With « .. » it may be a folder called « https: »: kept as it is. */
-const URLS = /\b(?:https?|wss?|ssh|git|ftp|postgres(?:ql)?|mysql|redis|mongodb|s3):\/\/(?!\S*\/\.\.)[^\s"'<>;|,]*/gi;
-
 /** Arguments of a command this file does not know: one of them may be a command too (watch rm a, ssh host 'rm a'). */
 function hidden(words: Word[]): Reason {
   const text = words.map((w) => w.text.replace(URLS, "url").replace(/["'\\]/g, "")).join(" ");
@@ -113,7 +106,9 @@ const STDIN: Word = { text: "*", glob: true, quoted: false };
 
 const RUNS_WORD = new RegExp(`^${RUNS}(?:=|$)`);
 
-function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolean; depth: number }): Reason {
+interface Context { place: Place; piped: boolean; feeds: boolean; depth: number }
+
+function judge(words: Word[], ctx: Context): Reason {
   if (ctx.depth > 8) return INDIRECT; // a launcher in a launcher in a launcher…
   ctx = { ...ctx, depth: ctx.depth + 1 };
   while (words[0] && /^[A-Za-z_]\w*\+?=/.test(words[0].text)) { // EDITOR='rm a' git commit
@@ -151,7 +146,7 @@ function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolea
   }
   if (/^(npm|pnpm|yarn|bun)$/.test(name) && !(name === "bun" && args[0]?.text.startsWith("-"))) return judgeNpm(name, args, ctx);
   if (name === "docker" || name === "docker-compose" || name === "podman") return judgeDocker(name, args, ctx);
-  if (name === "git") return judgeGit(args, ctx.root);
+  if (name === "git") return judgeGit(args, ctx.place);
   if (name === "find") return judgeFind(args, ctx);
   if (new RegExp(`^${SHELL}$`).test(name)) {
     if (args.length === 1 && args[0].text === "--version") return null;
@@ -179,10 +174,10 @@ function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolea
 }
 
 /** The command of a package: « rimraf@5 » is rimraf. */
-const judgePackage = (inner: Word[], ctx: Parameters<typeof judge>[1]): Reason =>
+const judgePackage = (inner: Word[], ctx: Context): Reason =>
   judge(inner.map((w, i) => (i ? w : { ...w, text: w.text.replace(/(?!^)@.*$/, "") })), ctx);
 
-function judgeNpm(name: string, args: Word[], ctx: Parameters<typeof judge>[1]): Reason {
+function judgeNpm(name: string, args: Word[], ctx: Context): Reason {
   const rest = after(args, /^(-s|--silent|-r|--(prefix|workspace|filter|dir|cwd)=.*)$/, /^(-C|-w|-F|--prefix|--workspace|--filter|--dir|--cwd)$/);
   if (!rest) return hidden(args);
   const [sub, ...more] = rest;
@@ -197,7 +192,7 @@ function judgeNpm(name: string, args: Word[], ctx: Parameters<typeof judge>[1]):
   return /^(run|run-script|test|t|start|install|i|ci|add|remove|rm|uninstall|un|ls|list|outdated|view|audit)$/.test(sub?.text ?? "") ? null : hidden(rest);
 }
 
-function judgeDocker(name: string, args: Word[], ctx: Parameters<typeof judge>[1]): Reason {
+function judgeDocker(name: string, args: Word[], ctx: Context): Reason {
   let rest: Word[] | null = args;
   if (name === "docker-compose" || args[0]?.text === "compose") {
     rest = after(name === "docker" ? args.slice(1) : args, /^--(profile|file|project-name)=/, /^(-f|-p|--file|--profile|--project-name|--env-file)$/);
@@ -212,7 +207,7 @@ function judgeDocker(name: string, args: Word[], ctx: Parameters<typeof judge>[1
   return /^(rm|rmi|prune|kill)$/.test(sub) ? RM : hidden(rest);
 }
 
-function judgeFind(args: Word[], ctx: Parameters<typeof judge>[1]): Reason {
+function judgeFind(args: Word[], ctx: Context): Reason {
   for (let i = 0; i < args.length; i++) {
     if (args[i].glob && /^[*?[]/.test(args[i].text)) return RM; // a file may be called « -delete »
     if (args[i].text === "-delete") return RM;
@@ -231,11 +226,12 @@ const GIT_CONFIG = /^(color\.\w+|user\.(name|email)|commit\.gpgsign|core\.quotep
 const GIT_DATA = new Set(["status", "diff", "log", "show", "blame", "add", "commit", "branch", "checkout", "switch", "restore", "stash", "grep", "rev-parse", "ls-files",
   "ls-tree", "describe", "shortlog", "tag", "merge-base", "rev-list", "merge", "cherry-pick", "revert", "worktree", "reflog", "push", "clean", "rebase", "gc"]);
 
-function judgeGit(args: Word[], root: string): Reason {
+function judgeGit(args: Word[], place: Place): Reason {
   if (args.some((a) => /^--(ext-|upl|rece)/.test(a.text))) return INDIRECT; // git also reads abbreviated options
   let i = 0;
+  let folders = place.cwds;
   for (; args[i]?.text.startsWith("-"); i++) {
-    if (args[i].text === "-C") i++;
+    if (args[i].text === "-C") folders = folders.map((cwd) => resolve(cwd, args[i + 1]?.text ?? "")), i++;
     else if (args[i].text === "-c") {
       if (!GIT_CONFIG.test(args[++i]?.text ?? "")) return INDIRECT; // an alias, a pager, an editor is a command
     } else if (!/^(-P|--no-pager)$/.test(args[i].text)) return searchText(`git ${args.map((a) => a.text).join(" ")}`);
@@ -257,7 +253,7 @@ function judgeGit(args: Word[], root: string): Reason {
     clean: () => !has(/^(-[dxXfq]*n[dxXfq]*|--dry-run)$/) || !only(/^(-[dxXfqn]+|--dry-run)$/),
     restore: () => !has(/^(--staged|-S)$/) || !only(/^(--staged|-S)$/),
     rebase: () => rest.length !== 1 || rest[0].text !== "--abort",
-    checkout: () => !only(/^(-q|-b|-t|--track|--detach)$/) || (!has(/^-b$/) && (names.length !== 1 || !/^\w[\w./~@+-]*$/.test(names[0].text) || existsSync(join(root, names[0].text)))),
+    checkout: () => !only(/^(-q|-b|-t|--track|--detach)$/) || (!has(/^-b$/) && (names.length !== 1 || !/^\w[\w./~@+-]*$/.test(names[0].text) || folders.some((cwd) => existsSync(join(cwd, names[0].text))))),
     switch: () => has(/^-[a-zA-Z]*[Cf]|^--(di|forc)/),
     branch: () => has(/^-[a-zA-Z]*[DMCf]|^--forc/),
     tag: () => has(/^-[a-zA-Z]*[df]|^--(d|forc)/),
@@ -282,83 +278,6 @@ function withoutMessages(words: Word[]): Word[] {
 
 // ---- Paths.
 
-/** Every way to write the home or the previous folder, « ${PWD%/*} » (the parent) and file:/ addresses. */
-const HOME = /\bHOME\b|\bOLDPWD\b|\bhomedir\b|\bexpanduser\b|\bPath\.home\b|\$\{PWD[^}]|\b[Ff][Ii][Ll][Ee]:\//;
-const SENSITIVE_HERE = new RegExp(SENSITIVE.source, "i"); // « .ENV » is « .env » on a Mac disk
-const PRIVATE: MessageKey = "policy.reason.sensitive";
-
-/** Why a path may not be used without asking, once links are followed: it leaves the project, or it is sensitive or private. */
-function placeReason(root: string, path: string, sensitive: (rel: string) => boolean): Reason {
-  try {
-    // « .. » after a link means something else for the shell than for resolve()
-    if (path.split("/").includes("..") || !isInside(root, path)) return OUTSIDE;
-    for (let p = path; p !== dirname(p); p = dirname(p)) {
-      if (!existsSync(p) && lstatSync(p, { throwIfNoEntry: false })) return OUTSIDE; // a link to nowhere yet
-    }
-    const names = [relative(resolve(root), path), relative(realish(resolve(root)), realish(path))];
-    if (names.some((rel) => sensitive(rel) || mentionsPrivateFile(rel))) return PRIVATE;
-    return privateFilePaths(dirname(path)).some((p) => existsSync(join(path, basename(p)))) ? PRIVATE : null; // the folder of the app's private files
-  } catch {
-    return OUTSIDE;
-  }
-}
-
-/** A plain absolute path that really stays inside the project. A project that holds the home folder proves nothing. */
-const surelyInside = (root: string, path: string): boolean => !isInside(root, homedir()) && placeReason(root, path, isSensitivePath) === null;
-
-/** A shell glob as a regular expression that selects at least as much. */
-const globToRegExp = (glob: string): RegExp => new RegExp(`^${glob.replace(/\[[^/]*\]/g, "?").replace(/[.+^$|\\()[\]{}]/g, "\\$&")
-  .replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\0/g, ".*")}$`, "i");
-const SENSITIVE_NAMES = [".git", ".claude", ".husky", ".mcp.json", ".env", ".env.local", ".htpasswd", "id_rsa", "id_ed25519"];
-
-/** Whether a glob can select a sensitive name, or one of the app's private files or its folder. A bare « * » is as wide as « . ». */
-function globReason(glob: string, root: string, quoted: boolean): Reason {
-  let plain = posix.normalize(glob.replace(/\{[^{}]*\}/g, "*")).replace(/(.)\/$/, "$1");
-  if (!/[*?[]/.test(plain)) return null;
-  const aims = (selects: RegExp, name: string) => selects.test(name) && !selects.test("package.json") && !selects.test("index.ts");
-  // A leading * or ? never selects a hidden file. Between quotes it is most often a regular expression.
-  if (!quoted && plain.split("/").some((s) => /^[^*?[].*[*?[]/.test(s) && SENSITIVE_NAMES.some((name) => aims(globToRegExp(s), name)))) return PRIVATE;
-  const files = privateFilePaths(root).filter((f) => existsSync(f)).map((f) => relative(resolve(root), f).split(sep).join("/"));
-  const folder = /^(?!\/)[^*?[]*(?=\/)/.exec(plain)?.[0];
-  if (folder) plain = relative(realish(resolve(root)), realish(join(root, folder))).split(sep).join("/") + plain.slice(folder.length); // through a link
-  const selects = globToRegExp(plain);
-  return files.some((f) => selects.test(f) || aims(selects, basename(f)) || (!/^\*+$/.test(plain) && selects.test(dirname(f)))) ? PRIVATE : null;
-}
-
-/**
- * Why a text of a command may name something out of reach. `exact`: the text is one word as the shell passes it on, so
- * a plain absolute path can be checked on the disk; otherwise every absolute path asks.
- */
-function pathReason(text: string, root: string, exact = false): Reason {
-  const clean = text.replace(URLS, "url");
-  if (HOME.test(clean)) return OUTSIDE;
-  const inside = (p: string) => exact && /^\/[\p{L}\p{N}_@%+./ ()[\]-]+$/u.test(p) && surelyInside(root, p);
-  if (inside(clean.replace(/^[\w-]+=/, ""))) return null; // --flag=/project/a
-  for (const word of new Set(clean.split(/[\s=;&|<>()'"`]+/))) {
-    const glob = globReason(word, root, exact);
-    if (glob) return glob;
-    for (const raw of word.split(/[:,@{}]+/)) {
-      const part = globReason(raw, root, exact); // {.e*,a}
-      if (part) return part;
-      const piece = raw.replace(/^-[A-Za-z]+\\*(?=[/.~])|^\\+/, ""); // -f/etc/passwd, \/etc
-      if (!piece || piece === "/dev/null") continue;
-      if (piece.startsWith("~") || piece.split("/").includes("..")) return OUTSIDE;
-      if (piece.startsWith("/")) {
-        if (!inside(word.replace(/^-[A-Za-z]+(?=\/)/, ""))) return OUTSIDE; // the whole word: « /project@ » is another folder
-      } else if (piece.split("/").every((s) => s.length < 256)) { // longer: not a file name
-        const reason = placeReason(root, join(root, piece), (rel) => SENSITIVE_HERE.test(rel)) ?? (SENSITIVE_HERE.test(piece) ? PRIVATE : null);
-        if (reason) return reason;
-        // -olink/a, -fid_rsa: the value may start after any letter of the group
-        for (let i = 2; exact && /^-[A-Za-z]/.test(piece) && i < Math.min(piece.length, 8) && /^[A-Za-z]+$/.test(piece.slice(1, i)); i++) {
-          const value = placeReason(root, join(root, piece.slice(i)), (rel) => SENSITIVE_HERE.test(rel));
-          if (value) return value;
-        }
-      }
-    }
-  }
-  return null;
-}
-
 /**
  * An absolute path that is a whole word of the command and is written plainly, between quotes if it has a space: no
  * variable, escape, glob, brace or list (« : », « , »). Separators are the shell's own, not every Unicode space.
@@ -366,15 +285,15 @@ function pathReason(text: string, root: string, exact = false): Reason {
 const PLAIN_PATH = /(?<=^|(?<!\\)[ \t\n=;&|<>(])(?:(["'])(\/[\p{L}\p{N}_@%+./ -]+)\1|\/[\p{L}\p{N}_@%+./-]+)(?=$|[ \t\n;&|<>)])/gu;
 
 /** The paths of a line that is not read with certainty. */
-function textPaths(command: string, root: string): Reason {
+function textPaths(command: string, place: Place): Reason {
   // Folders a search leaves out are not read.
   const text = command.replace(/--exclude[\w-]*[= ]\S+|(?:-not|!)\s+-\w+\s+\S+/g, " ").replace(/-path\s+\S+(?=\s+-prune\b)/g, " ");
   if (/(?:^|[\s;&|({`])cd(?=\s*(?:$|[;&|)\n#`]|-))/.test(spelledOut(text))) return OUTSIDE; // the home or the previous folder
   // Quotes may be misread (a comment, nested quotes): what follows a space in a path is also judged as words of its own.
-  const plain = (path: string) => surelyInside(root, path) && !pathReason(path.split(" ").slice(1).join(" "), root);
+  const plain = (path: string) => surelyInside(place, path) && !pathReason(path.split(" ").slice(1).join(" "), place);
   // A variable or a substitution could complete an accepted path: then no absolute path is accepted (« $? » is a number).
   const rest = /`|\$(?!\?)/.test(text) ? text : text.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (plain(quoted ?? word) ? "." : word));
-  return pathReason(rest, root) ?? pathReason(spelledOut(rest), root);
+  return pathReason(rest, place) ?? pathReason(spelledOut(rest), place);
 }
 
 /** The words of a command that can name a file: not a search pattern, a commit message or a text only printed. */
@@ -392,20 +311,34 @@ function pathWords({ words }: Command, feeds: boolean): Word[] {
   return name === "git" && words[1]?.text === "commit" ? withoutMessages(words) : words.filter((w) => !w.text.startsWith("--exclude"));
 }
 
-function judgeLine(commands: Command[], root: string): Reason {
-  for (const command of commands) {
-    const { words, redirects, piped, pipes } = command;
+function judgeLine(commands: Command[], place: Place): Reason {
+  const origin = place.cwds;
+  let chain = { start: place.cwds, unsure: false }; // since the last « ; »
+  for (const [i, command] of commands.entries()) {
+    const { words, redirects, piped, pipes, after } = command;
     const files = redirects.filter((r) => r.target.text !== "/dev/null");
     const feeds = pipes || files.some((r) => r.write);
-    const reason = judge(words, { root, piped, feeds, depth: 0 });
+    const reason = judge(words, { place, piped, feeds, depth: 0 });
     if (reason) return reason;
     for (const { target, write } of files) {
-      const outside = target.glob ? OUTSIDE : pathReason(target.text, root, true);
+      const outside = target.glob ? OUTSIDE : pathReason(target.text, place, true);
       if (outside) return write && outside === OUTSIDE ? "policy.reason.writeOutside" : outside;
     }
     for (const word of pathWords(command, feeds)) {
-      const outside = pathReason(word.text, root, !word.glob);
+      const outside = pathReason(word.text, place, !word.glob);
       if (outside && (outside === OUTSIDE || pipes || !/^(echo|printf)$/.test(words[0].text))) return outside; // echo .env >> .gitignore
+    }
+    if (words[0].text === "popd") place = { ...place, cwds: [...new Set([...origin, ...place.cwds])] };
+    if (/^(cd|chdir|pushd)$/.test(words[0].text) && !(words.length === 1 && words[0].text === "pushd")) {
+      const folder = words.length === 2 ? enter(place, words[1].text) : null; // zsh reads two words as a replacement in the path
+      if (!folder) return OUTSIDE;
+      const first = i === 0 || commands[i - 1].after === ";";
+      chain.unsure ||= !folder.sure || !first || piped || pipes;
+      place = { ...place, cwds: after === "&&" || !chain.unsure ? folder.cwds : [...new Set([...place.cwds, ...folder.cwds])] };
+    }
+    if (after !== "&&") { // a « cd » that did not run, or failed, leaves the command in the folder of before
+      if (chain.unsure) place = { ...place, cwds: [...new Set([...chain.start, ...place.cwds])] };
+      chain = { start: place.cwds, unsure: false };
     }
   }
   return null;
@@ -415,13 +348,14 @@ function judgeLine(commands: Command[], root: string): Reason {
 const MAX_LENGTH = 20_000;
 
 /** Why a command asks at the "auto" level, or null. */
-export function dangerousBash(command: string, projectDir: string): string | null {
+export function dangerousBash(command: string, projectDir: string, cwd: string = projectDir): string | null {
   if (command.length > MAX_LENGTH) return t(INDIRECT);
+  const place = placeOf(projectDir, cwd);
   const commands = parseShell(command);
   if (commands) {
-    const reason = judgeLine(commands, projectDir);
+    const reason = judgeLine(commands, place);
     return reason && t(reason);
   }
-  const reason = searchText(command) ?? textPaths(command, projectDir);
+  const reason = searchText(command) ?? textPaths(command, place);
   return reason && t(reason);
 }

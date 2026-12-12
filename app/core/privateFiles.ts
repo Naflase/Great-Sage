@@ -49,7 +49,7 @@ const FIELDS = ["file_path", "path", "notebook_path"] as const;
  * Why a tool call must be refused because of a private state file, or null. Covers Read/Edit/Write (file_path), Grep and Glob
  * (path, glob, pattern), Bash (any token naming the file) and a Grep rooted above the file with no narrowing glob or type.
  */
-export function privateAccessReason(tool: string, input: Record<string, unknown>, projectDir: string): string | null {
+export function privateAccessReason(tool: string, input: Record<string, unknown>, projectDir: string, cwd: string = projectDir): string | null {
   const refuse = t("privateFiles.refuse");
   const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
   for (const f of FIELDS) {
@@ -67,7 +67,7 @@ export function privateAccessReason(tool: string, input: Record<string, unknown>
   if (tool === "Grep") {
     const g = str(input.glob);
     if (g && mentionsPrivateFile(g)) return refuse;
-    const root = resolve(projectDir, str(input.path) ?? ".");
+    const root = resolve(cwd, str(input.path) ?? ".");
     const file = join(resolve(projectDir), PRIVATE_FILE);
     const above = !relative(root, file).startsWith("..");
     if (above && existsSync(file) && !str(input.type) && !(g !== null && !globSelectsPrivate(g))) {

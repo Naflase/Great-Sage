@@ -6,6 +6,8 @@ export interface Command {
   /** Reads the output of the command before it / sends its own to the next one. */
   piped: boolean;
   pipes: boolean;
+  /** What separates it from the next command; a newline is « ; ». */
+  after: ";" | "&&" | "||" | "|";
 }
 
 // They change how what follows is read: never taken for a command name.
@@ -19,7 +21,7 @@ const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "for", "while", "u
 export function parseShell(line: string): Command[] | null {
   if (line.includes("\0")) return null;
   const commands: Command[] = [];
-  let cmd: Command = { words: [], redirects: [], piped: false, pipes: false };
+  let cmd: Command = { words: [], redirects: [], piped: false, pipes: false, after: ";" };
   let word: Word | null = null;
   let redirect: { write: boolean } | null = null;
   const add = (text: string, kind: Partial<Word> = {}) => {
@@ -33,12 +35,13 @@ export function parseShell(line: string): Command[] | null {
     word = null;
   };
   /** False when there is no command to end, or it is not a simple one. */
-  const endCommand = (pipes = false): boolean => {
+  const endCommand = (after: Command["after"] = ";"): boolean => {
     endWord();
     const first = cmd.words.find((w) => !/^[A-Za-z_]\w*\+?=/.test(w.text)) ?? cmd.words[0];
     if (redirect || !first || (!first.quoted && KEYWORDS.has(first.text))) return false;
-    commands.push({ ...cmd, pipes });
-    cmd = { words: [], redirects: [], piped: pipes, pipes: false };
+    const pipes = after === "|";
+    commands.push({ ...cmd, pipes, after });
+    cmd = { words: [], redirects: [], piped: pipes, pipes: false, after: ";" };
     return true;
   };
 
@@ -52,10 +55,10 @@ export function parseShell(line: string): Command[] | null {
     } else if (c === ";") {
       if (!endCommand()) return null;
     } else if (c === "|") {
-      if (rest.startsWith("|&") || !endCommand(!rest.startsWith("||"))) return null;
+      if (rest.startsWith("|&") || !endCommand(rest.startsWith("||") ? "||" : "|")) return null;
       if (rest.startsWith("||")) i++;
     } else if (rest.startsWith("&&")) {
-      if (!endCommand()) return null;
+      if (!endCommand("&&")) return null;
       i++;
     } else if (c === ">" || c === "<" || rest.startsWith("&>")) {
       if (c === "&" ? current : current && !current.quoted && /^\d+$/.test(current.text)) {
