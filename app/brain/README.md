@@ -40,22 +40,37 @@ doit renvoyer `false` immédiatement (spec §5).
 
 ### `confirmation: "auto"` (et « oui pour tout », pour le reste de la tâche)
 
-Les règles sont dans `policy.ts` (`decide`, `dangerousBash`). Passent sans question : les modifications dans le projet,
-les commandes ordinaires, le web, `TaskStop` et un appel de sous-agent simple (l'outil `Agent` n'est proposé à Claude que
-si l'utilisateur l'a activé). À `longTaskMs`, la tâche continue sans « continuer ? » ; `maxTurns` et « stop » la bornent.
+`policy.ts` (`decide`) confie les commandes à `autoBash.ts` (`dangerousBash`). Passent sans question : les modifications
+dans le projet, les commandes ordinaires, le web, `TaskStop` et un appel de sous-agent simple (l'outil `Agent` n'est
+proposé à Claude que si l'utilisateur l'a activé). À `longTaskMs`, la tâche continue sans « continuer ? » ; `maxTurns` et
+« stop » la bornent.
+
+Une ligne de commande est lue de deux façons :
+
+- `shellWords.ts` la découpe en commandes simples, seulement si bash et zsh la lisent à coup sûr de la même façon (mots
+  ASCII, guillemets simples, `;` `&&` `||` `|`, redirections ordinaires). Chaque commande est alors jugée sur son nom et
+  ses arguments, à travers ses lanceurs (`env`, `xargs`, `find -exec`, `npm exec`, `docker run`…). Un mot comme « rm » dans
+  un message de commit, un nom de fichier ou un motif de recherche ne demande plus.
+- Toute autre ligne (variable, substitution, heredoc, accolades, parenthèses, mot-clé, caractère non ASCII hors
+  guillemets…) garde la recherche de mots dans le texte, qui demande plus souvent.
 
 Demandent toujours :
 
-- les commandes de `DANGER` : suppression, git irréversible, droits système, arrêt de processus, script téléchargé,
-  effacement de disque, redirection vers un chemin absolu, commande indirecte ;
-- un chemin hors du projet dans une commande. Un chemin absolu ne passe que s'il est écrit simplement (ni variable, ni
-  échappement, ni glob, ni `..`), reste dans le projet une fois les liens résolus, et n'est ni sensible ni privé ;
-- les écritures et les lectures hors du projet, et l'écriture d'un fichier sensible ;
+- `rm`, `rmdir`, `unlink`, `find -delete`, `git push` et ce que git ne sait pas défaire, `chmod`, `chown`, `sudo`, `kill`,
+  les outils de disque, `eval`, `exec`, `trap`, `osascript`, `sh -c`, un interpréteur qui lit un tube, du code en ligne
+  (`node -e`, `python -c`) qui supprime ou lance quelque chose, et tout `perl -e` ou `ruby -e` ;
+- un chemin hors du projet, même collé à un autre caractère (`@/etc/passwd`, `-o/x`), le dossier personnel sous toutes ses
+  écritures, `cd` seul ou `cd -`, `..`, un lien qui sort du projet. Un chemin absolu ne passe que s'il est écrit
+  simplement et reste dans le projet une fois les liens résolus ;
+- un fichier sensible (`SENSITIVE` de `projectPaths.ts`) dans une commande, et un glob ou un dossier qui atteint les
+  fichiers privés du Sage ;
+- les écritures et les lectures hors du projet, et l'écriture d'un fichier sensible par un outil de fichiers ;
 - un outil inconnu, ou un sous-agent avec un autre paramètre (isolation, mode…).
 
 Une lecture hors du projet demande même pour un fichier ordinaire : son nom ne dit pas s'il est privé, et `auto` laisse
-partir des requêtes web sans question. Les fichiers privés du Sage sont refusés à tous les niveaux. Ces règles lisent le
-texte de la commande : elles ne sont pas un bac à sable. Les tâches d'amélioration du Sage restent en `toujours`.
+partir des requêtes web sans question. Les fichiers privés du Sage, quand ils sont nommés, sont refusés à tous les
+niveaux. Ces règles lisent le texte de la commande : elles ne sont pas un bac à sable. Les tâches d'amélioration du Sage
+restent en `toujours`.
 
 ## Fournisseurs
 
