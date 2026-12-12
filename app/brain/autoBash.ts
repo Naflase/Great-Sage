@@ -5,7 +5,7 @@ import { judgeGit, withoutMessages } from "./bashGit.js";
 import { OUTSIDE, type Place, type Reason, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
 import { DOWNLOAD, INTERPRETERS, type Source, judgeInterpreter, judgeShell } from "./bashCode.js";
 import { INDIRECT, RM, RUNS, SCRIPT, SHELL, baseOf, hidden, lost, named, searchText, spelledOut } from "./bashText.js";
-import { type Command, type Word, parsePieces, parseShell } from "./shellWords.js";
+import { type Command, type Word, decode, parsePieces, parseShell } from "./shellWords.js";
 
 // What a shell command must still ask at the "auto" level (and after « oui pour tout »). A line read with certainty
 // (shellWords.ts) is judged command by command; any other line keeps the text search. In doubt, the answer is a question.
@@ -61,7 +61,7 @@ function judge(words: Word[], ctx: Context): Reason {
   if (ctx.depth > 8) return INDIRECT; // a launcher in a launcher in a launcher…
   ctx = { ...ctx, depth: ctx.depth + 1 };
   while (words[0] && /^[A-Za-z_]\w*\+?=/.test(words[0].text)) { // EDITOR='rm a' git commit
-    const reason = hidden([words[0]]);
+    const reason = /^GIT_CONFIG/.test(words[0].text) ? INDIRECT : hidden([words[0]]);
     if (reason) return reason;
     words = words.slice(1);
   }
@@ -113,9 +113,17 @@ function judge(words: Word[], ctx: Context): Reason {
     return judge(inner[0]?.text === "-" ? [{ ...inner[0], text: "python" }, ...inner] : inner, ctx); // uv run -
   }
   if (/^(n?vim?|ex|emacs)$/.test(name)) return args.some((a) => /!|\bdelete\b|\bdelete-|\bsystem\(/.test(a.text)) ? INDIRECT : hidden(args);
+  // sed writes and reads the files named after w and r
+  if (name === "sed" && args.some((a) => [...a.text.matchAll(/(?:^|[;{}]|\/[gIp\d]*|[\d$,!])\s*[wrWR]\s*([^;}\n]+)/g)].some(([, file]) => pathReason(file, ctx.place) === "policy.reason.sensitive"))) return "policy.reason.sensitive";
   if (name === "sed" && ctx.mass && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a.text)) && !args.some((a) => /^(-e)?([\d,$]*)s(\W).*\3.*\3[gIp\d]*$/.test(a.text))) return RM; // empties many files
+  if (/^(echo|printf)$/.test(name) && args.some((a) => /[ -~]/.test((a.text.match(/\\(?:x[0-9a-fA-F]{1,2}|0?[0-7]{2,3})/g) ?? []).map(decode).join("")))) return INDIRECT; // letters written as numbers
   if (/^(echo|printf)$/.test(name)) return null; // what runs its text asks: a shell after a pipe, or the file it wrote
   if (name === "ssh" && ctx.input !== null) return run(ctx.input);
+  if (ctx.piped && (/^(at|batch)$/.test(name) || (name === "ssh" && args.some((a) => new RegExp(`^${SHELL}$`).test(a.text))) || (name === "make" && args.some((a) => a.text === "-")))) return SCRIPT;
+  if (name === "alias") return args.map((a) => run(a.text.slice(a.text.indexOf("=") + 1))).find((r) => r !== null) ?? null;
+  if (/^(setopt|shopt|set)$/.test(name) && args.some((a) => /^(glob_?dots|dotglob)$/i.test(a.text))) return INDIRECT; // « *env » would select .env
+  if (/^[gmn]?awk$/.test(name) && args.some((a) => /\bsystem\s*\(/.test(a.text))) return INDIRECT;
+  if (name === "gh") return hidden(withoutMessages(args, /^(-t|-b|-n|--title|--body|--notes|--subject)$/));
   if ((name === "rg" || name === "sort") && args.some((a) => /^--(pre(=|$)|hostname-bin|comp)/.test(a.text))) return INDIRECT;
   if (DATA.has(name)) return null;
   return name.startsWith("git-") ? searchText(words.map((w) => w.text).join(" ")) : hidden(args);
@@ -123,7 +131,7 @@ function judge(words: Word[], ctx: Context): Reason {
 
 /** The command of a package: « rimraf@5 » is rimraf. */
 const judgePackage = (inner: Word[], ctx: Context): Reason =>
-  judge(inner.map((w, i) => (i ? w : { ...w, text: w.text.replace(/(?!^)@.*$/, "") })), ctx);
+  /^(https?:|git[+:]|github:)/.test(inner[0]?.text ?? "") ? SCRIPT : judge(inner.map((w, i) => (i ? w : { ...w, text: w.text.replace(/(?!^)@.*$/, "") })), ctx);
 
 function judgeNpm(name: string, args: Word[], ctx: Context): Reason {
   const rest = after(args, /^(-s|--silent|-r|--(prefix|workspace|filter|dir|cwd)=.*)$/, /^(-C|-w|-F|--prefix|--workspace|--filter|--dir|--cwd)$/);
@@ -191,6 +199,7 @@ function textPaths(command: string, place: Place): Reason {
   const plain = (path: string) => surelyInside(place, path) && !pathReason(path.split(" ").slice(1).join(" "), place);
   // A variable followed by a piece of a name could complete an accepted path: then no absolute path is accepted.
   if (/\$\{?PWD\}?["']*[\w.@%+~-]/.test(text)) return OUTSIDE;
+  if (/\bdirname\s+["'`]*\$(?:\{?PWD|\(\s*pwd)/.test(text)) return OUTSIDE; // the parent of the folder
   const rest = GLUED.test(text) || (GLUED_NAME.test(text) && /\bfor\b|\bset\s|\bread\b|\$[\d_@*]/.test(text)) ? text : text.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (plain(quoted ?? word) ? "." : word));
   return pathReason(rest, place) ?? pathReason(spelledOut(rest), place);
 }
@@ -213,8 +222,15 @@ function pathWords({ words, pipes }: Command, feeds: boolean): Word[] {
 /** Notes the files this command writes, and their text when the line holds it: « cat > a.sh <<'E' … E; sh a.sh ». */
 function remember({ words, redirects, input }: Command, written: Map<string, string | null>): void {
   const name = words[0]?.text;
-  const text = /^(echo|printf)$/.test(name ?? "") ? words.slice(1).map((w) => w.text).join(" ") : name === "cat" || name === "tee" ? input : null;
+  const fetched = name === "curl" || name === "wget";
+  const text = fetched ? DOWNLOAD : /^(echo|printf)$/.test(name ?? "") ? words.slice(1).map((w) => w.text).join(" ") : name === "cat" || name === "tee" ? input : null;
   const files = redirects.filter((r) => r.write).map((r) => r.target.text);
+  if (fetched) {
+    const last = words.filter((w) => /^https?:/.test(w.text)).map((w) => w.text.replace(/[?#].*$/, "").split("/").pop() ?? "");
+    const at = words.findIndex((w) => (name === "curl" ? /^(-[a-zA-Z]*o|--output)$/ : /^(-[a-zA-Z]*O|--output-document)$/).test(w.text));
+    const glued = words.map((w) => /^(?:--output(?:-document)?=|-o(?=.))(.+)$/.exec(w.text)?.[1]).filter((f) => f !== undefined);
+    files.push(...(at > 0 && words[at + 1] ? [words[at + 1].text] : glued.length ? glued : last));
+  }
   if (name === "tee") files.push(...words.slice(1).map((w) => w.text));
   for (const file of files) written.set(posix.normalize(file), text);
 }
@@ -226,7 +242,9 @@ function judgeLine(commands: Command[], ctx: Context): Reason {
   for (const [i, command] of commands.entries()) {
     const { words, redirects, pipes, after } = command;
     const piped = command.piped || (i === 0 && ctx.piped);
-    const { input, fromProcess = false } = command;
+    const { fromProcess = false } = command;
+    const read = redirects.find((r) => !r.write);
+    const input = command.input ?? (read && ctx.written.get(posix.normalize(read.target.text))) ?? null; // sh < a.sh
     const files = redirects.filter((r) => r.target.text !== "/dev/null");
     const feeds = pipes || files.some((r) => r.write);
     const reason = judge(words, { ...ctx, place, piped, feeds, input, fromProcess });

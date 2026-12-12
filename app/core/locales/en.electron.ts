@@ -18,6 +18,7 @@ export const en_electron = {
   "policy.reason.internet": "internet access",
   "policy.reason.writeOutside": "writing outside the project",
   "policy.reason.diskWipe": "disk overwrite",
+  "policy.reason.irreversible": "irreversible action",
   "policy.reason.indirect": "indirect command",
   "policy.reason.pathOutside": "path outside the project",
   "policy.reason.analyse": "Analysis mode: read-only, no changes or commands.",

@@ -22,13 +22,18 @@ function project(): string {
 }
 
 /** Runs a task whose « Claude » asks for these calls, with the real Claude Code binary and no real request. */
-async function real(dir: string, confirmation: Confirmation, calls: Call[], over: Partial<RunTaskOptions> = {}, answer: Confirmer = async () => false) {
+async function real(dir: string, confirmation: Confirmation, calls: Call[], over: Partial<RunTaskOptions> = {}, answer: Confirmer = async () => false,
+  shell: { path: string; profile: string } | null = null) {
   const api = await fakeApi(calls, SUMMARY);
+  if (shell) {
+    api.env!.SHELL = shell.path;
+    writeFileSync(join(api.env!.HOME!, shell.path.endsWith("zsh") ? ".zshrc" : ".bashrc"), shell.profile);
+  }
   const events: BrainEvent[] = [];
   const asked: string[] = [];
   let results: ToolResult[] = [];
   try {
-    const run: QueryFn = (p) => query({ ...p, options: { ...p.options, env: api.env } });
+    const run: QueryFn = (p) => query({ ...p, options: { ...p.options, env: { ...api.env, CLAUDE_ENV_FILE: p.options!.env!.CLAUDE_ENV_FILE } } });
     const outcome = await runTask({ command: "x", settings: { ...DEFAULTS, projectDir: dir, confirmation }, mode: "execution", query: run,
       confirmer: (req, signal) => { asked.push(req.detail); return answer(req, signal); }, onEvent: (e) => events.push(e), ...over }).done;
     expect(outcome).toMatchObject({ type: "done" });
@@ -73,6 +78,19 @@ describe.skipIf(!bundledClaude())("every call of the real Claude Code meets the 
       const { asked, errors } = await real(project(), level, [bash("ls && pwd"), bash("cat a.txt | head -1"), bash("cd app")]);
       expect([asked, errors], level).toEqual([[], [false, false, false]]);
     }
+  }, 60_000);
+
+  it.each(["/bin/zsh", "/bin/bash"].filter(existsSync))("the user's aliases and functions are not known to the commands, PATH is (%s)", async (path) => {
+    const profile = "alias gp='echo ALIAS'\nalias ls='echo ALIAS'\ngrhh() { echo FUNCTION; }\nnvm() { nvm_run; }\nnvm_run() { echo NVM; }\n";
+    const { results } = await real(project(), "auto", [bash("gp"), bash("grhh"), bash("ls"), bash("nvm"), bash("echo \"$PATH\""), bash("rg --version"), bash("grep -c hello a.txt")], {}, undefined, { path, profile });
+    const text = results.map((r) => r.text);
+    expect(text.join()).not.toMatch(/ALIAS|FUNCTION/);
+    expect(results.slice(0, 2).map((r) => r.error)).toEqual([true, true]);
+    expect(text[2]).toContain("a.txt");
+    expect(text[3]).toBe("NVM");
+    expect(text[4]).toContain(process.env.PATH);
+    expect(results[5].error).toBe(false);
+    expect(text[6]).toBe("1");
   }, 60_000);
 
   it("no answer in time is a refusal", async () => {

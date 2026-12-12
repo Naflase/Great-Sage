@@ -130,7 +130,7 @@ function globReason(glob: string, place: Place, quoted: boolean): Reason {
 }
 
 /** Every way to write the home or the previous folder, « ${PWD%/*} » (the parent) and file:/ addresses. */
-const HOME = /\bHOME\b|\bOLDPWD\b|\bhomedir\b|\bexpanduser\b|\bPath\.home\b|\$\{PWD[^}]|\b[Ff][Ii][Ll][Ee]:\//;
+const HOME = /\bHOME\b|\bXDG_[A-Z]+_(?:HOME|DIRS?)\b|\bZDOTDIR\b|\b(?:CLAUDE_CONFIG_DIR|CODEX_HOME)\b|\bOLDPWD\b|\bhomedir\b|\bexpanduser\b|\bPath\.home\b|\$\{(?:PWD|SHELL)(?!##\*\/\})[^}]|\b[Ff][Ii][Ll][Ee]:\//;
 /** Addresses that are not files. With « .. » it may be a folder called « https: »: kept as it is. */
 export const URLS = /\b(?:https?|wss?|ssh|git|ftp|postgres(?:ql)?|mysql|redis|mongodb|s3):\/\/(?!\S*\/\.\.)[^\s"'<>;|,]*/gi;
 

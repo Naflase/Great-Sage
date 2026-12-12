@@ -8,6 +8,7 @@ import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
 import { type Decision, EXECUTION_TOOLS, type Grants, type Mode, NO_GRANTS, READ_ONLY_TOOLS, SUBAGENT_TOOLS, dangerousBash, decide } from "./policy.js";
 import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings, Confirmation } from "./settings.js";
+import { plainShell } from "./shellEnv.js";
 import { type MessageKey, t } from "../core/i18n.js";
 import type { AideCode } from "../core/outputMode.js";
 import { cleanLine, cleanNotions, cleanRelecture, SUITE_MAX } from "../core/untrusted.js";
@@ -172,6 +173,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
 
   const done = (async (): Promise<TaskOutcome> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let shell: ReturnType<typeof plainShell> | undefined;
     try {
       const classify = o.classify ?? ((c: string, p?: string) => classifyMode(c, run, o.settings.model, abort, p));
       const mode = o.mode ?? await classify(o.command, o.resume?.previous);
@@ -248,10 +250,12 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       armLongTaskCheck(Math.max(0, o.settings.longTaskMs - elapsed));
 
       let result: SDKResultMessage | undefined;
+      shell = plainShell();
       const messages = run({
         prompt: o.command,
         options: {
           cwd: o.settings.projectDir,
+          env: shell.env,
           ...(o.settings.model ? { model: o.settings.model } : {}),
           maxTurns: o.settings.maxTurns,
           ...(o.resume ? { resume: o.resume.sessionId } : {}),
@@ -303,6 +307,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       finished = true;
       clearTimeout(timer);
       confirmAbort.abort();
+      shell?.remove();
     }
   })();
 

@@ -19,6 +19,7 @@ export const fr_electron = {
   "policy.reason.internet": "accès à internet",
   "policy.reason.writeOutside": "écriture hors du projet",
   "policy.reason.diskWipe": "écrasement de disque",
+  "policy.reason.irreversible": "action irréversible",
   "policy.reason.indirect": "commande indirecte",
   "policy.reason.pathOutside": "chemin hors du projet",
   "policy.reason.analyse": "Mode Analyse : lecture seule, aucune modification ni commande.",

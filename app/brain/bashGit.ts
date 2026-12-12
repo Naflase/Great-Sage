@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Place, Reason } from "./bashPaths.js";
-import { GIT, INDIRECT, RM, searchText } from "./bashText.js";
+import { GIT, INDIRECT, KEYS, RM, hidden, searchText } from "./bashText.js";
 import type { Word } from "./shellWords.js";
 
 // What git cannot undo, or runs.
@@ -9,7 +9,13 @@ import type { Word } from "./shellWords.js";
 const GIT_CONFIG = /^(color\.\w+|user\.(name|email)|commit\.gpgsign|core\.quotepath|advice\.\w+)=/i;
 /** Sub-commands whose other words are only names, messages and patterns. */
 const GIT_DATA = new Set(["status", "diff", "log", "show", "blame", "add", "commit", "branch", "checkout", "switch", "restore", "stash", "grep", "rev-parse", "ls-files",
-  "ls-tree", "describe", "shortlog", "tag", "merge-base", "rev-list", "merge", "cherry-pick", "revert", "worktree", "reflog", "push", "clean", "rebase", "gc"]);
+  "ls-tree", "describe", "shortlog", "tag", "merge-base", "rev-list", "merge", "cherry-pick", "revert", "worktree", "reflog", "push", "clean", "rebase", "gc",
+  "fetch", "pull", "clone", "init", "mv", "config", "remote", "submodule", "notes", "symbolic-ref", "update-index", "lfs", "apply", "am", "archive", "bisect", "cat-file", "show-ref",
+  "for-each-ref", "name-rev", "range-diff", "difftool", "mergetool", "sparse-checkout", "maintenance", "repack", "pack-refs", "prune-packed", "fsck", "count-objects", "whatchanged",
+  "version", "help", "subtree", "check-ignore", "check-attr", "var", "hash-object", "write-tree", "read-tree", "commit-tree", "diff-tree", "diff-index", "diff-files", "merge-tree", "merge-file",
+  "send-email", "format-patch", "request-pull", "bundle", "rerere", "verify-commit", "verify-tag", "interpret-trailers", "fast-export", "fast-import", "ls-remote", "cherry", "stripspace"]);
+/** Settings of the project that run nothing. */
+const SAFE_SETTING = /^(color\.|user\.(name|email)$|commit\.gpgsign$|core\.(quotepath|autocrlf|ignorecase|longpaths)$|advice\.|pull\.(rebase|ff)$|push\.(default|autosetupremote)$|init\.defaultbranch$|rebase\.autostash$|branch\.)/i;
 
 export function judgeGit(args: Word[], place: Place): Reason {
   if (args.some((a) => /^--(ext-|upl|rece)/.test(a.text))) return INDIRECT; // git also reads abbreviated options
@@ -26,7 +32,8 @@ export function judgeGit(args: Word[], place: Place): Reason {
   const sub = args[i].text.toLowerCase();
   if (sub === "rm") return RM;
   if (/^(update-ref|filter-branch|filter-repo|prune|replace)$/.test(sub)) return GIT;
-  if (!GIT_DATA.has(sub)) return searchText(`git ${args.map((a) => a.text).join(" ")}`);
+  if (sub.startsWith("credential")) return KEYS; // it prints the stored password
+  if (!GIT_DATA.has(sub)) return INDIRECT; // an alias of the user, or a command that writes to a server
   const rest = /^(commit|tag|merge|stash)$/.test(sub) ? withoutMessages(args.slice(i + 1)) : args.slice(i + 1);
   const has = (re: RegExp) => rest.some((a) => re.test(a.text));
   const only = (re: RegExp) => rest.every((a) => !a.text.startsWith("-") || re.test(a.text));
@@ -47,19 +54,40 @@ export function judgeGit(args: Word[], place: Place): Reason {
     tag: () => has(/^-[a-zA-Z]*[df]|^--(d|forc)/),
     stash: () => /^(drop|clear)$/.test(rest[0]?.text ?? ""),
     commit: () => has(/^--am/),
-    worktree: () => /^(remove|prune)$/.test(rest[0]?.text ?? ""),
+    worktree: () => /^(remove|prune)$/.test(rest[0]?.text ?? "") || has(/^-B$/),
     reflog: () => /^(expire|delete)$/.test(rest[0]?.text ?? ""),
     gc: () => has(/^--pr/),
+    fetch: () => has(/^(-[a-zA-Z]*f|--forc)/) || has(/^\+/),
+    pull: () => has(/^(-[a-zA-Z]*f|--forc)/) || has(/^\+/),
+    remote: () => /^(remove|rm|set-url)$/.test(names[0]?.text ?? "") || has(/::/),
+    submodule: () => names[0]?.text === "deinit" || (names[0]?.text === "foreach" && hidden(rest) !== null),
+    bisect: () => names[0]?.text === "run" && hidden(rest) !== null,
+    notes: () => /^(remove|prune)$/.test(names[0]?.text ?? ""),
+    "symbolic-ref": () => has(/^(-d|--del)/) || names.length > 1,
+    lfs: () => names[0]?.text === "prune",
+    "read-tree": () => has(/^(-u|--reset)$/),
+    subtree: () => names[0]?.text === "push",
+    "update-index": () => has(/^--(force-)?remove$/),
+    config: () => writesSetting(rest, names),
   } as Record<string, (() => boolean) | undefined>;
   if (asks[sub]) return unsure || asks[sub]() ? GIT : null;
-  return sub === "grep" && has(/^(-O|--op)/) ? INDIRECT : null; // a pager is a command
+  return sub === "grep" && has(/^(-[a-zA-Z]*O|--op)/) ? INDIRECT : null; // a pager is a command
 }
+/** Whether « git config … » changes a setting that may run a command, or one outside the project. */
+function writesSetting(rest: Word[], names: Word[]): boolean {
+  if (rest.some((a) => /^(--get|--list$|-l$|--show-)/.test(a.text)) || /^(get|list)$/.test(names[0]?.text ?? "")) return false;
+  const [key, value] = names[0]?.text === "set" ? names.slice(1) : names;
+  const unset = rest.some((a) => /^(--unset|--remove-section|--rename-section|--replace-all|-e$|--edit)/.test(a.text)) || names[0]?.text === "unset";
+  if (!unset && value === undefined) return false; // prints one setting
+  return unset || rest.some((a) => /^--(global|system|file)|^-f$/.test(a.text)) || !SAFE_SETTING.test(key.text);
+}
+
 /** Without the values of -m, for the git commands where it takes a message. */
-export function withoutMessages(words: Word[]): Word[] {
+export function withoutMessages(words: Word[], option = /^(-[aqsvn]*m|--message)$/): Word[] {
   const kept: Word[] = [];
   for (let i = 0; i < words.length; i++) {
     kept.push(words[i]);
-    if (/^(-[aqsvn]*m|--message)$/.test(words[i].text)) i++;
+    if (option.test(words[i].text)) i++;
   }
   return kept;
 }
