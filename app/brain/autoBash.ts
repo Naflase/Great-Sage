@@ -1,7 +1,8 @@
 import { t } from "../core/i18n.js";
 import { judgeGit, withoutMessages } from "./bashGit.js";
 import { OUTSIDE, type Place, type Reason, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
-import { INDIRECT, INLINE_DANGER, INTERPRETER, RM, RUNS, SCRIPT, SHELL, baseOf, hidden, named, searchText, spelledOut } from "./bashText.js";
+import { INTERPRETERS, type Source, judgeInterpreter, judgeShell } from "./bashCode.js";
+import { INDIRECT, RM, RUNS, SHELL, baseOf, hidden, lost, named, searchText, spelledOut } from "./bashText.js";
 import { type Command, type Word, parseShell } from "./shellWords.js";
 
 // What a shell command must still ask at the "auto" level (and after « oui pour tout »). A line read with certainty
@@ -14,7 +15,7 @@ const NONE = /(?!)/;
 /** The words after a launcher's own options, or null when an option is not known. `skip`: words of its own before the command. */
 function after(args: Word[], flag: RegExp, valued: RegExp, skip = 0): Word[] | null {
   let i = 0;
-  while (args[i]?.text.startsWith("-") && !args[i].glob) {
+  while (args[i]?.text.startsWith("-") && args[i].text !== "-" && !args[i].glob) {
     if (args[i].text === "--") { i++; break; }
     if (valued.test(args[i].text)) i += 2;
     else if (flag.test(args[i].text)) i++;
@@ -26,6 +27,7 @@ function after(args: Word[], flag: RegExp, valued: RegExp, skip = 0): Word[] | n
 const LAUNCHERS: Record<string, [RegExp, RegExp, number?]> = {
   command: [/^-p$/, NONE], builtin: [NONE, NONE], nohup: [NONE, NONE], nice: [/^-n?-?\d+$/, /^-n$/], env: [/^-i$/, /^-u$/],
   timeout: [/^--(foreground|preserve-status|(kill-after|signal)=.*)$/, /^-[ks]$/, 1], gtimeout: [/^--(foreground|preserve-status)$/, /^-[ks]$/, 1],
+  caffeinate: [/^-[dimsu]+$/, /^-[tw]$/], setsid: [/^-[cfw]+$/, NONE], arch: [/^-(arm64|x86_64)$/, NONE],
   xargs: [/^-([0rtx]+|[nPL]\d+|I.+)$/, /^-[nPLI]$/],
 };
 const NPX: [RegExp, RegExp] = [/^(-y|-q|--yes|--no|--no-install|--quiet|--package=.*)$/, /^(-p|--package)$/];
@@ -39,7 +41,17 @@ const STDIN: Word = { text: "*", glob: true, quoted: false };
 
 const RUNS_WORD = new RegExp(`^${RUNS}(?:=|$)`);
 
-interface Context { place: Place; piped: boolean; feeds: boolean; depth: number }
+interface Context extends Source {
+  place: Place;
+  /** Its output goes to another command or to a file. */
+  feeds: boolean;
+  depth: number;
+  /** Started once for many files (find -exec, xargs). */
+  mass: boolean;
+}
+
+/** They start the command after « run ». */
+const RUNNERS = /^(uv|poetry|pipenv|conda|mamba|micromamba|rye|pdm|hatch|pixi|bundle|rbenv|pyenv)$/;
 
 function judge(words: Word[], ctx: Context): Reason {
   if (ctx.depth > 8) return INDIRECT; // a launcher in a launcher in a launcher…
@@ -55,6 +67,8 @@ function judge(words: Word[], ctx: Context): Reason {
   const args = words.slice(1);
   const reason = named(name);
   if (reason) return reason;
+  const gone = lost(name, args, ctx.input);
+  if (gone) return gone;
   if (name !== "find" && args.some((a) => RUNS_WORD.test(a.text))) return INDIRECT;
   if (name === "make" && args.some((a) => a.text.startsWith("SHELL="))) return INDIRECT;
   if (args.some((a) => /^--baset/.test(a.text))) return RM; // pytest empties that folder
@@ -71,7 +85,7 @@ function judge(words: Word[], ctx: Context): Reason {
       const mark = at < 0 || args.length - at <= inner.length ? "" : args[at].text.slice(2) || args[at + 1].text;
       inner = [...inner.map((w) => (mark && w.text.includes(mark) ? { ...w, glob: true } : w)), STDIN];
     }
-    return judge(inner, ctx);
+    return judge(inner, name === "xargs" ? { ...ctx, piped: false, mass: true } : ctx);
   }
   if (name === "npx" || name === "bunx") {
     const inner = after(args, ...NPX);
@@ -81,25 +95,15 @@ function judge(words: Word[], ctx: Context): Reason {
   if (name === "docker" || name === "docker-compose" || name === "podman") return judgeDocker(name, args, ctx);
   if (name === "git") return judgeGit(args, ctx.place);
   if (name === "find") return judgeFind(args, ctx);
-  if (new RegExp(`^${SHELL}$`).test(name)) {
-    if (args.length === 1 && args[0].text === "--version") return null;
-    const script = after(args, /^-[euxn]+$/, NONE);
-    if (!script || script[0]?.glob) return INDIRECT; // -c and every option not known
-    return script.length ? hidden(script.slice(1)) : ctx.piped || args.length ? SCRIPT : null;
+  if (new RegExp(`^${SHELL}$`).test(name)) return judgeShell(args, ctx, (text) => readLine(text, { ...ctx, piped: false, input: null }));
+  if (INTERPRETERS.test(name)) return judgeInterpreter(name, args, ctx);
+  if (RUNNERS.test(name) && /^(run|exec)$/.test(args[0]?.text ?? "")) {
+    const inner = after(args.slice(1), /^(--no-[\w-]+|--[\w-]+=.*|-q|--quiet|--frozen|--locked|--isolated|--active)$/, /^(-n|-p|--(name|prefix|python|with|group|extra|env-file|directory|project|package))$/);
+    if (!inner) return hidden(args);
+    return judge(inner[0]?.text === "-" ? [{ ...inner[0], text: "python" }, ...inner] : inner, ctx); // uv run -
   }
-  if (new RegExp(`^${INTERPRETER}$`).test(name)) {
-    const code = args.map((a) => a.text).join(" ");
-    if (args[0]?.glob || /\bdata:/.test(code)) return INDIRECT;
-    const script = args.findIndex((a) => !/^-./.test(a.text));
-    const options = args.slice(0, script >>> 0).map((a) => a.text);
-    if (/^(perl|ruby|php)$/.test(name) && options.some((o) => /^-\w*[eErnp]/.test(o))) return INDIRECT;
-    if (options.some((o) => (name.startsWith("python") ? /^-[A-Za-z]*c/ : /^(-[pe]+|--eval|--print)(=|$)/).test(o)) || args[0]?.text === "eval") {
-      if (INLINE_DANGER.test(code)) return INDIRECT;
-      if (script > 0 || args.length > 1) return null; // the code is there: standard input is only its data
-    }
-    if (ctx.piped && (script < 0 || args.some((a) => a.text === "-") || (options.length && options[0] !== "-m"))) return SCRIPT;
-    return hidden(args.slice(1));
-  }
+  if (/^(n?vim?|ex|emacs)$/.test(name)) return args.some((a) => /!|\bdelete\b|\bdelete-|\bsystem\(/.test(a.text)) ? INDIRECT : hidden(args);
+  if (name === "sed" && ctx.mass && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a.text)) && !args.some((a) => /^(-e)?([\d,$]*)s(\W).*\3.*\3[gIp\d]*$/.test(a.text))) return RM; // empties many files
   if (/^(echo|printf)$/.test(name)) return ctx.feeds ? hidden(args) : null; // it may write a script
   if ((name === "rg" || name === "sort") && args.some((a) => /^--(pre(=|$)|hostname-bin|comp)/.test(a.text))) return INDIRECT;
   if (DATA.has(name)) return null;
@@ -137,6 +141,7 @@ function judgeDocker(name: string, args: Word[], ctx: Context): Reason {
     const inner = after(rest.slice(1), ...CONTAINER_RUN);
     return inner ? judge(inner, ctx) : INDIRECT;
   }
+  if (sub === "down" && rest.some((a) => /^(-v|--volumes)$/.test(a.text))) return RM;
   return /^(rm|rmi|prune|kill)$/.test(sub) ? RM : hidden(rest);
 }
 
@@ -147,7 +152,7 @@ function judgeFind(args: Word[], ctx: Context): Reason {
     if (!/^-(exec|ok)(dir)?$/.test(args[i].text)) continue;
     const end = args.findIndex((a, j) => j > i && /^[;+]$/.test(a.text));
     if (end < 0) return INDIRECT;
-    const reason = judge(args.slice(i + 1, end).map((w) => (w.text.includes("{}") ? { ...w, glob: true } : w)), { ...ctx, piped: false });
+    const reason = judge(args.slice(i + 1, end).map((w) => (w.text.includes("{}") ? { ...w, glob: true } : w)), { ...ctx, piped: false, mass: true });
     if (reason) return reason;
     i = end;
   }
@@ -189,14 +194,15 @@ function pathWords({ words }: Command, feeds: boolean): Word[] {
   return name === "git" && words[1]?.text === "commit" ? withoutMessages(words) : words.filter((w) => !w.text.startsWith("--exclude"));
 }
 
-function judgeLine(commands: Command[], place: Place): Reason {
+function judgeLine(commands: Command[], ctx: Context): Reason {
+  let { place } = ctx;
   const origin = place.cwds;
   let chain = { start: place.cwds, unsure: false }; // since the last « ; »
   for (const [i, command] of commands.entries()) {
     const { words, redirects, piped, pipes, after } = command;
     const files = redirects.filter((r) => r.target.text !== "/dev/null");
     const feeds = pipes || files.some((r) => r.write);
-    const reason = judge(words, { place, piped, feeds, depth: 0 });
+    const reason = judge(words, { ...ctx, place, piped, feeds });
     if (reason) return reason;
     for (const { target, write } of files) {
       const outside = target.glob ? OUTSIDE : pathReason(target.text, place, true);
@@ -228,12 +234,12 @@ const MAX_LENGTH = 20_000;
 /** Why a command asks at the "auto" level, or null. */
 export function dangerousBash(command: string, projectDir: string, cwd: string = projectDir): string | null {
   if (command.length > MAX_LENGTH) return t(INDIRECT);
-  const place = placeOf(projectDir, cwd);
-  const commands = parseShell(command);
-  if (commands) {
-    const reason = judgeLine(commands, place);
-    return reason && t(reason);
-  }
-  const reason = searchText(command) ?? textPaths(command, place);
+  const reason = readLine(command, { place: placeOf(projectDir, cwd), piped: false, feeds: false, depth: 0, mass: false, input: null, written: new Map() });
   return reason && t(reason);
+}
+
+function readLine(text: string, ctx: Context): Reason {
+  if (ctx.depth > 8) return INDIRECT;
+  const commands = parseShell(text);
+  return commands ? judgeLine(commands, { ...ctx, depth: ctx.depth + 1 }) : searchText(text) ?? textPaths(text, ctx.place);
 }

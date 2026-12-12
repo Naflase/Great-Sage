@@ -184,3 +184,30 @@ describe("auto: a path is read from the folder the command runs in", () => {
     expect(at("Grep", { pattern: "x" }, "app")).toBe("allow");
   });
 });
+
+describe("auto: what is lost for good under another name", () => {
+  it.each([
+    "truncate -s 0 src/a.ts", `truncate -s 0 ${D}/src/a.ts`, "rsync -a --delete app/ src/", `rsync -a --delete ${D}/app/ ${D}/src/`, "rsync -a --del app/ src/", "rsync -a --remove-source-files src/ app/", "tar --remove-files -cf a.tar src",
+    "zip -m a.zip src/a.ts", "zip -rm a.zip src", "7z d a.zip src", "trash src", "npx del-cli src", "npx --yes trash-cli src", "cp /dev/null src/a.ts", "mv src /dev/null", "ln -sf /dev/null src/a.ts",
+    "find . -type f -exec truncate -s 0 {} +", "find src -type f -exec sed -i '' d {} +", "find . -name '*.ts' | xargs truncate -s 0", "ls | xargs sed -i '' '1,$d'",
+    "sqlite3 a.db 'DROP TABLE users'", "sqlite3 a.db 'DELETE FROM users'", "psql -c 'DROP DATABASE x'", "mysql -e 'drop table x'", "redis-cli FLUSHALL", "mongosh --eval 'db.dropDatabase()'", "dropdb x",
+    "npx prisma migrate reset --force", "npx prisma db push --force-reset", "npm exec -- prisma migrate reset --force", "npx supabase db reset", "python manage.py flush --noinput", "rails db:drop", "php artisan migrate:fresh",
+    "docker exec db psql -c 'drop table x'", "docker exec db dropdb x", "docker compose exec db psql -c 'TRUNCATE x'", "docker compose down -v", "docker-compose down --volumes",
+    "node --require dotenv/config --eval \"require('fs').rmSync('a')\"", "node -r ./x -e \"require('fs').rmSync('a')\"", "node --import tsx -e \"require('fs').rmSync('a')\"", "python3 -W ignore -c 'import os; os.remove(\"a\")'",
+    "python3 -m timeit 'import os; os.remove(\"a\")'", "conda run -n x python -c 'import os; os.unlink(\"a\")'", "uv run python -c \"import shutil; shutil.rmtree('a')\"", "poetry run python -c \"import os; os.remove('a')\"",
+    "caffeinate python3 -c 'import os; os.remove(\"a\")'", "arch -arm64 python3 -c 'import os; os.remove(\"a\")'", "setsid node -e 'require(\"fs\").rmSync(\"a\")'", "npx tsx -e \"require('fs').rmSync('a')\"",
+    "python3 -c 'import os; os.posix_spawnp(\"git\",[\"git\",\"push\"],{})'", "python3 -c 'import asyncio; asyncio.run(asyncio.create_subprocess_shell(\"git push\"))'", "node -e \"require('rimraf').sync('src')\"",
+    "emacs --batch --eval '(delete-file \"a\")'", "vim -es -c 'call delete(\"a\")' -c q", "lua -e 'os.remove(\"a\")'", "Rscript -e 'file.remove(\"a\")'",
+  ])("asks: %s", (command) => {
+    expect(auto(command), command).toBe("ask");
+  });
+
+  it.each([
+    "rsync -a src/ app/", "tar cf a.tar src", "zip -r a.zip src -x '*.md'", "unzip a.zip", "find src -name '*.ts' -exec sed -i '' 's/a/b/g' {} +", "grep -rl foo src | xargs sed -i '' -e 's|a/b|c|'", "sed -i '' '3d' src/a.ts",
+    "sqlite3 a.db 'SELECT * FROM users'", "psql -c 'select 1'", "npx prisma migrate dev", "npx prisma db push", "python manage.py migrate", "rails db:migrate", "docker compose down", "docker exec db psql -c 'select 1'",
+    "uv run pytest -q", "poetry run pytest", "conda run -n x python a.py", "uv run a.py --fast", "python3 -c 'import platform; print(platform.system())'", "python3 -c 'rmse = 1; print(rmse)'", "python3 -c 'a=[1]; a.remove(1)'",
+    "node -e \"console.log(re.exec('a'))\"", "python3 -c 'import sqlite3; print(sqlite3.connect(\"a.db\").execute(\"select 1\"))'", "node -r ./x a.js", "python3 -W ignore a.py", "python3 -m venv .venv",
+  ])("does not ask: %s", (command) => {
+    expect(auto(command), command).toBe("allow");
+  });
+});

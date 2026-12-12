@@ -1,5 +1,11 @@
 /** One word as the shell passes it on. `glob`: an unquoted * ? [ ] may still turn it into other words. */
-export interface Word { text: string; glob: boolean; quoted: boolean }
+export interface Word {
+  text: string;
+  glob: boolean;
+  quoted: boolean;
+  /** Only in a line read piece by piece: a variable or a substitution makes a part of the word, or all of it. */
+  unknown?: "part" | "all";
+}
 export interface Command {
   words: Word[];
   redirects: Array<{ write: boolean; target: Word }>;

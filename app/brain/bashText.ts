@@ -10,7 +10,7 @@ export const RM = "policy.reason.rm", GIT = "policy.reason.gitIrreversible", KIL
 
 /** Commands that always ask, also with a suffix (kill-port). Lowercase: « RM » is /bin/rm on a Mac disk. */
 const NAMES: Array<[RegExp, MessageKey]> = [
-  [/^(rm|rmdir|unlink|srm|rimraf)(-[\w-]+)?$/, RM], [/^(sudo|su|doas|chmod|chown|chgrp|crontab)(-[\w-]+)?$/, SYSTEM],
+  [/^(rm|rmdir|unlink|srm|rimraf|truncate|trash|del|zf_rm|dropdb|dropuser)(-[\w-]+)?$/, RM], [/^(sudo|su|doas|chmod|chown|chgrp|crontab)(-[\w-]+)?$/, SYSTEM],
   [/^(kill|killall|pkill|shutdown|reboot|halt)(-[\w-]+)?$/, KILL], [/^(dd|diskutil|shred|mkfs(\..+)?|newfs_\w+)$/, DISK], [/^(eval|exec|osascript|trap)$/, INDIRECT],
 ];
 export const baseOf = (path: string) => (path.split("/").pop() ?? "").toLowerCase();
@@ -42,9 +42,37 @@ const TEXT: Array<[RegExp, MessageKey]> = [
   [/(?:^|[;&|\n]|(?:^|[\s$])\()\s*["']?(?:\$(?!\d|\(\()|`)|\$'[^']*\\[xuUc0-7]/, INDIRECT],
 ];
 
-/** Code given on the command line that deletes, stops or starts something, or hides what it names. */
-export const INLINE_DANGER = /\b(rm\w*|unlink\w*|rmdir\w*|rmtree|remove(dirs)?|kill(pg)?|exec\w*|spawn\w*|popen\w*|system|subprocess|child_process|eval|Function|chmod\w*|chown\w*|getattr|__import__|ctypes|fromCharCode|atob|b64decode|base64)\b|\\[xu0-7]/;
+/**
+ * Code that deletes, stops or starts something, hides what it names, or leaves the folder. It finds plain danger, not
+ * disguised danger: a script of the project can do anything anyway.
+ */
+export const INLINE_DANGER = new RegExp([
+  String.raw`\brm(Sync|dir\w*|tree|_rf|_r|_f)?\b|\brimraf\b|\bunlink\w*|\bremove(dirs|Sync)\b|\bos\.remove\b|\bfile\.remove\b|\bimport\b.*\bremove\b|\bemptyDir|\bDeno\.(remove|run|Command)`,
+  String.raw`\btruncate(Sync)?\s*\(|\brequire\(\s*['"]del['"]|\bdelete(-file|-directory|\s*\()|\.kill\b|\bkillpg\b|\bch(mod|own)\w*`,
+  String.raw`\bsubprocess\b|\bchild_process\b|\bspawn\w*|\bposix_spawn|\bcreate_subprocess|\bpopen\w*|(?<!platform\.)\bsystem\s*\(|\bos\.exec\w*|\bimport\b.*\bexec[lv]`,
+  String.raw`(?<!\.)\b(eval|exec)\s*\(|\bFunction\s*\(|\bgetattr\b|__import__|\bctypes\b|\bfromCharCode\b|\batob\b|\bb64decode\b|['"](base64|hex)['"]|\\[xu0-7]`,
+  String.raw`\.parent\b|\bdirname\(\s*process\.cwd`,
+].join("|"));
+
 const INLINE = new RegExp(String.raw`\b${INTERPRETER}\s(?:.*\s)?(?:-\w*[cep]|--eval|--print)\b`);
+
+/**
+ * What a command destroys for good although its name does not say it: the command, then its arguments as one text.
+ * Only what is plainly irreversible: this is not a list of every tool.
+ */
+const LOST: Array<[RegExp, RegExp]> = [
+  [/^rsync$/, /(^| )--(del|remove-source)/],
+  [/^(g|bsd)?tar$/, /(^| )--remove-files/],
+  [/^zip$/, /(^| )(-[a-zA-Z0-9]*[md]|--move|--delete)( |$)/],
+  [/^7z[az]?$/, /^d /],
+  [/^(cp|mv|ln|install)$/, /(^| )\/dev\/null( |$)/],
+  [/^(psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|duckdb|clickhouse(-client)?)$/, /\b(drop|truncate|dropDatabase|deleteMany|flushall|flushdb)\b|\bdelete\s+from\b/i],
+  [/^prisma$/, /\bmigrate reset\b|--force-reset\b/], [/^supabase$/, /\bdb reset\b/], [/^(rails|rake|sequelize(-cli)?)$/, /\bdb:(drop|reset|purge)\b/],
+  [/^(python[\d.]*|manage\.py)$/, /^(\S*manage\.py )?(flush|reset_db)\b/], [/^(php|artisan)$/, /\b(migrate:(fresh|reset)|db:wipe)\b/],
+];
+/** `input`: what the command reads from a heredoc. */
+export const lost = (name: string, args: Word[], input: string | null): Reason =>
+  LOST.some(([command, rest]) => command.test(name) && (rest.test(args.map((a) => a.text).join(" ")) || (/sql|mongo|redis|duck|click/.test(name) && rest.test(input ?? "")))) ? RM : null;
 
 /** Roughly what the shell would make of a text: r\m, r''m, $'rm', {rm,} and $(echo rm) are rm. Only ever used to find more. */
 export const spelledOut = (text: string): string => text.replace(/\\\n|\$(?=["'])|["'\\]/g, "")
