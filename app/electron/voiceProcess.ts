@@ -15,7 +15,10 @@ export interface VoiceServiceOptions {
   log?: (line: string) => void;
 }
 
-/** Runs `python -m voice` as a child process; stop() sends SIGTERM (the service cleans up VOICEVOX), then SIGKILL. */
+/**
+ * Runs `python -m voice` as a child process; stop() sends SIGTERM (the service cleans up VOICEVOX), then SIGKILL, and
+ * always ends: it waits at most 2 s for the exit after SIGKILL, so quitting the app never hangs on it.
+ */
 export function startVoiceService(o: VoiceServiceOptions): VoiceService {
   const child = spawn(o.command, o.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["ignore", "ignore", "pipe"] });
   let done = false;
@@ -33,14 +36,27 @@ export function startVoiceService(o: VoiceServiceOptions): VoiceService {
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk: string) => o.log?.(chunk));
 
+  const waitForExit = async (ms: number): Promise<boolean> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const exitedInTime = await Promise.race([
+      exited.then(() => true),
+      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms); }),
+    ]);
+    if (timer) clearTimeout(timer);
+    return exitedInTime;
+  };
+
   return {
     exited,
     async stop() {
       if (done) return;
       child.kill("SIGTERM");
-      const timer = setTimeout(() => child.kill("SIGKILL"), o.stopTimeoutMs ?? 8000);
-      await exited;
-      clearTimeout(timer);
+      if (await waitForExit(o.stopTimeoutMs ?? 8000)) return;
+
+      child.kill("SIGKILL");
+      if (!(await waitForExit(2000))) {
+        o.log?.("[voice] le service ne confirme pas son arrêt après SIGKILL\n");
+      }
     },
   };
 }

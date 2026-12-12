@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startVoiceService } from "../voiceProcess.js";
+
+// The real spawn, unless a test puts a scripted child here (a process that SIGKILL does not end cannot be made for real).
+const scripted = vi.hoisted(() => ({ child: null as unknown }));
+vi.mock("node:child_process", async (original) => {
+  const real = await original<typeof import("node:child_process")>();
+  return { ...real, spawn: (...a: Parameters<typeof real.spawn>) => scripted.child ?? real.spawn(...a) };
+});
 
 const node = process.execPath;
 
@@ -51,5 +59,64 @@ describe("startVoiceService", () => {
     expect(await svc.exited).toBeNull();
     expect(lines.join("")).toMatch(/ENOENT/);
     await svc.stop();
+  });
+});
+
+describe("stop() is bounded and leaves no timer", () => {
+  class Child extends EventEmitter {
+    stderr = null;
+    signals: string[] = [];
+    /** The signal that ends it; undefined: nothing does. */
+    constructor(private readonly diesOn?: string) { super(); }
+    kill(signal: string): boolean {
+      this.signals.push(signal);
+      if (signal === this.diesOn) queueMicrotask(() => this.emit("exit", null));
+      return true;
+    }
+  }
+  const start = (child: Child, log?: (l: string) => void) => {
+    scripted.child = child;
+    return startVoiceService({ command: "x", args: [], cwd: "/", log });
+  };
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); scripted.child = null; });
+
+  it("an exit after SIGTERM clears the timer and sends no SIGKILL", async () => {
+    const child = new Child("SIGTERM");
+    await start(child).stop();
+    expect(child.signals).toEqual(["SIGTERM"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("an exit after SIGKILL clears both timers", async () => {
+    const child = new Child("SIGKILL");
+    const stopped = start(child).stop();
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(child.signals).toEqual(["SIGTERM"]);
+    await vi.advanceTimersByTimeAsync(1);
+    await stopped;
+    expect(child.signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a process that never confirms its exit: stop() ends 2 s after SIGKILL and says so in the log", async () => {
+    const lines: string[] = [];
+    let ended = false;
+    void start(new Child(), (l) => lines.push(l)).stop().then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toBe(true);
+    expect(lines).toEqual(["[voice] le service ne confirme pas son arrêt après SIGKILL\n"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("already dead: returns at once, no signal and no timer", async () => {
+    const child = new Child();
+    const svc = start(child);
+    child.emit("exit", 0);
+    await svc.stop();
+    expect(child.signals).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

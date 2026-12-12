@@ -69,6 +69,7 @@ const ALLOWED: Record<string, { reason: string; files: Record<string, string[]> 
         "[chiffrement] ${migration.encrypted} chiffré(s), ${migration.failed} échec(s) (laissés intacts), ${migration.left} illisible(s) laissé(s) tels quels\\n",
         "[export] ok : ${r.count} éléments, ${r.unreadable.length} illisible(s)\\n",
       ],
+      "electron/voiceProcess.ts": ["[voice] le service ne confirme pas son arrêt après SIGKILL\\n"],
       "core/beatTransport.ts": ["délai dépassé", "Grand Sage injoignable", "réponse invalide", "adresse refusée"],
       "electron/beatServer.ts": ["[battements] port 0 non écrit à l'arrêt (${typeof code === \"string\" ? code : \"erreur\"})\\n"],
     },
