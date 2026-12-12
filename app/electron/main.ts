@@ -511,6 +511,26 @@ function openRootPicker(): void {
   app.focus({ steal: true });
 }
 
+/**
+ * The brain of the app. The real one has no `route` until the local AI exists; a fake one gets it only in a development run
+ * that asks for it. The settings are read at each task, so the menu and the first-launch screen take effect at once; a
+ * broken file keeps Claude.
+ */
+export function createBrain(fake: boolean, { isPackaged }: { isPackaged: boolean }, routerFake: string | undefined, settingsFile: string | undefined): BrainPort {
+  if (fake) return fakeBrainFor(devFakeRun(fake, isPackaged), routerFake, () => loadBrainSettingsSafely(() => loadBrainSettings(settingsFile)));
+  return {
+    provider: () => chosenProvider(),
+    run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
+      const s = loadBrainSettingsSafely(); // one read for the whole launch: the defaults when settings.json is broken
+      // the provider read when the task started (its retries keep it), else the setting now
+      return pickRunner(extra?.provider ?? s.provider, { claude: runTask, codex: runCodexTask })({ command,
+        settings: applyFactors({ ...s, ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
+        preferences, resume: context, memory, restricted: workdir !== undefined,
+        ...(extra?.longTaskElapsedMs !== undefined ? { longTaskElapsedMs: extra.longTaskElapsedMs } : {}), ...taskModes(extra) });
+    },
+  };
+}
+
 /** The same encrypted stores and settings in real and fake mode; only the brain changes. */
 export function createLearnPorts(o: { learnFile: string; explainFile: string; settingsFile?: string; fake: boolean; paused(): unknown }): LearnPorts {
   const brain: LearnPorts["brain"] = o.fake ? {
@@ -678,19 +698,7 @@ async function main(): Promise<void> {
     cut: () => sendTo(win, "cut"), // a video came in front: the screen stops the phrase now
     coachPlay: (id, audioPath, ms) => sendTo(win, "coach-play", { id, url: pathToFileURL(audioPath).href, ms }), // its own channel
   };
-  // Read at each task, so the menu and the first-launch screen take effect at once; a broken file keeps Claude.
-  const brain: BrainPort = FAKE ? fakeBrainFor(devFakeRun(FAKE, app.isPackaged), process.env.SAGE_ROUTER_FAKE,
-    () => loadBrainSettingsSafely(() => loadBrainSettings(settingsFile))) : {
-    provider: () => chosenProvider(),
-    run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
-      const s = loadBrainSettingsSafely(); // one read for the whole launch: the defaults when settings.json is broken
-      // the provider read when the task started (its retries keep it), else the setting now
-      return pickRunner(extra?.provider ?? s.provider, { claude: runTask, codex: runCodexTask })({ command,
-        settings: applyFactors({ ...s, ...(workdir ? { projectDir: workdir } : {}) }, extra?.facteurs), confirmer, onEvent,
-        preferences, resume: context, memory, restricted: workdir !== undefined,
-        ...(extra?.longTaskElapsedMs !== undefined ? { longTaskElapsedMs: extra.longTaskElapsedMs } : {}), ...taskModes(extra) });
-    },
-  };
+  const brain = createBrain(FAKE, app, process.env.SAGE_ROUTER_FAKE, settingsFile);
 
   let escapeOn = false;
   const onPhase = (phase: Phase) => {

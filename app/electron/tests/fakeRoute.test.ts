@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { BrainEvent } from "../../brain/events.js";
 import type { BrainSettings } from "../../brain/settings.js";
 import { setLanguage } from "../../core/i18n.js";
 import { fakeBrain, fakeBrainFor } from "../fake.js";
+import { createBrain } from "../main.js";
+
+// Imports the real wiring without starting Electron (as learnWiring.test.ts).
+vi.mock("electron", () => ({ app: { requestSingleInstanceLock: () => false, quit() {}, getPath: () => "/nonexistent/sage-userdata" } }));
 
 const ON: Pick<BrainSettings, "provider" | "localSimple"> = { provider: "claude", localSimple: true };
 const SIMPLE = "liste les fichiers du dossier docs"; // an example: the hash embedder is sure of it
@@ -53,5 +58,19 @@ describe("the fake route", () => {
     expect(await route!("corrige l'heure dans le header")).toMatchObject({ target: "main" });
     settings = { ...ON, localSimple: false };
     expect(await route!(SIMPLE)).toBeNull();
+  });
+
+  it("the app attaches it to the fake brain of a development run only, never to the real brain", () => {
+    for (const isPackaged of [true, false]) {
+      const real = createBrain(false, { isPackaged }, "1", undefined);
+      expect(real).not.toBe(fakeBrain);
+      expect(real.route).toBeUndefined();
+    }
+    expect(createBrain(true, { isPackaged: true }, "1", undefined)).toBe(fakeBrain);
+    expect(createBrain(true, { isPackaged: false }, undefined, undefined)).toBe(fakeBrain);
+    expect(createBrain(true, { isPackaged: false }, "1", undefined).route).toBeTypeOf("function");
+    const main = readFileSync(new URL("../main.ts", import.meta.url), "utf8");
+    expect(main).toMatch(/const brain = createBrain\(FAKE, app, process\.env\.SAGE_ROUTER_FAKE, settingsFile\);/);
+    expect(main).not.toMatch(/brain\.route\b|routeGate/);
   });
 });
