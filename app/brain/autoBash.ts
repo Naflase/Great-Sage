@@ -27,6 +27,8 @@ const named = (name: string): Reason => NAMES.find(([re]) => re.test(name))?.[1]
 
 const SHELL = "(?:ba|z|da|k|fi)?sh";
 const INTERPRETER = String.raw`(?:python[\d.]*|node|deno|bun|perl|ruby|php)`;
+/** Options that name a program to run, whatever the command. */
+const RUNS = String.raw`--?(?:script-shell|node-options|exec|toolexec|vettool|ext-diff|upload-pack|receive-pack|pdbcls|use-compress-program|hostname-bin)`;
 const TEXT: Array<[RegExp, MessageKey]> = [
   [/\brm\b|\brmdir\b|\bunlink\b|\bsrm\b|\brimraf\b|\bfind\b.*\s-(delete|exec)\b/, RM],
   [/\bgit\b.*\b(push|reset|rebase|clean|filter-branch|restore)\b|\b[Gg][Ii][Tt]\b.*\bbranch\s+-D\b|\bgit\b.*\bcheckout\s+(--\s|\.)|\bgit\b.*\bstash\s+(drop|clear)\b|\bgit\b.*\bcommit\s+--amend\b/, GIT],
@@ -41,6 +43,7 @@ const TEXT: Array<[RegExp, MessageKey]> = [
   [/>{1,2}\|?\s*(\/(?!dev\/null(?![^\s;&|)]))|~|"?\$HOME|\.\.)|\btee\b/, "policy.reason.writeOutside"],
   [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, DISK],
   [new RegExp(String.raw`\b(eval|exec)\b|\b${SHELL}\s+(?:-\w+\s+)*-\w*c\b|\bosascript\b|\b(?:perl|ruby|php)\s+[-$]`), INDIRECT],
+  [new RegExp(String.raw`\brg\b.*\s--pre[=\s]|\s${RUNS}[=\s]`), INDIRECT],
   // a command name held by a variable, a substitution, braces or an encoded string
   [/(?:^|[;&|\n(!])\s*[\w./-]*\{[^\s{}]*,/, INDIRECT],
   [/(?:^|[;&|\n]|(?:^|[\s$])\()\s*["']?(?:\$(?!\d|\(\()|`)|\$'[^']*\\[xuUc0-7]/, INDIRECT],
@@ -108,6 +111,8 @@ const DATA = new Set(["cat", "ls", "head", "tail", "wc", "grep", "egrep", "fgrep
 /** Unknown words that xargs adds at the end. */
 const STDIN: Word = { text: "*", glob: true, quoted: false };
 
+const RUNS_WORD = new RegExp(`^${RUNS}(?:=|$)`);
+
 function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolean }): Reason {
   while (words[0] && /^[A-Za-z_]\w*\+?=/.test(words[0].text)) { // EDITOR='rm a' git commit
     const reason = hidden([words[0]]);
@@ -120,6 +125,9 @@ function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolea
   const args = words.slice(1);
   const reason = named(name);
   if (reason) return reason;
+  if (name !== "find" && args.some((a) => RUNS_WORD.test(a.text))) return INDIRECT;
+  if (name === "make" && args.some((a) => a.text.startsWith("SHELL="))) return INDIRECT;
+  if (args.some((a) => /^--baset/.test(a.text))) return RM; // pytest empties that folder
 
   // the home folder, or the previous one
   if (name === "cd" && (!args.length || args.some((a) => a.glob || a.text.startsWith("-")))) return OUTSIDE;
@@ -163,7 +171,8 @@ function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolea
     return hidden(args.slice(1));
   }
   if (/^(echo|printf)$/.test(name)) return ctx.feeds ? hidden(args) : null; // it may write a script
-  if (DATA.has(name) && !args.some((a) => /^--(pre|hostname-bin|comp)/.test(a.text))) return null; // rg --pre, sort --compress-program
+  if ((name === "rg" || name === "sort") && args.some((a) => /^--(pre(=|$)|hostname-bin|comp)/.test(a.text))) return INDIRECT;
+  if (DATA.has(name)) return null;
   return name.startsWith("git-") ? searchText(words.map((w) => w.text).join(" ")) : hidden(args);
 }
 
@@ -221,6 +230,7 @@ const GIT_DATA = new Set(["status", "diff", "log", "show", "blame", "add", "comm
   "ls-tree", "describe", "shortlog", "tag", "merge-base", "rev-list", "merge", "cherry-pick", "revert", "worktree", "reflog", "push", "clean", "rebase", "gc"]);
 
 function judgeGit(args: Word[], root: string): Reason {
+  if (args.some((a) => /^--(ext-|upl|rece)/.test(a.text))) return INDIRECT; // git also reads abbreviated options
   let i = 0;
   for (; args[i]?.text.startsWith("-"); i++) {
     if (args[i].text === "-C") i++;
@@ -336,6 +346,11 @@ function pathReason(text: string, root: string, exact = false): Reason {
       } else if (piece.split("/").every((s) => s.length < 256)) { // longer: not a file name
         const reason = placeReason(root, join(root, piece), (rel) => SENSITIVE_HERE.test(rel)) ?? (SENSITIVE_HERE.test(piece) ? PRIVATE : null);
         if (reason) return reason;
+        // -olink/a, -fid_rsa: the value may start after any letter of the group
+        for (let i = 2; exact && /^-[A-Za-z]/.test(piece) && i < Math.min(piece.length, 8) && /^[A-Za-z]+$/.test(piece.slice(1, i)); i++) {
+          const value = placeReason(root, join(root, piece.slice(i)), (rel) => SENSITIVE_HERE.test(rel));
+          if (value) return value;
+        }
       }
     }
   }

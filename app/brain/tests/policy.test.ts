@@ -97,6 +97,40 @@ describe("review fixes: risque is an allowlist, not a denylist", () => {
       expect(decide("Bash", { command: cmd }, "execution", "risque", P)).toEqual({ action: "allow" });
     });
 
+  it.each([
+    // writes a file
+    "git diff --output=README.md", "git diff --outp=README.md", "git diff --output README.md", "git log -p --output=a", "git show --output=a", "tree -o README.md", "tree -oREADME.md", "tree -ao README.md", "tree -L 2 -R", "file -C -m a", "file -bC",
+    "pytest --junitxml=a.xml", "pytest --basetemp=src", "pytest --basetem=src", "pytest --cov-report=html:src", "pytest --log-file=a", "go test -o a", "go test -coverprofile=a", "go test -cpuprofile a", "go test -c", "go test -mod=mod", "go test -fuzz=Fuzz",
+    "cargo test --target-dir=a", "cargo check --target-dir a", "cargo test -- --logfile a", "npm test -- --outputFile=README.md", "npm test -- -u", "npm run lint -- --fix", "npm run clean -- src", "npm run format src", "make test clean", "make test -t",
+    // runs a program or loads code
+    "rg --pre=./evil.sh hello .", "rg --pre ./evil.sh hello .", "rg --hostname-bin=./evil.sh hello", "rg -z hello", "rg -nz hello", "rg --search-zip hello", "git diff --ext-diff", "git log -p --textconv", "git log --show-signature", "git log --format=%G?",
+    "go test -exec=./evil.sh", "go test --exec ./evil.sh", "go vet -vettool=./evil", "go test -toolexec=./evil", "pytest -p evil", "pytest -pevil", "pytest -c evil.cfg", "pytest -o addopts=x", "pytest --pdbcls=a:b", "pytest --rootdir=x", "python3 -m pytest -p evil",
+    "cargo test --config=evil.toml", "cargo test --config a.b=c", "cargo test --manifest-path=x/Cargo.toml", "cargo test -Zx", "make test SHELL=./evil.sh", "make test -f evil.mk", "make test -fevil.mk", "make test -C other", "make test --eval=x", "make test CC=./evil",
+    "npm test --script-shell=./evil.sh", "npm run lint --script-shell=./evil.sh", "npm test --prefix=other", "npm test --prefix other --script-shell ./evil.sh", "npm test --node-options=--require=./evil.js", "npm run --script-shell=./evil.sh", "pnpm test --dir=other", "bun test --preload=./evil.ts", "bun run evil.ts",
+    "file -z a.gz", "grep -Z hello a", "pytest --pastebin=all",
+    // reads outside the project
+    "grep -f/etc/passwd a", "grep -rf/etc/passwd a", "grep --file=/etc/passwd a", "rg -f/etc/passwd a", "rg --file=/etc/passwd a", "rg --ignore-file=/etc/passwd a", "rg -L x", "rg --follow x", "git blame --contents=/etc/passwd a", "git diff --no-index a b", "git diff -O/etc/passwd", "git blame -S/etc/passwd a",
+    "wc --files0-from=/etc/passwd", "du -X/etc/passwd", "du --exclude-from=/etc/passwd", "file -f/etc/passwd", "file -m/etc/passwd a", "tree --fromfile=/etc/passwd", "tree -l", "cat =ls",
+    // a file whose name is one of these options
+    "git diff *", "git diff *.md", "rg hello *", "tree *", "file *", "pytest *", "go vet *",
+  ])("risque asks for an option that writes, runs or reads elsewhere: %s", (cmd) => {
+    expect(isSafeBash(cmd)).toBe(false);
+    expect(decide("Bash", { command: cmd }, "execution", "risque", P).action).toBe("ask");
+  });
+
+  it.each([
+    "git status -sb", "git status --short --branch", "git status --porcelain=v2", "git diff --cached --name-only", "git diff -U3 HEAD", "git diff HEAD -- src/a.ts", "git diff --stat -- *.ts", "git diff src/*.ts", "git log -n 5 --graph --all", "git log --oneline -20 --author=me",
+    "git log --since=2.weeks --format=%h:%s", "git log -p --follow src/a.ts", "git log -S needle", "git log -L1,5:src/a.ts", "git show HEAD --stat", "git show HEAD:src/a.ts", "git blame -L 1,20 src/a.ts", "git blame -w src/a.ts", "git branch -a", "git branch --list",
+    "ls", "ls -la", "ls -1 src", "ls *.ts", "ls --color=never", "pwd", "wc -l src/a.ts", "wc -l *.ts", "head -n 20 a.ts", "head -20 a.ts", "tail -n +5 a.ts", "tail -f log.txt", "cat a.ts b.ts", "cat -n a.ts",
+    "grep -rn TODO src", "grep -rnE foo src", "grep -rn --include=*.ts TODO src", "grep -A3 -B 2 foo a.ts", "grep -c foo a.ts", "grep -ne foo a.ts", "grep -r --exclude-dir=node_modules x .", "rg -n TODO src", "rg -g*.ts TODO", "rg --files", "rg --files --glob=*.md", "rg -tts foo src", "rg -l foo", "rg -A2 -C 3 foo src", "rg --hidden --no-ignore foo",
+    "tree", "tree -L 2", "tree -aL 2 src", "tree -I node_modules -d", "file a.png", "file -b --mime-type a.png", "stat a.ts", "stat -f %z a.ts", "du -sh src", "du -h -d 1", "du -hd1", "which node", "which -a node", "tsc --version",
+    "npm test", "npm test src/a.test.ts", "npm test -- src/a.test.ts", "npm test -- --run --reporter=verbose", "npm run test:unit -- src/a.test.ts", "npm run lint", "pnpm run build", "yarn test", "bun test", "npm run lint --silent",
+    "pytest", "pytest -q", "pytest -xvs tests/a.py", "pytest -k name --maxfail=1", "pytest tests/a.py::test_b", "python3 -m pytest -q tests", "pytest --tb=short --lf", "cargo test", "cargo test --release -p a name", "cargo test -- --nocapture", "cargo check --workspace --all-targets",
+    "go test -v -run TestA -count=1", "go test ./pkg", "go vet", "go test -race -cover", "make test", "make test -j4", "make test -s",
+  ])("risque still lets an ordinary form through: %s", (cmd) => {
+    expect(isSafeBash(cmd)).toBe(true);
+  });
+
   it("network access always asks, even in risque", () => {
     expect(decide("WebSearch", { query: "x" }, "execution", "risque", P)).toEqual({ action: "ask", reason: "accès à internet" });
     expect(decide("WebFetch", { url: "https://x" }, "execution", "risque", P)).toEqual({ action: "ask", reason: "accès à internet" });

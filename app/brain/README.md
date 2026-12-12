@@ -38,6 +38,13 @@ doit renvoyer `false` immédiatement (spec §5).
 `projectDir` (relatif à la racine du dépôt), `confirmation` (`toujours` | `risque` | `auto`),
 `model` (optionnel), `maxTurns`, `confirmTimeoutMs`, `longTaskMs`.
 
+### `confirmation: "risque"`
+
+`isSafeBash` (`policy.ts`) laisse passer quelques commandes de lecture et de test, chacune avec la liste des options qu'elle
+peut recevoir. Une option absente de la liste demande : celles qui écrivent un fichier (`git diff --output`, `tree -o`),
+lancent un programme (`rg --pre`, `go test -exec`), chargent une autre configuration ou suivent les liens, et toute
+abréviation.
+
 ### `confirmation: "auto"` (et « oui pour tout », pour le reste de la tâche)
 
 `policy.ts` (`decide`) confie les commandes à `autoBash.ts` (`dangerousBash`). Passent sans question : les modifications

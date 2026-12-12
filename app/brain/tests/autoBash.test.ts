@@ -124,6 +124,19 @@ describe("auto: paths that were not seen", () => {
     expect(auto(command), command).toBe("allow");
   });
 
+  it.each([
+    // the options refused at « risque » ask here too when they run a program, or write outside or to a sensitive file
+    "rg --pre=./evil.sh hello .", "rg --pre ./evil.sh hello .", "rg --hostname-bin=./a x", "rg --pre=./evil.sh $X", "sort --compress-program=./a b", "sort --compress-prog ./a b", "git diff --ext-diff", "git log -p --ext-d", "git fetch --upload-pack=./a", "git fetch --upl=./a", "git -P diff --ext-diff",
+    "go test -exec=./a", "go test --exec ./a", "go test -toolexec=./a", "go vet -vettool=./a", "npm test --script-shell=./a", "npm run x --script-shell ./a", "npm test --node-options=--require=./a", "pytest --pdbcls=a:b", "tar -xf a --use-compress-program=./a", "make test SHELL=./a", "go test -exec=./a $X",
+    "git diff --output=/etc/a", "git diff --output=../a", "git diff --outp=.env", "git diff --output link/a", "tree -o /etc/a", "tree -o/etc/a", "tree -o../a", "tree -olink/a", "tree -aolink/a", "tree -o.env", "tree -o .git/config", "pytest --junitxml=/etc/a", "pytest --basetemp=src", "go test -coverprofile=link/a",
+  ])("asks: %s", (command) => {
+    expect(auto(command), command).toBe("ask");
+  });
+
+  it("the same options are ordinary work when they only write in the project", () => {
+    for (const command of ["git diff --output=a.patch", "tree -o a.txt", "pytest --junitxml=a.xml", "go test -coverprofile=c.out", "pip install --pre x"]) expect(auto(command), command).toBe("allow");
+  });
+
   it("a huge command asks, and the longest one read is read quickly", () => {
     expect(auto(`ls ${"a ".repeat(20_000)}`)).toBe("ask");
     const start = performance.now();

@@ -67,23 +67,57 @@ export function riskyBash(command: string): string | null {
   return null;
 }
 
-// "risque" only auto-allows known-safe shapes: no shell metacharacters, no path leaving the project.
-const SHELL_META = /[;&|<>$`(){}\\\n\r~]/;
-const ARGS = String.raw`( [\w@./:=,*?%+-]+)*`;
-const SAFE_BASH: RegExp[] = [
-  new RegExp(String.raw`^(npm|pnpm|yarn|bun) (test|run [\w:.-]+)${ARGS}$`),
-  new RegExp(String.raw`^git (status|diff|log|show|blame)${ARGS}$`),
-  /^git branch( --list| -a| -v| -vv)*$/,
-  new RegExp(String.raw`^(ls|pwd|wc|head|tail|cat|rg|grep|tree|file|stat|du|which)${ARGS}$`),
-  /^(python3?|node|npm|git|uv|cargo|go|tsc) --version$/,
-  new RegExp(String.raw`^(pytest|python3? -m pytest|cargo (test|check)|go (test|vet)|make test)${ARGS}$`),
+// "risque" only auto-allows known-safe shapes: plain words, no path leaving the project, and for each command only options
+// that are known to read and print. Not listed, so asked: an option that writes a file (git --output, tree -o -R, file -C),
+// runs a program (rg --pre -z, go -exec, npm --script-shell), loads a configuration or follows links, and any abbreviation.
+const PLAIN = /^[\w@./:=,*?%+ -]+$/;
+/** A long option, with a value that is not an absolute path. */
+const long = (names: string) => `--(?:${names})(?:=(?!/)[\\w@./:=,*?%+-]*)?`;
+const only = (...forms: string[]) => new RegExp(`^(?:--|${forms.join("|")})$`);
+const ANY = /./;
+const NOTHING = /(?!)/;
+/** A file may be called « --output=x »: a word that starts with a glob could become an option, except after « -- ». */
+const NAMED = /^[^*?]/;
+const RUNNER = only("-s", long("run|silent|verbose|bail|passWithNoTests|no-coverage"), "--reporter=(?:verbose|dot|default|basic|tap|spec)", "--watch=false");
+const PYTEST = only("-[qvxsl]+", "-r[a-zA-Z]+", "-[kmn]", long("lf|ff|last-failed|failed-first|nf|sw|stepwise|co|collect-only|maxfail|durations|tb|no-header|no-summary|quiet|verbose|exitfirst|showlocals|color|strict-markers"));
+const CARGO = only("-[qvp]+", "-j\\d*", long("lib|bins?|tests?|examples?|doc|all|workspace|all-targets|package|exclude|release|features|all-features|no-default-features|no-run|no-fail-fast|quiet|verbose|locked|offline|frozen|message-format|color|nocapture|test-threads|ignored|include-ignored|exact|show-output|skip"));
+const GO = only("--?(?:v|race|short|cover|failfast|json|benchmem|(?:run|skip|bench|count|timeout|parallel|cpu|list|tags|shuffle)(?:=(?!/)[\\w./:=,*?%+-]*)?)");
+/** [the command, its options, its other words] */
+const SAFE_BASH: Array<[RegExp, RegExp, RegExp]> = [
+  [/^(?:npm|pnpm|yarn|bun) (?:run )?test(?::[\w:.-]+)?(?= |$)/, RUNNER, NAMED],
+  [/^(?:(?:npm|pnpm|yarn) run \w[\w:.-]*|bun run \w[\w:-]*)(?= |$)/, only("-s", "--silent"), NOTHING],
+  [/^git (?:status|diff|log|show|blame)(?= |$)/, only("-\\d+", "-[abBcCDeEfFghiIlLmMnpPrRsStuUvwWXzG](?:(?!/)[\\w@./:=,*?%+-]+)?", long("stat|numstat|shortstat|compact-summary|summary|dirstat|patch|no-patch|raw|minimal|patience|histogram|diff-algorithm|name-only|name-status|color|no-color|color-moved|color-words|word-diff|unified|cached|staged|merge-base|find-renames|find-copies|no-renames|renames|check|full-index|binary|abbrev|diff-filter|pickaxe-all|pickaxe-regex|relative|text|ignore-all-space|ignore-space-change|ignore-space-at-eol|ignore-blank-lines|function-context|exit-code|quiet|no-ext-diff|no-textconv|no-prefix|follow|decorate|no-decorate|oneline|graph|all|branches|tags|remotes|max-count|skip|since|after|until|before|author|committer|grep|all-match|invert-grep|regexp-ignore-case|extended-regexp|fixed-strings|perl-regexp|merges|no-merges|first-parent|reverse|date|date-order|topo-order|author-date-order|pretty|format|abbrev-commit|no-abbrev-commit|notes|no-notes|source|left-right|cherry|cherry-pick|cherry-mark|walk-reflogs|simplify-by-decoration|full-history|short|branch|show-stash|porcelain|long|verbose|untracked-files|ignored|ignore-submodules|ahead-behind|no-ahead-behind|column|no-column|line-porcelain|incremental|show-name|show-number|show-email|root|cc")), NAMED],
+  [/^git branch(?= |$)/, /^(?:--list|-a|-vv?)$/, NOTHING],
+  [/^ls(?= |$)/, only("-[a-zA-Z0-9@%,]+", long("color|all|almost-all|human-readable|recursive|directory|reverse|sort|time|size|inode|classify|group-directories-first|full-time|time-style")), ANY],
+  [/^pwd(?= |$)/, only("-[LP]"), NOTHING],
+  [/^wc(?= |$)/, only("-[lwcmL]+", long("lines|words|bytes|chars|max-line-length")), ANY],
+  [/^(?:head|tail)(?= |$)/, only("-\\d+", "-[nbc][+-]?\\d*[kKmM]?", "-[fFqrvz]+", long("lines|bytes|blocks|quiet|silent|verbose|follow")), ANY],
+  [/^cat(?= |$)/, only("-[AbeEnstTuv]+", long("number|number-nonblank|show-all|show-ends|show-tabs|squeeze-blank")), ANY],
+  [/^grep(?= |$)/, only("-\\d+", "-[abcEFGHhIiLlnoPqRrsUuVvwxyz]*(?:[ABCm]\\d*|e.*)?", long("after-context|before-context|context|count|colou?r|extended-regexp|regexp|fixed-strings|basic-regexp|perl-regexp|ignore-case|no-ignore-case|invert-match|word-regexp|line-regexp|files-with-matches|files-without-match|max-count|only-matching|quiet|silent|no-messages|byte-offset|with-filename|no-filename|line-number|text|binary-files|include|exclude|exclude-dir|recursive|null|line-buffered")), ANY],
+  [/^rg(?= |$)/, only("-[abcFHhIilNnoPpqSsUuvwx0.]*(?:[ABCMdmj]\\d*|[eEgtTr].*)?", long("after-context|before-context|context|case-sensitive|color|colors|column|count|count-matches|crlf|encoding|files|files-with-matches|files-without-match|fixed-strings|glob|iglob|glob-case-insensitive|heading|no-heading|hidden|ignore-case|include-zero|invert-match|json|line-number|no-line-number|line-regexp|max-columns|max-columns-preview|max-count|max-depth|max-filesize|multiline|multiline-dotall|no-config|no-filename|no-ignore|no-ignore-dot|no-ignore-global|no-ignore-parent|no-ignore-vcs|no-messages|null|null-data|one-file-system|only-matching|passthru|pcre2|pretty|quiet|regexp|replace|smart-case|sort|sortr|stats|text|threads|trim|type|type-not|type-list|unrestricted|vimgrep|with-filename|word-regexp")), NAMED],
+  [/^tree(?= |$)/, only("-[adfishpugDFCnJXQNqrtcUxvA]*(?:L\\d*|[PI].*)?", long("noreport|dirsfirst|filesfirst|gitignore|prune|du|si|matchdirs|ignore-case|sort|charset")), NAMED],
+  [/^file(?= |$)/, only("-[bhiIkLnNrE0]+", long("brief|mime|mime-type|mime-encoding|extension|dereference|no-dereference")), NAMED],
+  [/^stat(?= |$)/, only("-[FLnqlrsx]*(?:[cft][\\w%:.,+-]*)?", long("format|printf|dereference|terse")), ANY],
+  [/^du(?= |$)/, only("-[AahskmgclxnP]*(?:d\\d*)?", long("max-depth|summarize|human-readable|apparent-size|all|total|si|exclude|threshold")), ANY],
+  [/^which(?= |$)/, only("-[as]+", "--all"), ANY],
+  [/^(?:python3?|node|npm|git|uv|cargo|go|tsc) --version$/, NOTHING, NOTHING],
+  [/^(?:pytest|python3? -m pytest)(?= |$)/, PYTEST, NAMED],
+  [/^cargo (?:test|check)(?= |$)/, CARGO, NAMED],
+  [/^go (?:test|vet)(?= |$)/, GO, NAMED],
+  [/^make test(?= |$)/, only("-[skBiw]+", "-j\\d*", long("silent|quiet|keep-going|jobs|no-print-directory|always-make")), /^\d+$/], // another word is a target or a variable
 ];
 
 export function isSafeBash(command: string): boolean {
   const c = command.trim();
-  if (!c || SHELL_META.test(c)) return false;
-  if (c.split(/\s+/).some((t) => t.startsWith("/") || t.includes(".."))) return false;
-  return SAFE_BASH.some((re) => re.test(c));
+  // « %G » runs gpg; « =ls » is a path for zsh
+  if (!PLAIN.test(c) || /%G|(?:^| )=/.test(c) || c.split(" ").some((w) => w.startsWith("/") || w.includes(".."))) return false;
+  return SAFE_BASH.some(([re, option, word]) => {
+    const name = re.exec(c)?.[0];
+    if (name === undefined) return false;
+    const words = c.slice(name.length).split(" ").filter(Boolean);
+    const end = words.indexOf("--");
+    return words.every((w, i) => (w.startsWith("-") ? option : word === NAMED && end >= 0 && i > end ? ANY : word).test(w));
+  });
 }
 
 function readTargets(tool: string, input: Record<string, unknown>): string[] {
