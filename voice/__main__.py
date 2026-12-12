@@ -89,11 +89,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[voice] port {settings.port} déjà pris par un autre programme (un ancien service voix ?) : ce service s'arrête",
               file=sys.stderr, flush=True)
         return 3
+    rvc = RvcConverter(Path(settings.rvc_dir), pitch=v.pitch,
+                       fallback_dir=Path(settings.rvc_fallback_dir) if settings.rvc_fallback_dir else None)
+    if v.use_rvc:  # several seconds that the first phrase would wait for: done beside the start of VOICEVOX
+        threading.Thread(target=rvc.warm_up, daemon=True).start()
     try:  # covers the engine start too: SIGTERM during a 60 s start must not orphan VOICEVOX
         if not engine.ensure_running():
             print("[voice] VOICEVOX indisponible, la voix de secours Kyoko sera utilisée", file=sys.stderr)
-        rvc = RvcConverter(Path(settings.rvc_dir), pitch=v.pitch,
-                           fallback_dir=Path(settings.rvc_fallback_dir) if settings.rvc_fallback_dir else None)
         speaker = Speaker(v, client, engine=engine, rvc=rvc)
         # Voix du Monde (spec 4b §4.1): another VOICEVOX speaker, without the RVC conversion
         world_voice = replace(v, speaker=settings.world_speaker, use_rvc=False)

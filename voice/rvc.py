@@ -1,3 +1,6 @@
+import tempfile
+import threading
+import wave
 from pathlib import Path
 
 from voice.env import allow_hubert_checkpoint
@@ -27,6 +30,7 @@ class RvcConverter:
         self.device = device
         self._rvc = None
         self._loaded_key: tuple | None = None
+        self._lock = threading.Lock()  # one conversion at a time: the warm-up has its own thread
 
     def _find(self) -> tuple[Path, Path | None] | None:
         return find_model(self.model_dir) or (find_model(self.fallback_dir) if self.fallback_dir else None)
@@ -62,7 +66,27 @@ class RvcConverter:
         self._rvc, self._loaded_key = rvc, key
         return rvc
 
+    def warm_up(self) -> None:
+        """Load now what the first phrase would wait for: the pitch and HuBERT models only load at the first conversion."""
+        if not self.available():
+            return
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                src = Path(folder) / "silence.wav"
+                with wave.open(str(src), "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(24000)
+                    w.writeframes(bytes(2 * 2 * 24000))  # two seconds
+                self.convert(src, Path(folder) / "out.wav")
+        except Exception:  # the first phrase meets the same problem and reports it
+            pass
+
     def convert(self, src: Path, dst: Path) -> None:
+        with self._lock:
+            self._convert(src, dst)
+
+    def _convert(self, src: Path, dst: Path) -> None:
         found = self._find()
         if found is None:
             raise RvcError(f"aucun modèle .pth dans {self.model_dir}")
