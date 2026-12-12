@@ -11,7 +11,7 @@ export const MAX_PATH = 300;
 /** Two beats less than this apart are one stretch of work (credited to the first); also the window of an agent Stop beat. */
 export const GAP_MS = 15 * 60_000;
 
-// Same protected paths as brain/policy.ts SENSITIVE (beats never contain « \ »), plus keys, credentials and secrets.
+// Same protected paths as brain/projectPaths.ts SENSITIVE (beats never contain « \ »), plus keys, credentials and secrets.
 export const SENSITIVE_PATH = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)|(^|\/)\.mcp\.json$|(^|\/)\.env[^/]*(\/|$)|(^|\/)\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|gpg|asc|keychain(-db)?|tfstate|tfvars)$|(^|\/)id_(rsa|dsa|ecdsa|ed25519)[^/]*$|(^|\/)onboarding\.json(\.[^/]*)?$|secret|credential/i;
 // Protected folders: the only rule a project path is judged by (its name may say « secret » or « credentials »).
 // Case-insensitive like macOS: « ~/.SSH » is « ~/.ssh ».

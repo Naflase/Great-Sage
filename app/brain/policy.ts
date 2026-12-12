@@ -1,11 +1,12 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { relative, resolve } from "node:path";
 import { siteOf } from "../core/autonomy.js";
-import { isSensitivePath } from "../core/beatRules.js";
-import { privateAccessReason, privateFilePaths } from "../core/privateFiles.js";
+import { privateAccessReason } from "../core/privateFiles.js";
 import { type MessageKey, t } from "../core/i18n.js";
+import { dangerousBash } from "./autoBash.js";
+import { SENSITIVE, isInside } from "./projectPaths.js";
 import type { Confirmation } from "./settings.js";
+
+export { dangerousBash, isInside };
 
 export type Mode = "analyse" | "execution";
 
@@ -66,52 +67,6 @@ export function riskyBash(command: string): string | null {
   return null;
 }
 
-// Still asked in "auto" mode and after « oui pour tout »: every pattern is checked, not only the first match.
-const DANGER: Array<[RegExp, MessageKey]> = [
-  ...RISKY.filter(([, reason]) => ["policy.reason.rm", "policy.reason.gitIrreversible", "policy.reason.system",
-    "policy.reason.kill", "policy.reason.script", "policy.reason.writeOutside"].includes(reason)),
-  [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, "policy.reason.diskWipe"],
-  [/\b(eval|exec)\b|\b(ba|z)?sh\s+-c\b|\bosascript\b/, "policy.reason.indirect"],
-];
-
-/** A path leaving the project in a command: absolute, home or parent (except /dev/null). */
-function outsidePath(command: string): boolean {
-  return command.split(/[\s=;&|<>()'"`]+/).some((t) => (t.startsWith("/") && t !== "/dev/null") || t.startsWith("~") || t.includes("$HOME")
-    || t.split("/").includes(".."));
-}
-
-/**
- * An absolute path that is a whole word of the command and is written plainly, between quotes if it has a space: no
- * variable, escape, glob, brace or list (« : », « , »). Separators are the shell's own, not every Unicode space.
- */
-const PLAIN_PATH = /(?<=^|(?<!\\)[ \t\n=;&|<>(])(?:(["'])(\/[\p{L}\p{N}_@%+./ -]+)\1|\/[\p{L}\p{N}_@%+./-]+)(?=$|[ \t\n;&|<>)])/gu;
-
-/** Whether a plain absolute path really stays inside the project and is neither sensitive nor private. In doubt: false. */
-function surelyInside(projectDir: string, path: string): boolean {
-  try {
-    // « .. » after a link means something else for the shell than for resolve(); a project that holds the home folder proves nothing.
-    if (path.split("/").includes("..") || !isInside(projectDir, path) || isInside(projectDir, homedir())) return false;
-    // Quotes may be misread (a comment, nested quotes): what follows a space is also judged as words of its own.
-    if (outsidePath(path.split(" ").slice(1).join(" "))) return false;
-    for (let p = path; p !== dirname(p); p = dirname(p)) {
-      if (!existsSync(p) && lstatSync(p, { throwIfNoEntry: false })) return false; // a link to nowhere yet
-    }
-    const root = resolve(projectDir);
-    if ([relative(root, path), relative(realish(root), realish(path))].some(isSensitivePath)) return false;
-    return !privateFilePaths(dirname(path)).some((p) => existsSync(join(path, basename(p)))); // the folder of the app's private files
-  } catch {
-    return false;
-  }
-}
-
-/** "auto" only. A variable or a substitution could complete an accepted path: then no absolute path is accepted (« $? » is a number). */
-export function dangerousBash(command: string, projectDir: string): string | null {
-  for (const [re, reason] of DANGER) if (re.test(command)) return t(reason);
-  const rest = /`|\$(?!\?)/.test(command) ? command
-    : command.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (surelyInside(projectDir, quoted ?? word) ? "." : word));
-  return outsidePath(rest) ? t("policy.reason.pathOutside") : null;
-}
-
 // "risque" only auto-allows known-safe shapes: no shell metacharacters, no path leaving the project.
 const SHELL_META = /[;&|<>$`(){}\\\n\r~]/;
 const ARGS = String.raw`( [\w@./:=,*?%+-]+)*`;
@@ -130,29 +85,6 @@ export function isSafeBash(command: string): boolean {
   if (c.split(/\s+/).some((t) => t.startsWith("/") || t.includes(".."))) return false;
   return SAFE_BASH.some((re) => re.test(c));
 }
-
-/** Real path of `p`, following symlinks of the deepest existing ancestor (the file itself may not exist yet). */
-function realish(p: string): string {
-  let existing = p;
-  const rest: string[] = [];
-  while (!existsSync(existing) && dirname(existing) !== existing) {
-    rest.unshift(basename(existing));
-    existing = dirname(existing);
-  }
-  const base = existsSync(existing) ? realpathSync(existing) : existing;
-  return rest.length ? join(base, ...rest) : base;
-}
-
-export function isInside(projectDir: string, target: string): boolean {
-  if (target.startsWith("~")) return false;
-  const root = realish(resolve(projectDir));
-  const rel = relative(root, realish(resolve(projectDir, target)));
-  return rel === "" || (rel.split(sep)[0] !== ".." && !isAbsolute(rel));
-}
-
-// Files that change how git, Claude Code, MCP or the environment behave later.
-// core/beatRules.ts SENSITIVE_PATH repeats these paths for heartbeats (no « \ » there): change both together.
-const SENSITIVE = /(^|[\\/])(\.git|\.claude|\.husky)([\\/]|$)|(^|[\\/])\.mcp\.json$|(^|[\\/])\.env(\.[^\\/]*)?$|(^|[\\/])id_(rsa|dsa|ecdsa|ed25519)[^\\/]*$|(^|[\\/])\.htpasswd$|\.(p8|keychain(-db)?|tfstate|tfvars)$/;
 
 function readTargets(tool: string, input: Record<string, unknown>): string[] {
   const targets = [input.file_path, input.path].filter((v): v is string => typeof v === "string" && v !== "");

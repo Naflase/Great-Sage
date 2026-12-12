@@ -182,7 +182,7 @@ describe("automatic confirmation: an absolute path that really is inside the pro
   it.each([
     `cd ${D}/app && npm test`, `cd ${D}`, `(cd ${D}/app; npm run build)`, `cd "${D}/app" && npx vitest run 2>&1 | tail -5`,
     `cat '${D}/package.json'`, `npm --prefix=${D}/app test`, `git -C ${D} status\ngit -C ${D} diff`, `ls ${D}/app > /dev/null && echo "exit $?"`,
-    `cp ${D}/a.ts ${D}/app/b.ts`, `node ${D}/app/not-created-yet.js`, `cat < ${D}/README.md`,
+    `cp ${D}/a.ts ${D}/app/b.ts`, `node ${D}/app/not-created-yet.js`, `cat < ${D}/README.md`, `echo x > ${D}/a.txt`,
   ])("does not ask: %s", (command) => {
     expect(bash(command)).toBe("allow");
   });
@@ -245,7 +245,6 @@ describe("automatic confirmation: an absolute path that really is inside the pro
     ["link to the app's private file", `cat ${D}/name.txt`],
     ["folder of the app's private file", `grep -r name ${D}/data`],
     ["the same folder, written otherwise", `grep -r name ${D}/data/.`],
-    ["redirection (DANGER keeps it)", `echo x > ${D}/a.txt`],
     ["dangerous command on an inside path", `rm -rf ${D}/app`],
     ["Windows path outside", `cat ${D}/a C:\\..\\x /c/Windows/win.ini`],
   ];
