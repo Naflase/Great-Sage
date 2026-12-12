@@ -140,8 +140,24 @@ describe("auto: paths that were not seen", () => {
     for (const command of ["git diff --output=a.patch", "tree -o a.txt", "pytest --junitxml=a.xml", "go test -coverprofile=c.out", "pip install --pre x"]) expect(auto(command), command).toBe("allow");
   });
 
-  it("a huge command asks, and so do launchers without end", () => {
-    expect(auto(`ls ${"a ".repeat(20_000)}`)).toBe("ask");
+  it("a huge command asks at every level, without keeping the app busy", () => {
+    for (const part of ["git ", "a$X ", "find $X ", "cd app; ", "{a,", "$(echo ", "curl $X ", "X=$X$X; ", "ls || cd a; ", "cat <(ls) "]) {
+      const start = performance.now();
+      for (const level of ["auto", "risque", "toujours"] as const) {
+        const command = `echo $X; ${part.repeat(200_000 / part.length)}`;
+        expect(decide("Bash", { command }, "execution", level, D).action, part).toBe("ask");
+      }
+      auto(`echo $X; ${part.repeat(3_900 / part.length)}`);
+      expect(performance.now() - start, part).toBeLessThan(1_000); // about 50 ms on a quiet Mac
+    }
+  });
+
+  it("asks instead of failing on a glob too long for a regular expression", () => {
+    for (const command of [`ls ${"a*".repeat(30_000)}`, `ls $X ${"a*".repeat(1_900)}`, `cat ${"[a]".repeat(20_000)}`]) expect(["ask", "allow"]).toContain(auto(command));
+    expect(auto(`ls ${"a*".repeat(30_000)}`)).toBe("ask");
+  });
+
+  it("so do launchers without end", () => {
     for (const part of ["env ", "nice ", "xargs ", "yarn run ", "npm exec "]) expect(auto(`${part.repeat(1_500)}ls`), part).toBe("ask");
   });
 

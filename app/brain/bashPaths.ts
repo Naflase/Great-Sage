@@ -64,6 +64,7 @@ function placeReason(place: Place, path: string, sensitive: (rel: string) => boo
   const key = `${place.cwds.join("\0")}\0${path}`;
   const known = place.seen.get(key);
   if (known !== undefined) return known;
+  if (place.seen.size > 1_000 || place.real.size > 2_500 || place.cwds.length > 8) return OUTSIDE; // too many to follow: the app must not wait
   const judge = (cwd: string): Reason => {
     try {
       const real = follow(place.real, cwd, path);
@@ -92,6 +93,7 @@ export const surelyInside = (place: Place, path: string): boolean =>
 export function enter(place: Place, path: string): { cwds: string[]; sure: boolean } | null {
   const cwds: string[] = [];
   let sure = true;
+  if (place.cwds.length > 8) return null;
   for (const cwd of place.cwds) {
     const real = follow(place.real, cwd, path);
     // The shell takes « .. » off the name of the folder, the system off what a link names: both must agree.

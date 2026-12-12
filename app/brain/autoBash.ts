@@ -243,22 +243,27 @@ function judgeLine(commands: Command[], ctx: Context): Reason {
   return null;
 }
 
-/** Longer than any ordinary command: not worth blocking the app to read it. */
-const MAX_LENGTH = 20_000;
+/** Longer than any ordinary command: not worth blocking the app to read it. Quoted heredoc bodies do not count. */
+export const MAX_LENGTH = 4_000;
+const MAX_CERTAIN = 100_000;
 
 /** Why a command asks at the "auto" level, or null. */
 export function dangerousBash(command: string, projectDir: string, cwd: string = projectDir): string | null {
-  if (command.length > MAX_LENGTH) return t(INDIRECT);
-  const reason = readLine(command, { place: placeOf(projectDir, cwd), piped: false, feeds: false, depth: 0, mass: false, fromProcess: false, input: null, written: new Map() });
-  return reason && t(reason);
+  try {
+    const reason = readLine(command, { place: placeOf(projectDir, cwd), piped: false, feeds: false, depth: 0, mass: false, fromProcess: false, input: null, written: new Map() });
+    return reason && t(reason);
+  } catch {
+    return t(INDIRECT); // a glob too long for a regular expression, for instance
+  }
 }
 
 /** Why a text, read as shell commands, asks. */
 function readLine(text: string, ctx: Context): Reason {
-  if (ctx.depth > 8) return INDIRECT;
+  if (ctx.depth > 8 || text.length > MAX_CERTAIN) return INDIRECT;
   ctx = { ...ctx, depth: ctx.depth + 1 };
   const certain = parseShell(text);
   if (certain) return judgeLine(certain, ctx);
+  if (text.length > MAX_LENGTH) return INDIRECT;
   const found = searchText(text) ?? textPaths(text, ctx.place);
   if (found) return found;
   // Whatever is put around a dangerous command, its readable pieces are judged like the others.

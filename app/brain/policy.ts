@@ -2,7 +2,7 @@ import { relative, resolve } from "node:path";
 import { siteOf } from "../core/autonomy.js";
 import { privateAccessReason } from "../core/privateFiles.js";
 import { type MessageKey, t } from "../core/i18n.js";
-import { dangerousBash } from "./autoBash.js";
+import { MAX_LENGTH, dangerousBash } from "./autoBash.js";
 import { SENSITIVE, isInside } from "./projectPaths.js";
 import type { Confirmation } from "./settings.js";
 
@@ -156,9 +156,10 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
       const danger = dangerousBash(command, projectDir, cwd);
       return danger ? { action: "ask", reason: danger } : { action: "allow" };
     }
-    const risk = riskyBash(command);
+    // A very long command would keep the app busy for seconds: it asks at these levels anyway.
+    const risk = command.length > MAX_LENGTH ? null : riskyBash(command);
     if (risk) return { action: "ask", reason: risk };
-    if (confirmation === "risque" && isSafeBash(command)) return { action: "allow" };
+    if (confirmation === "risque" && command.length <= MAX_LENGTH && isSafeBash(command)) return { action: "allow" };
     return { action: "ask", reason: t(confirmation === "risque" ? "policy.reason.unknownCommand" : "policy.reason.command") };
   }
   // Last step: only the network and subagent questions below can be turned into « allow » by a grant.

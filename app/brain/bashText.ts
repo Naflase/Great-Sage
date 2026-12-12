@@ -47,9 +47,9 @@ const TEXT: Array<[RegExp, MessageKey]> = [
  * disguised danger: a script of the project can do anything anyway.
  */
 export const INLINE_DANGER = new RegExp([
-  String.raw`\brm(Sync|dir\w*|tree|_rf|_r|_f)?\b|\brimraf\b|\bunlink\w*|\bremove(dirs|Sync)\b|\bos\.remove\b|\bfile\.remove\b|\bimport\b.*\bremove\b|\bemptyDir|\bDeno\.(remove|run|Command)`,
+  String.raw`\brm(Sync|dir\w*|tree|_rf|_r|_f)?\b|\brimraf\b|\bunlink\w*|\bremove(dirs|Sync)\b|\bos\.remove\b|\bfile\.remove\b|\bimport\b[^\n;]{0,200}\bremove\b|\bemptyDir|\bDeno\.(remove|run|Command)`,
   String.raw`\btruncate(Sync)?\s*\(|\brequire\(\s*['"]del['"]|\bdelete(-file|-directory|\s*\()|\.kill\b|\bkillpg\b|\bch(mod|own)\w*`,
-  String.raw`\bsubprocess\b|\bchild_process\b|\bspawn\w*|\bposix_spawn|\bcreate_subprocess|\bpopen\w*|(?<!platform\.)\bsystem\s*\(|\bos\.exec\w*|\bimport\b.*\bexec[lv]`,
+  String.raw`\bsubprocess\b|\bchild_process\b|\bspawn\w*|\bposix_spawn|\bcreate_subprocess|\bpopen\w*|(?<!platform\.)\bsystem\s*\(|\bos\.exec\w*|\bimport\b[^\n;]{0,200}\bexec[lv]`,
   String.raw`(?<!\.)\b(eval|exec)\s*\(|\bFunction\s*\(|\bgetattr\b|__import__|\bctypes\b|\bfromCharCode\b|\batob\b|\bb64decode\b|['"](base64|hex)['"]|\\[xu0-7]`,
   String.raw`\.parent\b|\bdirname\(\s*process\.cwd`,
 ].join("|"));

@@ -121,7 +121,7 @@ class Reader {
     for (const w of cmd.words) {
       const name = ASSIGN.exec(w.text)?.[1];
       if (!name) { if (!/^(export|local|declare|typeset|readonly)$/.test(w.text)) return; continue; }
-      if (w.unknown) this.vars.delete(name);
+      if (w.unknown || w.text.length > 1_000) this.vars.delete(name);
       else this.vars.set(name, w.text.slice(w.text.indexOf("=") + 1));
     }
   }
