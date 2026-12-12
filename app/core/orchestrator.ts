@@ -52,6 +52,7 @@ import { DEFAULT_THEME, NIGHT_END, NIGHT_START, THEME_LABELS, type ThemeSetting,
 import { owned } from "./obtention.js";
 import { NAME_CALL_GAP_MS, type NameCall, wakeLine } from "./nameCall.js";
 import { type HeardLogEntry, heardOutcome, understood } from "./voiceLog.js";
+import type { SpokenPart } from "./voiceClient.js";
 import { habitOfCommand, habitOfTarget, recordHabit } from "./habits.js";
 import { type LearnedRecord, type MemoryKind, type MemoryView, forgetAll, forgetClosest, forgetItem, learnFrom, memoryContext,
   memoryView, undoLearning } from "./knowledge.js";
@@ -72,7 +73,8 @@ import { matchLearnCommand } from "./learnWords.js";
 import { coachWord, coachYes } from "./coach/words.js";
 
 export interface VoicePort {
-  speak(id: string, text: string, voice?: "world"): Promise<{ path: string; duration: number } | null>;
+  /** With `onPart`, a long phrase may come in several sounds: `more` says that others follow, until one has `more: false`. */
+  speak(id: string, text: string, voice?: "world", onPart?: (p: SpokenPart) => void): Promise<{ path: string; duration: number; more?: boolean } | null>;
   setListening(on: boolean): void;
   readonly online: boolean;
   /** The service is up and its microphone started (spec §7: otherwise the mini core is crossed out). */
@@ -82,7 +84,9 @@ export interface VoicePort {
 export interface UiPort {
   render(view: View): void;
   /** Play `audioPath` (or only show the subtitle for `ms` when null), then call Orchestrator.speechDone(id). */
-  play(id: string, audioPath: string | null, ms: number): void;
+  play(id: string, audioPath: string | null, ms: number, more?: boolean): void;
+  /** A following sound of the phrase `id` started with `more`; `audioPath` null when the rest could not be made. Absent: one sound per phrase. */
+  playNext?(id: string, audioPath: string | null, ms: number, more: boolean): void;
   readonly canConfirm: boolean;
   /** The written notes on screen (mute, game, video), sent only when they change. */
   notes?(visible: Note[]): void;
@@ -2730,7 +2734,10 @@ export class Orchestrator {
     this.voice.setListening(false); // the Sage must not hear itself
     this.speaking = id;
     this.speakingLine = line;
-    const spoken = await this.voice.speak(id, line.jp, voice).catch(() => null);
+    const onPart = this.ui.playNext && ((p: SpokenPart) => {
+      if (this.speaking === id) this.ui.playNext!(id, p.path, Math.round(p.duration * 1000), p.more); // not once cut or replaced
+    });
+    const spoken = await this.voice.speak(id, line.jp, voice, onPart).catch(() => null);
     if (this.lastSayId !== id) { // a newer phrase is already on screen: this one is over, it never replaces it
       if (this.speaking === id) this.speaking = null;
       this.dispatch({ type: "speechEnded", id });
@@ -2739,7 +2746,7 @@ export class Orchestrator {
     if (this.speaking !== id) return; // cut by a video while it was being synthesized: already ended
     const ms = spoken ? Math.round(spoken.duration * 1000) : captionMs(line.fr, this.bonus.sousTitres);
     this.refresh();
-    this.ui.play(id, spoken?.path ?? null, ms);
+    this.ui.play(id, spoken?.path ?? null, ms, spoken?.more);
   }
 }
 

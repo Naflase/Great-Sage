@@ -12,7 +12,8 @@ const calls: Array<[string, unknown[]]> = [];
 let acceptTyped = true;
 let pushView: (v: View) => void = () => {};
 let closeFromMain: () => void = () => {};
-let playFromMain: (p: { id: string; url: string | null; ms: number }) => void = () => {};
+let playFromMain: (p: { id: string; url: string | null; ms: number; more?: boolean }) => void = () => {};
+let playNextFromMain: (p: { id: string; url: string | null; ms: number; more: boolean }) => void = () => {};
 let cutFromMain: () => void = () => {};
 let askFromMain: (q: { id: string; agent: string; title: string; message: string; detail: string; ok: string; cancel: string }) => void = () => {};
 let closeAskFromMain: (id: string) => void = () => {};
@@ -32,6 +33,7 @@ describe("screen bridge (review fixes)", () => {
     (window as any).sage = {
       onView: (cb: (v: View) => void) => { pushView = cb; },
       onPlay: (cb: (p: { id: string; url: string | null; ms: number }) => void) => { playFromMain = cb; },
+      onPlayNext: (cb: typeof playNextFromMain) => { playNextFromMain = cb; },
       onCut: (cb: () => void) => { cutFromMain = cb; },
       onCoachPlay: (cb: (p: { id: string; url: string; ms: number }) => void) => { coachFromMain = cb; },
       coachEnded: (...a: unknown[]) => calls.push(["coachEnded", a]),
@@ -65,6 +67,75 @@ describe("screen bridge (review fixes)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("a long phrase in parts", () => {
+    const audio = () => document.getElementById("voice") as HTMLAudioElement;
+    const speaking = () => document.getElementById("sage")!.dataset.speaking;
+    const ended = (from: number) => calls.slice(from).filter(([n]) => n === "speechEnded");
+    const end = () => audio().dispatchEvent(new Event("ended"));
+    const url = (n: number) => `file:///tmp/p${n}.wav`;
+
+    it("plays the parts one after the other and ends once, after the last", () => {
+      vi.spyOn(audio(), "play").mockResolvedValue();
+      const before = calls.length;
+      playFromMain({ id: "p", url: url(1), ms: 1000, more: true });
+      playNextFromMain({ id: "p", url: url(2), ms: 1000, more: true });
+      expect(audio().src).toBe(url(1)); // the part being played is not replaced
+      end();
+      expect(audio().src).toBe(url(2));
+      end(); // the next one is late: the phrase is not over
+      expect([speaking(), ended(before)]).toEqual(["on", []]);
+      playNextFromMain({ id: "p", url: url(3), ms: 1000, more: false });
+      expect(audio().src).toBe(url(3));
+      end();
+      expect([speaking(), ended(before)]).toEqual(["off", [["speechEnded", ["p"]]]]);
+    });
+
+    it("ends when the rest could not be made, whether the last part is still playing or not", () => {
+      vi.spyOn(audio(), "play").mockResolvedValue();
+      const before = calls.length;
+      playFromMain({ id: "q", url: url(1), ms: 1000, more: true });
+      playNextFromMain({ id: "q", url: null, ms: 0, more: false });
+      expect(ended(before)).toEqual([]);
+      end();
+      playFromMain({ id: "r", url: url(1), ms: 1000, more: true });
+      end();
+      playNextFromMain({ id: "r", url: null, ms: 0, more: false });
+      expect(ended(before)).toEqual([["speechEnded", ["q"]], ["speechEnded", ["r"]]]);
+    });
+
+    it("a sound that fails twice (event and refused play) is passed once: the next one is not skipped", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.spyOn(audio(), "play").mockRejectedValueOnce(new Error("format")).mockResolvedValue();
+        playFromMain({ id: "v", url: url(1), ms: 100, more: true });
+        playNextFromMain({ id: "v", url: url(2), ms: 100, more: true });
+        playNextFromMain({ id: "v", url: url(3), ms: 100, more: false });
+        audio().dispatchEvent(new Event("error"));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(audio().src).toBe(url(2));
+        cutFromMain();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("drops the parts of a phrase that was cut or replaced", () => {
+      vi.spyOn(audio(), "play").mockResolvedValue();
+      playFromMain({ id: "s", url: url(1), ms: 1000, more: true });
+      playNextFromMain({ id: "s", url: url(2), ms: 1000, more: false });
+      playFromMain({ id: "t", url: url(5), ms: 1000 });
+      playNextFromMain({ id: "s", url: url(3), ms: 1000, more: false });
+      const before = calls.length;
+      end();
+      expect([audio().src, ended(before)]).toEqual([url(5), [["speechEnded", ["t"]]]]);
+      playFromMain({ id: "u", url: url(1), ms: 1000, more: true });
+      end();
+      cutFromMain();
+      playNextFromMain({ id: "u", url: url(2), ms: 1000, more: false });
+      expect([audio().src, speaking()]).toEqual([url(1), "off"]);
+    });
   });
 
   describe("coach phrases on their own channel", () => {

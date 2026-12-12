@@ -12,7 +12,9 @@ export interface SageBridge {
   onView(cb: (view: View) => void): void;
   onNotes(cb: (notes: Note[]) => void): void;
   closeNote(id: string): void;
-  onPlay(cb: (p: { id: string; url: string | null; ms: number }) => void): void;
+  onPlay(cb: (p: { id: string; url: string | null; ms: number; more?: boolean }) => void): void;
+  /** A following sound of the phrase being played (it said `more`); no url: the rest could not be made. */
+  onPlayNext(cb: (p: { id: string; url: string | null; ms: number; more: boolean }) => void): void;
   /** A video came in front: the phrase stops now; the main process ends it itself. */
   onCut(cb: () => void): void;
   speechEnded(id: string): void;
@@ -199,16 +201,29 @@ window.sage.onNotes((notes) => {
 notesBox.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) { overNotes = true; refreshInteractive(); } });
 notesBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) { overNotes = false; refreshInteractive(); } });
 
-window.sage.onPlay(({ id, url, ms }) => {
-  current = id;
-  clearTimeout(fallback);
-  audio.pause();
-  root.dataset.speaking = "on";
+let next: Array<{ url: string; ms: number }> = []; // sounds of the current phrase that wait for their turn
+let moreToCome = false;
+let idle = false; // the sound ended before the next one came
+
+/** The next sound of the phrase, or its end. */
+function advance(): void {
+  const sound = next.shift();
+  idle = !sound && moreToCome;
+  if (sound) return playSound(sound.url, sound.ms);
+  if (idle) return;
+  const id = current!;
+  current = null;
+  root.dataset.speaking = "off";
+  window.sage.speechEnded(id);
+}
+
+function playSound(url: string | null, ms: number): void {
+  const id = current;
+  let over = false; // an error can be reported twice (event and refused play): one end per sound
   const done = () => {
-    if (current !== id) return; // a newer phrase replaced this one
-    current = null;
-    root.dataset.speaking = "off";
-    window.sage.speechEnded(id);
+    if (over || current !== id) return; // a newer phrase replaced this one
+    over = true;
+    advance();
   };
   const byTime = () => {
     fallback = setTimeout(done, ms);
@@ -218,6 +233,24 @@ window.sage.onPlay(({ id, url, ms }) => {
   audio.onended = done;
   audio.onerror = byTime;
   audio.play().catch(byTime);
+}
+
+window.sage.onPlay(({ id, url, ms, more }) => {
+  current = id;
+  next = [];
+  moreToCome = more === true;
+  idle = false;
+  clearTimeout(fallback);
+  audio.pause();
+  root.dataset.speaking = "on";
+  playSound(url, ms);
+});
+
+window.sage.onPlayNext(({ id, url, ms, more }) => {
+  if (current !== id) return;
+  moreToCome = more;
+  if (url) next.push({ url, ms });
+  if (idle) advance();
 });
 
 // `current`, the fallback timer and data-speaking stay the Sage's: a coach phrase never swallows the end of a Sage phrase

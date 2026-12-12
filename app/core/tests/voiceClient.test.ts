@@ -87,6 +87,41 @@ describe("VoiceClient", () => {
     expect(await p).toEqual({ path: "/a.wav", duration: 2.5, voice: "voicevox+rvc", warnings: [] });
   });
 
+  describe("a long phrase in parts", () => {
+    const first = { type: "spoken", id: "s1", path: "/1.wav", duration: 2, voice: "voicevox", warnings: [], more: true };
+    const start = async (opts = {}) => {
+      const t = setup({ retryMs: 10_000, ...opts });
+      t.ready();
+      const parts: unknown[] = [];
+      const p = t.client.speak("s1", "長い。", undefined, (part) => parts.push(part));
+      return { ...t, parts, p };
+    };
+
+    it("is asked for only by a caller that takes the parts, and delivers them in order", async () => {
+      const { client, sockets, parts, p } = await start();
+      expect(sockets[0].sent).toEqual([{ type: "speak", id: "s1", text: "長い。", parts: true }]);
+      sockets[0].receive(first);
+      expect(await p).toMatchObject({ path: "/1.wav", duration: 2, more: true });
+      sockets[0].receive({ type: "part", id: "other", path: "/x.wav", duration: 1, more: true });
+      sockets[0].receive({ type: "part", id: "s1", path: "/2.wav", duration: 3, more: true });
+      sockets[0].receive({ type: "part", id: "s1", path: "/3.wav", duration: 1, more: false });
+      sockets[0].receive({ type: "part", id: "s1", path: "/4.wav", duration: 1, more: false }); // over: ignored
+      expect(parts).toEqual([{ path: "/2.wav", duration: 3, more: true }, { path: "/3.wav", duration: 1, more: false }]);
+      client.stop();
+      expect(parts).toHaveLength(2);
+    });
+
+    it.each(["a lost connection", "a part that never comes"])("always ends: %s", async (how) => {
+      const { client, sockets, parts, p } = await start({ speakTimeoutMs: 20 });
+      sockets[0].receive(first);
+      await p;
+      if (how === "a lost connection") sockets[0].close();
+      else await tick(40);
+      expect(parts).toEqual([{ path: null, duration: 0, more: false }]);
+      client.stop();
+    });
+  });
+
   it("ignores a spoken or error id that names no pending speech, prototype names included", () => {
     const { sockets, ready } = setup();
     ready();

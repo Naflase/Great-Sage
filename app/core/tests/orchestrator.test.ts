@@ -1489,6 +1489,21 @@ describe("evolution into Raphael", () => {
 describe("late speech", () => {
   const FAILED = { status: "failure" as const, jp: "告。失敗しました。", fr: "x", chips: [] };
 
+  it("passes the parts of a long phrase to the screen, and none once the phrase was cut", async () => {
+    const t = setup({});
+    let part: (p: { path: string | null; duration: number; more: boolean }) => void = () => {};
+    t.voice.speak = async (id, _text, _v, onPart) => { part = onPart!; return { path: `/tmp/${id}-0.wav`, duration: 2, more: true }; };
+    t.orch.announce({ jp: "告。長い。", fr: "Long." });
+    await tick();
+    const id = t.plays.at(-1)!.id;
+    expect(t.plays.at(-1)).toEqual({ id, path: `/tmp/${id}-0.wav`, ms: 2000, more: true });
+    part({ path: "/tmp/1.wav", duration: 3, more: true });
+    expect(t.parts).toEqual([{ id, path: "/tmp/1.wav", ms: 3000, more: true }]);
+    t.orch.setMode("mute"); // cut: the caption stays alone
+    part({ path: "/tmp/2.wav", duration: 1, more: false });
+    expect(t.parts).toHaveLength(1);
+  });
+
   it("a phrase synthesized after a newer one is not played over it, and its end is reported", async () => {
     const t = setup();
     let release: () => void = () => {};

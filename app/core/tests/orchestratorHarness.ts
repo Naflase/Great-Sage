@@ -70,13 +70,16 @@ export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; c
     setListening: (on) => { listening.push(on); },
   };
   const views: View[] = [];
-  const plays: Array<{ id: string; path: string | null; ms: number }> = [];
+  const plays: Array<{ id: string; path: string | null; ms: number; more?: boolean }> = [];
+  /** The following sounds of a long phrase. */
+  const parts: Array<{ id: string; path: string | null; ms: number; more: boolean }> = [];
   const cuts: string[] = [];
   /** Every list of visible written notes sent to the screen (only when it changed). */
   const notes: Note[][] = [];
   /** Every coach phrase sent to its own audio channel. */
   const coachPlays: Array<{ id: string; path: string; ms: number }> = [];
-  const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms) => plays.push({ id, path, ms }),
+  const ui: UiPort = { canConfirm: opts.canConfirm ?? true, render: (v) => views.push(v), play: (id, path, ms, more) => plays.push({ id, path, ms, ...(more ? { more } : {}) }),
+    playNext: (id, path, ms, more) => parts.push({ id, path, ms, more }),
     notes: (visible) => notes.push(visible), cut: () => cuts.push("cut"), coachPlay: (id, path, ms) => coachPlays.push({ id, path, ms }) };
   const task = { command: "", confirmer: null as Confirmer | null, emit: (_e: BrainEvent) => {}, stopped: false, shutdown: false,
     preferences: undefined as string[] | undefined, context: undefined as ConversationContext | undefined,
@@ -95,5 +98,5 @@ export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; c
   const orch = new Orchestrator(voice, ui, brain, { ...opts, listenTimeoutMs: opts.listenTimeoutMs ?? 50, onPhase: (p) => phases.push(p),
     shortcuts: { YouTube: "https://www.youtube.com" }, open: (target) => { opened.push(target); }, heraldScale: opts.heraldScale ?? 0 });
   const hear = (h: Partial<Heard>) => orch.dispatch({ type: "heard", heard: { text: "", wake: false, command: "", stop: false, confirm: null, ...h } });
-  return { orch, voice, ui, task, spoken, listening, views, plays, cuts, coachPlays, phases, hear, opened, notes };
+  return { orch, voice, ui, task, spoken, listening, views, plays, parts, cuts, coachPlays, phases, hear, opened, notes };
 }

@@ -16,6 +16,15 @@ export interface Spoken {
   duration: number;
   voice: string;
   warnings: string[];
+  /** The phrase goes on: its following sounds come through `onPart`. */
+  more?: boolean;
+}
+
+/** A following sound of a long phrase; `path` null when the rest could not be made. `more: false` ends the phrase. */
+export interface SpokenPart {
+  path: string | null;
+  duration: number;
+  more: boolean;
 }
 
 export interface VoiceStatus {
@@ -36,6 +45,7 @@ export interface VoiceClientOptions {
   prepareWorld?: string[];
 }
 
+const NO_MORE: SpokenPart = { path: null, duration: 0, more: false };
 const OFFLINE: VoiceStatus = { connected: false, voicevox: false, rvc: false, listening: false };
 
 /** Client of the local voice service (voice/README.md). Speech failures resolve to null; rescans reject. */
@@ -43,6 +53,8 @@ export class VoiceClient {
   status: VoiceStatus = { ...OFFLINE };
   private socket: SocketLike | null = null;
   private pending = new Map<string, (r: Spoken | null) => void>();
+  /** Phrases whose following sounds are still to come; the function also restarts their time limit. */
+  private streams = new Map<string, (p: SpokenPart) => void>();
   private rescans = new Set<(status: VoiceStatus | Error) => void>();
   private heardCbs: Array<(h: Heard) => void> = [];
   private statusCbs: Array<(s: VoiceStatus) => void> = [];
@@ -83,7 +95,8 @@ export class VoiceClient {
     this.statusCbs.push(cb);
   }
 
-  speak(id: string, text: string, voice?: "world"): Promise<Spoken | null> {
+  /** With `onPart`, a long phrase may come in several sounds: the first one resolves, the others follow until `more` is false. */
+  speak(id: string, text: string, voice?: "world", onPart?: (p: SpokenPart) => void): Promise<Spoken | null> {
     if (!this.socket || !this.online) return Promise.resolve(null);
     const socket = this.socket;
     return new Promise((resolve) => {
@@ -93,15 +106,30 @@ export class VoiceClient {
       }, this.opts.speakTimeoutMs ?? 30_000);
       this.pending.set(id, (r) => {
         clearTimeout(timer);
+        if (r?.more && onPart) this.follow(id, onPart);
         resolve(r);
       });
       try {
-        socket.send(JSON.stringify({ type: "speak", id, text, ...(voice ? { voice } : {}) }));
+        socket.send(JSON.stringify({ type: "speak", id, text, ...(voice ? { voice } : {}), ...(onPart ? { parts: true } : {}) }));
       } catch {
         this.pending.get(id)?.(null);
         this.pending.delete(id);
       }
     });
+  }
+
+  /** Delivers the following sounds of a phrase; a last one always comes, even when the service is gone or stuck. */
+  private follow(id: string, onPart: (p: SpokenPart) => void): void {
+    let timer: ReturnType<typeof setTimeout>;
+    const take = (p: SpokenPart) => {
+      clearTimeout(timer);
+      if (p.more) arm();
+      else this.streams.delete(id);
+      onPart(p);
+    };
+    const arm = () => { timer = setTimeout(() => take(NO_MORE), this.opts.speakTimeoutMs ?? 30_000); };
+    this.streams.set(id, take);
+    arm();
   }
 
   setListening(on: boolean): void {
@@ -211,8 +239,10 @@ export class VoiceClient {
       this.pending.delete(id);
       resolve(m.type === "spoken"
         ? { path: String(m.path), duration: Number(m.duration) || 0, voice: String(m.voice ?? ""),
-          warnings: Array.isArray(m.warnings) ? m.warnings.map(String) : [] }
+          warnings: Array.isArray(m.warnings) ? m.warnings.map(String) : [], ...(m.more === true ? { more: true } : {}) }
         : null);
+    } else if (m.type === "part") {
+      this.streams.get(String(m.id))?.({ path: typeof m.path === "string" ? m.path : null, duration: Number(m.duration) || 0, more: m.more === true });
     }
   }
 
@@ -226,5 +256,6 @@ export class VoiceClient {
     const all = [...this.pending.values()];
     this.pending.clear();
     for (const resolve of all) resolve(null);
+    for (const take of [...this.streams.values()]) take(NO_MORE);
   }
 }

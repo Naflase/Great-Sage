@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("sage", {
   onNotes: (cb: (notes: unknown) => void) => ipcRenderer.on("notes", (_e, notes) => cb(notes)),
   closeNote: (id: string) => ipcRenderer.send("note-close", String(id)),
   onPlay: (cb: (p: unknown) => void) => ipcRenderer.on("play", (_e, p) => cb(p)),
+  onPlayNext: (cb: (p: unknown) => void) => ipcRenderer.on("play-next", (_e, p) => cb(p)),
   onCut: (cb: () => void) => ipcRenderer.on("cut", () => cb()),
   speechEnded: (id: string) => ipcRenderer.send("speech-ended", id),
   onCoachPlay: (cb: (p: unknown) => void) => ipcRenderer.on("coach-play", (_e, p) => cb(p)),

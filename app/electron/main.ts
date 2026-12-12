@@ -672,7 +672,8 @@ async function main(): Promise<void> {
       if (confirmationPending) typingOpen = false;
       sendTo(win, "view", { ...view, animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion) });
     },
-    play: (id, audioPath, ms) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms }),
+    play: (id, audioPath, ms, more) => sendTo(win, "play", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms, more: more === true }),
+    playNext: (id, audioPath, ms, more) => sendTo(win, "play-next", { id, url: audioPath ? pathToFileURL(audioPath).href : null, ms, more }),
     notes: (visible) => sendTo(win, "notes", visible),
     cut: () => sendTo(win, "cut"), // a video came in front: the screen stops the phrase now
     coachPlay: (id, audioPath, ms) => sendTo(win, "coach-play", { id, url: pathToFileURL(audioPath).href, ms }), // its own channel
