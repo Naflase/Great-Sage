@@ -22,7 +22,7 @@ export interface BrainSettings {
   longTaskMs: number;
   /** The user's switches for the trust skills; the task gets them only when the skill is owned too (the caller decides). */
   grants: Grants;
-  /** The local AI answers the simple requests, whatever the main provider (brain/routeGate.ts). */
+  /** The local AI answers the simple requests, whatever the main provider (brain/routeGate.ts). Absent: on; not a boolean: off. */
   localSimple: boolean;
 }
 
@@ -55,7 +55,7 @@ export function loadBrainSettings(path: string = resolve(ROOT, "settings.json"))
   }
   if (typeof section.model === "string" && section.model) s.model = section.model;
   s.grants = readGrants(section.grants);
-  s.localSimple = section.localSimple !== false;
+  s.localSimple = section.localSimple === undefined || section.localSimple === true;
   for (const key of ["maxTurns", "confirmTimeoutMs", "longTaskMs"] as const) {
     const v = section[key];
     if (typeof v === "number" && Number.isFinite(v) && v > 0) s[key] = v;

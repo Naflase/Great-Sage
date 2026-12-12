@@ -50,11 +50,11 @@ describe("loadBrainSettings", () => {
 });
 
 describe("localSimple", () => {
-  it("is on by default, and only a strict false turns it off", () => {
+  it("is on when the file or the key is absent; any value but true turns it off", () => {
     expect(DEFAULTS.localSimple).toBe(true);
     const p = join(tmp(), "settings.json");
     expect(loadBrainSettings(p).localSimple).toBe(true);
-    for (const [value, expected] of [[false, false], [true, true], ["false", true], [0, true], [null, true]] as const) {
+    for (const [value, expected] of [[undefined, true], [true, true], [false, false], ["false", false], ["true", false], [0, false], [1, false], [null, false]] as const) {
       writeFileSync(p, JSON.stringify({ brain: { localSimple: value } }));
       expect(loadBrainSettings(p).localSimple, JSON.stringify(value)).toBe(expected);
     }

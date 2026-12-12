@@ -59,4 +59,22 @@ describe("route gate", () => {
     localSimple = false;
     expect(await gate(TEXT)).toBeNull();
   });
+
+  it("reads everything again after the decision: what changed meanwhile sends the request to the main provider", async () => {
+    let settings: RouteGateDeps["settings"], ready: RouteGateDeps["localReady"];
+    const cases: Array<[string, () => void]> = [
+      ["turned off", () => { settings = () => ({ provider: "claude", localSimple: false }); }],
+      ["local AI only", () => { settings = () => ({ provider: "local", localSimple: true }); }],
+      ["settings unreadable", () => { settings = boom; }],
+      ["local AI gone", () => { ready = () => false; }],
+      ["localReady throws", () => { ready = boom; }],
+    ];
+    for (const [name, change] of cases) {
+      settings = () => ({ provider: "claude", localSimple: true });
+      ready = () => true;
+      const decide = vi.fn(async () => { change(); return LOCAL; });
+      expect(await setup({ router: () => ({ decide }), settings: () => settings(), localReady: () => ready() }).gate(TEXT), name).toBeNull();
+      expect(decide, name).toHaveBeenCalledTimes(1);
+    }
+  });
 });

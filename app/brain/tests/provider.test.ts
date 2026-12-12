@@ -76,14 +76,17 @@ describe("reading the chosen provider", () => {
     return () => loadBrainSettings(f);
   };
 
-  it("invalid JSON falls back on Claude, and on the defaults for the whole task", () => {
-    const load = settingsFile("{ pas du json");
-    expect(chosenProvider(load)).toBe("claude");
-    expect(loadBrainSettingsSafely(load)).toEqual(DEFAULTS);
+  it("a file that cannot be read falls back on Claude and on the defaults, but for the local AI: off", () => {
+    const folder = mkdtempSync(join(tmpdir(), "sage-provider-")); // exists, and reading it as a file throws
+    for (const load of [settingsFile("{ pas du json"), settingsFile(""), settingsFile('{"brain":{"localSimple":true}'), () => loadBrainSettings(folder)]) {
+      expect(chosenProvider(load)).toBe("claude");
+      expect(loadBrainSettingsSafely(load)).toEqual({ ...DEFAULTS, localSimple: false });
+    }
   });
 
-  it("a missing file gives Claude", () => {
+  it("a missing file gives Claude and the defaults", () => {
     expect(chosenProvider(settingsFile(null))).toBe("claude");
+    expect(loadBrainSettingsSafely(settingsFile(null))).toEqual(DEFAULTS);
   });
 
   it("brain.provider \"codex\" gives Codex", () => {

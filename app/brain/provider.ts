@@ -26,12 +26,15 @@ const localSoon: RunTask = (o) => {
   return { done, stop: () => {} }; // nothing runs: nothing to stop, the failure still comes once
 };
 
-/** The brain settings, or the defaults (as for a missing file) when settings.json cannot be read: a task still starts. */
+/**
+ * The brain settings, or the defaults when settings.json cannot be read: a task still starts. Only `localSimple` is then off
+ * (the user may have turned it off): in doubt, the main provider.
+ */
 export function loadBrainSettingsSafely(load: () => BrainSettings = loadBrainSettings): BrainSettings {
   try {
     return load();
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, localSimple: false };
   }
 }
 
