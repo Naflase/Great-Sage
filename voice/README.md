@@ -8,7 +8,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 
 | Sens | Message |
 |---|---|
-| client → service | `{"type":"speak","id":"<id>","text":"<japonais>"}` |
+| client → service | `{"type":"speak","id":"<id>","text":"<japonais>"}` ; avec `"parts":true`, une phrase longue peut arriver en plusieurs sons |
 | client → service | `{"type":"listen","enabled":true\|false}` — couper le micro pendant que le Sage parle |
 | client → service | `{"type":"prepare","texts":["<japonais>", …]}` — phrases fixes à préparer d'avance, à demander une fois par connexion (une par une ; un `speak` passe avant elles et attend au plus la phrase en cours). Une nouvelle demande remplace celle en cours |
 | client → service | `{"type":"settings","speed":0.95,"intonation":0.8}` — change la vitesse (0,5 à 1,5) et/ou l'intonation (0 à 2) à chaud, sans redémarrer ; une valeur hors bornes ou non numérique est refusée en entier (`error`), rien n'est appliqué |
@@ -16,6 +16,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 | client → service | `{"type":"rescan"}` — relire le dossier du modèle RVC et renvoyer l'état courant (rechargement paresseux à la prochaine synthèse) |
 | service → client | `{"type":"ready","voicevox":bool,"rvc":bool,"listening":bool}` à la connexion, après `rescan` et quand le dossier/modèle change |
 | service → client | `{"type":"spoken","id","path","duration","voice","warnings":[...]}` |
+| service → client | `{"type":"part","id","path","duration","more"}` — la suite d'un `spoken` qui portait `"more":true`, à jouer à la fin du son précédent ; `more:false` termine la phrase ; `path` vaut `null` si la suite n'a pas pu être faite (échec, ou phrase remplacée par un `speak` plus récent) |
 | service → client | `{"type":"heard","text","wake","command","stop","confirm","mode"}` à chaque phrase entendue ; `mode` vaut `"mute"`, `"unmute"`, `"learn"`, `"direct"` ou `null` |
 | service → client | `{"type":"error","id":"<id ou null>","message":"<français>"}` |
 | service → client | `{"type":"prepared","count":n}` quand les phrases de la dernière demande sont prêtes |
@@ -36,6 +37,10 @@ Une phrase préparée est prononcée sans nouvelle synthèse (`runtime/cache/spe
 automatiquement par le service si les réglages de voix ou le modèle RVC changent, ou quand VOICEVOX revient. Sans
 aucun modèle RVC, la phrase est gardée telle quelle et refaite dès qu'un modèle apparaît ; une voix dégradée par un
 échec (Kyoko, erreur RVC) n'est jamais gardée.
+
+Une phrase de plusieurs phrases japonaises demandée avec `parts` est découpée en groupes de phrases entières : le premier
+son part après environ une seconde au lieu d'attendre toute la synthèse. L'écho de l'effet continue d'une partie sur la
+suivante ; la voix, l'effet et les réglages RVC sont les mêmes que pour un seul son.
 
 `voice` vaut `voicevox+rvc`, `voicevox` (pas de modèle RVC ou échec RVC) ou
 `kyoko` (VOICEVOX indisponible) ; `warnings` explique chaque repli.

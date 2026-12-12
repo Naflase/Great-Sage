@@ -4,7 +4,8 @@ import pytest
 
 from voice.config import VoiceSettings
 from voice.rvc import RvcError
-from voice.speak import SpeakError, Speaker, split_sentences
+from voice.audio import wav_duration
+from voice.speak import ECHO_S, SpeakError, Speaker, split_parts, split_sentences
 from voice.tests.conftest import make_wav
 from voice.voicevox import VoicevoxError
 
@@ -158,3 +159,37 @@ def test_set_feel_changes_the_next_synthesis_and_the_signature(tmp_path):
     assert speaker.signature() != before
     speaker.set_feel(intonation=1.0)
     assert (client.speed, client.intonation) == (1.1, 1.0)
+
+
+LONG = "解。解析が完了しました。対象のファイルは四十二件です。危険要素を二件、検出しました。一件目は、入力値の検証が不足している関数です。実行しますか？"
+
+
+def test_split_parts_keeps_the_text_and_starts_short():
+    parts = split_parts(LONG)
+    assert "".join(parts) == LONG and len(parts) >= 3
+    assert parts[0] == "解。解析が完了しました。"  # « 解。 » alone would end before the next part is ready
+    assert all(len(p) >= 20 for p in parts[1:])  # 「実行しますか？」 is said with the sentence before
+    assert split_parts("告。依存関係を更新しました。テストはすべて成功しています。") == [
+        "告。依存関係を更新しました。", "テストはすべて成功しています。"]
+
+
+def test_split_parts_leaves_a_short_phrase_whole():
+    for text in ("了。", "了。解析を開始します。", "告。現在、8時11分です。", ""):
+        assert split_parts(text) == [text]
+
+
+def test_parts_are_effected_over_the_end_of_the_part_before(tmp_path, monkeypatch):
+    """Played one after the other they last as long as the phrase made at once: only the last one has the echo's end."""
+    speaker = Speaker(VoiceSettings(use_rvc=False), FakeClient(tmp_path, seconds=1.5))
+    whole = speaker.speak("一。二。", tmp_path / "whole.wav")
+    one = speaker.speak("一。", tmp_path / "one.wav", after=tmp_path / "tail.wav")
+    assert one.duration == pytest.approx(1.5, abs=0.001) and wav_duration(tmp_path / "tail.wav") == ECHO_S
+    two = speaker.speak("二。", tmp_path / "two.wav", before=tmp_path / "tail.wav")
+    assert one.duration + two.duration == pytest.approx(whole.duration, abs=0.001)
+
+
+def test_a_part_in_another_format_than_the_one_before_is_still_said(tmp_path):
+    """RVC failed for one part only: its sample rate is not the same, the echo of the part before is lost, not the part."""
+    speaker = Speaker(VoiceSettings(use_rvc=False), FakeClient(tmp_path))
+    tail = make_wav(tmp_path / "tail.wav", 1.0, rate=48000)
+    assert speaker.speak("二。", tmp_path / "two.wav", before=tail).duration >= 0.4

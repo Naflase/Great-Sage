@@ -6,12 +6,17 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
-from voice.audio import AudioError, apply_effect, concat_wavs, wav_duration
+from voice.audio import AudioError, apply_effect, concat_wavs, cut_tail, wav_duration
 from voice.config import VoiceSettings
 from voice.rvc import RvcError
 from voice.voicevox import VoicevoxError
 
 _SENTENCE_END = re.compile(r"(?<=[。！？!?])")
+# A phrase is sent in parts of whole sentences. Each must last longer than the next one takes to make (about 0.15 s per
+# second of sound plus 0.8 s): the first is short to be heard soon (some 2 s of sound), the next ones longer (some 3 s).
+FIRST_PART_CHARS = 10
+NEXT_PART_CHARS = 20
+ECHO_S = 1.0  # more than the effect's longest echo (0.69 s)
 
 
 class SpeakError(RuntimeError):
@@ -39,6 +44,19 @@ def split_sentences(text: str, max_len: int = 120) -> list[str]:
         if part:
             out.append(part)
     return out
+
+
+def split_parts(text: str) -> list[str]:
+    """Group the sentences into parts played one after the other; their whole is the text."""
+    parts = [""]
+    for sentence in _SENTENCE_END.split(text):
+        if len(parts[-1]) >= (FIRST_PART_CHARS if len(parts) == 1 else NEXT_PART_CHARS):
+            parts.append("")
+        parts[-1] += sentence
+    if len(parts) > 1 and len(parts[-1]) < FIRST_PART_CHARS:  # a word or two: not worth a part
+        last = parts.pop()
+        parts[-1] += last
+    return parts
 
 
 def say_kyoko(text: str, dst: Path) -> None:
@@ -81,7 +99,8 @@ class Speaker:
             parts.append(p)
         concat_wavs(parts, dst)
 
-    def speak(self, text: str, out: Path) -> SpeakResult:
+    def speak(self, text: str, out: Path, before: Path | None = None, after: Path | None = None) -> SpeakResult:
+        """One part of a longer phrase: `before` is the end of the part before, `after` is where to leave the end of this one."""
         text = text.strip()
         if not text:
             raise SpeakError("texte vide")
@@ -117,7 +136,16 @@ class Speaker:
                         degraded = True
 
             try:
-                apply_effect(stage, out, self.voice.effect)
+                if after is not None:
+                    cut_tail(stage, after, ECHO_S)
+                skip = 0.0
+                if before is not None:
+                    try:
+                        concat_wavs([before, stage], work / "joined.wav")
+                        stage, skip = work / "joined.wav", wav_duration(before)
+                    except AudioError:  # another format (RVC failed for one of the two): only the echo is lost
+                        pass
+                apply_effect(stage, out, self.voice.effect, skip=skip, ends=after is None)
             except AudioError as e:
                 raise SpeakError(f"effet audio impossible: {e}") from e
             return SpeakResult(path=out, duration=wav_duration(out), voice=voice, warnings=warnings, degraded=degraded)

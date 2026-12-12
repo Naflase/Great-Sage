@@ -663,3 +663,88 @@ async def test_the_service_prepares_again_by_itself_only_for_a_new_model_or_a_vo
         assert speaker.texts == ["一。", "一。"]
     watcher.cancel()
     ws_server.close()
+
+
+# --- a long phrase, sent in parts ---
+
+PARTS = ["解。解析が完了しました。", "対象のファイルは四十二件で、すべて確認しました。", "危険要素を二件検出しましたので、修正案を用意します。"]
+
+
+class PartSpeaker(CountingSpeaker):
+    """Accepts `before` and `after` like the real one, and records how the parts follow each other."""
+
+    def __init__(self, fail_on=None):
+        super().__init__()
+        self.fail_on, self.links = fail_on, []
+
+    def speak(self, text, out, before=None, after=None):
+        if text == self.fail_on:
+            raise SpeakError("boom")
+        self.links.append((before and before.read_text(), bool(after)))
+        if after:
+            after.write_text(text)
+        return super().speak(text, out)
+
+
+async def ask_parts(ws, id_, text):
+    await ws.send(json.dumps({"type": "speak", "id": id_, "text": text, "parts": True}))
+
+
+async def test_a_long_phrase_is_sent_part_by_part_to_an_app_that_asks_for_it(tmp_path):
+    speaker = PartSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ask_parts(ws, "a", "".join(PARTS))
+        got = [await recv(ws) for _ in range(3)]
+        assert [(m["type"], m["id"], m["more"]) for m in got] == [("spoken", "a", True), ("part", "a", True), ("part", "a", False)]
+        assert len({m["path"] for m in got}) == 3 and all(m["duration"] == 0.5 for m in got)
+        assert speaker.texts == PARTS
+        assert speaker.links == [(None, True), (PARTS[0], True), (PARTS[1], False)]
+        assert not [p for p in tmp_path.iterdir() if p.name.startswith("tail-")]  # nothing left behind
+        msg = await speak(ws, "b", "".join(PARTS))  # an app that does not ask gets one file, as before
+        assert msg["type"] == "spoken" and "more" not in msg and speaker.texts[-1] == "".join(PARTS)
+        await ask_parts(ws, "c", "了。")
+        msg = await recv(ws)
+        assert msg["type"] == "spoken" and not msg.get("more")
+    ws_server.close()
+
+
+async def test_a_part_that_fails_ends_the_phrase(tmp_path):
+    _, ws_server, url = await started(tmp_path, speaker=PartSpeaker(fail_on=PARTS[1]))
+    async with connect(url) as ws:
+        await recv(ws)
+        await ask_parts(ws, "a", "".join(PARTS))
+        assert (await recv(ws))["more"] is True
+        assert await recv(ws) == {"type": "part", "id": "a", "path": None, "duration": 0, "more": False}
+        await ws.send('{"type":"ping"}')
+        assert (await recv(ws)) == {"type": "pong"}
+    ws_server.close()
+
+
+async def test_a_newer_phrase_does_not_wait_for_the_parts_of_the_older_one(tmp_path):
+    speaker = PartSpeaker()
+    gate = threading.Semaphore(0)
+    made = speaker.speak
+
+    def gated(text, out, **kw):
+        assert gate.acquire(timeout=5)
+        return made(text, out, **kw)
+
+    speaker.speak = gated
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ask_parts(ws, "a", "".join(PARTS))
+        gate.release()
+        assert (await recv(ws))["id"] == "a"
+        await ws.send(json.dumps({"type": "speak", "id": "b", "text": "新。"}))  # the Sage was cut and says something else
+        await ws.send('{"type":"ping"}')
+        assert (await recv(ws)) == {"type": "pong"}
+        for _ in range(5):
+            gate.release()
+        rest = [await recv(ws) for _ in range(3)]
+        assert speaker.texts == [PARTS[0], PARTS[1], "新。"]  # the part being made ends, the next one is never made
+        assert [m for m in rest if m["id"] == "a"][-1] == {"type": "part", "id": "a", "path": None, "duration": 0, "more": False}
+        assert [m["type"] for m in rest if m["id"] == "b"] == ["spoken"]
+    ws_server.close()

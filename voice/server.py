@@ -13,7 +13,7 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from voice.keywords import Heard
-from voice.speak import SpeakError
+from voice.speak import SpeakError, split_parts
 
 
 def _safe_id(raw) -> str:
@@ -47,6 +47,7 @@ class VoiceServer:
         self.clients: set = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self._speak_lock = asyncio.Lock()  # one synthesis at a time
+        self._speak_turn = 0  # number of the newest real phrase: the unmade parts of an older one are dropped
         self._requests = 0  # real phrases waiting for that lock or holding it
         self._quiet = asyncio.Event()  # set while there is none
         self._quiet.set()
@@ -204,39 +205,51 @@ class VoiceServer:
         await self._broadcast({"type": "prepared", "count": len(jobs)})
 
     async def _speak(self, ws, msg: dict) -> None:
-        raw_id = msg.get("id")
-        voice = msg.get("voice")
-        ready = self._prepared(str(msg.get("text", "")).strip(), voice)
+        raw_id, voice, text = msg.get("id"), msg.get("voice"), str(msg.get("text", "")).strip()
+        self._speak_turn += 1
+        turn = self._speak_turn
+        ready = self._prepared(text, voice)
         if ready:
             await self._send(ws, {"type": "spoken", "id": raw_id, **ready})
             return
+        parts = split_parts(text) if msg.get("parts") is True else [text]
         # unique name: a reused id must not overwrite a file the app may still be playing
-        out = self.cache_dir / f"{_safe_id(raw_id)}-{uuid.uuid4().hex[:8]}.wav"
+        name = f"{_safe_id(raw_id)}-{uuid.uuid4().hex[:8]}"
+        tail = self.cache_dir / f"tail-{name}.wav"
         self._requests += 1
         self._quiet.clear()
         try:
-            async with self._speak_lock:
-                ready = self._prepared(str(msg.get("text", "")).strip(), voice)  # it was the phrase being prepared
-                if ready:
-                    await self._send(ws, {"type": "spoken", "id": raw_id, **ready})
-                    return
-                try:
-                    result = await asyncio.to_thread(self._voice(voice).speak, str(msg.get("text", "")), out)
-                except SpeakError as e:
-                    await self._send(ws, {"type": "error", "id": raw_id, "message": str(e)})
-                    return
-                except Exception as e:  # never let one request kill the service
-                    await self._send(ws, {"type": "error", "id": raw_id, "message": f"erreur de synthèse: {e}"})
-                    return
-                if voice is None:  # a Voix du Monde phrase does not load the Sage's RVC model
-                    self._warm = True
-                self._prune(keep_path=result.path)
+            for i, part in enumerate(parts):
+                more = i < len(parts) - 1
+                links = {"before": tail if i else None, "after": tail if more else None} if len(parts) > 1 else {}
+                async with self._speak_lock:  # released between parts: a newer phrase goes first
+                    if i and turn != self._speak_turn:  # it replaced this one on the app's side
+                        raise SpeakError("phrase remplacée")
+                    ready = None if i else self._prepared(text, voice)  # it was the phrase being prepared
+                    if ready:
+                        await self._send(ws, {"type": "spoken", "id": raw_id, **ready})
+                        return
+                    result = await asyncio.to_thread(self._voice(voice).speak, part, self.cache_dir / f"{name}-{i}.wav", **links)
+                    if voice is None:  # a Voix du Monde phrase does not load the Sage's RVC model
+                        self._warm = True
+                    self._prune(keep_path=result.path)
+                sound = {"id": raw_id, "path": str(result.path), "duration": result.duration}
+                if i:
+                    await self._send(ws, {"type": "part", **sound, "more": more})
+                else:
+                    await self._send(ws, {"type": "spoken", **sound, "voice": result.voice, "warnings": result.warnings,
+                                          **({"more": True} if more else {})})
+        except Exception as e:  # never let one request kill the service
+            if i:  # what was already sent is played, and nothing follows
+                await self._send(ws, {"type": "part", "id": raw_id, "path": None, "duration": 0, "more": False})
+            else:
+                await self._send(ws, {"type": "error", "id": raw_id,
+                                      "message": str(e) if isinstance(e, SpeakError) else f"erreur de synthèse: {e}"})
         finally:
+            tail.unlink(missing_ok=True)
             self._requests -= 1
             if not self._requests:
                 self._quiet.set()
-        await self._send(ws, {"type": "spoken", "id": raw_id, "path": str(result.path),
-                              "duration": result.duration, "voice": result.voice, "warnings": result.warnings})
 
     async def handler(self, ws) -> None:
         self.clients.add(ws)
