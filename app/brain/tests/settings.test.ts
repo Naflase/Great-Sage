@@ -49,6 +49,18 @@ describe("loadBrainSettings", () => {
   });
 });
 
+describe("localSimple", () => {
+  it("is on by default, and only a strict false turns it off", () => {
+    expect(DEFAULTS.localSimple).toBe(true);
+    const p = join(tmp(), "settings.json");
+    expect(loadBrainSettings(p).localSimple).toBe(true);
+    for (const [value, expected] of [[false, false], [true, true], ["false", true], [0, true], [null, true]] as const) {
+      writeFileSync(p, JSON.stringify({ brain: { localSimple: value } }));
+      expect(loadBrainSettings(p).localSimple, JSON.stringify(value)).toBe(expected);
+    }
+  });
+});
+
 describe("grants", () => {
   it("are all off by default", () => {
     expect(DEFAULTS.grants).toEqual({ webSearch: false, webFetch: false, subagents: false });
