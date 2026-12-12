@@ -65,6 +65,9 @@ export const FEATURE_ALLOW: readonly string[] = [
   // "features.daemon_updates may only be configured in local managed requirements" (an administrator file, not a flag).
   // It only lets the local app-server daemon update its own package: no tool, nothing a task can call.
   "daemon_updates",
+  // On by default in codex-cli 0.177.1. Codex does not describe it; the name suggests a guard against injected
+  // instructions, so the Codex default is kept rather than switched off by the preflight.
+  "untrusted_as_tool_output",
 ];
 
 const MCP_NAME_RE = /^[A-Za-z0-9_-]+$/;

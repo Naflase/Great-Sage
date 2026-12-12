@@ -537,6 +537,13 @@ describe("codexPreflight", () => {
     expect(r.ok && r.profile.disabledFeatures).not.toContain("daemon_updates");
   });
 
+  it("untrusted_as_tool_output keeps the Codex default: never passed to --disable", async () => {
+    const inventory = `${INVENTORY}\nuntrusted_as_tool_output  stable  true\n`;
+    const r = await codexPreflight(scripted([{ stdout: inventory }, ...happy().slice(1)]).spawn, ctx());
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.profile.disabledFeatures).not.toContain("untrusted_as_tool_output");
+  });
+
   it("probe without the marker → unsafe; canaries removed", async () => {
     for (const probe of [{ code: 1 }, { stdout: "" }, { stdout: "something else\n" }, { stdout: `${PROBE_MARKER}\n`, code: 1 }, { stdout: `x${PROBE_MARKER}\n` }]) {
       const s = scripted([{ stdout: INVENTORY }, { stdout: LIST }, probe, { stdout: FEATURES }]);
