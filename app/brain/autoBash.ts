@@ -113,7 +113,9 @@ const STDIN: Word = { text: "*", glob: true, quoted: false };
 
 const RUNS_WORD = new RegExp(`^${RUNS}(?:=|$)`);
 
-function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolean }): Reason {
+function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolean; depth: number }): Reason {
+  if (ctx.depth > 8) return INDIRECT; // a launcher in a launcher in a launcher…
+  ctx = { ...ctx, depth: ctx.depth + 1 };
   while (words[0] && /^[A-Za-z_]\w*\+?=/.test(words[0].text)) { // EDITOR='rm a' git commit
     const reason = hidden([words[0]]);
     if (reason) return reason;
@@ -395,7 +397,7 @@ function judgeLine(commands: Command[], root: string): Reason {
     const { words, redirects, piped, pipes } = command;
     const files = redirects.filter((r) => r.target.text !== "/dev/null");
     const feeds = pipes || files.some((r) => r.write);
-    const reason = judge(words, { root, piped, feeds });
+    const reason = judge(words, { root, piped, feeds, depth: 0 });
     if (reason) return reason;
     for (const { target, write } of files) {
       const outside = target.glob ? OUTSIDE : pathReason(target.text, root, true);

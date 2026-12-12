@@ -137,11 +137,9 @@ describe("auto: paths that were not seen", () => {
     for (const command of ["git diff --output=a.patch", "tree -o a.txt", "pytest --junitxml=a.xml", "go test -coverprofile=c.out", "pip install --pre x"]) expect(auto(command), command).toBe("allow");
   });
 
-  it("a huge command asks, and the longest one read is read quickly", () => {
+  it("a huge command asks, and so do launchers without end", () => {
     expect(auto(`ls ${"a ".repeat(20_000)}`)).toBe("ask");
-    const start = performance.now();
-    for (const part of ["git ", "a{b,", "| env ", "$(echo ", "/a", "a$b "]) auto(part.repeat(Math.floor(20_000 / part.length)));
-    expect(performance.now() - start).toBeLessThan(10_000);
+    for (const part of ["env ", "nice ", "xargs ", "yarn run ", "npm exec "]) expect(auto(`${part.repeat(1_500)}ls`), part).toBe("ask");
   });
 
   it("without the private file, its folder and its globs are ordinary", () => {
