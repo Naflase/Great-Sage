@@ -351,6 +351,7 @@ const PRIVATE_RITUALS: ReadonlySet<string> = new Set(["ajouteTache", "tacheFaite
 
 /** Phases where the reducer shows a task's question (state.ts ACTIVE). */
 const TASK_PHASES: ReadonlySet<Phase> = new Set<Phase>(["reflexion", "travail", "confirmation"]);
+const isEnd = (e: BrainEvent): e is TaskOutcome => e.type === "done" || e.type === "failed" || e.type === "stopped";
 
 /** Phases the user has just answered: they leave the screen at once, even when the reply still waits for its voice. */
 const ANSWERED: ReadonlySet<Phase> = new Set<Phase>(["confirmation", "menu", "ecoute"]);
@@ -807,7 +808,8 @@ export class Orchestrator {
     if (s.phase !== "confirmation" || !s.confirms.length) return;
     // the task's questions are held (asked again from their events, delay paused); only offers are parked and may be dropped
     const taskAsked = this.attempt ? s.confirms.flatMap((c) => this.confirmEvents.get(c.id) ?? []) : [];
-    const offers = s.confirms.filter((c) => !taskAsked.some((e) => e.id === c.id));
+    // « tout accepter cette fois ? » is the task's too: asked again with the question it came with (asksUsualTask)
+    const offers = s.confirms.filter((c) => c.kind !== "confiance" && !taskAsked.some((e) => e.id === c.id));
     if (taskAsked.length) this.held = [...taskAsked, ...this.held];
     if (offers.length) { // menu, suggestion, evolution, site, habit question
       this.hidden = { state: { ...s, confirms: offers } };
@@ -905,9 +907,7 @@ export class Orchestrator {
     this.task = null;
     this.attempt = null;
     this.handleEvent = null;
-    this.held = [];
-    for (const resolve of this.pending.values()) resolve(false);
-    this.pending.clear();
+    this.dropQuestions();
     if (task) safely(() => (task.shutdown ? task.shutdown() : task.stop()));
   }
 
@@ -2368,6 +2368,11 @@ export class Orchestrator {
     }
     this.task = null;
     this.attempt = null;
+    this.dropQuestions();
+  }
+
+  /** An attempt is over, or another one takes its place: its questions are refused and never shown. */
+  private dropQuestions(): void {
     this.held = [];
     this.confirmEvents.clear();
     for (const resolve of this.pending.values()) resolve(false);
@@ -2378,7 +2383,10 @@ export class Orchestrator {
   private launch(prompt: string, context: ConversationContext | undefined, extra?: RunExtra): void {
     const a = this.attempt!;
     const e = a.e;
+    this.dropQuestions(); // an older task the menu left behind may still have some, numbered like the new ones
+    let ended = false; // this attempt already ended (finished or waiting for its retry): its handle is not kept
     const confirmer: Confirmer = (req) => {
+      if (this.attempt !== a || ended) return Promise.resolve(false); // never in place of the current attempt's question
       if (!this.ui.canConfirm && !this.voice.online) return Promise.resolve(false);
       return new Promise<Answer>((resolve) => this.pending.set(req.id, resolve));
     };
@@ -2393,9 +2401,8 @@ export class Orchestrator {
     let saved: Grants | undefined;
     safely(() => { saved = this.opts.self?.grants?.(); });
     const grants = e.workdir === undefined ? taskGrants(saved, abilities(this.ownedNow)) : undefined;
-    let ended = false; // this attempt already ended (finished or waiting for its retry): its handle is not kept
     const handle = (raw: BrainEvent): void => {
-      if (this.attempt !== a) return; // a stopped task's late events
+      if (this.attempt !== a || ended) return; // a stopped task's late events
       const can = abilities(this.ownedNow);
       const event: BrainEvent = raw.type === "done" ? { ...raw, summary: withReview(raw.summary, can) } : raw;
       const step = event.type === "tool" ? stepText(can, event.step) : null;
@@ -2425,8 +2432,7 @@ export class Orchestrator {
           ended = true;
           a.reason = reason;
           this.task = null;
-          for (const resolve of this.pending.values()) resolve(false);
-          this.pending.clear();
+          this.dropQuestions();
           const sayId = this.state.retry.sayId;
           if (sayId) setTimeout(() => { // the end of the line may never come (a replaced phrase): start anyway
             if (this.state.retry?.stage === "failed" && this.state.retry.sayId === sayId) this.dispatch({ type: "speechEnded", id: sayId });
@@ -2448,9 +2454,11 @@ export class Orchestrator {
     this.handleEvent = handle;
     const task = this.brain.run(prompt, confirmer, (event) => {
       if (this.attempt !== a) return;
+      if (isEnd(event)) this.held = this.held.filter((x) => x.type !== "confirm"); // its questions end with it
       // during a video, from the first question or failure on, everything waits in order for its end
       if (this.held.length || (this.silent && (event.type === "confirm" || event.type === "failed"))) {
         this.held.push(event);
+        this.drainHeld(); // a menu kept them waiting for a question that an end has just taken away
         this.notifyGate();
         return;
       }

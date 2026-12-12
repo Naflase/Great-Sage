@@ -700,6 +700,68 @@ describe("output channel: voice, written notes, silence during a video", () => {
     expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "menu:recharger" } });
   });
 
+  it("a question held for an older request is refused when a new one starts, never shown under it", async () => {
+    const t = setup();
+    await say(t, "nettoie le disque");
+    t.orch.dispatch({ type: "menuOpen" }); // still thinking: the menu takes the screen, the task goes on behind it
+    t.orch.setCategory("video");
+    const old = { ...t.task };
+    let oldAnswer: unknown = null;
+    void askConfirm(t, "c1", { detail: "rm -rf vieux" }).then((a) => { oldAnswer = a; });
+    await say(t, "liste les fichiers");
+    expect(t.task.command).toBe("liste les fichiers");
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.filter((v) => v.confirm?.detail === "rm -rf vieux").map((v) => v.command)).toEqual([]);
+    t.orch.dispatch({ type: "click", id: "c1", ok: true });
+    await tick();
+    expect(oldAnswer).toBe(false);
+    expect(t.views.at(-1)).toMatchObject({ phase: "travail", command: "liste les fichiers" });
+
+    // both runners number their questions from c1: the older one must not take the place of the new one's
+    let answer: unknown = null;
+    let late: unknown = null;
+    void askConfirm(t, "c1", { detail: "Edit a.ts" }).then((a) => { answer = a; });
+    void old.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "rm -rf vieux", reason: "" }, new AbortController().signal).then((a) => { late = a; });
+    t.orch.dispatch({ type: "click", id: "c1", ok: true });
+    await tick();
+    expect({ answer, late }).toEqual({ answer: true, late: false });
+  });
+
+  it("without a video too, an older task's late question never takes the answer given to the new one's", async () => {
+    const t = setup();
+    await say(t, "nettoie le disque");
+    t.orch.dispatch({ type: "menuOpen" });
+    const old = { ...t.task };
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "mode", mode: "execution" });
+    let answer: unknown = null;
+    let late: unknown = null;
+    void askConfirm(t, "c1", { detail: "Edit a.ts" }).then((a) => { answer = a; });
+    void old.confirmer!({ id: "c1", kind: "action", tool: "Bash", detail: "rm -rf vieux", reason: "" }, new AbortController().signal).then((a) => { late = a; });
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { detail: "Edit a.ts" } });
+    t.orch.dispatch({ type: "click", id: "c1", ok: true });
+    await tick();
+    expect({ answer, late }).toEqual({ answer: true, late: false });
+  });
+
+  it("a question whose attempt failed is refused, not shown under the retry", async () => {
+    const t = setup();
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.orch.setCategory("video");
+    t.task.emit({ type: "failed", reason: "un test échoue", retryable: true });
+    let late: unknown = null;
+    void askConfirm(t, "c1").then((a) => { late = a; });
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.some((v) => v.phase === "confirmation")).toBe(false);
+    expect(t.views.at(-1)).toMatchObject({ phase: "travail", retry: { attempt: 2 } });
+    expect(late).toBe(false);
+  });
+
   it("order is kept: the question, then what the task did after it", async () => {
     const t = setup();
     await say(t, "corrige les tests");

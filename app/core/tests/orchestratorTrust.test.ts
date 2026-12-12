@@ -217,6 +217,21 @@ describe("Lien de confiance: the usual-task question", () => {
     expect(confirm(t)?.kind).toBe("action");
   });
 
+  it("a task that ends during a video takes its usual-task question with it", async () => {
+    const t = ownedLink();
+    t.hear({ wake: true, command: USUAL });
+    t.task.emit({ type: "mode", mode: "execution" });
+    askConfirm(t, "c1", { auto: true });
+    expect(confirm(t)?.kind).toBe("confiance");
+    t.orch.setCategory("video");
+    await finishTask(t, "execution", SUMMARY, false);
+    await endSpeech(t);
+    expect(t.views.at(-1)!.phase).toBe("veille");
+    t.orch.setCategory("code");
+    await tick();
+    expect(confirm(t)).toBeNull();
+  });
+
   it("« non »: the question that was waiting is asked as usual", async () => {
     const t = ownedLink();
     t.hear({ wake: true, command: USUAL });
