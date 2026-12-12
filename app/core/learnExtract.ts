@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { isSensitivePath, safeRelPath } from "./beatRules.js";
-import { looksSecret } from "./learning.js";
+import { MASKED_LINE, maskedByContext, secretLine, visible } from "./learnMask.js";
 import { EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, EXTRACT_MIN_LINES, GENERATED_AVG_CHARS, GENERATED_LINE_CHARS, LINE_MAX_CHARS } from "./learnTypes.js";
 
 export interface Span { start: number; end: number }
-export const MASKED_LINE = "[masked]";
+export { MASKED_LINE, maskSecretLines } from "./learnMask.js";
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
@@ -50,58 +50,13 @@ export function blockAround(lines: readonly string[], cursor: number): Span {
   return { start, end: start + count - 1 };
 }
 
-// Motifs orientés code, en plus de looksSecret (réglé pour la prose). Tous linéaires.
-const KEYWORD = "(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|credential|(?<![A-Za-z])pass(?![A-Za-z]))s?(?!type|count|name|field|length|label|kind|size|expir|hint|placeholder|message|error|help)[A-Za-z0-9_-]*";
-const SEP = "(?::=|=>|[:=])";
-const CODE_SECRETS: readonly RegExp[] = [
-  new RegExp(`${KEYWORD}["'\`]?\\s*${SEP}\\s*["'\`][^"'\`]{4,}`, "i"),
-  new RegExp(`${KEYWORD}["'\`]?\\s*${SEP}\\s*[A-Za-z0-9_/+.=@-]{8,}\\s*[;,]?\\s*$`, "i"),
-  new RegExp(`\\b[A-Z0-9_]{0,60}_KEY["']?\\s*${SEP}\\s*["']?[^\\s"']{6,}`),
-  new RegExp(`(?<=[a-z])Pass(?![a-z])[A-Za-z0-9_-]*["'\`]?\\s*${SEP}\\s*["'\`][^"'\`]{4,}`),
-  /(?:sk|rk|pk)_(?:live|test)_/i,
-  /bearer\s+\S{16,}/i,
-  /authorization["']?\s*[:=]\s*["']?basic\s+\S{8,}/i,
-  /\w+:\/\/[^\s/:@]+:[^\s/@]+@/,
-];
-const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY/;
-const PEM_END = /-----END [A-Z ]*-----/;
-const SCAN_MAX_CHARS = 2_000;
-const INVISIBLE = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufe00-\ufe0f\ufeff\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
-
-// Seuls les 200 premiers caractères sortent : analyser les 2000 premiers borne le coût de looksSecret.
-const secretLine = (full: string) => { const text = full.slice(0, SCAN_MAX_CHARS); return looksSecret(text) || CODE_SECRETS.some(re => re.test(text)); };
-
-/**
- * The extract's masking applied to every line of a roadmap file (Sage side, never trusting the extension): a
- * secret-looking line, a line too long to scan, and a private-key block are masked whole.
- */
-export function maskSecretLines(lines: readonly string[]): string[] {
-  let inPem = false;
-  return lines.map((line) => {
-    const clean = line.replace(INVISIBLE, "");
-    if (inPem) { if (PEM_END.test(clean)) inPem = false; return MASKED_LINE; }
-    if (PEM_BEGIN.test(clean)) { inPem = !PEM_END.test(clean); return MASKED_LINE; }
-    return line.length > SCAN_MAX_CHARS || secretLine(line) || secretLine(clean) ? MASKED_LINE : line;
-  });
-}
-
 export function boundLines(lines: readonly string[]): string[] {
   let remaining = EXTRACT_MAX_CHARS;
-  let inPem = false;
   const total = Math.min(lines.length, EXTRACT_MAX_LINES);
-  // L'état PEM est suivi sur toutes les lignes reçues, pas seulement les 25 premières.
-  const masked: boolean[] = [];
-  const cleaned = lines.map((line, i) => {
-    const clean = line.replace(INVISIBLE, "");
-    let hide = false;
-    if (inPem) { hide = true; if (PEM_END.test(clean.slice(0, SCAN_MAX_CHARS))) inPem = false; }
-    else if (PEM_BEGIN.test(clean.slice(0, SCAN_MAX_CHARS))) { hide = true; inPem = !PEM_END.test(clean.slice(0, SCAN_MAX_CHARS)); }
-    // Seules les lignes qui sortent (25 premières) sont analysées ; au-delà, seul l'état PEM compte.
-    masked[i] = hide || (i < EXTRACT_MAX_LINES && (secretLine(line) || secretLine(clean)));
-    return clean;
-  });
-  return cleaned.slice(0, EXTRACT_MAX_LINES).map((clean, i) => {
-    const safe = masked[i] ? MASKED_LINE : clean;
+  // Le contexte (clé privée, heredoc…) est suivi sur toutes les lignes reçues ; seules celles qui sortent sont analysées une à une.
+  const context = maskedByContext(lines);
+  return lines.slice(0, EXTRACT_MAX_LINES).map((line, i) => {
+    const safe = context[i] || secretLine(line) ? MASKED_LINE : visible(line);
     // Réserver les séparateurs et au moins un marqueur complet par ligne restante.
     const reserved = (total - i - 1) * (MASKED_LINE.length + 1);
     let bounded = safe.slice(0, Math.min(LINE_MAX_CHARS, remaining - reserved));

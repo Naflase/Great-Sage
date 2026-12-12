@@ -189,7 +189,7 @@ describe("extractAt", () => {
     for (let i = 101; i <= 104; i++) lines[i] = `    body ${i}`;
     lines[105] = "}";
     for (const answer of [() => { throw new Error("none"); }, () => undefined]) {
-      const doc = fromLines(lines, "notes/plan.txt", { languageId: "plaintext" });
+      const doc = fromLines(lines, "src/plan.py", { languageId: "python" });
       __commands({ "vscode.executeDocumentSymbolProvider": answer });
       const r = await extractAt(asDoc(doc), 102, ROOT);
       if (!r.ok) throw new Error("expected an extract");
@@ -197,7 +197,7 @@ describe("extractAt", () => {
       expect(r.extrait.lignes.length).toBeLessThanOrEqual(EXTRACT_MAX_LINES);
       expect(r.extrait.lignes).toContain("if (x) {");
       expect(r.extrait.lignes).toContain("}");
-      expect(r.extrait.cle.startsWith("notes/plan.txt#anonyme@")).toBe(true);
+      expect(r.extrait.cle.startsWith("src/plan.py#anonyme@")).toBe(true);
       expect(doc.reads).toBeLessThanOrEqual(25 + 50);
       expect(validateExplain({ fenetre: "abcdefgh12", extrait: r.extrait, niveau: 2, zoom: "lignes" })).not.toBeNull();
     }
@@ -212,6 +212,61 @@ describe("extractAt", () => {
     }
     expect(fake.commands.executeCommand).not.toHaveBeenCalled();
     expect(fake.workspace.fs.stat).not.toHaveBeenCalled();
+  });
+
+  it("a file outside the closed list is refused by its name and language id alone: nothing is read", async () => {
+    for (const [rel, languageId] of [["prod.auto.tfvarsx", "terraform"], ["a.json", "json"], ["a.yaml", "yaml"], ["README.md", "markdown"], ["notes.txt", "plaintext"], ["x.f90", "fortran"], ["src/app.ts", "python"], ["a.tfvars.tf", "terraform"]]) {
+      const doc = fromLines(["a = 1", "b = 2"], rel, { languageId });
+      expect(await extractAt(asDoc(doc), 0, ROOT), rel).toEqual({ ok: false, raison: "langage" });
+      expect(doc.reads + doc.texts).toBe(0);
+    }
+    // already protected by its name, before the list is even asked
+    for (const rel of ["prod.tfvars", "terraform.tfstate"]) expect(await extractAt(asDoc(fromLines(["a"], rel, { languageId: "terraform" })), 0, ROOT)).toMatchObject({ ok: false });
+    expect(fake.commands.executeCommand).not.toHaveBeenCalled();
+    expect(fake.workspace.fs.stat).not.toHaveBeenCalled();
+  });
+
+  it("a huge file or one with binary content is refused", async () => {
+    const doc = fromLines(["a = 1"], "big.py", { languageId: "python" });
+    fake.workspace.fs.stat.mockResolvedValue(stat(FileType.File, 2 * 1_048_576 + 1));
+    expect(await extractAt(asDoc(doc), 0, ROOT)).toEqual({ ok: false, raison: "tropGros" });
+    expect(doc.reads + doc.texts).toBe(0);
+    fake.workspace.fs.stat.mockResolvedValue(stat());
+    expect(await extractAt(asDoc(fromLines(["a\0b"], "x.py", { languageId: "python" })), 0, ROOT)).toEqual({ ok: false, raison: "genere" });
+  });
+
+  const TF = ["# network", "", 'provider "aws" {', '  region     = "eu-west-3"', '  secret_key = "abcdef"', "}", 'resource "aws_s3_bucket" "logs" {', '  bucket = "demo-logs"', "  tags = {", '    Name = "logs"', "  }", "}", "",
+    'variable "db_password" {', "  type = string", '  default = "hunter"', "}"];
+
+  it("Terraform without any symbol provider, opened as plain text: the block of the line, its secrets masked", async () => {
+    __commands({ "vscode.executeDocumentSymbolProvider": () => undefined });
+    const doc = fromLines(TF, "infra/main.tf", { languageId: "plaintext" });
+    const r = await extractAt(asDoc(doc), 6, ROOT);
+    if (!r.ok) throw new Error("expected an extract");
+    expect(r.extrait).toMatchObject({ langage: "terraform", cle: "infra/main.tf#anonyme@7", symbole: "", appels: [] });
+    expect(r.extrait.numeros).toEqual(expect.arrayContaining([7, 8, 9, 10, 11, 12]));
+    expect(r.extrait.empreinte).toBe(fingerprint(TF.slice(6, 12).join("\n")));
+    expect(r.extrait.lignes.join("\n")).not.toMatch(/abcdef|hunter/);
+    const v = await extractAt(asDoc(doc), 13, ROOT);
+    expect(v.ok && v.extrait.lignes.join("\n")).not.toMatch(/hunter/);
+    expect(validateExplain({ fenetre: "abcdefgh12", extrait: r.extrait, niveau: 1, zoom: "lignes" })).not.toBeNull();
+  });
+
+  it("Terraform symbols: a resource is one block, under its own name, without any call lookup", async () => {
+    const asked: string[] = [];
+    fake.commands.executeCommand.mockImplementation(async (name: string) => { asked.push(name); return name === "vscode.executeDocumentSymbolProvider"
+      ? [sym('resource "aws_s3_bucket" "logs"', SymbolKind.Class, 6, 11, [sym("bucket", SymbolKind.Variable, 7, 7), sym("tags", SymbolKind.Variable, 8, 10)])] : undefined; });
+    const r = await extractAt(asDoc(fromLines(TF, "infra/main.tf", { languageId: "terraform" })), 9, ROOT);
+    expect(r.ok && r.extrait).toMatchObject({ symbole: 'resource "aws_s3_bucket" "logs"', cle: 'infra/main.tf#resource "aws_s3_bucket" "logs"' });
+    expect(asked).toEqual(["vscode.executeDocumentSymbolProvider"]);
+    expect(r.ok && validateExplain({ fenetre: "abcdefgh12", extrait: r.extrait, niveau: 1, zoom: "lignes" })).not.toBeNull();
+  });
+
+  it("a block inside a secret text opened far above is masked", async () => {
+    const lines = ['password = """', ...Array.from({ length: 60 }, (_, i) => `word${i}`), '"""', "x = 1"];
+    __commands({ "vscode.executeDocumentSymbolProvider": () => [] });
+    const r = await extractAt(asDoc(fromLines(lines, "a.py", { languageId: "python" })), 40, ROOT);
+    expect(r.ok && new Set(r.extrait.lignes)).toEqual(new Set([MASKED_LINE]));
   });
 
   it("a symlinked file or folder yields nothing", async () => {

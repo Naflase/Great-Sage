@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ANIM_MAX_MS, ANIM_STEPS_MAX, SLOW_FACTOR, STEP_MS, type Animation, type Roadmap } from "../../../app/core/learnTypes.js";
+import { ANIM_MAX_MS, ANIM_STEPS_MAX, SLOW_FACTOR, STEP_MS, type Animation, type Roadmap, type Scene } from "../../../app/core/learnTypes.js";
 import { translate } from "../../../app/core/i18n.js";
 import { NEANT_CSS_VARS } from "../../../app/core/learnTheme.js";
+import { FAIL_ACTIONS, FAIL_REASONS } from "../src/learn/panel.js";
 import { animationMs, LearnView, type ViewDoc, type ViewEl, type ViewEnv, type ViewText } from "../src/learn/view.js";
 
 // A tiny DOM stand-in: elements, text nodes, listeners and CSSOM style, enough to read what the view builds.
@@ -38,7 +39,7 @@ const makeDoc = (): ViewDoc & { root: FakeEl } => ({
 const all = (el: FakeEl | FakeText): (FakeEl | FakeText)[] => (el instanceof FakeText ? [el] : [el, ...el.children.flatMap(all)]);
 const els = (root: FakeEl, pred: (e: FakeEl) => boolean): FakeEl[] => all(root).filter((n): n is FakeEl => n instanceof FakeEl && pred(n));
 const withClass = (root: FakeEl, cls: string) => els(root, (e) => e.className.split(" ").includes(cls));
-const byText = (root: FakeEl, text: string) => els(root, (e) => e.tag === "button" && (e.textContent === text || withClass(e, "ctl-icon").some((icon) => icon.textContent === text)));
+const byText = (root: FakeEl, text: string) => els(root, (e) => e.tag === "button" && e.textContent === text);
 const click = (e: FakeEl) => e.listeners.click?.forEach((f) => f({}));
 const visibleText = (root: FakeEl) => root.textContent;
 
@@ -103,10 +104,9 @@ describe("animation rendering", () => {
     expect(posted).toEqual([]);
   });
 
-  it("voice sends a local control while progression keeps flowing", () => {
+  it("shows no voice button (nothing listens to it); progression keeps flowing", () => {
     play();
-    click(byText(doc.root, "🔊")[0]);
-    expect(posted).toContainEqual({ type: "controle", action: "voice" });
+    expect(byText(doc.root, t("learn.ctl.voice"))).toHaveLength(0);
     tick();
     expect(posted.at(-1)).toEqual({ type: "etape", cle: CLE, n: 2 });
     send("control", { action: "passer" });
@@ -127,8 +127,8 @@ describe("animation rendering", () => {
 
   it("controls have short translated labels under their icons", () => {
     play();
-    const keys = ["pause", "replay", "slow", "question", "skip", "voice"];
-    expect(withClass(doc.root, "ctl")).toHaveLength(6);
+    const keys = ["pause", "replay", "slow", "question", "skip"];
+    expect(withClass(doc.root, "ctl")).toHaveLength(keys.length);
     withClass(doc.root, "ctl").forEach((button, i) => {
       expect(withClass(button, "ctl-label")[0]?.textContent).toBe(t(`learn.ctl.${keys[i]}`));
     });
@@ -172,7 +172,7 @@ describe("animation rendering", () => {
 
   it("slow mode multiplies the step duration", () => {
     play();
-    click(byText(doc.root, "🐢")[0]);
+    click(byText(doc.root, t("learn.ctl.slow"))[0]);
     expect(tick()).toBe(STEP_MS * SLOW_FACTOR);
     expect(posted).toContainEqual({ type: "controle", action: "ralentir" });
   });
@@ -180,7 +180,7 @@ describe("animation rendering", () => {
   it("skip ends the animation and shows the recap", () => {
     play();
     expect(withClass(doc.root, "recap")).toHaveLength(0);
-    click(byText(doc.root, "⏭")[0]);
+    click(byText(doc.root, t("learn.ctl.skip"))[0]);
     expect(timers.size).toBe(0);
     const recap = withClass(doc.root, "recap");
     expect(recap).toHaveLength(1);
@@ -191,9 +191,9 @@ describe("animation rendering", () => {
 
   it("pause stops the timer and resumes it", () => {
     play();
-    click(byText(doc.root, "⏸")[0]);
+    click(byText(doc.root, t("learn.ctl.pause"))[0]);
     expect(timers.size).toBe(0);
-    click(byText(doc.root, "⏸")[0]);
+    click(byText(doc.root, t("learn.ctl.pause"))[0]);
     expect(timers.size).toBe(1);
   });
 
@@ -230,10 +230,10 @@ describe("animation rendering", () => {
 
   it("the recap offers understood, replay and review tomorrow", () => {
     play();
-    click(byText(doc.root, "⏭")[0]);
+    click(byText(doc.root, t("learn.ctl.skip"))[0]);
     click(byText(doc.root, t("learn.anim.understood"))[0]);
     click(byText(doc.root, t("learn.anim.review"))[0]);
-    click(byText(doc.root, t("learn.anim.replay"))[0]);
+    click(byText(doc.root, t("learn.anim.replay")).at(-1)!); // the first one is the control of the bar
     expect(posted.filter((m) => (m as { type: string }).type === "fin")).toEqual([
       { type: "fin", cle: CLE, choix: "compris" }, { type: "fin", cle: CLE, choix: "aRevoir" }, { type: "fin", cle: CLE, choix: "rejouer" },
     ]);
@@ -242,10 +242,10 @@ describe("animation rendering", () => {
 
   it("the free question is sent as a question event", () => {
     play();
-    click(byText(doc.root, "❓")[0]);
+    click(byText(doc.root, t("learn.ctl.question"))[0]);
     const input = els(doc.root, (e) => e.tag === "input")[0];
     input.value = "  pourquoi 400 ? ";
-    click(byText(doc.root, t("learn.ctl.question"))[0]);
+    click(byText(doc.root, t("learn.ctl.send"))[0]);
     expect(posted).toContainEqual({ type: "question", cle: CLE, texte: "pourquoi 400 ?" });
     expect(input.value).toBe("");
   });
@@ -367,10 +367,146 @@ describe("other screens", () => {
   it("no zoom tab or control that does nothing; « remonter » only after going down into a call", () => {
     play();
     for (const key of ["learn.zoom.map", "learn.zoom.path", "learn.zoom.lines", "learn.zoom.up"]) expect(byText(doc.root, t(key))).toEqual([]);
-    expect(byText(doc.root, "🔍")).toEqual([]);
+    expect(withClass(doc.root, "call")).toEqual([]);
     send("play", { animation: anim(), extrait: extrait(), niveau: 3, back: true });
     click(byText(doc.root, t("learn.zoom.up"))[0]);
     expect(posted).toContainEqual({ type: "zoom", vers: "remonter" });
+  });
+
+  it("waiting says what is analysed, turns the seal, and can be cancelled", () => {
+    send("wait", { nom: "main.tf" });
+    expect(visibleText(doc.root)).toContain("Le Sage analyse main.tf…");
+    expect(els(doc.root, (e) => e.attrs.class === "seal turning")).toHaveLength(1);
+    click(byText(doc.root, t("learn.wait.cancel"))[0]);
+    expect(posted).toEqual([{ type: "action", action: "annuler" }]);
+    reduced = true;
+    send("wait", {});
+    expect(visibleText(doc.root)).toContain(t("learn.wait.code"));
+    expect(els(doc.root, (e) => e.attrs.class === "seal turning")).toHaveLength(0);
+  });
+
+  it("every failure reason has its own text in both languages, and known actions only", () => {
+    const said = new Set<string>();
+    for (const raison of FAIL_REASONS) for (const lang of ["fr", "en"]) {
+      send("fail", { raison, actions: ["reessayer", "pirate"], langages: "Python, Go", source: "" }, lang);
+      const text = withClass(doc.root, "text")[0].textContent;
+      expect(text, raison).not.toMatch(/learn\.|[{}]/);
+      said.add(text);
+      expect(withClass(doc.root, "btn")).toHaveLength(1);
+    }
+    expect(said.size).toBe(FAIL_REASONS.length * 2);
+    for (const a of FAIL_ACTIONS) { send("fail", { raison: "annule", actions: [a], source: "app.ts" }); expect(withClass(doc.root, "btn")[0].textContent, a).not.toMatch(/learn\.|[{}]/); }
+    send("fail", { raison: "langage", actions: [], langages: "Python, Go" });
+    expect(visibleText(doc.root)).toContain("pour protéger tes secrets. Types acceptés : Python, Go.");
+  });
+
+  it("an unknown reason changes nothing; a failure replaces a running animation", () => {
+    play();
+    expect(timers.size).toBe(1);
+    send("fail", { raison: "pirate", actions: [] });
+    expect(withClass(doc.root, "anim")).toHaveLength(1);
+    send("fail", { raison: "injoignable", actions: ["reessayer", "revenir"] });
+    expect(timers.size).toBe(0);
+    click(byText(doc.root, t("learn.do.reessayer"))[0]);
+    expect(posted).toContainEqual({ type: "action", action: "reessayer" });
+  });
+
+  describe("the animated scene", () => {
+    const scene: Scene = { noeuds: [{ genre: "entree", nom: "Panier" }, { genre: "condition", nom: "<b>Prod</b> ?" }, { genre: "donnee", nom: "Grande" }, { genre: "donnee", nom: "Petite" }],
+      liens: [{ de: 0, vers: 1, nom: null }, { de: 1, vers: 2, nom: "oui" }, { de: 1, vers: 3, nom: "non" }],
+      etapes: [{ noeuds: [0], liens: [], valeur: null }, { noeuds: [0, 1], liens: [0], valeur: null }, { noeuds: [1, 2], liens: [1], valeur: { noeud: 2, texte: "t4g" } }, { noeuds: [2], liens: [], valeur: { noeud: 2, texte: "fini" } }] };
+    const svg = () => els(doc.root, (e) => e.tag === "svg" && /^scene/.test(e.attrs.class ?? ""))[0];
+    const states = (cls: string) => els(svg(), (e) => (e.attrs.class ?? "").startsWith(`${cls} `)).map((e) => e.attrs.class.split(" ").at(-1));
+    const go = (n: number) => click(withClass(doc.root, "stp-go")[n - 1]);
+    const withScene = (o: unknown = scene) => play({ ...anim(), scene: o } as Animation);
+    /** The line, the list, the caption and the scene, all read from the page. */
+    const shown = () => ({ line: withClass(doc.root, "ln").findIndex((e) => e.className.includes("lit")) + 1, list: withClass(doc.root, "stp").findIndex((e) => e.className.includes("now")) + 1,
+      caption: withClass(doc.root, "caption")[0].textContent, scene: Number(/étape (\d)/.exec(svg().attrs["aria-label"])?.[1]) });
+    const same = (n: number) => expect(shown()).toEqual({ line: n, list: n, caption: ["un", "deux", "trois", "quatre"][n - 1], scene: n });
+
+    it("is drawn from our own shapes, the labels as texts only, and says itself in words", () => {
+      withScene();
+      go(3);
+      expect(svg().attrs.role).toBe("img");
+      expect(svg().attrs["aria-label"]).toBe("Schéma, étape 3 sur 4. En jeu : <b>Prod</b> ?, Grande. <b>Prod</b> ? vers Grande. Grande vaut t4g.");
+      expect(els(svg(), (e) => ["b", "img", "script", "foreignObject", "a", "image", "use"].includes(e.tag))).toEqual([]);
+      const attrs = els(svg(), () => true).flatMap((e) => Object.entries(e.attrs)).filter(([k]) => k !== "aria-label");
+      expect(attrs.filter(([k, v]) => /^on|^style$/i.test(k) || /Prod|Panier|Grande|javascript:|https?:/.test(v))).toEqual([]);
+      expect(attrs.filter(([k]) => k === "href").map(([, v]) => v)).toEqual(["#scene-script"]);
+    });
+
+    it("the line, the scene and the text stay on the same step: time, pause, click, slower, skip, replay", () => {
+      withScene();
+      same(1);
+      tick(); same(2);
+      click(byText(doc.root, t("learn.ctl.pause"))[0]);
+      expect(svg().attrs.class).toContain("paused");
+      go(4); same(4);
+      expect(timers.size).toBe(0); // still paused
+      go(1); same(1);
+      click(byText(doc.root, t("learn.ctl.pause"))[0]);
+      expect(svg().attrs.class).not.toContain("paused");
+      click(byText(doc.root, t("learn.ctl.slow"))[0]);
+      expect(svg().attrs.class).toContain("slow");
+      tick(); same(2);
+      click(byText(doc.root, t("learn.ctl.skip"))[0]); same(4);
+      expect(svg().attrs.class).toContain("whole");
+      go(2); same(2);
+      expect(svg().attrs.class).not.toContain("whole");
+      click(byText(doc.root, t("learn.ctl.replay"))[0]); same(1);
+      expect(svg().attrs.class).toContain("casting");
+    });
+
+    it("lights what is spoken of, opens one way of the condition and closes the other", () => {
+      withScene();
+      go(3);
+      expect(states("thread")).toEqual(["done", "used", "closed"]);
+      expect(states("emb")).toEqual(["seen", "on", "on", "quiet"]);
+      expect(els(svg(), (e) => e.attrs.class === "engraved").map((e) => e.textContent)).toEqual(["t4gt4g"]); // its full title, then the text
+      go(4);
+      expect(visibleText(svg())).toContain("fini");
+    });
+
+    it("reduced motion: the final picture of each step, no spark, no casting", () => {
+      reduced = true;
+      withScene();
+      same(4);
+      go(3); same(3);
+      expect(svg().attrs.class).toMatch(/still/);
+      expect(svg().attrs.class).not.toMatch(/casting/);
+      expect(els(svg(), (e) => ["spark", "part", "wave"].includes(e.attrs.class))).toEqual([]);
+      expect(states("thread")).toEqual(["done", "used", "closed"]);
+    });
+
+    it("no scene or an invalid one: a plain one that says it only shows the order", () => {
+      for (const bad of [null, { ...scene, noeuds: "<svg>" }, { ...scene, etapes: scene.etapes.slice(1) }]) {
+        withScene(bad);
+        expect(visibleText(doc.root)).toContain(t("learn.scene.order"));
+        expect(visibleText(svg())).toContain("étape 1");
+        expect(visibleText(svg())).not.toContain("Grande");
+        go(2); same(2);
+      }
+      withScene();
+      expect(visibleText(doc.root)).not.toContain(t("learn.scene.order"));
+    });
+
+    it("a single step has no scene and keeps its explanation", () => {
+      play(anim([step(1, "seul")]));
+      expect(svg()).toBeUndefined();
+      expect(withClass(doc.root, "caption")[0].textContent).toBe("seul");
+    });
+  });
+
+  it("a masked line says so, in the reader's language", () => {
+    play(anim(), { ...extrait(2), lignes: ["a = 1", "[masked]"] });
+    expect(withClass(doc.root, "masked").map((e) => e.textContent)).toEqual([`◇ ${t("learn.masked")}`]);
+    expect(visibleText(doc.root)).not.toContain("[masked]");
+  });
+
+  it("the step by step is one click away from the idea", () => {
+    play(anim(), extrait(), 1);
+    click(byText(doc.root, `▶ ${t("learn.level3")}`)[0]);
+    expect(withClass(doc.root, "anim")).toHaveLength(1);
   });
 
   it("showMessage translates the key with its params", () => {

@@ -109,7 +109,7 @@ describe("LearnClient", () => {
     await vi.waitFor(() => expect(sleeps.length).toBeGreaterThan(3));
     stop.abort();
     await loop;
-    expect(await client.explain({ extrait: extrait(), niveau: 1, zoom: "lignes" })).toBeNull();
+    expect(await client.explain({ extrait: extrait(), niveau: 1, zoom: "lignes" })).toEqual({ animation: null, raison: "pause" });
     expect(await client.verify({ projet: PROJET, etape: "etape-1", extrait: extrait() })).toBeNull();
     expect(await client.roadmap(PROJET, [])).toBeNull();
     expect(await client.event({ type: "enregistre", projet: PROJET, fichier: "src/app.ts" })).toBe(false);
@@ -134,19 +134,20 @@ describe("LearnClient", () => {
     deps.readToken = vi.fn(async () => ({ port: 0, jeton: JETON }));
     expect(await client.event({ type: "enregistre", projet: PROJET, fichier: "src/app.ts" })).toBe(false);
     deps.readToken = vi.fn(async () => null);
-    expect(await client.explain({ extrait: extrait(), niveau: 1, zoom: "lignes" })).toBeNull();
+    expect(client.reachable).toBe(false);
+    expect(await client.explain({ extrait: extrait(), niveau: 1, zoom: "lignes" })).toEqual({ animation: null, raison: "injoignable" });
     expect(deps.request).not.toHaveBeenCalled();
   });
 
   it("the client never sends a path outside the project", async () => {
     const { client, deps } = setup(() => ({ status: 200, body: JSON.stringify({ animation: null, raison: "horsLigne" }) }));
     for (const fichier of ["/etc/passwd", "../x.ts", ".env", "src/../../x.ts", "C:\\\\x.ts"]) {
-      expect(await client.explain({ extrait: extrait({ fichier, cle: `${fichier}#run` }), niveau: 1, zoom: "lignes" })).toBeNull();
+      expect(await client.explain({ extrait: extrait({ fichier, cle: `${fichier}#run` }), niveau: 1, zoom: "lignes" })).toEqual({ animation: null, raison: "rejet" });
       expect(await client.verify({ projet: PROJET, etape: "etape-1", extrait: extrait({ fichier, cle: `${fichier}#run` }) })).toBeNull();
       expect(await client.event({ type: "enregistre", projet: PROJET, fichier })).toBe(false);
       expect(await client.roadmap(PROJET, [{ chemin: fichier, texte: "x" }])).toBeNull();
     }
-    expect(await client.explain({ extrait: extrait({ projet: "relatif" }), niveau: 1, zoom: "lignes" })).toBeNull();
+    expect(await client.explain({ extrait: extrait({ projet: "relatif" }), niveau: 1, zoom: "lignes" })).toEqual({ animation: null, raison: "rejet" });
     expect(deps.request).not.toHaveBeenCalled();
   });
 
@@ -172,11 +173,43 @@ describe("LearnClient", () => {
     expect(out?.animation?.empreinte).toBe("0123456789abcdef");
     expect(out?.animation?.etapes.map((s) => s.ligne)).toEqual([1]);
     expect(calls[0]!.url).toBe("http://127.0.0.1:4000/apprendre/expliquer");
-    expect(calls[0]!.deadline).toBe(51_000);
+    expect(calls[0]!.deadline).toBe(61_000);
     reply = { animation: null, raison: "pirate" };
-    expect(await client.explain({ extrait: extrait(), niveau: 2, zoom: "lignes" })).toBeNull();
+    expect(await client.explain({ extrait: extrait(), niveau: 2, zoom: "lignes" })).toEqual({ animation: null, raison: "rejet" });
     reply = { animation: null, raison: "horsLigne" };
     expect(await client.explain({ extrait: extrait(), niveau: 2, zoom: "lignes" })).toEqual({ animation: null, raison: "horsLigne" });
+  });
+
+  it("each failure has its reason, and the Sage's reachability follows the answers", async () => {
+    let reply: Answer = new Error("ECONNREFUSED");
+    const { client } = setup(() => reply);
+    const raison = async (signal?: AbortSignal) => (await client.explain({ extrait: extrait(), niveau: 1, zoom: "lignes" }, signal)).raison;
+    expect([await raison(), client.reachable]).toEqual(["injoignable", false]);
+    for (const [status, expected] of [[429, "occupe"], [503, "sagePause"], [400, "rejet"], [401, "rejet"], [500, "rejet"]] as const) {
+      reply = { status, body: "" };
+      expect([await raison(), client.reachable], String(status)).toEqual([expected, true]);
+    }
+    reply = { status: 200, body: JSON.stringify({ animation: null, raison: "refuse" }) };
+    expect(await raison()).toBe("refuse");
+    reply = new Error("aborted");
+    const ac = new AbortController();
+    ac.abort();
+    expect([await raison(ac.signal), client.reachable]).toEqual(["annule", true]); // given up: says nothing about the Sage
+    const now = vi.spyOn(Date, "now");
+    let clock = 0;
+    now.mockImplementation(() => (clock += 70_000));
+    expect([await raison(), client.reachable]).toEqual(["delai", true]);
+    now.mockRestore();
+  });
+
+  it("the client never sends a file outside the closed list of languages", async () => {
+    const { client, deps } = setup(() => ({ status: 200, body: "{}" }));
+    for (const [fichier, langage] of [["prod.tfvars", "terraform"], ["a.yaml", "yaml"], ["a.json", "json"], ["notes.txt", "plaintext"], ["src/app.ts", "python"]]) {
+      const e = extrait({ fichier, langage, cle: `${fichier}#run` });
+      expect((await client.explain({ extrait: e, niveau: 1, zoom: "lignes" })).raison).toBe("rejet");
+      expect(await client.verify({ projet: PROJET, etape: "etape-1", extrait: e })).toBeNull();
+    }
+    expect(deps.request).not.toHaveBeenCalled();
   });
 
   it("verify and roadmap answers are validated", async () => {

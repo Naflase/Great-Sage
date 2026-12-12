@@ -2,7 +2,7 @@
   "name": "grand-sage-battements",
   "displayName": "%displayName%",
   "publisher": "grand-sage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -19,6 +19,10 @@
   ],
   "contributes": {
     "commands": [
+      {
+        "command": "grandSage.menu",
+        "title": "%command.menu%"
+      },
       {
         "command": "grandSage.togglePause",
         "title": "%command.togglePause%"
@@ -44,7 +48,7 @@
       "editor/context": [
         {
           "command": "grandSage.explain",
-          "when": "editorLangId =~ /^(javascript|javascriptreact|typescript|typescriptreact)$/ && resourceScheme == file",
+          "when": "resourceScheme == file && resourceFilename =~ /^(?!.*[.](tfvars|tfstate|env)([.]|$))(.+[.](js|mjs|cjs|jsx|ts|mts|cts|tsx|py|pyi|pyw|java|c|h|cpp|cc|cxx|hpp|hh|hxx|cs|go|rs|php|rb|swift|kt|kts|dart|sh|bash|zsh|ps1|psm1|sql|html|htm|css|scss|vue|svelte|tf|hcl|dockerfile)|(Dockerfile|Containerfile)([.](?!(json|ya?ml|toml|ini|xml|txt|md|log|csv|properties)$)[a-z0-9_-]+)?)$/i && (editorLangId =~ /^(javascript|javascriptreact|typescript|typescriptreact|python|java|c|cpp|csharp|go|rust|php|ruby|swift|kotlin|dart|shellscript|powershell|sql|html|css|scss|vue|svelte|terraform|hcl|dockerfile)$/ || resourceExtname == .tf)",
           "group": "navigation@100"
         }
       ],

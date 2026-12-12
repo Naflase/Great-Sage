@@ -9,7 +9,7 @@ import { maskSecretLines } from "../core/learnExtract.js";
 import { cleanAnimation, cleanRoadmap, PROTOCOL_MASKED_LINE } from "../core/learnProtocol.js";
 import {
   ANIM_STEPS_MAX, EXPLAIN_MAX, EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, GOAL_MAX, LEARN_MAX_TURNS, LINE_MAX_CHARS,
-  NOTIONS_PER_ANIM, PLAN_TIMEOUT_MS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, ROADMAP_FILES_MAX, ROADMAP_MAX, ROADMAP_MIN, SHOW_CODE_MAX_LINES,
+  NOTIONS_PER_ANIM, PLAN_TIMEOUT_MS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, ROADMAP_FILES_MAX, ROADMAP_MAX, ROADMAP_MIN, SCENE_KINDS, SCENE_LINKS_MAX, SCENE_NODES_MAX, SHOW_CODE_MAX_LINES,
   STEP_FILES_MAX, STEP_TITLE_MAX, TEXT_TIMEOUT_MS, TRAJET_MAX, VARS_MAX,
   type Animation, type Extract, type Language, type Niveau, type Roadmap, type RoadmapStep, type TrajetPlan,
 } from "../core/learnTypes.js";
@@ -67,19 +67,39 @@ const VARIABLES = {
   type: "array", maxItems: VARS_MAX,
   items: { type: "object", properties: { nom: str, valeur: str }, required: ["nom", "valeur"], additionalProperties: false },
 };
+const RANK = { type: "integer", minimum: 0 } as const;
 const TRAJET_SCHEMA = {
   type: "object",
   properties: {
     etapes: {
       type: "array", maxItems: ANIM_STEPS_MAX,
       items: {
-        type: "object", properties: { ligne: { type: "integer" }, variables: VARIABLES, appel: { type: ["string", "null"] } },
-        required: ["ligne", "variables", "appel"], additionalProperties: false,
+        type: "object",
+        properties: {
+          ligne: { type: "integer" }, variables: VARIABLES, appel: { type: ["string", "null"] },
+          noeuds: { type: "array", minItems: 1, maxItems: SCENE_NODES_MAX, items: RANK }, liens: { type: "array", maxItems: SCENE_LINKS_MAX, items: RANK },
+          valeur: { anyOf: [{ type: "null" }, { type: "object", properties: { noeud: RANK, texte: str }, required: ["noeud", "texte"], additionalProperties: false }] },
+        },
+        required: ["ligne", "variables", "appel", "noeuds", "liens", "valeur"], additionalProperties: false,
       },
+    },
+    scene: {
+      type: "object",
+      properties: {
+        noeuds: {
+          type: "array", minItems: 2, maxItems: SCENE_NODES_MAX,
+          items: { type: "object", properties: { genre: { type: "string", enum: [...SCENE_KINDS] }, nom: str }, required: ["genre", "nom"], additionalProperties: false },
+        },
+        liens: {
+          type: "array", maxItems: SCENE_LINKS_MAX,
+          items: { type: "object", properties: { de: RANK, vers: RANK, nom: { type: ["string", "null"] } }, required: ["de", "vers", "nom"], additionalProperties: false },
+        },
+      },
+      required: ["noeuds", "liens"], additionalProperties: false,
     },
     notions: { type: "array", maxItems: NOTIONS_PER_ANIM, items: str },
   },
-  required: ["etapes", "notions"],
+  required: ["scene", "etapes", "notions"],
   additionalProperties: false,
 };
 /** One text per planned step, each tied to its step by `n` (1-based rank in the plan sent). */
@@ -188,13 +208,13 @@ const say = (lang: Language, key: MessageKey): string => translate(lang, key);
 const doubt = (lang: Language): string => translate(lang, "brain.learn.doubt", { doubt: translate(lang, "learn.doubt") });
 
 /** One isolated call: no tool, no setting file, closed schema, bounded turns and time; null on any failure. */
-async function ask<T>(text: string, schema: object, read: (v: unknown) => T | null, c: LearnCall, defaultMs: number): Promise<T | null> {
+async function ask<T>(text: string, schema: object, read: (v: unknown) => T | null, c: LearnCall, defaultMs: number, effort?: Options["effort"]): Promise<T | null> {
   const run = c.run ?? sdkQuery;
   return withTimeout(async (abortController) => {
     const options: Options = {
       tools: [], canUseTool: denyAll, permissionMode: "default", maxTurns: LEARN_MAX_TURNS, settingSources: [],
       outputFormat: { type: "json_schema", schema: schema as Record<string, unknown> }, abortController,
-      ...(c.model ? { model: c.model } : {}),
+      ...(c.model ? { model: c.model } : {}), ...(effort ? { effort } : {}),
     };
     for await (const m of run({ prompt: text, options })) {
       if (m.type === "result") return m.subtype === "success" ? read(m.structured_output) : null;
@@ -232,21 +252,33 @@ export async function planRoadmap(i: { projet: string; objectif: string | null; 
   }, c, PLAN_TIMEOUT_MS);
 }
 
-/** Call 1 of an animation: lines to follow, example variables, calls, notions; no interface text. */
+/**
+ * Call 1 of an animation: lines to follow, example variables, calls, notions, and the closed description of the scene
+ * (here rather than in call 2: the shorter answer of the two, with the longer deadline). An invalid scene is left out, never the plan.
+ */
 export async function planTrajet(e: Extract, niveau: Niveau, c: LearnCall = {}): Promise<TrajetPlan | null> {
   const x = extractData(e);
   if (!x) return null;
   // No interface text comes out of this call, so it follows the language in force.
   const lang = getLanguage();
-  const text = prompt(lang, [say(lang, "brain.learn.plan"), doubt(lang)], { ...x.data, niveau });
+  const text = prompt(lang, [say(lang, "brain.learn.plan"), say(lang, "brain.learn.scene"), doubt(lang)], { ...x.data, niveau });
+  // A masked line has no value to show: Claude tends to engrave its doubt there instead.
+  const lines = list(e.lignes, EXTRACT_MAX_LINES), hidden = (s: unknown): boolean => {
+    const n = field(s, "ligne"), texte = field(field(s, "valeur"), "texte");
+    return (typeof n === "number" && lines[n - 1] === PROTOCOL_MASKED_LINE) || (typeof texte === "string" && translate(lang, "learn.doubt").startsWith(texte.slice(0, 12)) && texte.length >= 12);
+  };
   return ask(text, TRAJET_SCHEMA, (v) => {
     const raw = {
       etapes: list(field(v, "etapes")).map((s) => ({ ligne: field(s, "ligne"), variables: field(s, "variables"), appel: field(s, "appel"), texte: NO_TEXT })),
       notions: field(v, "notions"),
+      scene: {
+        noeuds: field(field(v, "scene"), "noeuds"), liens: field(field(v, "scene"), "liens"),
+        etapes: list(field(v, "etapes")).map((s) => ({ noeuds: field(s, "noeuds"), liens: field(s, "liens"), valeur: hidden(s) ? null : field(s, "valeur") })),
+      },
     };
     const a = cleanAnimation(raw, { cle: e.cle, empreinte: e.empreinte, lignes: x.lignes });
-    return a && { cle: a.cle, empreinte: a.empreinte, notions: a.notions, etapes: a.etapes.map(({ ligne, variables, appel }) => ({ ligne, variables, appel })) };
-  }, c, PLAN_TIMEOUT_MS);
+    return a && { cle: a.cle, empreinte: a.empreinte, notions: a.notions, etapes: a.etapes.map(({ ligne, variables, appel }) => ({ ligne, variables, appel })), ...(a.scene ? { scene: a.scene } : {}) };
+  }, c, PLAN_TIMEOUT_MS, "low"); // a plan, not a reasoning: the scene made this call longer, the low effort keeps it far from its deadline
 }
 
 /** Call 2 of an animation: the texts, in the learner's language and level, joined to the plan, then cleaned. */
@@ -274,7 +306,7 @@ export async function writeSteps(e: Extract, plan: TrajetPlan, niveau: Niveau, l
     }
     const raw = {
       titre: field(v, "titre"), recap: field(v, "recap"), idee: field(v, "idee"), surTonCode: field(v, "surTonCode"),
-      notions: plan.notions,
+      notions: plan.notions, scene: plan.scene,
       etapes: steps.map((s, n) => ({ ligne: field(s, "ligne"), variables: field(s, "variables"), appel: field(s, "appel"), texte: field(texts[n], "texte") })),
     };
     return cleanAnimation(raw, { cle: e.cle, empreinte: e.empreinte, lignes: x.lignes });

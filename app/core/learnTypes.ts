@@ -26,8 +26,21 @@ export interface AnimStep {
   ligne: number;               // rang 1-based dans Extract.lignes ; la vraie ligne du fichier vaut Extract.numeros[ligne - 1]
   texte: string; variables: { nom: string; valeur: string }[]; appel: string | null;
 }
-export interface Animation { cle: string; empreinte: string; titre: string; etapes: AnimStep[]; recap: string; idee: string; surTonCode: string; notions: string[]; exemple: true }
-export interface TrajetPlan { cle: string; empreinte: string; etapes: Omit<AnimStep, "texte">[]; notions: string[] } // sortie de l'appel 1 (D10)
+/**
+ * The animated scene beside the code: a closed description only (kinds, short labels, indexes). Nothing here is markup, a
+ * colour or a coordinate: the panel lays it out and draws it itself. Indexes are 0-based.
+ */
+export const SCENE_KINDS = ["entree", "donnee", "traitement", "condition", "boucle", "ressource", "sortie"] as const;
+export type SceneKind = (typeof SCENE_KINDS)[number];
+export interface SceneStep { noeuds: number[]; liens: number[]; valeur: { noeud: number; texte: string } | null }
+export interface Scene {
+  noeuds: { genre: SceneKind; nom: string }[];
+  liens: { de: number; vers: number; nom: string | null }[];
+  etapes: SceneStep[];         // one per step of the animation, in the same order
+}
+/** scene: absent when Claude gave none or an invalid one, and in explanations cached before it existed. */
+export interface Animation { cle: string; empreinte: string; titre: string; etapes: AnimStep[]; recap: string; idee: string; surTonCode: string; notions: string[]; exemple: true; scene?: Scene }
+export interface TrajetPlan { cle: string; empreinte: string; etapes: Omit<AnimStep, "texte">[]; notions: string[]; scene?: Scene } // sortie de l'appel 1 (D10)
 export interface Carte { fichiers: string[]; liens: [number, number][] } // liens : [indexSource, indexCible] dans Carte.fichiers
 export interface Trajet { action: string; fonctions: { nom: string; fichier: string }[] }
 // lignes : nombre de lignes de l'extrait ; secondes : durée estimée de l'animation, en secondes
@@ -108,7 +121,11 @@ export const ROADMAP_FILE_MAX_CHARS = 4_000;
 export const ROADMAP_FILE_MAX_LINES = 100;
 export const CACHE_MAX = 300;
 export const CACHE_TTL_DAYS = 60;
-export const CACHE_ENTRY_MAX_CHARS = 8_000;
+export const CACHE_ENTRY_MAX_CHARS = 10_000; // 8 000 before the scenes (about 1 500 more)
+export const SCENE_NODES_MAX = 6;
+export const SCENE_LINKS_MAX = 8;
+export const SCENE_LABEL_MAX = 40;
+export const SCENE_LINK_LABEL_MAX = 20;
 export const PROJECTS_MAX = 30;
 export const NOTIONS_MAX = 100;
 export const NOTION_ID_MAX = 40;
@@ -120,6 +137,6 @@ export const ORDERS_MAX = 5;
 export const VERIFY_DEBOUNCE_MS = 30_000;
 export const VERIFY_MIN_MS = 5 * 60_000;
 export const TESTS_TIMEOUT_MS = 5 * 60_000;
-export const PLAN_TIMEOUT_MS = 25_000;
+export const PLAN_TIMEOUT_MS = 35_000;
 export const TEXT_TIMEOUT_MS = 20_000;
 export const LEARN_MAX_TURNS = 2;

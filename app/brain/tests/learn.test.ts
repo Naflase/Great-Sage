@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CanUseTool, Options } from "@anthropic-ai/claude-agent-sdk";
 import { planRoadmap, planTrajet, showCode, verifyStep, writeSteps } from "../learn.js";
 import { fakeQuery, resultError, resultSuccess } from "./fake-sdk.js";
-import { setLanguage } from "../../core/i18n.js";
+import { getLanguage, setLanguage, translate } from "../../core/i18n.js";
 import {
   LEARN_MAX_TURNS, PLAN_TIMEOUT_MS, RECAP_MAX, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, SHOW_CODE_MAX_LINES, TEXT_TIMEOUT_MS,
   type Extract, type RoadmapStep, type TrajetPlan,
@@ -253,6 +253,31 @@ describe("planRoadmap", () => {
     expect(prompt).toContain("README.md");
     for (const s of ["hunter2", ".env", "/etc/passwd", "root:x", "sk-ant-abc"]) expect(prompt).not.toContain(s);
     expect(prompt).toContain("Write in English");
+  });
+});
+
+describe("the scene", () => {
+  const raw = { ...PLAN, scene: { noeuds: [{ genre: "entree", nom: "Prix" }, { genre: "sortie", nom: "Total" }], liens: [{ de: 0, vers: 1, nom: null }] },
+    etapes: PLAN.etapes.map((s) => ({ ...s, noeuds: [0, 1], liens: [0], valeur: null })) };
+  it("comes with the plan (call 1) and reaches the animation through call 2 without being sent again", async () => {
+    const plan = (await planTrajet(EXTRACT, "debutant", { run: ok(raw) }))!;
+    expect(plan.scene?.etapes).toHaveLength(plan.etapes.length);
+    const q = ok(STEPS_REPLY);
+    const a = await writeSteps(EXTRACT, plan, "debutant", "fr", { run: q });
+    expect(a?.scene).toEqual(plan.scene);
+  });
+  it("a masked line, or a doubt, is never engraved as a value", async () => {
+    const first = PLAN.etapes[0].ligne, masked = { ...EXTRACT, lignes: EXTRACT.lignes.map((l, i) => (i === first - 1 ? "[masked]" : l)) };
+    const valued = (texte: string) => ({ ...raw, etapes: raw.etapes.map((s) => ({ ...s, valeur: { noeud: 1, texte } })) });
+    const values = async (e: typeof EXTRACT, texte: string) => (await planTrajet(e, "debutant", { run: ok(valued(texte)) }))?.scene?.etapes.map((s) => s.valeur?.texte ?? null);
+    expect((await values(masked, "42"))?.[0]).toBeNull();
+    expect((await values(EXTRACT, "42"))?.[0]).toBe("42");
+    expect((await values(EXTRACT, translate(getLanguage(), "learn.doubt")))?.every((x) => x === null)).toBe(true);
+  });
+  it("an invalid scene never loses the plan", async () => {
+    const plan = await planTrajet(EXTRACT, "debutant", { run: ok({ ...raw, scene: { noeuds: [{ genre: "svg", nom: "<svg onload=x>" }], liens: [] } }) });
+    expect(plan?.etapes.length).toBeGreaterThan(0);
+    expect(plan).not.toHaveProperty("scene");
   });
 });
 

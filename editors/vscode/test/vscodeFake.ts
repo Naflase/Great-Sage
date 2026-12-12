@@ -36,6 +36,9 @@ export function __reset(): void {
   workspace.isTrusted = true;
   workspace.openTextDocument.mockReset();
   window.showInputBox.mockReset();
+  window.showQuickPick.mockReset();
+  window.visibleTextEditors = undefined;
+  commands.executeCommand.mockReset();
   tasks.fetchTasks.mockReset();
   tasks.executeTask.mockReset();
   __panels.length = 0;
@@ -45,6 +48,8 @@ export const window = {
   activeTextEditor: undefined as unknown,
   showInformationMessage: vi.fn(),
   showInputBox: vi.fn(),
+  showQuickPick: vi.fn(),
+  visibleTextEditors: undefined as unknown,
   createStatusBarItem: vi.fn(() => __statusItem),
   onDidChangeActiveTextEditor: event("activeEditor"),
   createTextEditorDecorationType: vi.fn((options: unknown) => ({ key: "decoration", options, dispose: vi.fn() })),
@@ -101,7 +106,7 @@ export class Range {
 }
 export const SymbolKind = {
   File: 0, Module: 1, Namespace: 2, Package: 3, Class: 4, Method: 5, Property: 6, Field: 7, Constructor: 8, Enum: 9,
-  Interface: 10, Function: 11, Variable: 12, Constant: 13, String: 14, Number: 15, Boolean: 16, Array: 17, Object: 18,
+  Interface: 10, Function: 11, Variable: 12, Constant: 13, String: 14, Number: 15, Boolean: 16, Array: 17, Object: 18, Struct: 22,
 } as const;
 
 /** Answers `commands.executeCommand(name, ...args)` from a table (symbols, call hierarchy); unknown commands give undefined. */

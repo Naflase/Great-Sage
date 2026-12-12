@@ -441,11 +441,11 @@ describe("learnProtocol", () => {
       expect(anim.etapes[0].appel).toBeNull();
     });
 
-    it("a language id is lowercased, or falls back to plaintext", () => {
-      expect(validateExplain(explain({ extrait: extrait({ langage: "FortranFreeForm" }) }))!.extrait.langage).toBe("fortranfreeform");
-      expect(validateExplain(explain({ extrait: extrait({ langage: "<script>" }) }))!.extrait.langage).toBe("plaintext");
-      expect(validateExplain(explain({ extrait: extrait({ langage: "x".repeat(10_000) }) }))!.extrait.langage).toBe("plaintext");
-      expect(validateExplain(explain({ extrait: extrait({ langage: 3 as unknown as string }) }))).toBeNull();
+    it("a language id is lowercased; one outside the closed list refuses the extract", () => {
+      expect(validateExplain(explain({ extrait: extrait({ langage: "TypeScript" }) }))!.extrait.langage).toBe("typescript");
+      for (const langage of ["FortranFreeForm", "<script>", "plaintext", "python", "x".repeat(10_000), 3 as unknown as string]) {
+        expect(validateExplain(explain({ extrait: extrait({ langage }) }))).toBeNull();
+      }
     });
 
     it("combining marks, other ignorables and slash or angle look-alikes never smuggle a fence", () => {

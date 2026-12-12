@@ -1,4 +1,5 @@
 {
+  "command.menu": "Grand Sage : menu",
   "command.togglePause": "Grand Sage : pause / reprise de l'observation",
   "command.consent": "Grand Sage : autoriser ou refuser l'observation de ce projet",
   "command.dependencies": "Grand Sage : lecture des dépendances de ce projet (activer / désactiver)",

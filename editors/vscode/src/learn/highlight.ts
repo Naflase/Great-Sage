@@ -2,38 +2,13 @@ import * as vscode from "vscode";
 import { fingerprint, type Span } from "../../../../app/core/learnExtract.js";
 import { EXTRACT_MAX_LINES } from "../../../../app/core/learnTypes.js";
 import { SAGE_CSS_VARS } from "../../../../app/core/learnTheme.js";
-import { command, relativeTo, symbolNamed } from "./symbols.js";
+import { relativeTo, symbolsNamed, worthySymbols } from "./symbols.js";
 
 const KEY_MAX = 512;
 /** Lines searched above and below the recorded start of a block that moved. */
 const SHIFT_MAX = 200;
-const WALK_MAX = 5_000;
 /** The last segment of the key of an anonymous function or of an indentation block. */
 const ANONYMOUS_KEY = /(?:^|\/)anonyme@(\d{1,9})$/;
-const FUNCTION_KINDS = new Set<number>([vscode.SymbolKind.Function, vscode.SymbolKind.Method, vscode.SymbolKind.Constructor]);
-
-/** Every function-like symbol range (0-based lines), anonymous ones included. */
-function functionRanges(raw: unknown): Span[] {
-  const out: Span[] = [];
-  let left = WALK_MAX;
-  const walk = (items: unknown, depth: number): void => {
-    if (!Array.isArray(items) || depth > 16) return;
-    for (const item of items) {
-      if (left-- <= 0) return;
-      if (!item || typeof item !== "object") continue;
-      const r = item as { kind?: unknown; range?: { start?: { line?: unknown }; end?: { line?: unknown } }; location?: { range?: { start?: { line?: unknown }; end?: { line?: unknown } } }; children?: unknown };
-      const range = r.range ?? r.location?.range;
-      const start = range?.start?.line, end = range?.end?.line;
-      if (typeof r.kind === "number" && FUNCTION_KINDS.has(r.kind) && Number.isSafeInteger(start) && Number.isSafeInteger(end) && (start as number) >= 0 && (end as number) >= (start as number)) {
-        out.push({ start: start as number, end: end as number });
-      }
-      walk(r.children, depth + 1);
-    }
-  };
-  walk(raw, 0);
-  return out;
-}
-
 /** Colours of the three decorations, from the Sage palette. */
 const PROPOSED = SAGE_CSS_VARS["--sage-cyan"];
 const CURRENT = SAGE_CSS_VARS["--sage-orange"];
@@ -176,13 +151,13 @@ export class LineLight implements vscode.Disposable {
     const matches = (start: number, end: number) => fingerprint(textOf(start, end)) === this.expected;
     const anonymous = ANONYMOUS_KEY.exec(name);
     if (!anonymous) {
-      const found = await symbolNamed(doc, name);
-      return found && matches(found.range.start, found.range.end) ? found.range.start : null;
+      // Two blocks may share a name (two `provider "aws"`): the text decides.
+      return (await symbolsNamed(doc, name)).find((s) => matches(s.range.start, s.range.end))?.range.start ?? null;
     }
     // No name to look for: an anonymous function is found by its fingerprint, an indentation block around its recorded start.
     const hint = this.base ?? Math.max(0, Number(anonymous[1]) - 1);
     let best: number | null = null;
-    for (const r of functionRanges(await command("vscode.executeDocumentSymbolProvider", doc.uri))) {
+    for (const { range: r } of await worthySymbols(doc)) {
       if (matches(r.start, r.end) && (best === null || Math.abs(r.start - hint) < Math.abs(best - hint))) best = r.start;
     }
     if (best !== null) return best;

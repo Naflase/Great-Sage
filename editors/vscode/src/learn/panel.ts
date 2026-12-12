@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import { safeProject } from "../../../../app/core/beatRules.js";
 import type { Language, MessageKey, Params } from "../../../../app/core/i18n.js";
+import { LANGUAGE_NAMES } from "../../../../app/core/learnLanguages.js";
 import { cleanAnimation, cleanRoadmap, explainable, validateEvent, validateOrder } from "../../../../app/core/learnProtocol.js";
 import { ANIM_STEPS_MAX, TRAJET_MAX, type Animation, type Carte, type LearnEvent, type Proposal, type Roadmap, type Trajet, type Zoom } from "../../../../app/core/learnTypes.js";
 import { cleanShort } from "../../../../app/core/untrusted.js";
@@ -11,8 +12,17 @@ export type PanelEvent =
   | LearnEvent
   | { type: "zoom"; vers: Zoom | "remonter" }
   | { type: "descendre"; appel: string }
-  | { type: "controle"; action: ControlAction };
+  | { type: "controle"; action: ControlAction }
+  | { type: "action"; action: FailAction | "annuler" };
 export type ControlAction = "pause" | "rejouer" | "ralentir" | "passer" | "voice";
+
+/** Why there is no explanation: a closed list, each with its text `learn.fail.<reason>`. */
+export const FAIL_REASONS = ["pause", "consentement", "confiance", "horsProjet", "langage", "sensible", "ignore", "genere", "tropGros", "vide", "appel",
+  "injoignable", "delai", "occupe", "sagePause", "horsLigne", "refuse", "ecarte", "rejet", "annule", "erreur"] as const;
+export type FailReason = (typeof FAIL_REASONS)[number];
+/** The button offered with it, each with its text `learn.do.<action>`. */
+export const FAIL_ACTIONS = ["autoriser", "reprendre", "approuver", "reessayer", "source", "apprendre", "revenir"] as const;
+export type FailAction = (typeof FAIL_ACTIONS)[number];
 
 /** The lines the animation points into: the extract the Sage explained, as the extension sent it. */
 export interface PlayExtract {
@@ -68,6 +78,10 @@ function localMessage(v: unknown): PanelEvent | null {
   if (control && control.type === "controle" && typeof control.action === "string" && ACTIONS.includes(control.action)) {
     return { type: "controle", action: control.action as ControlAction };
   }
+  const act = exact(v, ["type", "action"]);
+  if (act && act.type === "action" && typeof act.action === "string" && ["annuler", ...FAIL_ACTIONS].includes(act.action)) {
+    return { type: "action", action: act.action as FailAction | "annuler" };
+  }
   return null;
 }
 
@@ -102,6 +116,8 @@ export class LearnPanel implements vscode.Disposable {
   private code: Outgoing | null = null;
   private note: Outgoing | null = null;
   private cle: string | null = null;
+  /** The source file offered instead of a generated one: kept here, the webview only says « yes ». */
+  source: string | null = null;
   /** Absolute project path: given by the Sage, sent back to it with some events, never shown nor logged. */
   private projet: string | null = null;
 
@@ -168,6 +184,19 @@ export class LearnPanel implements vscode.Disposable {
     this.code = null;
     this.note = null;
     this.deliver(this.screen);
+  }
+
+  /** « The Sage is analysing… », with the name of the file or function only. */
+  showWait(name: string): void {
+    this.setScreen("wait", { nom: cleanShort(lastSegment(String(name ?? "")), NAME_MAX) ?? "" });
+  }
+
+  /** No explanation: the reason (closed list), the next action, and « back to the explanation » when there was one. */
+  showFail(raison: FailReason, o: { source?: string; action?: FailAction; retour?: boolean } = {}): void {
+    if (!FAIL_REASONS.includes(raison)) return;
+    this.source = explainable(o.source) ? o.source : null;
+    const actions = [...(o.action && (o.action !== "source" || this.source) ? [o.action] : []), ...(o.retour ? ["revenir"] : [])];
+    this.setScreen("fail", { raison, actions, langages: LANGUAGE_NAMES, source: this.source ? cleanShort(lastSegment(this.source), NAME_MAX) ?? "" : "" });
   }
 
   /** `retour`: reached by going down into a call, so « remonter » is offered. */

@@ -4,29 +4,31 @@ import { safeProject } from "../../../../app/core/beatRules.js";
 import {
   blockAround, boundLines, canExplain, fingerprint, looksGenerated, MASKED_LINE, sourceCandidate, symbolKey, windowAround, type Span,
 } from "../../../../app/core/learnExtract.js";
+import { editorLanguage } from "../../../../app/core/learnLanguages.js";
+import { maskedByContext, PEM_BEGIN, PEM_END, SCAN_MAX_CHARS } from "../../../../app/core/learnMask.js";
 import { matchesPattern, validateOrder } from "../../../../app/core/learnProtocol.js";
 import {
   EXTRACT_MAX_LINES, GENERATED_LINE_CHARS, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILE_MAX_CHARS, ROADMAP_FILE_MAX_LINES, ROADMAP_FILES_MAX, TRAJET_MAX,
   type Extract,
 } from "../../../../app/core/learnTypes.js";
 import { outgoing, symbolAt } from "./symbols.js";
+import { textBlocks } from "./textBlocks.js";
 
 export type ExtractResult =
   | { ok: true; extrait: Extract }
-  | { ok: false; raison: "sensible" | "genere" | "vide" | "horsProjet"; source?: string };
+  | { ok: false; raison: "sensible" | "langage" | "tropGros" | "genere" | "vide" | "horsProjet"; source?: string };
 
 /** Lines read to detect a generated file (D4), on top of the extract window itself. */
 const HEADER_LINES = 50;
 const KEY_MAX = 512;
 const DEPTH_MAX = 32;
-const LANGUAGE = /^[A-Za-z0-9+#._-]{1,32}$/;
+/** A bigger file is not source code someone wrote: refused before a line is read. */
+const FILE_MAX_BYTES = 2 * 1_048_576;
+/** Lines read around the extract to know what it stands in (a private key, a heredoc…). They never leave the editor. */
+const CONTEXT_LINES = 400;
 const PATTERNS_MAX = 20;
 const DIR_ENTRIES_MAX = 500;
 const CANDIDATES_MAX = 50;
-const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY/;
-const PEM_END = /-----END [A-Z ]*-----/;
-/** Same scan budget as boundLines (learnExtract.ts): a longer line could hide a secret past it, so it is masked whole. */
-const SCAN_MAX_CHARS = 2_000;
 /** Control (except tab), format (bidi, zero-width, tags), grapheme joiner and variation selectors. */
 const INVISIBLE = /(?!\t)[\p{Cc}\p{Cf}\u034f\u180e\ufe00-\ufe0f\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
 
@@ -89,16 +91,21 @@ const range = (span: Span, offset = 0): number[] => {
 };
 
 /**
- * D3: the bounded, filtered extract around `line` (0-based) of the open document. Reads only from the
- * TextDocument: at most HEADER_LINES + EXTRACT_MAX_LINES lines through lineAt, plus the symbol's text
- * through getText for its fingerprint (hashed, never sent). Nothing is logged.
+ * D3: the bounded, filtered extract around `line` (0-based) of the open document, only for a file of the closed list
+ * (learnLanguages.ts), judged by its name and language id before anything is read. Reads only from the TextDocument:
+ * at most HEADER_LINES + EXTRACT_MAX_LINES lines through lineAt, plus through getText the block and CONTEXT_LINES around
+ * it, for its fingerprint and its masking (never sent). Nothing is logged.
  */
 export async function extractAt(doc: vscode.TextDocument, line: number, root: vscode.Uri): Promise<ExtractResult> {
   if (doc.uri.scheme !== "file" || root.scheme !== "file" || !safeProject(root.fsPath)) return { ok: false, raison: "horsProjet" };
   const rel = relPath(root.fsPath, doc.uri.fsPath);
   if (rel === "outside") return { ok: false, raison: "horsProjet" };
   if (rel === "unsafe") return { ok: false, raison: "sensible" };
-  if (!(await plainFile(root, rel))) return { ok: false, raison: "horsProjet" };
+  const langage = editorLanguage(rel, doc.languageId);
+  if (!langage) return { ok: false, raison: "langage" };
+  const st = await plainFile(root, rel);
+  if (!st) return { ok: false, raison: "horsProjet" };
+  if (st.size > FILE_MAX_BYTES) return { ok: false, raison: "tropGros" };
   const generated = async (): Promise<ExtractResult> => {
     const source = await sourceOf(root, rel);
     return source ? { ok: false, raison: "genere", source } : { ok: false, raison: "genere" };
@@ -120,50 +127,55 @@ export async function extractAt(doc: vscode.TextDocument, line: number, root: vs
   };
   const header: string[] = [];
   for (let i = 0; i < Math.min(HEADER_LINES, total); i++) header.push(lineText(i));
-  if (looksGenerated(rel, header, longest)) return generated();
+  if (looksGenerated(rel, header, longest) || header.some((l) => l.includes("\0"))) return generated();
 
   const at = Math.max(0, Math.min(total - 1, Number.isFinite(line) ? Math.trunc(line) : 0));
   const symbol = await symbolAt(doc, at);
-  let indices: number[];
-  let avant = 0, apres = 0, symbolText: string, cle: string, textStart: number;
+  /** Lines `from`..`to` in one read, kept to this function. */
+  const textOf = (from: number, to: number) => doc.getText(new vscode.Range(from, 0, to, Number.MAX_SAFE_INTEGER)).replace(/\r\n?/g, "\n").split("\n");
+  let span: Span, around: string[], first: number;
   if (symbol) {
-    const span = { start: Math.min(symbol.range.start, total - 1), end: Math.min(symbol.range.end, total - 1) };
-    const w = windowAround(total, span, at);
-    indices = w.signature === null ? range(w.span) : [w.signature, ...range(w.span)];
-    avant = w.avant;
-    apres = w.apres;
-    symbolText = doc.getText(new vscode.Range(span.start, 0, span.end, Number.MAX_SAFE_INTEGER));
-    textStart = span.start;
-    cle = symbolKey(rel, symbol.containers, symbol.name, symbol.anonRank);
-    if (cle.length > KEY_MAX) cle = symbolKey(rel, [], symbol.name, symbol.anonRank);
+    span = { start: Math.min(symbol.range.start, total - 1), end: Math.min(symbol.range.end, total - 1) };
+    first = Math.max(0, span.start - CONTEXT_LINES);
+    around = textOf(first, Math.min(total - 1, span.end + EXTRACT_MAX_LINES));
   } else {
-    // No symbol: the indented block around the cursor, searched only within EXTRACT_MAX_LINES lines.
-    const first = Math.max(0, Math.min(at - Math.floor(EXTRACT_MAX_LINES / 2), total - EXTRACT_MAX_LINES));
-    const slice: string[] = [];
-    for (let i = first; i < Math.min(total, first + EXTRACT_MAX_LINES); i++) slice.push(lineText(i));
-    const block = blockAround(slice, at - first);
-    if (block.end < block.start) return { ok: false, raison: "vide" };
-    indices = range(windowAround(slice.length, block, at - first).span, first);
-    symbolText = slice.slice(block.start, block.end + 1).join("\n");
-    textStart = first + block.start;
-    cle = symbolKey(rel, [], null, first + block.start + 1);
+    // No symbol: the block of text the line stands in, else the indented lines around it.
+    first = Math.max(0, at - CONTEXT_LINES);
+    around = textOf(first, Math.min(total - 1, at + CONTEXT_LINES));
+    const here = textBlocks(around).find((b) => at - first >= b.start && at - first <= b.end);
+    const size = here ? here.end - here.start + 1 : 0;
+    if (here && (size <= EXTRACT_MAX_LINES || at - first === here.start)) {
+      span = { start: here.start + first, end: Math.min(here.end, here.start + EXTRACT_MAX_LINES - 1) + first };
+    } else {
+      const from = Math.max(0, Math.min(at - Math.floor(EXTRACT_MAX_LINES / 2), total - EXTRACT_MAX_LINES));
+      const slice = around.slice(from - first, from - first + EXTRACT_MAX_LINES);
+      const block = blockAround(slice, at - from);
+      if (block.end < block.start) return { ok: false, raison: "vide" };
+      span = { start: block.start + from, end: block.end + from };
+    }
   }
+  const w = windowAround(total, span, at);
+  const indices = w.signature === null ? range(w.span) : [w.signature, ...range(w.span)];
+  const symbolText = around.slice(span.start - first, span.end - first + 1).join("\n");
+  const rank = symbol ? symbol.anonRank : span.start + 1;
+  let cle = symbolKey(rel, symbol?.containers ?? [], symbol?.name ?? null, rank);
+  if (cle.length > KEY_MAX) cle = symbolKey(rel, [], symbol?.name ?? null, rank);
   if (cle.length > KEY_MAX) return { ok: false, raison: "horsProjet" };
 
   const raw = indices.map(lineText);
   if (longest > GENERATED_LINE_CHARS) return generated();
   if (raw.every((l) => !l.trim())) return { ok: false, raison: "vide" };
-  // A window that starts inside a private key: the block state comes from the whole symbol text (already in memory).
-  const pem = pemLines(symbolText.replace(/\r\n?/g, "\n").split("\n"));
-  const lignes = boundLines(raw).map((l, i) => (pem[indices[i] - textStart] ? MASKED_LINE : l));
+  // A window that starts inside a private key or a secret text: the state comes from the lines above it.
+  const hidden = maskedByContext(around);
+  const lignes = boundLines(raw).map((l, i) => (hidden[indices[i] - first] ? MASKED_LINE : l));
   const appels = symbol ? [...new Set((await outgoing(doc, symbol)).map((c) => c.nom))].slice(0, TRAJET_MAX) : [];
   const numeros = indices.map((i) => i + 1);
   return {
     ok: true,
     extrait: {
-      projet: root.fsPath, fichier: rel, langage: LANGUAGE.test(doc.languageId) ? doc.languageId : "plaintext", cle,
+      projet: root.fsPath, fichier: rel, langage, cle,
       empreinte: fingerprint(symbolText), symbole: symbol?.name ?? "", debut: numeros[0], numeros, lignes,
-      replieesAvant: avant, replieesApres: apres, appels,
+      replieesAvant: w.avant, replieesApres: w.apres, appels,
     },
   };
 }

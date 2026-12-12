@@ -6,12 +6,15 @@
 // `__proto__` / `constructor` keys and getters never reach the result); a cleaner (`cleanAnimation`,
 // `cleanRoadmap`) reads only known fields of Claude's output, drops what is invalid and cuts what
 // is too long. Strings are NFC, without control or bidi characters, bounded. No function throws.
-import { isSensitivePath, LANGUAGE_ID, safeProject, safeRelPath, secretPath } from "./beatRules.js";
+import { isSensitivePath, safeProject, safeRelPath, secretPath } from "./beatRules.js";
 import { looksSecret } from "./learning.js";
+import { learnLanguage } from "./learnLanguages.js";
+import { maskSecretLines, secretLine } from "./learnMask.js";
 import {
   ANIM_MAX_MS, ANIM_STEPS_MAX, ANIM_TEXT_MAX, EXPLAIN_MAX, EXTRACT_MAX_CHARS, EXTRACT_MAX_LINES, GOAL_MAX, LINE_MAX_CHARS,
   NOTIONS_MAX, NOTIONS_PER_ANIM, ORDERS_MAX, RECAP_MAX, ROADMAP_FILE_MAX_BYTES, ROADMAP_FILES_MAX, ROADMAP_MAX, ROADMAP_MIN,
   SHOW_CODE_MAX_LINES, STEP_FILES_MAX, STEP_MINUTES_MAX, STEP_TITLE_MAX, TRAJET_MAX, VAR_NAME_MAX, VAR_VALUE_MAX, VARS_MAX,
+  SCENE_KINDS, SCENE_LABEL_MAX, SCENE_LINK_LABEL_MAX, SCENE_LINKS_MAX, SCENE_NODES_MAX, type Scene, type SceneStep,
   type Animation, type AnimStep, type ExplainRequest, type Extract, type Language, type LearnEvent, type Order, type ProjectMode,
   type Proposal, type Roadmap, type RoadmapRequest, type RoadmapStep, type StepEtat, type VerifyRequest, type WaitRequest,
   type WaitResponse, type Zoom,
@@ -81,13 +84,6 @@ const safe = <T>(fn: () => T | null): T | null => { try { return fn(); } catch {
 const oneOf = <T extends string | number>(list: readonly T[]) => (v: unknown): v is T => list.includes(v as T);
 const int = (v: unknown, low: number, high: number): v is number => Number.isSafeInteger(v) && (v as number) >= low && (v as number) <= high;
 /** Same rule as `canExplain` in learnExtract.ts (a test compares both on a set of paths). */
-const PLAINTEXT = "plaintext";
-/** The editor's language id, lowercased; anything else becomes plain text rather than refusing the extract. */
-const languageOf = (v: string): string => {
-  const id = v.length <= 64 ? v.toLowerCase() : "";
-  return LANGUAGE_ID.test(id) ? id : PLAINTEXT;
-};
-
 export const explainable = (rel: unknown): rel is string => typeof rel === "string" && safeRelPath(rel) && !isSensitivePath(rel);
 const project = (v: unknown): v is string => typeof v === "string" && safeProject(v);
 const window_ = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(v);
@@ -152,7 +148,12 @@ function validateExtract(v: unknown): Extract | null {
     replieesAvant: (x) => int(x, 0, FOLDED_MAX), replieesApres: (x) => int(x, 0, FOLDED_MAX), appels: () => true,
   });
   if (!r || !(r.cle as string).startsWith(`${r.fichier as string}#`)) return null;
-  const lignes = codeLines(r.lignes, EXTRACT_MAX_LINES);
+  // The closed list, checked here for both sides: the app never trusts the extension's own check.
+  const langage = learnLanguage(r.fichier, r.langage);
+  if (langage === null) return null;
+  const received = codeLines(r.lignes, EXTRACT_MAX_LINES);
+  // Masked again with the same rules as in the editor (an older extension knows fewer forms).
+  const lignes = received && maskSecretLines(received);
   const numeros = items(r.numeros, EXTRACT_MAX_LINES + 1);
   if (!lignes || !numeros || numeros.length !== lignes.length || numeros[0] !== r.debut) return null;
   for (let i = 0; i < numeros.length; i++) {
@@ -162,7 +163,7 @@ function validateExtract(v: unknown): Extract | null {
   const appels = items(r.appels, TRAJET_MAX + 1);
   if (!appels || appels.length > TRAJET_MAX || !appels.every(x => typeof x === "string")) return null;
   return {
-    projet: r.projet as string, fichier: r.fichier as string, langage: languageOf(r.langage as string), cle: r.cle as string,
+    projet: r.projet as string, fichier: r.fichier as string, langage, cle: r.cle as string,
     empreinte: r.empreinte as string, symbole: r.symbole as string, debut: r.debut as number, numeros: numeros as number[], lignes,
     replieesAvant: r.replieesAvant as number, replieesApres: r.replieesApres as number, appels: (appels as string[]).filter(identifier),
   };
@@ -355,7 +356,7 @@ export function validateOrder(v: unknown): Order | null {
         for (let i = 0; i < numeros.length; i++) {
           if (!int(numeros[i], 1, LINE_NUMBER_MAX) || (i > 0 && (numeros[i] as number) <= (numeros[i - 1] as number))) return null;
         }
-        const raw = plain(r.animation, ["cle", "empreinte", "titre", "etapes", "recap", "idee", "surTonCode", "notions", "exemple"]);
+        const raw = plain(r.animation, ["cle", "empreinte", "titre", "etapes", "recap", "idee", "surTonCode", "notions", "exemple"], ["scene"]);
         if (!raw || raw.exemple !== true || !symbolKey(raw.cle) || typeof raw.empreinte !== "string") return null;
         const steps = items(raw.etapes, ANIM_STEPS_MAX + 1);
         // Sage side already cleaned it: a step past the sent lines means a mismatch, refused whole.
@@ -434,25 +435,88 @@ function cleanAnimStep(v: unknown, lignes: number): AnimStep | null {
   return { ligne: r.ligne as number, texte, variables, appel: identifier(appel) ? appel : null };
 }
 
+/** A label of a scene: one clean line, shortened with an ellipsis; null when empty or when it looks secret. */
+function sceneLabel(v: unknown, max: number): string | null {
+  const text = cleanShort(v, max * 4);
+  if (text === null || text.includes(PROTOCOL_MASKED_LINE) || looksSecret(text) || secretLine(text)) return null;
+  const points = Array.from(text);
+  return points.length > max ? `${points.slice(0, max - 1).join("").trim()}…` : text;
+}
+
+/**
+ * The scene of an animation of `steps` steps, or null: refused whole when its structure is wrong (unknown kind, too many
+ * nodes or links, index out of range, a step without a node, a secret in a label), so the panel falls back to its own.
+ * A repeated link is merged, a link from a node to itself dropped, a value that looks secret next to its node's name dropped.
+ * Cycles are allowed (a loop goes back). `kept`: the steps that survived, when some were dropped.
+ */
+export function cleanScene(raw: unknown, steps: number, kept?: readonly number[]): Scene | null {
+  return safe(() => {
+    const r = loose(raw, ["noeuds", "liens", "etapes"]);
+    const nodes = r && items(r.noeuds, SCENE_NODES_MAX + 1), links = r && items(r.liens, SCENE_LINKS_MAX + 1), given = r && items(r.etapes, READ_MAX);
+    if (!nodes || !links || !given || nodes.length < 2 || nodes.length > SCENE_NODES_MAX || links.length > SCENE_LINKS_MAX || given.length !== steps) return null;
+    const noeuds: Scene["noeuds"] = [];
+    for (const item of nodes) {
+      const n = loose(item, ["genre", "nom"]), nom = n && sceneLabel(n.nom, SCENE_LABEL_MAX);
+      if (!n || !nom || !oneOf(SCENE_KINDS)(n.genre)) return null;
+      noeuds.push({ genre: n.genre, nom });
+    }
+    const isNode = (v: unknown): v is number => int(v, 0, noeuds.length - 1);
+    const liens: Scene["liens"] = [], place: (number | null)[] = [];
+    for (const item of links) {
+      const l = loose(item, ["de", "vers", "nom"]);
+      if (!l || !isNode(l.de) || !isNode(l.vers)) return null;
+      const nom = l.nom === null || l.nom === undefined || l.nom === "" ? null : sceneLabel(l.nom, SCENE_LINK_LABEL_MAX);
+      if (nom === null && typeof l.nom === "string" && l.nom.trim()) return null;
+      const same = liens.findIndex((x) => x.de === l.de && x.vers === l.vers);
+      if (l.de === l.vers) place.push(null);
+      else if (same >= 0) place.push(same);
+      else { place.push(liens.length); liens.push({ de: l.de, vers: l.vers, nom }); }
+    }
+    const etapes: SceneStep[] = [];
+    for (const item of kept ? kept.map((n) => given[n]) : given) {
+      const s = loose(item, ["noeuds", "liens", "valeur"]);
+      const on = s && items(s.noeuds, READ_MAX), used = s && items(s.liens, READ_MAX);
+      if (!s || !on || !used || !on.length || !on.every(isNode) || !used.every((x) => int(x, 0, links.length - 1))) return null;
+      const v = s.valeur === null || s.valeur === undefined ? null : loose(s.valeur, ["noeud", "texte"]);
+      if (v && !isNode(v.noeud)) return null;
+      const texte = v && sceneLabel(cleanValue(v.texte), VAR_VALUE_MAX);
+      const hidden = texte !== null && secretLine(`${noeuds[v!.noeud as number].nom} = "${texte}"`);
+      etapes.push({
+        noeuds: [...new Set(on)].sort((a, b) => a - b),
+        liens: [...new Set(used.map((x) => place[x as number]).filter((x): x is number => x !== null))].sort((a, b) => a - b),
+        valeur: texte !== null && !hidden ? { noeud: v!.noeud as number, texte } : null,
+      });
+    }
+    // a condition with one way out: its name (« yes ») would tell of a choice the scene does not show, and may contradict the value
+    noeuds.forEach((n, i) => {
+      const out = liens.filter((l) => l.de === i);
+      if (n.genre === "condition" && out.length === 1) out[0].nom = null;
+    });
+    return etapes.length ? { noeuds, liens, etapes } : null;
+  });
+}
+
 /** D9: Claude's animation, bounded and tied to the extract it explains. Null when no step survives. */
 export function cleanAnimation(raw: unknown, bornes: { cle: string; empreinte: string; lignes: number }): Animation | null {
   return safe(() => {
     if (!symbolKey(bornes.cle) || !/^[0-9a-f]{16}$/.test(bornes.empreinte) || !int(bornes.lignes, 1, EXTRACT_MAX_LINES)) return null;
-    const r = loose(raw, ["titre", "etapes", "recap", "idee", "surTonCode", "notions"]);
+    const r = loose(raw, ["titre", "etapes", "recap", "idee", "surTonCode", "notions", "scene"]);
     if (!r) return null;
-    const etapes: AnimStep[] = [];
-    for (const item of items(r.etapes, READ_MAX) ?? []) {
-      if (etapes.length >= ANIM_STEPS_MAX) break;
-      const s = cleanAnimStep(item, bornes.lignes);
-      if (s) etapes.push(s);
-    }
+    const etapes: AnimStep[] = [], kept: number[] = [];
+    const given = items(r.etapes, READ_MAX) ?? [];
+    given.forEach((item, n) => {
+      const s = etapes.length < ANIM_STEPS_MAX ? cleanAnimStep(item, bornes.lignes) : null;
+      if (s) { etapes.push(s); kept.push(n); }
+    });
     if (!etapes.length) return null;
     const notions: string[] = [];
     for (const item of items(r.notions, READ_MAX) ?? []) {
       const id = cleanNotionId(item);
       if (id && !notions.includes(id) && notions.length < NOTIONS_PER_ANIM) notions.push(id);
     }
+    const scene = cleanScene(r.scene, given.length, kept);
     return {
+      ...(scene ? { scene } : {}),
       cle: bornes.cle, empreinte: bornes.empreinte, titre: cleanShort(r.titre, STEP_TITLE_MAX) ?? "", etapes,
       recap: cleanShort(r.recap, RECAP_MAX) ?? "", idee: cleanShort(r.idee, EXPLAIN_MAX) ?? "",
       surTonCode: cleanShort(r.surTonCode, EXPLAIN_MAX) ?? "", notions, exemple: true,

@@ -4,7 +4,7 @@ import { __commands, __fire, __panels, __receive, __reset, __run, __statusItem, 
 import { start, type StartDeps } from "../src/extension.js";
 import { BeatClient } from "../src/client.js";
 import type { Memento } from "../src/consent.js";
-import { STATUS_OBSERVE, STATUS_PAUSE } from "../src/status.js";
+import { STATUS_OFF, STATUS_PAUSE, STATUS_READY, STATUS_REFUSED } from "../src/status.js";
 import { VERIFY_DEBOUNCE_MS, type Order } from "../../../app/core/learnTypes.js";
 
 const fake = vscode as unknown as {
@@ -121,7 +121,7 @@ describe("extension", () => {
   it("pause : plus rien n'est envoyé et la barre d'état le dit", async () => {
     const client = boot("Yes");
     await __fire("open", doc("/p/src/a.ts"));
-    expect(__statusItem.command).toBe("grandSage.togglePause");
+    expect(__statusItem.command).toBe("grandSage.menu");
     await __run("grandSage.togglePause");
     expect(__statusItem.text).toBe(STATUS_PAUSE());
     await __fire("open", doc("/p/src/b.ts"));
@@ -172,15 +172,15 @@ describe("extension", () => {
     boot("Yes");
     fake.window.activeTextEditor = { document: doc("/p/src/a.ts") };
     await __fire("activeEditor", fake.window.activeTextEditor);
-    expect(__statusItem.text).toBe(STATUS_OBSERVE());
+    expect(__statusItem.text).toBe(STATUS_READY());
     fake.window.showInformationMessage.mockResolvedValue("No");
     await __run("grandSage.consent");
     expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "non" });
-    expect(__statusItem.command).toBe("grandSage.consent");
+    expect(__statusItem.text).toBe(STATUS_REFUSED());
     fake.window.showInformationMessage.mockResolvedValue("Yes");
     await __run("grandSage.consent");
     expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "oui" });
-    expect(__statusItem.command).toBe("grandSage.togglePause");
+    expect(__statusItem).toMatchObject({ text: STATUS_READY(), command: "grandSage.menu" });
   });
   it("dépendances : désactivées par défaut, une activation envoie les noms, une désactivation les efface", async () => {
     boot("Yes");
@@ -596,6 +596,240 @@ describe("learn mode in the editor", () => {
     __receive(__panels[0] as never, { type: "zoom", vers: "remonter" });
     await vi.waitFor(() => expect(shown().at(-1)?.data).toMatchObject({ extrait: { symbole: "run" }, back: false }));
     expect(f.client.explain).toHaveBeenCalledTimes(2); // the animation already played comes back, no new call
+  });
+
+  // ------------------------------------------------ waiting, failures, menu
+  type Msg = { kind: string; data: { raison?: string; actions?: string[]; nom?: string; source?: string } };
+  /** The screens the panel shows, in order (the webview says it is ready once). */
+  const screens = (): Msg[] => (__panels.at(-1)?.webview.postMessage.mock.calls as [Msg][] | undefined ?? []).map((c) => c[0]);
+  const screen = (): Msg | undefined => screens().at(-1);
+  const ready = () => __receive(__panels.at(-1) as never, { type: "ready" });
+  const press = (action: string) => __receive(__panels.at(-1) as never, { type: "action", action });
+  const until = (raison: string) => vi.waitFor(() => { ready(); expect(screen()).toMatchObject({ kind: "fail", data: { raison } }); });
+  async function learning(answer?: string) {
+    consented();
+    const f = learnFake();
+    boot(answer, false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    const editor = codeEditor();
+    animate(f);
+    return { f, editor, explain: f.client.explain as unknown as ReturnType<typeof vi.fn> };
+  }
+  /** An explanation that answers only when told to. */
+  function held(explain: ReturnType<typeof vi.fn>) {
+    const calls: { signal: AbortSignal; answer: () => void }[] = [];
+    const play = explain.getMockImplementation() as (r: unknown) => unknown;
+    explain.mockImplementation((r: unknown, signal: AbortSignal) => new Promise((resolve) => calls.push({ signal, answer: () => resolve(play(r)) })));
+    return calls;
+  }
+
+  it("the panel and the status bar say at once that the Sage is at work, then the animation comes", async () => {
+    const { explain } = await learning();
+    const calls = held(explain);
+    void __run("grandSage.explain");
+    ready();
+    expect(screen()).toMatchObject({ kind: "wait", data: { nom: "app.ts" } });
+    expect(JSON.stringify(screens())).not.toContain("/p/");
+    expect(__statusItem.text).toContain("analysing");
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    calls[0].answer();
+    await vi.waitFor(() => expect(screen()?.kind).toBe("play"));
+    expect(__statusItem.text).toBe(STATUS_READY());
+  });
+
+  it("the same request twice is one request; another one replaces it and the late answer is dropped", async () => {
+    const { explain, editor } = await learning();
+    const calls = held(explain);
+    void __run("grandSage.explain");
+    void __run("grandSage.explain");
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    editor.selection.active.line = 6;
+    void __run("grandSage.explain");
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[0].signal.aborted).toBe(true);
+    ready();
+    calls[0].answer();
+    await Promise.resolve();
+    expect(screen()?.kind).toBe("wait");
+    calls[1].answer();
+    await vi.waitFor(() => expect(screen()).toMatchObject({ kind: "play", data: { extrait: { symbole: "helper" } } }));
+    expect(screens().filter((m) => m.kind === "play")).toHaveLength(1);
+  });
+
+  it("cancel, then try again; closing the panel gives the request up without opening it again", async () => {
+    const { explain } = await learning();
+    const calls = held(explain);
+    void __run("grandSage.explain");
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    press("annuler");
+    expect(calls[0].signal.aborted).toBe(true);
+    await until("annule");
+    press("reessayer");
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    const opened = __panels.length;
+    __panels.at(-1)!.dispose();
+    expect(calls[1].signal.aborted).toBe(true);
+    calls[1].answer();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(__panels).toHaveLength(opened);
+    expect(__statusItem.text).toBe(STATUS_READY());
+  });
+
+  it.each([["injoignable", "reessayer"], ["delai", "reessayer"], ["occupe", "reessayer"], ["sagePause", "reessayer"], ["horsLigne", "reessayer"], ["refuse", "reessayer"], ["rejet", "reessayer"]])(
+    "« %s » is said, with its action", async (raison, action) => {
+      const { explain } = await learning();
+      explain.mockResolvedValue({ animation: null, raison });
+      await __run("grandSage.explain");
+      await until(raison);
+      expect(screen()?.data.actions).toEqual([action]);
+    });
+
+  it("refused in the Sage itself: the project can be taken back", async () => {
+    const { f, explain } = await learning();
+    (f.client.context as { mode: string }).mode = "non";
+    explain.mockResolvedValue({ animation: null, raison: "refuse" });
+    await __run("grandSage.explain");
+    await until("ecarte");
+    press("apprendre");
+    await vi.waitFor(() => expect(f.client.event).toHaveBeenCalledWith({ type: "choixProjet", projet: "/p", choix: "apprendre" }));
+    await vi.waitFor(() => expect(explain).toHaveBeenCalledTimes(2));
+  });
+
+  it("a project not allowed: nothing is read nor sent; allowing it from the panel asks, then explains", async () => {
+    const { explain, editor } = await learning("Yes");
+    for (const choice of [{}, { "/p": "non" }]) {
+      await ctx.globalState.update("grandSage.consent", choice);
+      const read = vi.spyOn(editor.document, "lineAt");
+      await __run("grandSage.explain");
+      await until("consentement");
+      expect(read).not.toHaveBeenCalled();
+      expect(explain).not.toHaveBeenCalled();
+    }
+    press("autoriser");
+    await vi.waitFor(() => expect(explain).toHaveBeenCalledTimes(1));
+    expect(fake.window.showInformationMessage).toHaveBeenCalledWith("Allow Great Sage to observe this project?", "Yes", "No");
+  });
+
+  it("paused, untrusted, ignored, outside, protected, refused type: each says why and sends nothing", async () => {
+    const { explain, editor } = await learning();
+    const show = async (raison: string) => { await __run("grandSage.explain"); await until(raison); };
+    const file = (fsPath: string, languageId = "typescript") => { editor.document = { ...editor.document, uri: { scheme: "file", fsPath }, languageId } as never; };
+    fake.workspace.isTrusted = false;
+    await show("confiance");
+    press("approuver");
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith("workbench.trust.manage");
+    fake.workspace.isTrusted = true;
+    ignored.add("src/app.ts");
+    await show("ignore");
+    ignored.clear();
+    for (const [path, id, raison] of [["/elsewhere/a.ts", "typescript", "horsProjet"], ["/p/.env", "shellscript", "sensible"], ["/p/prod.tfvars", "terraform", "sensible"], ["/p/prod.tfvars.tf", "terraform", "langage"],
+      ["/p/a.yaml", "yaml", "langage"], ["/p/dist/a.js", "javascript", "genere"]] as const) {
+      file(path, id);
+      await show(raison);
+      expect(JSON.stringify(screens())).not.toMatch(/\/p\/|elsewhere/);
+    }
+    await __run("grandSage.togglePause");
+    await show("pause");
+    expect(explain).not.toHaveBeenCalled();
+    file("/p/src/app.ts");
+    press("reprendre");
+    await vi.waitFor(() => expect(ctx.globalState.data.get("grandSage.pause")).toBe(false));
+  });
+
+  it("a generated file offers its source, named without its folder", async () => {
+    const { explain, editor } = await learning();
+    editor.document = { ...editor.document, uri: { scheme: "file", fsPath: "/p/dist/app.ts" } } as never;
+    await __run("grandSage.explain");
+    await until("genere");
+    expect(screen()?.data).toMatchObject({ actions: ["source"], source: "app.ts" });
+    press("source");
+    await vi.waitFor(() => expect(explain).toHaveBeenCalledTimes(1));
+    expect(vscode.workspace.openTextDocument).toHaveBeenLastCalledWith({ scheme: "file", fsPath: "/p/src/app.ts" });
+  });
+
+  it("no editor at all: says what to do", async () => {
+    await learning();
+    fake.window.activeTextEditor = undefined;
+    await __run("grandSage.explain");
+    await until("horsProjet");
+  });
+
+  it("a pause during the wait stops it, and nothing is played", async () => {
+    const { explain } = await learning();
+    const calls = held(explain);
+    void __run("grandSage.explain");
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await __run("grandSage.togglePause");
+    expect(calls[0].signal.aborted).toBe(true);
+    await until("pause");
+    calls[0].answer();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(screens().some((m) => m.kind === "play")).toBe(false);
+  });
+
+  it("a background check that fails says nothing", async () => {
+    const { f } = await learning();
+    f.client.verify.mockRejectedValue(new Error("x"));
+    f.loops[0].onOrder({ type: "verifier", etape: "etape-1", fichier: "notes.md", symbole: null, tests: "non" });
+    f.loops[0].onOrder({ type: "verifier", etape: "etape-1", fichier: "src/app.ts", symbole: null, tests: "non" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(__panels).toHaveLength(0);
+    expect(fake.window.showInformationMessage).not.toHaveBeenCalled();
+  });
+
+  it("the status bar opens a menu: nothing is paused by a click, and each line does what it says", async () => {
+    const { f, explain } = await learning();
+    const menu = vscode.window.showQuickPick as unknown as ReturnType<typeof vi.fn>;
+    const choose = async (id: string | null) => {
+      menu.mockImplementation(async (items: { id: string }[]) => items.find((i) => i.id === id));
+      await __run("grandSage.menu");
+    };
+    expect(__statusItem.command).toBe("grandSage.menu");
+    await choose(null);
+    expect(ctx.globalState.data.get("grandSage.pause")).toBe(false);
+    expect((menu.mock.calls[0][0] as { id: string }[]).map((i) => i.id)).toEqual(["expliquer", "refuser", "pause"]);
+    await choose("expliquer");
+    expect(explain).toHaveBeenCalledTimes(1);
+    f.loops[0].onOrder({ type: "montrerFeuille", feuille: roadmap });
+    await __run("grandSage.explain");
+    await choose("feuille");
+    ready();
+    expect(screen()?.kind).toBe("roadmap");
+    await choose("refuser");
+    expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "non" });
+    expect(__statusItem.text).toBe(STATUS_REFUSED());
+    await choose("autoriser");
+    expect(ctx.globalState.data.get("grandSage.consent")).toEqual({ "/p": "oui" });
+    await choose("pause");
+    expect(__statusItem.text).toBe(STATUS_PAUSE());
+    await choose("reprendre");
+    expect(__statusItem.text).toBe(STATUS_READY());
+  });
+
+  it("the bar says when the Sage does not answer, and links appear once it has", async () => {
+    consented();
+    const f = learnFake();
+    boot(undefined, false, f.learn);
+    await ctx.globalState.update("grandSage.consent", { "/p": "oui" });
+    const changed = (f.learn!.client as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1] as () => void;
+    const lens = (vscode.languages.registerCodeLensProvider as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1] as { onDidChangeCodeLenses(fn: () => void): void; provideCodeLenses(d: unknown): Promise<unknown[]> };
+    const refreshed = vi.fn();
+    lens.onDidChangeCodeLenses(refreshed);
+    const client = f.client as unknown as { context: unknown; reachable: boolean };
+    const editor = codeEditor();
+    client.context = null;
+    client.reachable = false;
+    changed();
+    expect(__statusItem.text).toBe(STATUS_OFF());
+    expect(await lens.provideCodeLenses(editor.document)).toEqual([]);
+    for (const [mode, links] of [["apprendre", 2], [null, 2], ["direct", 0], ["non", 0]] as const) {
+      refreshed.mockClear();
+      Object.assign(client, { reachable: true, context: { langue: "fr", mode } });
+      changed();
+      expect(refreshed).toHaveBeenCalledTimes(1);
+      expect(await lens.provideCodeLenses(editor.document), String(mode)).toHaveLength(links);
+    }
+    expect(__statusItem.text).toBe(STATUS_READY());
   });
 
   it("deactivate cancels the wait", async () => {

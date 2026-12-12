@@ -3,8 +3,11 @@
 // receives (animation, roadmap, code) is treated as untrusted text; nothing is evaluated; it never sees the project path.
 import { translate, type Language, type MessageKey, type Params } from "../../../../app/core/i18n.js";
 import { cleanShort } from "../../../../app/core/untrusted.js";
+import { cleanScene, PROTOCOL_MASKED_LINE } from "../../../../app/core/learnProtocol.js";
 import { NEANT_CSS_VARS } from "../../../../app/core/learnTheme.js";
-import { ANIM_STEPS_MAX, EXTRACT_MAX_LINES, LINE_MAX_CHARS, ROADMAP_MAX, SLOW_FACTOR, STEP_MINUTES_MAX, STEP_MS } from "../../../../app/core/learnTypes.js";
+import { ANIM_STEPS_MAX, EXTRACT_MAX_LINES, LINE_MAX_CHARS, ROADMAP_MAX, SLOW_FACTOR, STEP_MINUTES_MAX, STEP_MS, type Scene } from "../../../../app/core/learnTypes.js";
+import { plainScene } from "./scene.js";
+import { SceneDrawing } from "./sceneDraw.js";
 
 export interface ViewText { data: string }
 export interface ViewEvent { key?: string }
@@ -40,7 +43,16 @@ const SVG = "http://www.w3.org/2000/svg";
 const TEXT_MAX = 600;
 const NOTIONS_SHOWN = 100;
 const MESSAGE_KEY = /^learn\.[A-Za-z0-9.]+$/;
-const KINDS = ["play", "roadmap", "proposal", "memory", "carte", "trajet", "code", "message", "control"] as const;
+const KINDS = ["play", "roadmap", "proposal", "memory", "carte", "trajet", "code", "message", "control", "wait", "fail"] as const;
+/** The buttons a failure screen may offer (panel.ts FAIL_ACTIONS). */
+const ACTIONS = ["autoriser", "reprendre", "approuver", "reessayer", "source", "apprendre", "revenir"];
+/** The seal's script: the Sage's invented Latin (spec animations). */
+const SCRIPT = "Sapientia \u00b7 Memoria \u00b7 Veritas \u00b7 Lumen \u00b7 Ratio \u00b7 Analysis \u00b7 Scientia \u00b7 ";
+/** Outline icons of the controls, on a 16 x 16 grid. */
+const ICONS = {
+  pause: "M5.5 3v10M10.5 3v10", replay: "M4 3v10M13 3.5L6.5 8l6.5 4.5z", slow: "M8 2.5a5.5 5.5 0 1 0 .01 0zM8 5v3.5l2.5 1.5",
+  question: "M5.5 6a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.8-1.1 1.6M8 12.4v.4", skip: "M12 3v10M3 3.5L9.5 8L3 12.5z", voice: "M2.5 6v4H5l3.5 3V3L5 6zM11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.5a6 6 0 0 1 0 9",
+} as const;
 
 type Rec = Record<string, unknown>;
 type Level = 1 | 2 | 3;
@@ -63,6 +75,9 @@ interface Play {
   niveau: Level; idx: number; done: boolean; paused: boolean; slow: boolean; muted: boolean; timer: number | null;
   rows: ViewEl[]; rowPos: number[]; orb: ViewEl | null; wrap: ViewEl | null; steps: ViewEl[]; dots: ViewEl[];
   caption: ViewEl | null; watch: ViewEl | null; calls: ViewEl | null; recapBox: ViewEl | null; ask: ViewEl | null;
+  /** The animated scene: Claude's description, or the plain order of the steps (`plain`). Null: nothing to draw. */
+  scene: Scene | null; plain: boolean; drawing: SceneDrawing | null;
+  askInput: ViewEl | null; pauseBtn: ViewEl | null; slowBtn: ViewEl | null;
 }
 interface RoadStep { id: string; titre: string; minutes: number; fichiers: string[]; symbole: string | null; etat: string }
 interface Road { objectif: string; etapes: RoadStep[]; validee: boolean }
@@ -115,24 +130,45 @@ export class LearnView {
   }
 
   private button(label: string, onClick: () => void, cls = "btn", title?: string): ViewEl {
-    const b = this.h("button", cls);
-    if (cls.split(" ").includes("ctl") && title) b.appendChild(this.h("span", "ctl-icon", label));
-    else b.appendChild(this.doc.createTextNode(label));
-    if (cls.split(" ").includes("ctl") && title) b.appendChild(this.h("span", "ctl-label", title));
+    const b = this.h("button", cls, label);
     b.setAttribute("type", "button");
     if (title) { b.setAttribute("title", title); b.setAttribute("aria-label", title); }
     b.addEventListener("click", onClick);
     return b;
   }
 
+  /** A control of the animation: a drawn icon over its written name. */
+  private control(icon: keyof typeof ICONS, label: string, onClick: () => void): ViewEl {
+    const b = this.h("button", "btn ctl", this.svg("svg", { viewBox: "0 0 16 16", class: "ctl-icon", "aria-hidden": "true" }, this.svg("path", { d: ICONS[icon] })), this.h("span", "ctl-label", label));
+    b.setAttribute("type", "button");
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
   private post(message: Rec): void { this.env.post(message); }
 
-  /** A decorative diamond with an orb, looping with CSS (static when motion is reduced). */
-  private deco(): ViewEl {
-    const diamond = this.svg("polygon", { points: "40,6 74,40 40,74 6,40", class: "deco-frame" });
-    const orb = this.svg("circle", { cx: "40", cy: "40", r: "9", class: "deco-orb" });
-    const s = this.svg("svg", { viewBox: "0 0 80 80", class: "deco", "aria-hidden": "true" }, diamond, orb);
-    return s;
+  /**
+   * The Sage's seal (decoration only): outer band and ticks, green hexagon, two gyroscope rings, the invented script and the
+   * white heart. `turning` while the Sage works; still otherwise, and always when motion is reduced.
+   */
+  private seal(turning: boolean): ViewEl {
+    const script = this.svg("textPath", { href: "#seal-script", textLength: "476" });
+    script.appendChild(this.doc.createTextNode(SCRIPT));
+    const hexagon = Array.from({ length: 6 }, (_, i) => `${(62 * Math.sin(i * Math.PI / 3)).toFixed(1)},${(-62 * Math.cos(i * Math.PI / 3)).toFixed(1)}`).join(" ");
+    const still = !turning || this.env.reducedMotion();
+    return this.svg("svg", { viewBox: "-104 -104 208 208", class: still ? "seal" : "seal turning", "aria-hidden": "true" },
+      this.svg("defs", {}, this.svg("path", { id: "seal-script", d: "M0 -76a76 76 0 1 1 -.01 0z" })),
+      this.svg("g", { class: "turn" }, this.svg("circle", { r: "92", class: "band" }), this.svg("circle", { r: "99", class: "line" }), this.svg("circle", { r: "86", class: "ticks" })),
+      this.svg("g", { class: "back" }, this.svg("text", { class: "script" }, script), this.svg("polygon", { points: hexagon, class: "hex" })),
+      this.svg("ellipse", { rx: "50", ry: "19", class: "gyro one" }), this.svg("ellipse", { rx: "50", ry: "19", class: "gyro two" }),
+      this.svg("circle", { r: "17", class: "halo" }), this.svg("polygon", { points: "0,-12 9,0 0,12 -9,0", class: "heart" }));
+  }
+
+  /** A title with its glowing kanji: the kanji is decoration, the meaning is always written. */
+  private title(kanji: string, text: string): ViewEl {
+    const k = this.h("span", "kanji", kanji);
+    k.setAttribute("aria-hidden", "true");
+    return this.h("h2", "title", k, this.h("span", "title-text", text));
   }
 
   // ---------------------------------------------------------------- host messages
@@ -154,6 +190,8 @@ export class LearnView {
         case "code": this.onCode(data); break;
         case "message": this.onMessage(data); break;
         case "control": this.onControl(data); break;
+        case "wait": this.onWait(data); break;
+        case "fail": this.onFail(data); break;
       }
     } catch {
       // A malformed message is ignored; nothing is logged (it could hold code or text).
@@ -165,6 +203,33 @@ export class LearnView {
     this.extra.replaceChildren();
     this.msg.replaceChildren();
     this.play = null;
+  }
+
+  // ---------------------------------------------------------------- waiting and failure
+  private onWait(d: Rec): void {
+    const nom = str(get(d, "nom"), 80);
+    this.newScreen();
+    this.header.replaceChildren();
+    const text = this.h("div", "wait-text", this.title("解析", nom ? this.t("learn.wait", { nom }) : this.t("learn.wait.code")), this.h("p", "dim", this.t("learn.wait.note")));
+    text.setAttribute("role", "status");
+    this.main.replaceChildren(this.h("section", "wait", this.seal(true),
+      this.svg("svg", { viewBox: "0 0 60 34", class: this.env.reducedMotion() ? "threads still" : "threads", "aria-hidden": "true" },
+        ...["M30 0v34", "M22 0C22 18 6 16 6 34", "M38 0c0 18 16 16 16 34"].map((path) => this.svg("path", { d: path, pathLength: "1" }))),
+      this.h("div", "plate", text, this.h("div", "actions", this.button(this.t("learn.wait.cancel"), () => this.post({ type: "action", action: "annuler" }))))));
+  }
+
+  private onFail(d: Rec): void {
+    const key = `learn.fail.${str(get(d, "raison"), 20)}`;
+    const params = { langages: str(get(d, "langages"), 300), source: str(get(d, "source"), 80) };
+    const text = MESSAGE_KEY.test(key) ? this.t(key as MessageKey, params) : key;
+    if (text === key) return; // unknown reason
+    this.newScreen();
+    this.header.replaceChildren();
+    const said = this.h("div", "", this.title("不明", this.t("learn.fail.title")), this.h("p", "text", text));
+    said.setAttribute("role", "status");
+    const actions = strs(get(d, "actions"), 3, 20).filter((a) => ACTIONS.includes(a));
+    this.main.replaceChildren(this.h("section", "fail", this.seal(false), this.h("div", "plate warn", said,
+      this.h("div", "actions", ...actions.map((a, i) => this.button(this.t(`learn.do.${a}` as MessageKey, params), () => this.post({ type: "action", action: a }), i === 0 ? "btn f" : "btn"))))));
   }
 
   private onMessage(d: Rec): void {
@@ -205,7 +270,7 @@ export class LearnView {
   private renderHeader(): void {
     const crumbs = this.h("nav", "crumbs");
     this.crumbs.forEach((c, i) => {
-      if (i > 0) crumbs.appendChild(this.h("span", "sep", ">"));
+      if (i > 0) crumbs.appendChild(this.h("span", "sep"));
       crumbs.appendChild(this.h("span", i === this.crumbs.length - 1 ? "crumb now" : "crumb", c));
     });
     // The map and path zooms are not built yet (spec §5.5): no tab for them, only « remonter » after going down into a call.
@@ -294,7 +359,7 @@ export class LearnView {
         minutes.addEventListener("change", () => { s.minutes = int(Number(minutes.value), 1, STEP_MINUTES_MAX, s.minutes); this.emitRoadmap(false); });
         row.appendChild(title);
         row.appendChild(minutes);
-        row.appendChild(this.button("✕", () => { if (road.etapes.length > 1) { road.etapes.splice(i, 1); this.emitRoadmap(false); this.renderRoadmap(); } }, "btn small"));
+        row.appendChild(this.button("×", () => { if (road.etapes.length > 1) { road.etapes.splice(i, 1); this.emitRoadmap(false); this.renderRoadmap(); } }, "btn small"));
       } else {
         row.appendChild(this.h("span", "road-line", this.t("learn.roadmap.step", { n: i + 1, titre: s.titre, minutes: s.minutes, fichiers: s.fichiers.join(", ") })));
       }
@@ -311,7 +376,7 @@ export class LearnView {
       this.button(this.t("learn.roadmap.ok"), () => this.emitRoadmap(true), "btn f"),
     );
     this.main.replaceChildren(
-      this.h("h2", "cap11", this.t("learn.roadmap.title", { objectif: road.objectif })), rows, actions, this.h("p", "dim", this.t("learn.roadmap.note")),
+      this.title("道程", this.t("learn.roadmap.title", { objectif: road.objectif })), rows, actions, this.h("p", "dim", this.t("learn.roadmap.note")),
     );
   }
 
@@ -374,7 +439,7 @@ export class LearnView {
     aRevoir.forEach((n) => add(n, "review", this.t("learn.memory.review"), "part"));
     pasVues.forEach((n) => add(n, "unseen", this.t("learn.memory.unseen"), "empty"));
     const projet = str(get(d, "projet"), 80);
-    const children: Child[] = [this.h("h2", "cap11", this.t("learn.memory.title", { projet })), rows];
+    const children: Child[] = [this.title("記憶", this.t("learn.memory.title", { projet })), rows];
     if (aRevoir[0] !== undefined) children.push(this.h("div", "hi offer", this.t("learn.memory.tomorrowNote", { notion: aRevoir[0] })));
     if (aRevoir.length) children.push(this.memoryTimeline(aRevoir));
     this.main.replaceChildren(...(children.filter((c): c is ViewEl => c !== null)));
@@ -415,11 +480,13 @@ export class LearnView {
     if (!etapes.length || !cle) return;
     this.newScreen();
     const fichier = str(get(ex, "fichier"), 200).split("/").pop() ?? "";
+    const described = cleanScene(get(a, "scene"), etapes.length);
     this.play = {
+      scene: described ?? plainScene(etapes, { then: this.t("learn.scene.then"), step: (n) => this.t("learn.scene.step", { n }) }), plain: described === null, drawing: null,
       cle, titre: str(get(a, "titre"), 80), recap: str(get(a, "recap"), 160), idee: str(get(a, "idee"), 400), surTonCode: str(get(a, "surTonCode"), 400), etapes,
       ex: { numeros, lignes, avant: int(get(ex, "replieesAvant"), 0, 1e7, 0), apres: int(get(ex, "replieesApres"), 0, 1e7, 0), fichier, symbole: str(get(ex, "symbole"), 80) },
       niveau: isLevel(get(d, "niveau")) ? (get(d, "niveau") as Level) : 3, idx: -1, done: false, paused: false, slow: false, muted: false, timer: null,
-      rows: [], rowPos: [], orb: null, wrap: null, steps: [], dots: [], caption: null, watch: null, calls: null, recapBox: null, ask: null,
+      rows: [], rowPos: [], orb: null, wrap: null, steps: [], dots: [], caption: null, watch: null, calls: null, recapBox: null, ask: null, askInput: null, pauseBtn: null, slowBtn: null,
     };
     this.zoom = "lignes";
     this.canGoUp = get(d, "back") === true;
@@ -429,26 +496,32 @@ export class LearnView {
     this.renderLevel();
   }
 
-  private renderLevel(): void {
+  /** `focus`: the level was chosen here, so the keyboard stays on its tab. */
+  private renderLevel(focus = false): void {
     const p = this.play;
     if (!p) return;
     this.stopTimer();
+    let current: ViewEl | null = null;
     const tabs = this.h("div", "levels");
     const names: [Level, string][] = [[1, this.t("learn.level1")], [2, this.t("learn.level2")], [3, this.t("learn.level3")]];
     for (const [n, label] of names) {
-      const b = this.button(label, () => this.setLevel(n), n === p.niveau ? "btn f" : "btn");
+      const b = this.button(label, () => this.setLevel(n), n === p.niveau ? "btn tab f" : "btn tab");
+      if (n === p.niveau) current = b;
       b.setAttribute("aria-pressed", n === p.niveau ? "true" : "false");
       tabs.appendChild(b);
     }
     if (p.niveau === 3) {
       this.main.replaceChildren(tabs, this.buildAnim(p));
+      if (focus) (current as ViewEl | null)?.focus();
       this.startAnim();
       return;
     }
     const text = p.niveau === 1 ? p.idee : p.surTonCode;
-    const next: Level = p.niveau === 1 ? 2 : 3;
-    this.main.replaceChildren(tabs, this.h("section", "explain", this.deco(), this.h("p", "text", text || p.recap),
-      this.button(p.niveau === 1 ? this.t("learn.more") : this.t("learn.level3"), () => this.setLevel(next))));
+    this.main.replaceChildren(tabs, this.h("section", "explain", this.seal(false), this.h("div", "plate", this.title(p.niveau === 1 ? "要点" : "解説", p.titre || p.ex.symbole || p.ex.fichier),
+      this.h("p", "text", text || p.recap),
+      this.h("div", "actions", this.button(`▶ ${this.t("learn.level3")}`, () => this.setLevel(3), "btn f"),
+        p.niveau === 1 ? this.button(this.t("learn.more"), () => this.setLevel(2)) : null))));
+    if (focus) (current as ViewEl | null)?.focus();
   }
 
   private setLevel(n: Level): void {
@@ -456,7 +529,7 @@ export class LearnView {
     if (!p) return;
     p.niveau = n;
     this.post({ type: "niveau", cle: p.cle, n });
-    this.renderLevel();
+    this.renderLevel(true);
   }
 
   private buildAnim(p: Play): ViewEl {
@@ -470,16 +543,28 @@ export class LearnView {
     p.ex.lignes.forEach((line, i) => {
       const gap = i > 0 ? p.ex.numeros[i] - p.ex.numeros[i - 1] - 1 : 0;
       if (gap > 0) { fold(gap); pos++; }
-      const row = this.h("span", "ln", this.h("span", "num", String(p.ex.numeros[i])), this.h("span", "src", line));
+      const row = this.h("span", "ln", this.h("span", "num", String(p.ex.numeros[i])), line.trim() === PROTOCOL_MASKED_LINE ? this.h("span", "src masked", `◇ ${this.t("learn.masked")}`) : this.h("span", "src", line));
       code.appendChild(row);
       p.rows.push(row); p.rowPos.push(pos++);
     });
     fold(p.ex.apres);
-    p.orb = this.h("span", "orb", this.svg("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, this.svg("circle", { cx: "10", cy: "10", r: "7" })));
+    p.orb = this.h("span", "orb", this.svg("svg", { viewBox: "-10 -10 20 20", "aria-hidden": "true" },
+      this.svg("ellipse", { rx: "8.5", ry: "3.6", class: "gyro one" }), this.svg("ellipse", { rx: "8.5", ry: "3.6", class: "gyro two" }), this.svg("polygon", { points: "0,-4.5 3.4,0 0,4.5 -3.4,0", class: "heart" })));
     p.wrap = this.h("div", "codewrap", p.orb, code);
     const list = this.h("ol", "stp-list");
-    p.steps = p.etapes.map((s, i) => { const li = this.h("li", "stp next", this.h("span", "n", `${i + 1}.`), ` ${s.texte}`); list.appendChild(li); return li; });
+    p.steps = p.etapes.map((s, i) => {
+      const go = this.button("", () => this.goTo(i), "stp-go");
+      go.replaceChildren(this.h("span", "n", `${i + 1}.`), this.doc.createTextNode(` ${s.texte}`));
+      const li = this.h("li", "stp next", go);
+      list.appendChild(li);
+      return li;
+    });
     p.dots = p.etapes.map(() => this.h("span", "dot next"));
+    p.drawing = p.scene && new SceneDrawing(p.scene, {
+      svg: (tag, attrs, ...children) => this.svg(tag, attrs, ...children), t: this.t, still: this.env.reducedMotion(),
+      text: (tag, attrs, text) => { const el = this.svg(tag, attrs); el.appendChild(this.doc.createTextNode(text)); return el; },
+    });
+    if (p.slow) p.drawing?.slow(true);
     p.caption = this.h("p", "caption");
     p.caption.setAttribute("role", "status");
     p.watch = this.h("div", "wv");
@@ -489,6 +574,8 @@ export class LearnView {
     const input = this.h("input", "field");
     input.setAttribute("type", "text");
     input.setAttribute("maxlength", "300");
+    input.setAttribute("aria-label", this.t("learn.ctl.send"));
+    p.askInput = input;
     const send = () => {
       const texte = input.value.trim();
       if (!texte) return;
@@ -497,26 +584,26 @@ export class LearnView {
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
     p.ask.appendChild(input);
-    p.ask.appendChild(this.button(this.t("learn.ctl.question"), send));
+    p.ask.appendChild(this.button(this.t("learn.ctl.send"), send));
     return this.h("section", this.env.reducedMotion() ? "anim still" : "anim",
-      this.h("div", "cap11", `${p.titre} · ${first}-${last}`), this.h("div", "two", p.wrap, list), p.watch, p.calls,
-      p.caption, this.h("div", "dots", ...p.dots), this.controls(p), p.ask, p.recapBox,
-      this.button(this.t("learn.showCode"), () => this.post({ type: "montreCode", cle: p.cle })));
+      this.h("div", "topline", this.title("解析", `${p.titre} · ${first}-${last}`), this.controls(p)), p.ask,
+      this.h("div", p.drawing ? "stage" : "stage bare",
+        this.h("div", "hero", p.drawing && this.h("div", "sky-box", p.drawing.el), p.drawing && p.plain ? this.h("p", "dim plain-note", this.t("learn.scene.order")) : null,
+          this.h("div", "deck", p.caption, this.h("div", "dots", ...p.dots)), p.recapBox),
+        this.h("div", "aside", p.wrap, p.watch, p.calls, this.h("div", "plate steps", list),
+          this.button(this.t("learn.showCode"), () => this.post({ type: "montreCode", cle: p.cle })))));
   }
 
   private controls(p: Play): ViewEl {
     const bar = this.h("div", "controls");
-    const pause = this.button("⏸", () => this.togglePause(true), "btn ctl", this.t("learn.ctl.pause"));
-    const slow = this.button("🐢", () => this.toggleSlow(true), "btn ctl", this.t("learn.ctl.slow"));
-    const voice = this.button("🔊", () => { p.muted = !p.muted; voice.setAttribute("aria-pressed", p.muted ? "true" : "false"); this.post({ type: "controle", action: "voice" }); }, "btn ctl", this.t("learn.ctl.voice"));
+    const pause = this.control("pause", this.t("learn.ctl.pause"), () => this.togglePause(true));
+    const slow = this.control("slow", this.t("learn.ctl.slow"), () => this.toggleSlow(true));
     pause.setAttribute("aria-pressed", "false"); slow.setAttribute("aria-pressed", "false");
+    p.pauseBtn = pause; p.slowBtn = slow;
     for (const b of [
-      pause,
-      this.button("⏮", () => this.replay(true), "btn ctl", this.t("learn.ctl.replay")),
-      slow,
-      this.button("❓", () => { p.ask?.setAttribute("class", "ask open"); }, "btn ctl", this.t("learn.ctl.question")),
-      this.button("⏭", () => this.skip(true), "btn ctl", this.t("learn.ctl.skip")),
-      voice,
+      pause, this.control("replay", this.t("learn.ctl.replay"), () => this.replay(true)), slow,
+      this.control("question", this.t("learn.ctl.question"), () => { p.ask?.setAttribute("class", "ask open"); p.askInput?.focus(); }),
+      this.control("skip", this.t("learn.ctl.skip"), () => this.skip(true)),
     ]) bar.appendChild(b);
     return bar;
   }
@@ -526,13 +613,23 @@ export class LearnView {
     if (!p) return;
     this.stopTimer();
     p.done = false; p.paused = false;
+    p.pauseBtn?.setAttribute("aria-pressed", "false");
     p.recapBox?.replaceChildren();
     if (this.env.reducedMotion()) {
       this.showStep(p.etapes.length - 1); // no movement: only the final state
       this.finish();
       return;
     }
-    this.showStep(0);
+    p.drawing?.pause(false);
+    this.showStep(0, true);
+    this.schedule();
+  }
+
+  /** A step chosen in the list: everything goes to it; the animation goes on from there, unless it was paused or over. */
+  private goTo(i: number): void {
+    const p = this.play;
+    if (!p) return;
+    this.showStep(i);
     this.schedule();
   }
 
@@ -546,7 +643,8 @@ export class LearnView {
     }, STEP_MS * (p.slow ? SLOW_FACTOR : 1));
   }
 
-  private showStep(i: number): void {
+  /** The one place a step is shown: the line, the scene, the text and the values always say the same one. */
+  private showStep(i: number, cast = false): void {
     const p = this.play;
     const s = p?.etapes[i];
     if (!p || !s) return;
@@ -555,9 +653,10 @@ export class LearnView {
     p.orb?.style.setProperty("--row", String(p.rowPos[s.ligne - 1] ?? 0));
     p.steps.forEach((el, k) => { el.className = `stp ${k < i ? "past" : k === i ? "now" : "next"}`; });
     p.dots.forEach((el, k) => { el.className = `dot ${k < i ? "past" : k === i ? "on" : "next"}`; });
+    p.drawing?.show(i, cast);
     if (p.caption) p.caption.textContent = s.texte;
     p.watch?.replaceChildren(...s.variables.map((v) => this.h("div", "watch", this.h("span", "nm", v.nom), " = ", this.h("span", "val", v.valeur), this.h("span", "tag", this.t("learn.anim.example")))));
-    p.calls?.replaceChildren(...(s.appel === null ? [] : [this.button(`🔍 ${s.appel}`, () => { this.crumbs = [...this.lineCrumbs, s.appel!]; this.renderHeader(); this.post({ type: "descendre", appel: s.appel }); }, "btn call")]));
+    p.calls?.replaceChildren(...(s.appel === null ? [] : [this.button(`◇ ${s.appel} ↓`, () => { this.crumbs = [...this.lineCrumbs, s.appel!]; this.renderHeader(); this.post({ type: "descendre", appel: s.appel }); }, "btn call")]));
     this.post({ type: "etape", cle: p.cle, n: i + 1 });
   }
 
@@ -567,6 +666,7 @@ export class LearnView {
     this.stopTimer();
     p.done = true;
     p.dots.forEach((el) => { el.className = "dot past"; });
+    p.drawing?.finish();
     const end = (choix: string, restart = false) => () => { this.post({ type: "fin", cle: p.cle, choix }); if (restart) this.startAnim(); };
     p.recapBox?.replaceChildren(this.h("div", "recap", this.h("p", "", this.t("learn.anim.recap", { texte: p.recap })),
       this.button(this.t("learn.anim.understood"), end("compris"), "btn f"), this.button(this.t("learn.anim.replay"), end("rejouer", true)), this.button(this.t("learn.anim.review"), end("aRevoir"))));
@@ -576,6 +676,8 @@ export class LearnView {
     const p = this.play;
     if (!p || p.done) return;
     p.paused = !p.paused;
+    p.pauseBtn?.setAttribute("aria-pressed", String(p.paused));
+    p.drawing?.pause(p.paused);
     if (p.paused) this.stopTimer(); else this.schedule();
     if (announce) this.post({ type: "controle", action: "pause" });
   }
@@ -584,6 +686,8 @@ export class LearnView {
     const p = this.play;
     if (!p) return;
     p.slow = !p.slow;
+    p.slowBtn?.setAttribute("aria-pressed", String(p.slow));
+    p.drawing?.slow(p.slow);
     if (p.timer !== null) this.schedule(); // the running step takes the new duration
     if (announce) this.post({ type: "controle", action: "ralentir" });
   }
@@ -626,7 +730,7 @@ function boot(): void {
   const view = new LearnView({
     doc, post: (m) => api.postMessage(m),
     setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (id) => window.clearTimeout(id),
-    reducedMotion: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    reducedMotion: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.body.classList.contains("vscode-reduce-motion"),
   });
   window.addEventListener("message", (e: MessageEvent) => view.handle(e.data));
   api.postMessage({ type: "ready" });

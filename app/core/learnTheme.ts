@@ -17,6 +17,7 @@ export const NEANT_CSS_VARS: Readonly<Record<string, string>> = {
   "--neant-fond-haut": "#060d1f",
   "--neant-fond-bas": "#0a1633",
   "--neant-turquoise": "#7ff0e4",
+  "--neant-vert": "#7df09a",
   "--neant-violet": "#9d8cff",
   "--neant-ambre": "#ffb45f",
   "--neant-bleu": "#6aa8ff",

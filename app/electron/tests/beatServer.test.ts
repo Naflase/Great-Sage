@@ -409,6 +409,18 @@ describe("/apprendre/*", () => {
     for (const route of Object.keys(bodies)) expect((await post(server.port, route, good)).status).toBe(404);
   });
 
+  it("an extract outside the closed list of languages is refused on both routes, the runner never hears of it", async () => {
+    const learn = ports();
+    const { server, good } = await start({ learn });
+    for (const [fichier, langage] of [["prod.tfvars", "terraform"], ["a.yaml", "yaml"], ["notes.txt", "plaintext"], ["src/app.ts", "python"]]) {
+      const bad = { ...extrait, fichier, langage, cle: `${fichier}#run` };
+      expect((await post(server.port, "expliquer", good, JSON.stringify({ fenetre: FENETRE, extrait: bad, niveau: 1, zoom: "lignes" }))).status).toBe(400);
+      expect((await post(server.port, "verifier", good, JSON.stringify({ fenetre: FENETRE, projet: PROJET, etape: "etape-1", extrait: bad }))).status).toBe(400);
+    }
+    expect(learn.explain).not.toHaveBeenCalled();
+    expect(learn.verify).not.toHaveBeenCalled();
+  });
+
   it("an unknown learn route is 404, a GET is 405", async () => {
     const { server, good } = await start({ learn: ports() });
     expect((await raw(server.port, "POST", "/apprendre/autre", good, "{}")).status).toBe(404);
