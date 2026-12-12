@@ -57,7 +57,7 @@ describe.skipIf(!bundledClaude())("every call of the real Claude Code meets the 
     expect(events.filter((e) => e.type === "denied")).toHaveLength(4);
   }, 60_000);
 
-  it.each(["toujours", "auto"] as const)("a sensitive file read by a command is asked once, and refused on no (%s)", async (level) => {
+  it.each(["toujours", "risque", "auto"] as const)("a sensitive file read by a command is asked once, and refused on no (%s)", async (level) => {
     const { asked, results } = await real(project(), level, [bash("cat .env"), bash("cd app"), bash("cat ../.env"), bash("cat b.txt"), bash("cat ../a.txt")]);
     expect(asked).toEqual(["Bash cat .env", "Bash cat ../.env"]);
     expect(results.map((r) => r.text).join()).not.toContain("SECRET");

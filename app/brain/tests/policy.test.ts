@@ -131,6 +131,21 @@ describe("review fixes: risque is an allowlist, not a denylist", () => {
     expect(isSafeBash(cmd)).toBe(true);
   });
 
+  it("risque also asks for what auto asks: a link out of the project, a sensitive file", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "proj-")));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "home-")));
+    mkdirSync(join(dir, "app"));
+    writeFileSync(join(dir, "a.ts"), "x");
+    symlinkSync(outside, join(dir, "link"));
+    symlinkSync(outside, join(dir, "app/link"));
+    const risque = (command: string, cwd = dir) => decide("Bash", { command }, "execution", "risque", dir, NO_GRANTS, cwd).action;
+    for (const command of ["cat link/key", "ls link", "grep -r x link", "git diff link/key a.ts", "cat .env", "head .env", "cat .git/config", "git show HEAD:.env", "pytest link", "pytest @args.txt", "npm run env"]) {
+      expect(risque(command), command).toBe("ask");
+    }
+    expect(risque("cat link/key", join(dir, "app"))).toBe("ask");
+    for (const command of ["cat a.ts", "ls -la", "git status", "npm test", "grep -rn TODO .", "npm run lint"]) expect(risque(command), command).toBe("allow");
+  });
+
   it("network access always asks, even in risque", () => {
     expect(decide("WebSearch", { query: "x" }, "execution", "risque", P)).toEqual({ action: "ask", reason: "accès à internet" });
     expect(decide("WebFetch", { url: "https://x" }, "execution", "risque", P)).toEqual({ action: "ask", reason: "accès à internet" });

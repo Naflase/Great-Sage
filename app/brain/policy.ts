@@ -77,7 +77,7 @@ const only = (...forms: string[]) => new RegExp(`^(?:--|${forms.join("|")})$`);
 const ANY = /./;
 const NOTHING = /(?!)/;
 /** A file may be called « --output=x »: a word that starts with a glob could become an option, except after « -- ». */
-const NAMED = /^[^*?]/;
+const NAMED = /^[^*?@]/; // pytest and cargo read options from @file
 const RUNNER = only("-s", long("run|silent|verbose|bail|passWithNoTests|no-coverage"), "--reporter=(?:verbose|dot|default|basic|tap|spec)", "--watch=false");
 const PYTEST = only("-[qvxsl]+", "-r[a-zA-Z]+", "-[kmn]", long("lf|ff|last-failed|failed-first|nf|sw|stepwise|co|collect-only|maxfail|durations|tb|no-header|no-summary|quiet|verbose|exitfirst|showlocals|color|strict-markers"));
 const CARGO = only("-[qvp]+", "-j\\d*", long("lib|bins?|tests?|examples?|doc|all|workspace|all-targets|package|exclude|release|features|all-features|no-default-features|no-run|no-fail-fast|quiet|verbose|locked|offline|frozen|message-format|color|nocapture|test-threads|ignored|include-ignored|exact|show-output|skip"));
@@ -85,7 +85,7 @@ const GO = only("--?(?:v|race|short|cover|failfast|json|benchmem|(?:run|skip|ben
 /** [the command, its options, its other words] */
 const SAFE_BASH: Array<[RegExp, RegExp, RegExp]> = [
   [/^(?:npm|pnpm|yarn|bun) (?:run )?test(?::[\w:.-]+)?(?= |$)/, RUNNER, NAMED],
-  [/^(?:(?:npm|pnpm|yarn) run \w[\w:.-]*|bun run \w[\w:-]*)(?= |$)/, only("-s", "--silent"), NOTHING],
+  [/^(?:(?:npm|pnpm|yarn) run (?!env(?: |$))\w[\w:.-]*|bun run \w[\w:-]*)(?= |$)/, only("-s", "--silent"), NOTHING],
   [/^git (?:status|diff|log|show|blame)(?= |$)/, only("-\\d+", "-[abBcCDeEfFghiIlLmMnpPrRsStuUvwWXzG](?:(?!/)[\\w@./:=,*?%+-]+)?", long("stat|numstat|shortstat|compact-summary|summary|dirstat|patch|no-patch|raw|minimal|patience|histogram|diff-algorithm|name-only|name-status|color|no-color|color-moved|color-words|word-diff|unified|cached|staged|merge-base|find-renames|find-copies|no-renames|renames|check|full-index|binary|abbrev|diff-filter|pickaxe-all|pickaxe-regex|relative|text|ignore-all-space|ignore-space-change|ignore-space-at-eol|ignore-blank-lines|function-context|exit-code|quiet|no-ext-diff|no-textconv|no-prefix|follow|decorate|no-decorate|oneline|graph|all|branches|tags|remotes|max-count|skip|since|after|until|before|author|committer|grep|all-match|invert-grep|regexp-ignore-case|extended-regexp|fixed-strings|perl-regexp|merges|no-merges|first-parent|reverse|date|date-order|topo-order|author-date-order|pretty|format|abbrev-commit|no-abbrev-commit|notes|no-notes|source|left-right|cherry|cherry-pick|cherry-mark|walk-reflogs|simplify-by-decoration|full-history|short|branch|show-stash|porcelain|long|verbose|untracked-files|ignored|ignore-submodules|ahead-behind|no-ahead-behind|column|no-column|line-porcelain|incremental|show-name|show-number|show-email|root|cc")), NAMED],
   [/^git branch(?= |$)/, /^(?:--list|-a|-vv?)$/, NOTHING],
   [/^ls(?= |$)/, only("-[a-zA-Z0-9@%,]+", long("color|all|almost-all|human-readable|recursive|directory|reverse|sort|time|size|inode|classify|group-directories-first|full-time|time-style")), ANY],
@@ -161,7 +161,7 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
     // A very long command would keep the app busy for seconds: it asks at these levels anyway.
     const risk = command.length > MAX_LENGTH ? null : riskyBash(command);
     if (risk) return { action: "ask", reason: risk };
-    if (confirmation === "risque" && command.length <= MAX_LENGTH && isSafeBash(command)) return { action: "allow" };
+    if (confirmation === "risque" && command.length <= MAX_LENGTH && isSafeBash(command) && !dangerousBash(command, projectDir, cwd)) return { action: "allow" };
     return { action: "ask", reason: t(confirmation === "risque" ? "policy.reason.unknownCommand" : "policy.reason.command") };
   }
   // Last step: only the network and subagent questions below can be turned into « allow » by a grant.
