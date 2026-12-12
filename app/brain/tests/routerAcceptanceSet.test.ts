@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { norm } from "../../core/quick.js";
-import { ANCHORS, ROUTE_MAX_CHARS, SIMPLE_INTENTS } from "../routeIntents.js";
+import { ROUTE_MAX_CHARS, SIMPLE_INTENTS } from "../routeIntents.js";
 import { ROUTE_EXAMPLES } from "../routeExamples.js";
+import { ANCHORS } from "./routerFixture.js";
 import { ACCEPTANCE, NEAR_MISSES } from "./routerAcceptance.js";
 import type { AcceptanceKind } from "./routerAcceptance.js";
 

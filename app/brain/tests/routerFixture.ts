@@ -5,6 +5,15 @@ import { ROUTE_EXAMPLES } from "../routeExamples.js";
 import { SIMPLE_INTENTS } from "../routeIntents.js";
 import type { SimpleIntent } from "../routeIntents.js";
 
+/** The words of each simple intent, on norm(text): a trap or a near miss carries one. Test data only, the router reads forms. */
+export const ANCHORS: Readonly<Record<SimpleIntent, RegExp>> = {
+  heure: /\b(?:heures?|time|date|jour|day|today|aujourd hui|clock)\b/,
+  meteo: /\b(?:meteo|weather|temps|pleu\w*|pluie|rain\w*|neig\w*|snow\w*|soleil|sun\w*|temperature|degres|degrees|forecast|previsions?|parapluie|umbrella|vent|wind\w*|chaud|froid|hot|cold|orage|storm\w*)\b/,
+  wifi: /\b(?:wi ?fi|wlan|ssid|reseaux?|networks?|hotspot|internet|connecte|connected|online|en ligne)\b/,
+  fichiers: /\b(?:fichiers?|files?|dossiers?|folders?|directory|directories|repertoires?)\b/,
+  terminal: /\b(?:git|branch(?:e|es)?|commits?|statut|status|diff|lignes?|lines?|taille|size|espace|space|versions?|chemin|path|cherche|search|find|contenu|content|readme|dossier courant|current (?:folder|directory)|where am i|ou suis je|quel dossier|ou se trouve|where is)\b/,
+};
+
 /** Embeds the texts of `table` (missing values are 0); an unknown text rejects. `calls` holds the texts of each call. */
 export function tableEmbedder(table: Record<string, number[]>, dims: number): Embedder & { calls: string[][] } {
   const calls: string[][] = [];

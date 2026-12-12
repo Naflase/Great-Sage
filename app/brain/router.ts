@@ -1,10 +1,10 @@
-import { norm } from "../core/quick.js";
 import { UNSAFE_CHARS } from "../core/typed.js";
 import { ROUTE_EXAMPLES } from "./routeExamples.js";
 import type { RouteExample } from "./routeExamples.js";
+import { simpleForm } from "./routeForms.js";
 import { guardHit } from "./routeGuard.js";
 import type { GuardKind } from "./routeGuard.js";
-import { ANCHORS, ROUTE_MAX_CHARS, SIMPLE_INTENTS } from "./routeIntents.js";
+import { ROUTE_MAX_CHARS } from "./routeIntents.js";
 import type { Intent, SimpleIntent } from "./routeIntents.js";
 
 export interface Embedder {
@@ -17,10 +17,14 @@ export interface Embedder {
 export interface RouterConfig { threshold: number; margin: number; topK: number; budgetMs: number }
 
 export const ROUTE_BUDGET_MS = 200;
+/** Part of the budget the embedder may use: the rest covers a late timer and the scoring, so the whole decision fits. */
+const EMBED_SHARE = 0.8;
+/** Embedding every example takes seconds at most; past this, the router stays off. */
+export const PREPARE_LIMIT_MS = 30_000;
 export const ROUTE_DIMS_MAX = 4096;
 export const PREPARE_BATCH = 32;
 
-export type RouteWhy = "simple" | "empty" | "tooLong" | "guard" | "noAnchor" | "timeout" | "embedFailed" | "lowScore" | "ambiguous";
+export type RouteWhy = "simple" | "empty" | "tooLong" | "guard" | "noForm" | "timeout" | "embedFailed" | "lowScore" | "ambiguous";
 export type RouteDecision =
   | { target: "local"; difficulty: "simple"; intent: SimpleIntent; score: number; why: "simple" }
   | { target: "main"; difficulty: "complexe"; intent: Intent | null; score: number | null; why: Exclude<RouteWhy, "simple">; guard?: GuardKind };
@@ -58,17 +62,34 @@ function classScore(query: Float32Array, block: Float32Array, topK: number): num
 const main = (why: Exclude<RouteWhy, "simple">, intent: Intent | null = null, score: number | null = null): RouteDecision =>
   ({ target: "main", difficulty: "complexe", intent, score, why });
 
-/** Embeds every example once (batches of PREPARE_BATCH); null when the config, a vector or the embedder is invalid. Never rejects. */
+/** `work`'s result, or "timeout" when it comes after `ms`, even from work that blocked the thread; its signal then aborts. */
+async function within<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T | "timeout"> {
+  const abort = new AbortController();
+  const start = performance.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"timeout">((done) => { timer = setTimeout(() => { done("timeout"); abort.abort(); }, ms); });
+  try {
+    const result = await Promise.race([work(abort.signal), late]);
+    return performance.now() - start > ms ? "timeout" : result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Embeds every example once (batches of PREPARE_BATCH); null when the config, a vector or the embedder is invalid, or past
+ * PREPARE_LIMIT_MS. Never rejects.
+ */
 export async function createRouter(embedder: Embedder, config: RouterConfig, examples: readonly RouteExample[] = ROUTE_EXAMPLES): Promise<Router | null> {
   const { dims } = embedder;
   const { threshold, margin, topK, budgetMs } = config;
-  if (!validConfig(config) || !Number.isInteger(dims) || dims < 1 || dims > ROUTE_DIMS_MAX || examples.length === 0) return null;
+  if (!validConfig(config) || !(dims <= ROUTE_DIMS_MAX) || examples.length === 0) return null;
 
-  const classes = new Map<Intent, Float32Array>();
-  try {
+  /** The unit vectors of each class, end to end; null when one cannot be trusted. */
+  async function prepare(signal: AbortSignal): Promise<Map<Intent, Float32Array> | null> {
     const vectors = new Map<Intent, Float32Array[]>();
-    const { signal } = new AbortController();
     for (let from = 0; from < examples.length; from += PREPARE_BATCH) {
+      signal.throwIfAborted();
       const batch = examples.slice(from, from + PREPARE_BATCH);
       const embedded = await embedder.embed(batch.map((e) => e.text), signal);
       if (embedded.length !== batch.length) return null;
@@ -79,50 +100,46 @@ export async function createRouter(embedder: Embedder, config: RouterConfig, exa
         if (list) list.push(unit); else vectors.set(intent, [unit]);
       }
     }
-    for (const [intent, list] of vectors) {
+    return new Map([...vectors].map(([intent, list]) => {
       const block = new Float32Array(list.length * dims);
       list.forEach((v, i) => block.set(v, i * dims));
-      classes.set(intent, block);
-    }
-  } catch {
-    return null;
+      return [intent, block];
+    }));
   }
+  const classes = await within(PREPARE_LIMIT_MS, prepare).catch(() => null);
+  if (!classes || classes === "timeout") return null;
 
   /** The query's unit vector within the budget, or why there is none. */
   async function embedQuery(text: string): Promise<Float32Array | "timeout" | "embedFailed"> {
-    const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"timeout">((done) => { timer = setTimeout(() => { done("timeout"); abort.abort(); }, budgetMs); });
     try {
-      const embedded = await Promise.race([embedder.embed([text], abort.signal), late]);
+      const embedded = await within(budgetMs * EMBED_SHARE, (signal) => embedder.embed([text], signal));
       return embedded === "timeout" ? embedded : unitVector(embedded.length === 1 ? embedded[0] : null, dims) ?? "embedFailed";
     } catch {
       return "embedFailed";
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   return {
     async decide(raw) {
-      // Line breaks become spaces first: UNSAFE_CHARS alone would glue « est-il\nsupprime » into one unknown word.
+      // typedHeard cuts at 500 characters: far longer is not a request, and cleaning it would take time.
+      if (raw.length > 10 * ROUTE_MAX_CHARS) return main("tooLong");
+      // Line breaks become spaces first: UNSAFE_CHARS alone would glue « heure\nest-il » into one word.
       const text = raw.replace(/\s+/g, " ").replace(UNSAFE_CHARS, "").trim();
       if (!text) return main("empty");
       if (text.length > ROUTE_MAX_CHARS) return main("tooLong");
       const guard = guardHit(text);
       if (guard) return { target: "main", difficulty: "complexe", intent: GUARD_INTENT[guard], score: null, why: "guard", guard };
-      const normalized = norm(text);
-      const anchored = SIMPLE_INTENTS.filter((intent) => ANCHORS[intent].test(normalized));
-      if (anchored.length === 0) return main("noAnchor");
+      const simple = simpleForm(text);
+      if (!simple) return main("noForm");
 
       const query = await embedQuery(text);
       if (typeof query === "string") return main(query);
       const ranked = [...classes].map(([intent, block]) => ({ intent, score: classScore(query, block, topK) })).sort((a, b) => b.score - a.score);
-      const best = ranked.find((c): c is { intent: SimpleIntent; score: number } => (anchored as Intent[]).includes(c.intent));
-      const rival = ranked.find((c) => c !== best)?.score ?? -1;
-      if (!best || best.score < threshold) return main("lowScore", ranked[0].intent, ranked[0].score);
-      if (best.score - rival < margin) return main("ambiguous", ranked[0].intent, ranked[0].score);
-      return { target: "local", difficulty: "simple", intent: best.intent, score: best.score, why: "simple" };
+      const score = ranked.find((c) => c.intent === simple)?.score ?? -1;
+      const rival = ranked.find((c) => c.intent !== simple)?.score ?? -1;
+      if (score < threshold) return main("lowScore", ranked[0].intent, ranked[0].score);
+      if (score - rival < margin) return main("ambiguous", ranked[0].intent, ranked[0].score);
+      return { target: "local", difficulty: "simple", intent: simple, score, why: "simple" };
     },
   };
 }

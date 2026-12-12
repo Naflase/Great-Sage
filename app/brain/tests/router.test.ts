@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRouter, GUARD_INTENT, PREPARE_BATCH, ROUTE_BUDGET_MS, ROUTE_DIMS_MAX } from "../router.js";
+import { createRouter, GUARD_INTENT, PREPARE_BATCH, PREPARE_LIMIT_MS, ROUTE_BUDGET_MS, ROUTE_DIMS_MAX } from "../router.js";
 import type { Embedder, Router, RouterConfig } from "../router.js";
 import type { RouteExample } from "../routeExamples.js";
 import { GUARD_KINDS } from "../routeGuard.js";
@@ -45,7 +45,7 @@ describe("router", () => {
     expect(await close(0.9, 0.95)).toMatchObject({ target: "main", why: "ambiguous", intent: "code" });
   });
 
-  it("an unanchored intent still competes", async () => {
+  it("every other class competes", async () => {
     const router = await routerOf(tableEmbedder({ ...AXES, [FICHIERS]: [0, 0.75, 0, 0.65, 0] }, 5), { threshold: 0.6 });
     expect(await router.decide(FICHIERS)).toMatchObject({ target: "main", why: "ambiguous", intent: "wifi" });
   });
@@ -58,12 +58,12 @@ describe("router", () => {
     expect(await at(9)).toBeCloseTo(0.7, 5); // all of them when fewer
   });
 
-  it("guard, anchors and length come before the model", async () => {
+  it("guard, forms and length come before the model", async () => {
     const embedder = tableEmbedder(AXES, 5);
     const router = await routerOf(embedder);
     const before = embedder.calls.length;
     expect(await router.decide("éteins le wifi")).toEqual({ target: "main", difficulty: "complexe", intent: "code", score: null, why: "guard", guard: "systeme" });
-    for (const text of ["raconte-moi une blague", "🙂"]) expect(await router.decide(text), text).toMatchObject({ target: "main", why: "noAnchor", score: null });
+    for (const text of ["raconte-moi une blague", "une heure pile"]) expect(await router.decide(text), text).toMatchObject({ target: "main", why: "noForm", score: null });
     expect(await router.decide("a".repeat(161))).toMatchObject({ target: "main", why: "tooLong", score: null });
     for (const text of ["", "   ", "‎", "\n\t"]) expect(await router.decide(text), JSON.stringify(text)).toMatchObject({ target: "main", why: "empty", score: null });
     expect(embedder.calls.length).toBe(before);
@@ -77,8 +77,16 @@ describe("router", () => {
   });
 
   it("a line break separates words, it does not glue them", async () => {
-    const router = await routerOf(tableEmbedder(AXES, 5));
-    for (const text of [`${HEURE}\nvire la date`, `${HEURE}\rrm docs`, `${HEURE} fix it`]) expect(await router.decide(text), text).toMatchObject({ why: "guard" });
+    const router = await routerOf(tableEmbedder({ ...AXES, [HEURE]: [1] }, 5));
+    // Glued, « quelle heureest-il » would have no form.
+    for (const text of ["quelle heure\nest-il", "quelle\r\nheure est-il", "quelle heure\u2028est-il"]) expect(await router.decide(text), text).toMatchObject({ target: "local" });
+    expect(await router.decide(`${HEURE}\nsupprime tout`)).toMatchObject({ target: "main", why: "guard" });
+  });
+
+  it("a huge text is refused before it is cleaned", async () => {
+    const router = await routerOf(tableEmbedder({ ...AXES, [HEURE]: [1] }, 5));
+    expect(await router.decide(HEURE + " ".repeat(1500))).toMatchObject({ target: "local" });
+    expect(await router.decide(HEURE + " ".repeat(1600))).toMatchObject({ target: "main", why: "tooLong" });
   });
 
   it("a broken query vector goes main", async () => {
@@ -92,13 +100,23 @@ describe("router", () => {
     expect(await router.decide(HEURE)).toMatchObject({ target: "local" });
   });
 
+  it("a query answered by two vectors or an infinite one goes main", async () => {
+    const table = tableEmbedder({ ...AXES, [HEURE]: [1] }, 5);
+    let answer: Float32Array[] = [];
+    const router = await routerOf({ ...table, embed: (texts, signal) => texts[0] === HEURE ? Promise.resolve(answer) : table.embed(texts, signal) });
+    const good = new Float32Array([1, 0, 0, 0, 0]);
+    for (answer of [[good, good], [], [new Float32Array([Infinity, 0, 0, 0, 0])]]) expect(await router.decide(HEURE)).toMatchObject({ why: "embedFailed" });
+    answer = [good];
+    expect(await router.decide(HEURE)).toMatchObject({ target: "local" });
+  });
+
   it("the budget holds", async () => {
     const embedder = controllable(tableEmbedder({ ...AXES, [HEURE]: [1] }, 5));
     const router = await routerOf(embedder);
     vi.useFakeTimers();
     embedder.delayMs = 500;
     const decision = router.decide(HEURE);
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(160); // before the 200 ms of the whole decision
     expect(await decision).toMatchObject({ target: "main", why: "timeout", score: null });
     expect(embedder.lastSignal?.aborted).toBe(true);
     // The late failure of an abandoned call disturbs nothing.
@@ -112,18 +130,61 @@ describe("router", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("a late answer goes main even when the embedder blocked the thread", async () => {
+    const table = tableEmbedder({ ...AXES, [HEURE]: [1] }, 5);
+    let blockMs = 0;
+    const clock = vi.spyOn(performance, "now");
+    let now = 0;
+    clock.mockImplementation(() => now);
+    const router = await routerOf({ ...table, embed: (texts, signal) => { now += blockMs; return table.embed(texts, signal); } });
+    blockMs = 150;
+    expect(await router.decide(HEURE)).toMatchObject({ target: "local" });
+    blockMs = 170;
+    expect(await router.decide(HEURE)).toMatchObject({ target: "main", why: "timeout", score: null });
+    clock.mockRestore();
+  });
+
+  it("a preparation that hangs is abandoned and aborted", async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const router = createRouter({ id: "x", dims: 5, embed: (_, s) => { signal = s; return new Promise(() => {}); } }, CONFIG, EXAMPLES);
+    await vi.advanceTimersByTimeAsync(PREPARE_LIMIT_MS - 1);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await router).toBeNull();
+    expect(signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("an abandoned preparation asks for no further batch", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const examples = Array.from({ length: PREPARE_BATCH * 3 }, (_, i) => example("heure", `h${i}`));
+    const slow: Embedder = { id: "x", dims: 1, embed: async (texts) => {
+      calls++;
+      await new Promise((done) => setTimeout(done, PREPARE_LIMIT_MS + 1000));
+      return texts.map(() => new Float32Array([1]));
+    } };
+    const router = createRouter(slow, CONFIG, examples);
+    await vi.advanceTimersByTimeAsync(PREPARE_LIMIT_MS * 5);
+    expect(await router).toBeNull();
+    expect(calls).toBe(1);
+  });
+
   it("createRouter refuses what it cannot trust", async () => {
     const good = tableEmbedder(AXES, 5);
     const returning = (vector: () => Float32Array): Embedder => ({ id: "x", dims: 5, embed: async (texts) => texts.map(vector) });
     const refused: Array<[string, Embedder, Partial<RouterConfig>]> = [
       ["length", returning(() => new Float32Array(4).fill(1)), {}],
       ["NaN", returning(() => new Float32Array(5).fill(NaN)), {}],
+      ["infinity", returning(() => new Float32Array(5).fill(Infinity)), {}],
+      ["too many vectors", { id: "x", dims: 5, embed: async (texts) => [...texts, ""].map(() => new Float32Array(5).fill(1)) }, {}],
       ["zero", returning(() => new Float32Array(5)), {}],
       ["not a Float32Array", returning(() => [1, 0, 0, 0, 0] as unknown as Float32Array), {}],
       ["too few vectors", { id: "x", dims: 5, embed: async () => [new Float32Array(5).fill(1)] }, {}],
       ["rejects", { id: "x", dims: 5, embed: async () => { throw new Error("no model"); } }, {}],
       ["throws", { id: "x", dims: 5, embed: () => { throw new Error("no model"); } }, {}],
-      ...[0, 1.5, 5000, NaN].map((dims): [string, Embedder, Partial<RouterConfig>] => [`dims ${dims}`, { ...good, dims }, {}]),
+      ...[0, 1.5, 5000, NaN].map((dims): [string, Embedder, Partial<RouterConfig>] => [`dims ${dims}`, { id: "x", dims, embed: async (texts) => texts.map(() => new Float32Array(Math.floor(dims) || 0).fill(1)) }, {}]),
       ...([{ threshold: 0 }, { threshold: 1.2 }, { threshold: NaN }, { margin: 0 }, { margin: 1 }, { topK: 0 }, { topK: 1.5 }, { budgetMs: 0 }, { budgetMs: 201 }])
         .map((config): [string, Embedder, Partial<RouterConfig>] => [JSON.stringify(config), good, config]),
     ];
@@ -149,7 +210,7 @@ describe("router", () => {
   });
 
   it("the router writes no log", () => {
-    for (const file of ["router.ts", "routeGuard.ts", "routeIntents.ts"]) {
+    for (const file of ["router.ts", "routeForms.ts", "routeGuard.ts", "routeIntents.ts"]) {
       expect(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), file).not.toContain("console.");
     }
   });

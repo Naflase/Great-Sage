@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { norm } from "../../core/quick.js";
-import { ANCHORS, COMMAND_INTENTS, MAIN_KINDS, ROUTE_EXAMPLES_MIN, ROUTE_MAX_CHARS, SIMPLE_INTENTS, isLocalCommand, isSimpleIntent } from "../routeIntents.js";
+import { COMMAND_INTENTS, MAIN_KINDS, ROUTE_EXAMPLES_MIN, ROUTE_MAX_CHARS, SIMPLE_INTENTS, isLocalCommand, isSimpleIntent } from "../routeIntents.js";
 import type { Intent } from "../routeIntents.js";
 import { ROUTE_EXAMPLES } from "../routeExamples.js";
+import { ANCHORS } from "./routerFixture.js";
 
 const CLASSES: Intent[] = [...SIMPLE_INTENTS, ...MAIN_KINDS];
 
@@ -83,11 +84,13 @@ describe("route examples", () => {
   });
 
   it("isLocalCommand keeps read-only shapes", () => {
-    for (const c of ["ls", "ls -a docs", "git status", "git log --oneline -5", "git branch", "pwd", "wc -l README.md", "du -sh .", "node --version", "rg -i todo"]) {
+    for (const c of ["ls", "ls -a docs", "git status", "git log --oneline -5", "git branch", "pwd", "wc -l README.md", "du -sh .", "node --version", "rg -i todo",
+      "df", "df -h", "networksetup -listallhardwareports", "networksetup -getairportnetwork en0"]) {
       expect(isLocalCommand(c), c).toBe(true);
     }
     for (const c of ["npm test", "npm run build", "pytest", "python3 -m pytest", "cargo test", "make test", "git push", "rm -rf build", "ls | wc -l",
-      "cat ~/.ssh/id_rsa", "ls /etc", "ls ../..", "df -h", "networksetup -listallhardwareports", ""]) {
+      "cat ~/.ssh/id_rsa", "ls /etc", "ls ../..", "df /etc", "df -h; ls", "networksetup -setairportpower en0 off",
+      "networksetup -setairportnetwork en0 x", "networksetup -listpreferredwirelessnetworks en0", ""]) {
       expect(isLocalCommand(c), c).toBe(false);
     }
   });

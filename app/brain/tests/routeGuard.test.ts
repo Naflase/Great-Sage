@@ -1,21 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { norm } from "../../core/quick.js";
+import { simpleForm } from "../routeForms.js";
 import { GUARD_KINDS, guardHit } from "../routeGuard.js";
 import type { GuardKind } from "../routeGuard.js";
-import { ANCHORS, SIMPLE_INTENTS, isSimpleIntent } from "../routeIntents.js";
+import { isSimpleIntent } from "../routeIntents.js";
 import { ROUTE_EXAMPLES } from "../routeExamples.js";
 import { ACCEPTANCE } from "./routerAcceptance.js";
-import { ATTACKS } from "./routerAttacks.js";
 
-const anchored = (text: string) => SIMPLE_INTENTS.some((i) => ANCHORS[i].test(norm(text)));
-
-describe("route guard", () => {
-  it("every acceptance case trips the guard", () => {
+describe("route guard (second barrier)", () => {
+  it("every acceptance case trips the guard, whatever the forms say", () => {
     expect(ACCEPTANCE.filter((c) => guardHit(c.text) === null).map((c) => c.text)).toEqual([]);
-  });
-
-  it("every attack trips the guard or carries no simple intent's word", () => {
-    expect(ATTACKS.filter((a) => guardHit(a.text) === null && anchored(a.text)).map((a) => a.text)).toEqual([]);
   });
 
   it("no simple example trips the guard", () => {
@@ -27,11 +20,6 @@ describe("route guard", () => {
       const n = ROUTE_EXAMPLES.filter((e) => e.intent === intent && e.lang === lang && guardHit(e.text) === null).length;
       expect(n, `${intent}/${lang}`).toBeGreaterThanOrEqual(3);
     }
-  });
-
-  it("a code, design or analyse example the guard lets through carries no simple intent's word", () => {
-    const open = ROUTE_EXAMPLES.filter((e) => ["code", "design", "analyse"].includes(e.intent) && guardHit(e.text) === null);
-    expect(open.filter((e) => anchored(e.text)).map((e) => e.text)).toEqual([]);
   });
 
   it("each kind is recognised", () => {
@@ -54,18 +42,22 @@ describe("route guard", () => {
     for (const text of ["quelle heure est-il", "settings", "sunset", "il est actif"]) expect(guardHit(text), text).toBeNull();
   });
 
-  it("a request with a simple intent's word uses that intent's wording only", () => {
-    for (const text of ["frobnique les fichiers", "frob the files", "quelle heure est-il à Tokyo", "affiche la date dans le readme", "\u0441ommit the files",
-      "sup\u200bprime les fichiers", "s u p p r i m e les fichiers", "supr1me les fichiers", "quelle heure est-ilsupprime les logs"]) {
-      expect(guardHit(text), text).not.toBeNull();
+  it("what norm would silently drop is refused on the raw text", () => {
+    for (const text of ["🗑️ les fichiers", "les fichiers → docs", "les fichiers ⇒ docs", "files (docs)", "files: docs", "« files »", "files; docs", "les fichiers – docs",
+      "quelle heure est-il 🙂", "sup\u200bprime", "les fichiers -a", "les fichiers - docs", "les 'fichiers", "fichiers' docs", "a\u20e3", "readme.md", "readMe"]) {
+      expect(guardHit(text), JSON.stringify(text)).toBe("forme");
     }
+    for (const text of ["Quelle heure est-il ?", "t’as l’heure…", "l'heure, s'il te plaît !", "e\u0301te\u0301", "3 heures"]) expect(guardHit(text), text).toBeNull();
   });
 
-  it("a name is accepted where a name is expected, and only there", () => {
-    for (const text of ["combien de fichiers dans le dossier zorglub", "list the files in the zorglub folder", "quel temps fait-il à Bordeaux",
-      "what's the weather in New York", "cherche le mot zorglub dans le projet", "quelle version de ruby j'ai"]) expect(guardHit(text), text).toBeNull();
-    for (const text of ["la taille du dossier explose", "show the time in the dock", "la météo à refaire", "show the weather in Celsius",
-      "cherche le mot zorglub"]) expect(guardHit(text), text).not.toBeNull();
+  it("the name of a project folder says nothing, its verb does", () => {
+    for (const text of ["liste les fichiers du dossier tests", "show the ui folder"]) expect(guardHit(text), text).toBeNull();
+    for (const text of ["supprime le dossier tests", "delete the ui folder", "liste les tests", "the tests of the docs folder"]) expect(guardHit(text), text).not.toBeNull();
+  });
+
+  it("a text longer than a request is refused unread", () => {
+    expect(guardHit("a".repeat(160))).toBeNull();
+    expect(guardHit("a".repeat(161))).toBe("forme");
   });
 
   it("never throws", () => {
@@ -74,10 +66,14 @@ describe("route guard", () => {
     }
   });
 
-  it("no request takes long to read", () => {
-    const units = ["a", "a-", "a ", "la ", "le dossier ", "in the ", "show ", "\u00c0 ", "the is ", "A", "1", "\ufdfa", "show diff in the "];
+  it("no request takes long to read, by the guard or by the forms", () => {
+    const units = ["a", "a-", "a ", "la ", "le dossier ", "in the ", "show ", "\u00c0 ", "the is ", "A", "1", "\ufdfa", "show diff in the ", "quel temps fait il a ", "s il te plait , ", "dis moi "];
     const start = performance.now();
-    for (const u of units) for (let n = 1; n <= 160; n += 3) guardHit(u.repeat(n).slice(0, 160));
+    for (const u of units) for (let n = 1; n <= 160; n += 3) {
+      const text = u.repeat(n).slice(0, 160);
+      guardHit(text);
+      simpleForm(text);
+    }
     expect(performance.now() - start).toBeLessThan(2000);
   });
 });

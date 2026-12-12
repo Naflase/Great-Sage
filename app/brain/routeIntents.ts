@@ -16,20 +16,15 @@ export const ROUTE_EXAMPLES_MIN = 20;
 /** Intents answered by running a read-only command. */
 export const COMMAND_INTENTS: ReadonlySet<SimpleIntent> = new Set<SimpleIntent>(["fichiers", "terminal"]);
 
-/** A request is simple for an intent only if its normalized text contains one of these words (tested on norm(text)). */
-export const ANCHORS: Readonly<Record<SimpleIntent, RegExp>> = {
-  heure: /\b(?:heures?|time|date|jour|day|today|aujourd hui|clock)\b/,
-  meteo: /\b(?:meteo|weather|temps|pleu\w*|pluie|rain\w*|neig\w*|snow\w*|soleil|sun\w*|temperature|degres|degrees|forecast|previsions?|parapluie|umbrella|vent|wind\w*|chaud|froid|hot|cold|orage|storm\w*)\b/,
-  wifi: /\b(?:wi ?fi|wlan|ssid|reseaux?|networks?|hotspot|internet|connecte|connected|online|en ligne)\b/,
-  fichiers: /\b(?:fichiers?|files?|dossiers?|folders?|directory|directories|repertoires?)\b/,
-  terminal: /\b(?:git|branch(?:e|es)?|commits?|statut|status|diff|lignes?|lines?|taille|size|espace|space|versions?|chemin|path|cherche|search|find|contenu|content|readme|dossier courant|current (?:folder|directory)|where am i|ou suis je|quel dossier|ou se trouve|where is)\b/,
-};
-
 // Test runners pass isSafeBash() but run project code: not « read only ».
 const RUNS_PROJECT_CODE = /^(?:(?:npm|pnpm|yarn|bun) (?:test|run)\b|pytest\b|python3? -m pytest\b|cargo (?:test|check)\b|go (?:test|vet)\b|make test\b)/;
 
-/** v1 local command: a known safe shape that runs no project code. */
+// Named by the spec (§10.1) but unknown to isSafeBash(), which stays the policy of the agents. Exact read-only commands:
+// `networksetup -set…` changes the network, and `df <path>` would read outside the project.
+const READS_SYSTEM: ReadonlySet<string> = new Set(["df", "df -h", "networksetup -listallhardwareports", "networksetup -getairportnetwork en0"]);
+
+/** v1 local command: read only, a known safe shape that runs no project code. */
 export function isLocalCommand(command: string): boolean {
   const c = command.trim();
-  return isSafeBash(c) && !RUNS_PROJECT_CODE.test(c);
+  return READS_SYSTEM.has(c) || (isSafeBash(c) && !RUNS_PROJECT_CODE.test(c));
 }
