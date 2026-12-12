@@ -7,7 +7,7 @@ import { describeTool, toolTarget } from "./describe.js";
 import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
 import { EXECUTION_TOOLS, type Grants, type Mode, NO_GRANTS, READ_ONLY_TOOLS, SUBAGENT_TOOLS, decide } from "./policy.js";
 import { type MemoryContext, sageInstructions } from "./prompt.js";
-import type { BrainSettings } from "./settings.js";
+import type { BrainSettings, Confirmation } from "./settings.js";
 import { type MessageKey, t } from "../core/i18n.js";
 import type { AideCode } from "../core/outputMode.js";
 import { cleanLine, cleanNotions, cleanRelecture, SUITE_MAX } from "../core/untrusted.js";
@@ -151,6 +151,8 @@ export function runTask(o: RunTaskOptions): TaskHandle {
   let seq = 0;
   /** After « oui pour tout »: the rest of this task runs in "auto" (never for an improvement of the Sage's code). */
   let acceptAll = o.acceptAll === true && !o.restricted;
+  /** The level in force right now. */
+  const level = (): Confirmation => (o.restricted ? "toujours" : acceptAll ? "auto" : o.settings.confirmation);
   const grants: Grants = o.restricted ? NO_GRANTS : (o.grants ?? NO_GRANTS);
 
   const ask = async (kind: "action" | "continue", tool: string, detail: string, reason: string, auto = false) => {
@@ -187,9 +189,8 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           emit({ type: "denied", tool: toolName, detail, reason });
           return { behavior: "deny", message: reason };
         }
-        const level = o.restricted ? "toujours" : acceptAll ? "auto" : o.settings.confirmation;
         // Subagent calls arrive here too (the SDK forwards them with options.agentID): same rules, same grants.
-        const d = decide(toolName, input, mode, level, o.settings.projectDir, grants);
+        const d = decide(toolName, input, mode, level(), o.settings.projectDir, grants);
         if (d.action === "allow") return allow(toolName, input);
         if (d.action === "deny") {
           emit({ type: "denied", tool: toolName, detail, reason: d.reason });
@@ -209,6 +210,7 @@ export function runTask(o: RunTaskOptions): TaskHandle {
       const armLongTaskCheck = (delay = o.settings.longTaskMs) => {
         if (finished) return;
         timer = setTimeout(async () => {
+          if (level() === "auto") return; // never left during a task: nothing to ask later; maxTurns and « stop » still bound it
           const keepGoing = await ask("continue", "", "", t("brain.task.longTask"));
           if (finished) return; // the task ended while the question was pending
           if (keepGoing) armLongTaskCheck();

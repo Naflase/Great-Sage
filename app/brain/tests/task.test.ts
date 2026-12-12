@@ -253,6 +253,60 @@ describe("review fix: long-task check after the task ends", () => {
     }
   });
 
+  /** Runs a task for 200 ms of fake time with a 20 ms long-task delay; the kinds of the questions asked. */
+  async function longTask(opts: Parameters<typeof setup>[0], script?: (o: Options) => Promise<unknown>) {
+    vi.useFakeTimers();
+    try {
+      const asked: string[] = [];
+      const { handle } = setup({
+        mode: "execution",
+        ...opts,
+        settings: { longTaskMs: 20, ...opts?.settings },
+        confirmer: async (req) => { asked.push(req.kind); return req.kind === "action" ? "all" : true; },
+        script: async function* (o) {
+          await script?.(o);
+          await new Promise((r) => setTimeout(r, 200));
+          yield resultSuccess(SUMMARY);
+        },
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await handle.done).toMatchObject({ type: "done" });
+      return asked;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("in « auto » a long task goes on without a question, in both modes", async () => {
+    expect(await longTask({ settings: { confirmation: "auto" } })).toEqual([]);
+    expect(await longTask({ mode: "analyse", settings: { confirmation: "auto" } })).toEqual([]);
+  });
+
+  it("« toujours » and « risque » keep the question", async () => {
+    expect(await longTask({ settings: { confirmation: "toujours" } })).toContain("continue");
+    expect(await longTask({ settings: { confirmation: "risque" } })).toContain("continue");
+  });
+
+  it("« tout accepter » answered during the task, or in an earlier attempt, counts when the delay ends", async () => {
+    expect(await longTask({ settings: { confirmation: "toujours" } }, (o) => tryTool(o, ...edit("a.ts")))).toEqual(["action"]);
+    expect(await longTask({ settings: { confirmation: "toujours" }, over: { acceptAll: true } })).toEqual([]);
+  });
+
+  it("an improvement of the Sage's own code keeps the question, even in « auto » with « tout accepter »", async () => {
+    expect(await longTask({ settings: { confirmation: "auto" }, over: { restricted: true, acceptAll: true } })).toContain("continue");
+  });
+
+  it("in « auto » the number of turns still bounds the task and it can still be stopped", async () => {
+    const { q, handle } = setup({ mode: "execution", settings: { confirmation: "auto", longTaskMs: 1, maxTurns: 7 },
+      script: async function* (o) {
+        await new Promise((resolve) => o.abortController!.signal.addEventListener("abort", resolve));
+        throw new Error("aborted");
+      } });
+    setTimeout(() => handle.stop(), 20);
+    expect(await handle.done).toEqual({ type: "stopped" });
+    expect(q.calls[0].options!.maxTurns).toBe(7);
+  });
+
   it("emits nothing after the terminal event and never re-arms", async () => {
     const asked: string[] = [];
     const { events, handle } = setup({
@@ -475,6 +529,27 @@ describe("« oui pour tout »", () => {
     expect(events.filter((e) => e.type === "confirm").map((e) => (e as { auto: boolean }).auto)).toEqual([true, false]);
   });
 
+  it("follows « auto » for a path inside the project, a task to stop and a read outside", async () => {
+    const calls: Array<[string, Record<string, unknown>]> = [bash(`cd ${P}/app && npm test`), ["TaskStop", { task_id: "b1" }], ["Read", { file_path: "/Users/me/other/a.ts" }]];
+    const { events, handle } = setup({ mode: "execution", script: async function* (o) { await decide(o, calls); yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(events.filter((e) => e.type === "confirm").map((e) => (e as { auto: boolean }).auto)).toEqual([true, true, false]);
+    const asked: string[] = [];
+    const after = setup({ mode: "execution", over: { acceptAll: true }, confirmer: async (c) => { asked.push(c.tool); return true; },
+      script: async function* (o) { await decide(o, calls); yield resultSuccess(SUMMARY); } });
+    await after.handle.done;
+    expect(asked).toEqual(["Read"]);
+  });
+
+  it("a restricted task asks for them all", async () => {
+    const asked: string[] = [];
+    const { handle } = setup({ mode: "execution", settings: { confirmation: "auto" }, over: { restricted: true },
+      confirmer: async (c) => { asked.push(c.tool); return "all"; },
+      script: async function* (o) { await decide(o, [bash(`cd ${P}/app && npm test`), ["TaskStop", { task_id: "b1" }], ["Agent", { description: "d", prompt: "p" }]]); yield resultSuccess(SUMMARY); } });
+    await handle.done;
+    expect(asked).toEqual(["Bash", "TaskStop", "Agent"]);
+  });
+
   it("does not widen an improvement of the Sage's own code", async () => {
     let asked = 0;
     const { handle } = setup({ mode: "execution", over: { restricted: true }, confirmer: async () => { asked++; return "all"; },
@@ -530,6 +605,12 @@ describe("grants (lot C)", () => {
     await handle.done;
     expect(q.calls[0].options!.tools).toEqual(EXEC);
     expect(decisions).toEqual(["deny", "deny", "deny"]); // asked, then refused by the user
+  });
+
+  it("« auto » does not offer the Agent tool the user left off", async () => {
+    const { q, handle } = setup({ mode: "execution", settings: { confirmation: "auto" }, over: { acceptAll: true } });
+    await handle.done;
+    expect(q.calls[0].options!.tools).toEqual(EXEC);
   });
 
   it("the subagent grant adds the Agent tool, and nothing else, in Exécution only", async () => {
