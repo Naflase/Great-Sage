@@ -35,8 +35,27 @@ doit renvoyer `false` immédiatement (spec §5).
 
 ## Réglages (`settings.json` → `brain`)
 
-`projectDir` (relatif à la racine du dépôt), `confirmation` (`toujours` | `risque`),
+`projectDir` (relatif à la racine du dépôt), `confirmation` (`toujours` | `risque` | `auto`),
 `model` (optionnel), `maxTurns`, `confirmTimeoutMs`, `longTaskMs`.
+
+### `confirmation: "auto"` (et « oui pour tout », pour le reste de la tâche)
+
+Les règles sont dans `policy.ts` (`decide`, `dangerousBash`). Passent sans question : les modifications dans le projet,
+les commandes ordinaires, le web, `TaskStop` et un appel de sous-agent simple (l'outil `Agent` n'est proposé à Claude que
+si l'utilisateur l'a activé). À `longTaskMs`, la tâche continue sans « continuer ? » ; `maxTurns` et « stop » la bornent.
+
+Demandent toujours :
+
+- les commandes de `DANGER` : suppression, git irréversible, droits système, arrêt de processus, script téléchargé,
+  effacement de disque, redirection vers un chemin absolu, commande indirecte ;
+- un chemin hors du projet dans une commande. Un chemin absolu ne passe que s'il est écrit simplement (ni variable, ni
+  échappement, ni glob, ni `..`), reste dans le projet une fois les liens résolus, et n'est ni sensible ni privé ;
+- les écritures et les lectures hors du projet, et l'écriture d'un fichier sensible ;
+- un outil inconnu, ou un sous-agent avec un autre paramètre (isolation, mode…).
+
+Une lecture hors du projet demande même pour un fichier ordinaire : son nom ne dit pas s'il est privé, et `auto` laisse
+partir des requêtes web sans question. Les fichiers privés du Sage sont refusés à tous les niveaux. Ces règles lisent le
+texte de la commande : elles ne sont pas un bac à sable. Les tâches d'amélioration du Sage restent en `toujours`.
 
 ## Fournisseurs
 
