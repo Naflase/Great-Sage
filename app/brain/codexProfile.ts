@@ -46,8 +46,8 @@ export const DISABLED_FEATURES: readonly string[] = [
 ];
 
 /**
- * Every feature allowed to be on (codex-cli 0.166.0 with the flags above, checked with `codex features list`). A feature
- * that is on and not listed (a new Codex default, a user setting) stops the run: the tool set changed.
+ * Every feature allowed to be on (codex-cli 0.166.0 with the flags above, checked with `codex features list`). The
+ * preflight switches off any other one it finds (a new Codex default, a user setting); one that stays on stops the run.
  * `code_mode_host`, `shell_tool` and `unified_exec` run the sandboxed commands themselves.
  */
 export const FEATURE_ALLOW: readonly string[] = [
@@ -60,12 +60,17 @@ export const FEATURE_ALLOW: readonly string[] = [
   "shell_tool", "skill_search", "sleep_tool", "sqlite", "steer", "system_proxy_fallback", "terminal_resize_reflow",
   "tool_call_mcp_elicitation", "tool_search_always_defer_mcp_tools", "tui_app_server", "ultrafast_mode", "unbounded_connection_retries",
   "unified_exec", "unified_exec_tty", "workspace_dependencies", "worktrees", "write_stdin_approval",
+  // On by default since a Codex after 0.166, and impossible to switch off from here: with codex-cli 0.177.1,
+  // `codex features list --disable daemon_updates` still prints `true`, and Codex itself says that
+  // "features.daemon_updates may only be configured in local managed requirements" (an administrator file, not a flag).
+  // It only lets the local app-server daemon update its own package: no tool, nothing a task can call.
+  "daemon_updates",
 ];
 
 const MCP_NAME_RE = /^[A-Za-z0-9_-]+$/;
 
-/** What the preflight verified: the profile name, MCP servers to switch off, absolute paths to hide. */
-export type ProfileOptions = { name: string; mcpServers: readonly string[]; hidden: readonly string[] };
+/** What the preflight verified: the profile name, MCP servers and features to switch off (DISABLED_FEATURES always), absolute paths to hide. */
+export type ProfileOptions = { name: string; mcpServers: readonly string[]; hidden: readonly string[]; disabledFeatures?: readonly string[] };
 
 /** A TOML basic string: JSON escapes (`\"`, `\\`, `\n`, `\u00XX`) are valid TOML; a quote or a bracket can never end it. */
 export function tomlString(value: string): string {
@@ -73,7 +78,7 @@ export function tomlString(value: string): string {
 }
 
 /** The profile and the switched-off features, without the MCP servers (they depend on the user's config). */
-export function baseProfileArgs(name: string, hidden: readonly string[] = []): string[] {
+export function baseProfileArgs(name: string, hidden: readonly string[] = [], disabledFeatures: readonly string[] = DISABLED_FEATURES): string[] {
   if (!PROFILE_NAME_RE.test(name)) throw new Error("invalid profile name");
   const entries = ['":minimal"="read"', '":workspace_roots"="read"', ...[...TMP_ROOTS, ...hidden].map((p) => {
     if (!isSafeHiddenPath(p)) throw new Error("unsafe hidden path");
@@ -86,7 +91,7 @@ export function baseProfileArgs(name: string, hidden: readonly string[] = []): s
     "-c", 'approval_policy="never"',
     "-c", "notify=[]",
     "-c", 'web_search="disabled"',
-    ...DISABLED_FEATURES.flatMap((f) => ["--disable", f]),
+    ...[...new Set([...DISABLED_FEATURES, ...disabledFeatures])].flatMap((f) => ["--disable", f]),
   ];
 }
 
@@ -96,7 +101,7 @@ export function codexProfileArgs(p: ProfileOptions): string[] {
     if (!MCP_NAME_RE.test(name)) throw new Error("invalid MCP server name");
     return ["-c", `mcp_servers.${name}.enabled=false`];
   });
-  return [...baseProfileArgs(p.name, p.hidden), ...off];
+  return [...baseProfileArgs(p.name, p.hidden, p.disabledFeatures), ...off];
 }
 
 export function parseMcpList(stdout: string): { name: string; enabled: boolean }[] | undefined {
@@ -329,9 +334,10 @@ export const inside = (root: string, p: string) => {
 
 /**
  * Before every run, from the project folder, with the profile of this run:
- * (1) `codex mcp list` → the servers to switch off; (2) `codex sandbox` probe with canaries (read: home, /private/tmp,
- * /private/var/tmp, $TMPDIR, the cache folder; write: the same plus the project; hidden paths; network); (3) `codex
- * features list` → every enabled feature is allowed; (4) `codex mcp list` → every server is off. A project that
+ * (1) `codex features list` → the features to switch off; (2) `codex mcp list` → the servers to switch off; (3) `codex
+ * sandbox` probe with canaries (read: home, /private/tmp, /private/var/tmp, $TMPDIR, the cache folder; write: the same
+ * plus the project; hidden paths; network); (4) `codex features list` under the profile → every enabled feature is
+ * allowed, every switched-off one is listed as off; (5) `codex mcp list` → every server is off. A project that
  * contains the home, a temp or the cache folder is refused. Any doubt → not ok. Canaries are removed whatever happens
  * (on an abort, synchronously: see SHUTDOWN). Every path is the canonical real one (realpathSync.native: case and
  * links resolved), and the steps run in the real project folder. Nothing printed is logged or shown.
@@ -412,13 +418,21 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
   };
   const isResult = (x: Step | PreflightResult): x is PreflightResult => "ok" in x;
   try {
-    const list = await step(["mcp", "list", "--json", ...baseProfileArgs(name, hidden)]);
+    // Codex updates bring new features that are on by default. Their names are read first, then everything outside
+    // FEATURE_ALLOW is switched off in every command of this run. The list read back under the profile, below, is what
+    // decides: a feature still on, or no longer listed, stops the run.
+    const inventory = await step(["features", "list"]);
+    if (isResult(inventory)) return inventory;
+    const availableFeatures = parseFeatures(inventory.stdout);
+    if (!availableFeatures) return unsafe;
+    const disabledFeatures = [...new Set([...DISABLED_FEATURES, ...[...availableFeatures.keys()].filter((f) => !FEATURE_ALLOW.includes(f))])];
+    const list = await step(["mcp", "list", "--json", ...baseProfileArgs(name, hidden, disabledFeatures)]);
     if (isResult(list)) return list;
     const servers = parseMcpList(list.stdout);
     if (!servers) return unsafe;
     const mcpServers = servers.filter((s) => s.enabled).map((s) => s.name);
     if (!mcpServers.every((n) => MCP_NAME_RE.test(n))) return unsafe;
-    const options: ProfileOptions = { name, mcpServers, hidden };
+    const options: ProfileOptions = { name, mcpServers, hidden, disabledFeatures };
     const profile = codexProfileArgs(options);
 
     const probe = await step(["sandbox", ...profile, "--", "/bin/sh", "-c", PROBE_SCRIPT, "sh", ...probeArgs]);
@@ -430,7 +444,9 @@ export async function codexPreflight(spawnFn: Spawn, ctx: PreflightContext, time
     if (isResult(features)) return features;
     const states = parseFeatures(features.stdout);
     if (!states || [...states].some(([f, on]) => on && !FEATURE_ALLOW.includes(f))) return unsafe;
-    if (DISABLED_FEATURES.some((f) => states.get(f) !== false)) return unsafe;
+    // Fail closed: a switched-off feature must be listed AND off. One that is no longer listed (renamed, merged into
+    // another) proves nothing, so the run stops until this file is reviewed.
+    if (disabledFeatures.some((f) => states.get(f) !== false)) return unsafe;
 
     const check = await step(["mcp", "list", "--json", ...profile]);
     if (isResult(check)) return check;

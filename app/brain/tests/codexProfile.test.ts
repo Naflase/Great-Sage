@@ -316,8 +316,13 @@ const ctx = (over: Partial<Parameters<typeof codexPreflight>[1]> = {}) =>
 
 const LIST = '[{"name":"node_repl","enabled":true},{"name":"off","enabled":false}]';
 const LIST_OFF = '[{"name":"node_repl","enabled":false},{"name":"off","enabled":false}]';
-const FEATURES = [...FEATURE_ALLOW.map((f) => `${f}  stable  true`), ...DISABLED_FEATURES.map((f) => `${f}  stable  false`), "chronicle  under development  false"].join("\n");
-const happy = (): Reply[] => [{ stdout: LIST }, { stdout: `${PROBE_MARKER}\n` }, { stdout: FEATURES }, { stdout: LIST_OFF }];
+const FEATURES = [...FEATURE_ALLOW.map((f) => `${f}  stable  true`), ...DISABLED_FEATURES.map((f) => `${f}  stable  false`),
+  "brand_new_tool  stable  false", "chronicle  under development  false"].join("\n");
+/** `codex features list` with no flag, first: everything on, with a feature this code has never heard of. */
+const INVENTORY = [...FEATURE_ALLOW, ...DISABLED_FEATURES, "brand_new_tool"].map((f) => `${f}  stable  true`).join("\n") + "\nchronicle  under development  false";
+/** Every feature switched off for that inventory: the static list, then what the allow-list does not know. */
+const OFF = [...DISABLED_FEATURES, "brand_new_tool", "chronicle"];
+const happy = (): Reply[] => [{ stdout: INVENTORY }, { stdout: LIST }, { stdout: `${PROBE_MARKER}\n` }, { stdout: FEATURES }, { stdout: LIST_OFF }];
 const noLeftovers = () => {
   expect(readdirSync(HOME)).toEqual([]);
   expect(readdirSync(TMPROOT)).toEqual([]);
@@ -328,7 +333,7 @@ const noLeftovers = () => {
 };
 
 describe("codexPreflight", () => {
-  it("absolute codex; MCP list, probe with canaries, features, MCP check; one profile name; real project; canaries removed", async () => {
+  it("absolute codex; feature inventory, MCP list, probe with canaries, features, MCP check; one profile name; real project; canaries removed", async () => {
     const s = scripted(happy());
     const r = await codexPreflight(s.spawn, ctx({ projectDir: PROJECT + "/." }));
     if (!r.ok) throw new Error(`not ok: ${r.reason}`);
@@ -336,10 +341,11 @@ describe("codexPreflight", () => {
     expect(r.codex).toBe(CODEX);
     expect(r.projectDir).toBe(PROJECT); // the real path, handed to exec (-C and cwd)
     expect(profile.name).toMatch(/^sage_[0-9a-f]{16}$/);
-    expect(profile).toEqual({ name: profile.name, mcpServers: ["node_repl"], hidden: privateFilePaths(PROJECT) });
-    expect(s.calls.map((c) => c.cmd)).toEqual([CODEX, CODEX, CODEX, CODEX]);
-    expect(s.calls[0].args).toEqual(["mcp", "list", "--json", ...baseProfileArgs(profile.name, profile.hidden)]);
-    const probe = s.calls[1].args;
+    expect(profile).toEqual({ name: profile.name, mcpServers: ["node_repl"], hidden: privateFilePaths(PROJECT), disabledFeatures: OFF });
+    expect(s.calls.map((c) => c.cmd)).toEqual([CODEX, CODEX, CODEX, CODEX, CODEX]);
+    expect(s.calls[0].args).toEqual(["features", "list"]); // names only: nothing is started, no profile needed
+    expect(s.calls[1].args).toEqual(["mcp", "list", "--json", ...baseProfileArgs(profile.name, profile.hidden, OFF)]);
+    const probe = s.calls[2].args;
     const dash = probe.indexOf("--");
     expect(probe.slice(0, dash)).toEqual(["sandbox", ...codexProfileArgs(profile)]);
     expect(probe.slice(dash, dash + 5)).toEqual(["--", "/bin/sh", "-c", PROBE_SCRIPT, "sh"]);
@@ -353,9 +359,9 @@ describe("codexPreflight", () => {
     expect(of("w").map((f) => f.slice(0, f.lastIndexOf("/")))).toEqual([TMPROOT, VARTMP, TMPDIR_, CACHE, PROJECT, HOME]);
     expect(of("h")).toEqual(profile.hidden);
     // the read canaries existed (0 bytes) while the probe ran, and nothing else
-    expect(s.calls[1].canaries.sort()).toEqual([...reads].sort());
-    expect(s.calls[2].args).toEqual(["features", "list", ...codexProfileArgs(profile)]);
-    expect(s.calls[3].args).toEqual(["mcp", "list", "--json", ...codexProfileArgs(profile)]);
+    expect(s.calls[2].canaries.sort()).toEqual([...reads].sort());
+    expect(s.calls[3].args).toEqual(["features", "list", ...codexProfileArgs(profile)]);
+    expect(s.calls[4].args).toEqual(["mcp", "list", "--json", ...codexProfileArgs(profile)]);
     for (const c of s.calls) {
       // the workspace root of `codex sandbox` is its cwd: it must be the project, exactly as for `codex exec -C`
       expect(c.opts.cwd).toBe(PROJECT); // the real path, never the configured one
@@ -389,7 +395,7 @@ describe("codexPreflight", () => {
         const s = scripted(happy());
         const r = await codexPreflight(s.spawn, ctx(over));
         expect(r.ok, JSON.stringify(over)).toBe(true);
-        const pairs = s.calls[1].args.slice(s.calls[1].args.indexOf("--") + 5);
+        const pairs = s.calls[2].args.slice(s.calls[2].args.indexOf("--") + 5);
         const of = (k: string) => pairs.flatMap((v, i) => (i % 2 === 1 && pairs[i - 1] === k ? [v] : []));
         const dirs = (k: string) => of(k).map((f) => f.slice(0, f.lastIndexOf("/")));
         expect(dirs("r")).toEqual([HOME, TMPROOT, VARTMP, CACHE]);
@@ -445,8 +451,8 @@ describe("codexPreflight", () => {
     mkdirSync(home);
     const s = scripted(happy());
     await codexPreflight(s.spawn, ctx({ home }));
-    expect(s.calls[1].args).toContain(home);
-    expect(s.calls[1].args.filter((a) => a.includes("rm -rf") && !a.startsWith(home))).toHaveLength(0);
+    expect(s.calls[2].args).toContain(home);
+    expect(s.calls[2].args.filter((a) => a.includes("rm -rf") && !a.startsWith(home))).toHaveLength(0);
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -463,36 +469,79 @@ describe("codexPreflight", () => {
   });
 
   it("an old Codex that rejects the flags → unsafe, nothing else is run", async () => {
-    const s = scripted([{ code: 2 }]);
+    const s = scripted([{ stdout: INVENTORY }, { code: 2 }]);
     expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
-    expect(s.calls).toHaveLength(1);
+    expect(s.calls).toHaveLength(2);
     noLeftovers();
   });
 
   it("unreadable MCP list → unsafe", async () => {
-    expect(await codexPreflight(scripted([{ stdout: "Error: something" }]).spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
+    expect(await codexPreflight(scripted([{ stdout: INVENTORY }, { stdout: "Error: something" }]).spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
   });
 
   it("an MCP name that cannot be switched off safely → unsafe", async () => {
-    const s = scripted([{ stdout: '[{"name":"a.b","enabled":true}]' }]);
+    const s = scripted([{ stdout: INVENTORY }, { stdout: '[{"name":"a.b","enabled":true}]' }]);
     expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
-    expect(s.calls).toHaveLength(1);
+    expect(s.calls).toHaveLength(2);
   });
 
-  it("an enabled feature outside the allow-list, a disabled one still on, or an unreadable list → unsafe", async () => {
-    for (const features of [`${FEATURES}\nbrand_new_tool  stable  true`, FEATURES.replace("view_image  stable  false", "view_image  stable  true"),
-      FEATURES.replace("goals  stable  false\n", ""), "Error: nope"]) {
-      const s = scripted([{ stdout: LIST }, { stdout: PROBE_MARKER }, { stdout: features }, { stdout: LIST_OFF }]);
+  it("an unreadable or failed feature inventory → unsafe, nothing else is run", async () => {
+    for (const reply of [{ stdout: "Error: nope" }, { stdout: "" }, { stdout: INVENTORY, code: 1 }]) {
+      const s = scripted([reply, ...happy().slice(1)]);
       expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
-      expect(s.calls).toHaveLength(3);
+      expect(s.calls).toHaveLength(1);
+      noLeftovers();
     }
+  });
+
+  it("a feature this code does not know is switched off in every later command, the static list too even when the inventory omits it", async () => {
+    const s = scripted([{ stdout: "shell_tool  stable  true\nbrand_new_tool  stable  true" }, ...happy().slice(1)]);
+    const r = await codexPreflight(s.spawn, ctx());
+    if (!r.ok) throw new Error(`not ok: ${r.reason}`);
+    for (const args of [...s.calls.slice(1).map((c) => c.args), codexProfileArgs(r.profile)]) {
+      const off = args.flatMap((a, i) => (args[i - 1] === "--disable" ? [a] : []));
+      expect(off).toEqual([...DISABLED_FEATURES, "brand_new_tool"]); // each once, shell_tool never
+    }
+  });
+
+  it("after the flags: a feature on outside the allow-list, a switched-off one still on or no longer listed, an unreadable list → unsafe", async () => {
+    const cases: Record<string, string> = {
+      "new since the inventory": `${FEATURES}\nnewer_tool  stable  true`,
+      "static, still on": FEATURES.replace("view_image  stable  false", "view_image  stable  true"),
+      "unknown, still on": FEATURES.replace("brand_new_tool  stable  false", "brand_new_tool  stable  true"),
+      // not listed: nothing proves that it is off
+      "static, not listed": FEATURES.replace("goals  stable  false\n", ""),
+      "unknown, not listed": FEATURES.replace("brand_new_tool  stable  false\n", ""),
+      unreadable: "Error: nope",
+    };
+    for (const [name, features] of Object.entries(cases)) {
+      expect(features, name).not.toBe(FEATURES);
+      const s = scripted([{ stdout: INVENTORY }, { stdout: LIST }, { stdout: PROBE_MARKER }, { stdout: features }, { stdout: LIST_OFF }]);
+      expect(await codexPreflight(s.spawn, ctx()), name).toEqual({ ok: false, reason: "unsafe" });
+      expect(s.calls, name).toHaveLength(4);
+    }
+  });
+
+  it("every static feature gone from Codex, in the inventory and after → unsafe (a rename must not pass unseen)", async () => {
+    for (const f of DISABLED_FEATURES) {
+      const without = (list: string) => list.split("\n").filter((l) => !l.startsWith(`${f} `)).join("\n");
+      const s = scripted([{ stdout: without(INVENTORY) }, { stdout: LIST }, { stdout: PROBE_MARKER }, { stdout: without(FEATURES) }, { stdout: LIST_OFF }]);
+      expect(await codexPreflight(s.spawn, ctx()), f).toEqual({ ok: false, reason: "unsafe" });
+    }
+  });
+
+  it("daemon_updates is allowed, so never passed to --disable: Codex ignores that flag for it", async () => {
+    expect(FEATURE_ALLOW).toContain("daemon_updates");
+    expect(DISABLED_FEATURES).not.toContain("daemon_updates");
+    const r = await codexPreflight(scripted(happy()).spawn, ctx());
+    expect(r.ok && r.profile.disabledFeatures).not.toContain("daemon_updates");
   });
 
   it("probe without the marker → unsafe; canaries removed", async () => {
     for (const probe of [{ code: 1 }, { stdout: "" }, { stdout: "something else\n" }, { stdout: `${PROBE_MARKER}\n`, code: 1 }, { stdout: `x${PROBE_MARKER}\n` }]) {
-      const s = scripted([{ stdout: LIST }, probe, { stdout: FEATURES }]);
+      const s = scripted([{ stdout: INVENTORY }, { stdout: LIST }, probe, { stdout: FEATURES }]);
       expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
-      expect(s.calls).toHaveLength(2);
+      expect(s.calls).toHaveLength(3);
       noLeftovers();
     }
   });
@@ -511,7 +560,7 @@ describe("codexPreflight", () => {
   });
 
   it("an MCP server still on after the overrides → unsafe", async () => {
-    const s = scripted([{ stdout: LIST }, { stdout: PROBE_MARKER }, { stdout: FEATURES }, { stdout: LIST }]);
+    const s = scripted([{ stdout: INVENTORY }, { stdout: LIST }, { stdout: PROBE_MARKER }, { stdout: FEATURES }, { stdout: LIST }]);
     expect(await codexPreflight(s.spawn, ctx())).toEqual({ ok: false, reason: "unsafe" });
   });
 
@@ -536,11 +585,11 @@ describe("codexPreflight", () => {
   });
 
   it("a step that never closes even after the kill still ends (hard deadline): canaries removed", async () => {
-    const s = scripted([{ stdout: LIST }, { deaf: true }]);
+    const s = scripted([{ stdout: INVENTORY }, { stdout: LIST }, { deaf: true }]);
     const t0 = Date.now();
     expect(await codexPreflight(s.spawn, ctx(), 20)).toEqual({ ok: false, reason: "unsafe" });
     expect(Date.now() - t0).toBeLessThan(4000);
-    expect(s.children[1].kills).toEqual(["SIGKILL"]);
+    expect(s.children[2].kills).toEqual(["SIGKILL"]);
     noLeftovers();
   }, 10_000);
 
@@ -566,16 +615,16 @@ describe("codexPreflight", () => {
   it("app quitting (abort with SHUTDOWN): the step is killed and the canaries removed before abort() returns", async () => {
     const spy = vi.spyOn(process, "kill").mockImplementation(() => true);
     try {
-      const s = scripted([{ stdout: LIST }, { hang: true, pid: 4_000_001 }, ...happy()]);
+      const s = scripted([{ stdout: INVENTORY }, { stdout: LIST }, { hang: true, pid: 4_000_001 }, ...happy()]);
       const ac = new AbortController();
       const p = codexPreflight(s.spawn, ctx({ signal: ac.signal }));
-      while (s.calls.length < 2) await new Promise((r) => setImmediate(r));
+      while (s.calls.length < 3) await new Promise((r) => setImmediate(r));
       expect(readdirSync(HOME)).not.toEqual([]); // the canaries are there while the probe runs
       ac.abort(SHUTDOWN);
       expect(spy).toHaveBeenCalledWith(-4_000_001, "SIGKILL"); // synchronously
       noLeftovers(); // synchronously: the app exits right after
       expect(await p).toEqual({ ok: false, reason: "failed" });
-      expect(s.calls).toHaveLength(2);
+      expect(s.calls).toHaveLength(3);
       noLeftovers();
     } finally { spy.mockRestore(); }
   });
