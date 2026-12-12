@@ -51,7 +51,7 @@ export const INLINE_DANGER = new RegExp([
   // from os import (⏎ remove, from os import *, import os as o
   String.raw`\bfrom\s+(?:os|shutil)\s+import\s*(?:\*|\([^)]{0,500}\b(?:remove|exec[lv]))|\bimport\b[^\n;]{0,200}\b(?:os|shutil)\s+as\b`,
   String.raw`(?<!\.)\b(eval|exec)\s*\(|\bFunction\s*\(|\bgetattr\b|__import__|\bctypes\b|\bfromCharCode\b|\batob\b|\bb64decode\b|['"](base64|hex)['"]|\\[xu0-7]`,
-  String.raw`\.parent\b|\bdirname\(\s*process\.cwd|\b(?:chdir|listdir|scandir|walk|readdir\w*|Path|resolve)\(\s*['"]/+['"]|\bjoin\(\s*['"]/+['"]\s*,`,
+  String.raw`\.parent\b|\bpardir\b|\bdirname\(\s*process\.cwd|\b(?:chdir|listdir|scandir|walk|readdir\w*|Path|resolve)\(\s*['"]/+['"]|\bjoin\(\s*['"]/+['"]\s*,`,
 ].join("|"));
 
 const INLINE = new RegExp(String.raw`\b${INTERPRETER}\s(?:.*\s)?(?:-\w*[cep]|--eval|--print)\b`);

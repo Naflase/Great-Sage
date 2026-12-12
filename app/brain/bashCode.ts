@@ -37,6 +37,7 @@ export function writtenText({ place, written, cost }: Source, file: string): str
 
 export function judgeInterpreter(name: string, args: Word[], source: Source): Reason {
   const code = (text: string): Reason => (ALWAYS.test(name) || text === DOWNLOAD || INLINE_DANGER.test(text) ? (text === DOWNLOAD ? SCRIPT : INDIRECT) : codeReason(text, source.place));
+  if (args.length === 1 && (/^(--version|--test|-V)$/.test(args[0].text) || (name === "node" && args[0].text === "-v"))) return null; // not a code
   if (name === "deno" && /^(run|eval|test)$/.test(args[0]?.text ?? "")) {
     const rest = args.slice(1).filter((a) => !a.text.startsWith("-") || a.text === "-");
     if (args[0].text === "eval") return code(rest.map((a) => a.text).join(" "));

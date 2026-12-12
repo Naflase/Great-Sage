@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { t } from "../core/i18n.js";
 import { judgeGit, withoutMessages } from "./bashGit.js";
 import { OUTSIDE, type Place, type Reason, enter, isPrivate, pathReason, placeOf, surelyInside } from "./bashPaths.js";
@@ -60,10 +60,13 @@ const READS_TEXT = /^([gmn]?awk|sed|patch|curl|gh|echo|printf|pbcopy|base64|shas
 const SQL = /^(psql|mysql|mariadb|sqlite3|duckdb)$/;
 
 /** Why what a heredoc gives to a command may not run without asking. */
-function judgeInput(name: string, args: Word[], input: string, run: (text: string) => Reason): Reason {
+function judgeInput(name: string, args: Word[], input: string, place: Place, run: (text: string) => Reason): Reason {
   if (DATA.has(name) || (name === "kubectl" && !args.some((a) => a.text === "exec"))) return null;
-  if (READS_TEXT.test(name)) return args.some((a, i) => /^-[fK]-$/.test(a.text) || (a.text === "-" && /^(-[fK]|--config)$/.test(args[i - 1]?.text ?? ""))) ? run(input) : null; // awk -f -, curl -K -
-  if (SQL.test(name)) return /^\s*(\\!|\.(shell|system)\b|system\b)|\bprogram\b/im.test(input) ? INDIRECT : null; // the rest: lost()
+  if (READS_TEXT.test(name)) return args.some((a, i) => /^(-\w*[fK]|--(file|config)=)-$/.test(a.text) || (a.text === "-" && /^(-\w*[fK]|--(file|config))$/.test(args[i - 1]?.text ?? ""))) ? run(input) : null; // awk -f -, curl -K -
+  if (SQL.test(name)) {
+    if (/\\!|^\s*(\.s(he?l{0,2}|y\w*)?|system)\b|\bprogram\b/im.test(input)) return INDIRECT; // a shell command; what it destroys: lost()
+    return [...input.matchAll(/^\s*[.\\]\w+\s+(.+)$/gm)].map(([, file]) => pathReason(file, place)).find((r) => r !== null) ?? null; // .output a, \o a
+  }
   return [name, ...args.map((a) => a.text)].some((word) => REMOTE.test(word)) ? (input === DOWNLOAD ? SCRIPT : run(input)) : searchText(input);
 }
 
@@ -125,7 +128,7 @@ function judge(words: Word[], ctx: Context): Reason {
     if (!inner) return hidden(args);
     return judge(/^-$|\.py$/.test(inner[0]?.text ?? "") ? [{ ...inner[0], text: "python" }, ...inner] : inner, ctx); // uv run -, uv run a.py
   }
-  const typed = ctx.input === null ? null : judgeInput(name, args, ctx.input, run);
+  const typed = ctx.input === null ? null : judgeInput(name, args, ctx.input, ctx.place, run);
   if (typed) return typed;
   if (/^(n?vim?|ex|emacs)$/.test(name)) return args.some((a) => /!|\bdelete\b|\bdelete-|\bsystem\(/.test(a.text)) ? INDIRECT : hidden(args);
   // sed writes and reads the files named after w and r
@@ -216,7 +219,7 @@ function textPaths(command: string, place: Place): Reason {
   // A variable followed by a piece of a name could complete an accepted path: then no absolute path is accepted.
   if (/\$\{?PWD\}?["']*[\w.@%+~-]/.test(text)) return OUTSIDE;
   if (/\bdirname\s+["'`]*\$(?:\{?PWD|\(\s*pwd)/.test(text)) return OUTSIDE; // the parent of the folder
-  if (/(?:\$\w+|\$\{[^}]*\}|\)|`)["']*\/(?:[^\s"'`;&|<>()]+\/)?\.\.(?![\w.])/.test(text)) return OUTSIDE; // $X/../a: $X may be anything
+  if (/(?:\$\w+|\$\{[^}]*\}|\)|`)["']*\/(?:[^\s"'`;&|<>()]*\/)?\.\.(?![\w.])/.test(text)) return OUTSIDE; // $X/../a: $X may be anything
   const rest = GLUED.test(text) || (GLUED_NAME.test(text) && /\bfor\b|\bset\s|\bread\b|\$[\d_@*]/.test(text)) ? text : text.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (plain(quoted ?? word) ? "." : word));
   return pathReason(rest, place) ?? pathReason(spelledOut(rest), place);
 }
@@ -255,18 +258,30 @@ function pathWords({ words, pipes }: Command, feeds: boolean): Word[] {
  * Notes the files this command writes, and their text when the line holds it: « cat > a.sh <<'E' … E; sh a.sh ».
  * `before`: the text the command before it sends. Returns the text this one sends.
  */
-function remember({ words, redirects, input }: Command, { written, place }: Context, before: string | null): string | null {
+function remember(command: Command, ctx: Context, before: string | null): string | null {
+  const { words, redirects, input } = command;
+  const { written, place } = ctx;
   const name = words[0]?.text;
   const fetched = name === "curl" || name === "wget";
-  const text = fetched ? DOWNLOAD : /^(echo|printf)$/.test(name ?? "") ? words.slice(1).map((w) => w.text).join(" ") : name === "cat" || name === "tee" ? input ?? before : before === DOWNLOAD ? DOWNLOAD : null;
+  const text = fetched ? DOWNLOAD : /^(echo|printf)$/.test(name ?? "") ? words.slice(1).map((w) => w.text).join(" ") : /^(cat|tee|sponge)$/.test(name ?? "") ? input ?? before : before === DOWNLOAD ? DOWNLOAD : null;
   const files = redirects.filter((r) => r.write).map((r) => r.target.text);
   if (fetched) {
     const last = words.filter((w) => /^https?:/.test(w.text)).map((w) => w.text.replace(/[?#].*$/, "").split("/").pop() ?? "");
     const at = words.findIndex((w) => (name === "curl" ? /^(-[a-zA-Z]*o|--output)$/ : /^(-[a-zA-Z]*O|--output-document)$/).test(w.text));
     const glued = words.map((w) => /^(?:--output(?:-document)?=|-o(?=.))(.+)$/.exec(w.text)?.[1]).filter((f) => f !== undefined);
     files.push(...(at > 0 && words[at + 1] ? [words[at + 1].text] : glued.length ? glued : last));
+    const folder = words.findIndex((w) => /^(--output-dir|-P|--directory-prefix)$/.test(w.text));
+    if (folder > 0) files.push(...files.map((file) => join(words[folder + 1]?.text ?? "", file)));
   }
-  if (name === "tee") files.push(...words.slice(1).map((w) => w.text));
+  if (name === "tee" || name === "sponge") files.push(...words.slice(1).map((w) => w.text));
+  if (name === "cp" || name === "mv") { // the copy of a script is that script
+    const names = words.slice(1).filter((w) => !w.text.startsWith("-")).map((w) => w.text);
+    const to = names.pop() ?? "";
+    for (const from of names) {
+      const copied = writtenText(ctx, from);
+      if (copied) remember({ ...command, words: [{ ...words[0], text: "tee" }, ...[to, join(to, basename(from))].map((file) => ({ ...words[0], text: file }))], redirects: [], input: copied }, ctx, null);
+    }
+  }
   for (const key of files.flatMap((file) => place.cwds.map((cwd) => fileKey(cwd, file)))) {
     const old = written.get(key); // « >> » adds to it
     written.set(key, old === DOWNLOAD ? old : old && text && text !== DOWNLOAD ? `${old}\n${text}` : text ?? old ?? null);

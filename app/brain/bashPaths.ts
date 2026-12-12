@@ -187,10 +187,11 @@ export function codeReason(code: string, place: Place): Reason {
   for (const piece of new Set(code.split(/['"`\n]/))) {
     const text = piece.trim().replace(/\$?\{[^{}]*\}/g, "{}");
     if (/\{\}\/(?:\S*\/)?\.\.(?:\/|$)/.test(text)) return OUTSIDE; // f"{x}/../a"
-    const path = text.replaceAll("{}", "x");
+    const plain = text.replaceAll("{}", "x");
+    const path = plain.startsWith("/") ? posix.normalize(plain) : plain;
     const root = /^\/+([^/\s]+)/.exec(path)?.[1].toLowerCase();
     const reason = root !== undefined ? (roots.has(root) ? pathReason(path.replace(/\/[^/]*[*?[].*$/, ""), place, true) : null)
-      : /^(?:~[\w/]|\.\.?\/)/.test(path) || (/[./]/.test(path) && /^[\w@%+.-][\w@%+./-]*$/.test(path)) ? pathReason(path, place, true) : null;
+      : /^(?:~[\w/]|\.\.?\/)/.test(path) || (/[./]/.test(path) && /^[\w@%+.*?-][\w@%+./*?-]*$/.test(path)) ? pathReason(path, place, true) : null;
     if (reason) return reason;
   }
   return null;
