@@ -7,10 +7,15 @@ import argparse  # noqa: E402
 import asyncio  # noqa: E402
 import json  # noqa: E402
 from dataclasses import replace  # noqa: E402
+import os  # noqa: E402
 import signal  # noqa: E402
+import socket  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
 from pathlib import Path  # noqa: E402
+from typing import Callable  # noqa: E402
 
 from voice.config import load_settings  # noqa: E402
 from voice.listen import Listener  # noqa: E402
@@ -18,6 +23,47 @@ from voice.rvc import RvcConverter  # noqa: E402
 from voice.server import VoiceServer  # noqa: E402
 from voice.speak import Speaker  # noqa: E402
 from voice.voicevox import VoicevoxClient, VoicevoxEngine  # noqa: E402
+
+PORT_WAIT_S = 10.0  # the previous service of an app restarted quickly is still ending (its engine first)
+
+
+def _stop_with_parent(stop: Callable[[], None]) -> None:
+    """
+    The app keeps the other end of our stdin open and writes nothing: its end means the app is gone, even killed or crashed
+    (the system closes the pipe, on macOS as on Windows). Ends the process at once: the event loop may be busy or not started.
+    """
+    app = os.dup(0)  # ours alone: ffmpeg and VOICEVOX inherit the null device instead
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+
+    def wait() -> None:
+        try:
+            while os.read(app, 1024):
+                pass
+        except OSError:
+            pass
+        try:
+            stop()
+        finally:
+            os._exit(0)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
+def _port_free(host: str, port: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        with socket.socket() as s:
+            if os.name == "posix":  # as asyncio does: elsewhere this option would share a port in use
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind((host, port))
+                return True
+            except OSError:
+                if time.monotonic() >= deadline:
+                    return False
+        time.sleep(0.2)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,6 +82,13 @@ def main(argv: list[str] | None = None) -> int:
     client = VoicevoxClient(settings.voicevox_url, v.speaker, v.speed, v.intonation)
     engine = VoicevoxEngine(settings.voicevox_engine, client)
     listener = None
+    if os.environ.get("SAGE_STOP_WITH_PARENT") == "1":  # set by the app only: by hand, stdin is a terminal or nothing
+        _stop_with_parent(engine.close)
+    if not args.say and not _port_free(settings.host, settings.port, PORT_WAIT_S):
+        # probably a leftover service, but nothing proves it: it is not killed, and the app goes on with it
+        print(f"[voice] port {settings.port} déjà pris par un autre programme (un ancien service voix ?) : ce service s'arrête",
+              file=sys.stderr, flush=True)
+        return 3
     try:  # covers the engine start too: SIGTERM during a 60 s start must not orphan VOICEVOX
         if not engine.ensure_running():
             print("[voice] VOICEVOX indisponible, la voix de secours Kyoko sera utilisée", file=sys.stderr)
@@ -73,12 +126,15 @@ def main(argv: list[str] | None = None) -> int:
             task = asyncio.create_task(server.serve(settings.host, settings.port))
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGTERM, signal.SIGINT):  # the app stops us with SIGTERM
-                loop.add_signal_handler(sig, task.cancel)
+                try:
+                    loop.add_signal_handler(sig, task.cancel)
+                except NotImplementedError:  # Windows: the app closes our stdin instead, Ctrl+C raises KeyboardInterrupt
+                    pass
             print(f"[voice] prêt sur ws://{settings.host}:{settings.port}", file=sys.stderr, flush=True)
             try:
                 await task
             except asyncio.CancelledError:
-                pass
+                engine.close()  # now: asyncio.run() still waits for the phrase being made, longer than the app may wait for us
 
         asyncio.run(run_until_signal())
     except KeyboardInterrupt:
@@ -86,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if listener:
             listener.stop()
-        engine.stop()
+        engine.close()
     return 0
 
 if __name__ == "__main__":

@@ -103,3 +103,10 @@ def test_stop_kills_engine_that_ignores_sigterm(tmp_path):
     engine.process = subprocess.Popen([engine.run_path])
     engine.stop(timeout=1)
     assert engine.process.poll() is not None
+
+
+def test_a_closed_engine_is_never_started_again(tmp_path):
+    """The service is ending: a phrase still being made finds VOICEVOX gone and asks for it."""
+    engine = VoicevoxEngine(_script(tmp_path, "sleep 30"), VoicevoxClient("http://127.0.0.1:9", 30, 0.95, 0.8))
+    engine.close()
+    assert engine.ensure_running() is False and engine.process is None

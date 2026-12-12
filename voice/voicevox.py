@@ -1,5 +1,6 @@
 import json
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -51,6 +52,8 @@ class VoicevoxEngine:
         self.client = client
         self.start_timeout = start_timeout
         self.process: subprocess.Popen | None = None
+        self._closed = False
+        self._lock = threading.Lock()  # close() comes from another thread than a start
 
     def ensure_running(self) -> bool:
         if self.client.is_alive():
@@ -58,10 +61,13 @@ class VoicevoxEngine:
         if not Path(self.run_path).exists():
             return False
         port = urllib.parse.urlparse(self.client.base_url).port or 50021
-        self.process = subprocess.Popen(
-            [self.run_path, "--host", "127.0.0.1", "--port", str(port)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        with self._lock:
+            if self._closed:
+                return False
+            self.process = subprocess.Popen(
+                [self.run_path, "--host", "127.0.0.1", "--port", str(port)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
         deadline = time.monotonic() + self.start_timeout
         while time.monotonic() < deadline:
             if self.client.is_alive():
@@ -71,6 +77,12 @@ class VoicevoxEngine:
             time.sleep(0.5)
         self.stop()  # never leave a half-started engine holding the port
         return False
+
+    def close(self) -> None:
+        """The service is ending: the engine stops and is not started again by a phrase still being made."""
+        with self._lock:
+            self._closed = True
+        self.stop()
 
     def stop(self, timeout: float = 5.0) -> None:
         if self.process and self.process.poll() is None:

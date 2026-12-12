@@ -54,6 +54,13 @@ reste disponible pour relancer la détection manuellement.
     runtime/rvc-venv/bin/python -m voice --no-listen # voix seulement
     runtime/rvc-venv/bin/python -m voice --say "告。成功しました。"
 
+L'application lance le service avec `SAGE_STOP_WITH_PARENT=1` et un tube sur son entrée standard, où elle n'écrit rien :
+quand ce tube se ferme (application quittée, tuée ou plantée, sur macOS comme sur Windows), le service s'arrête avec son
+moteur VOICEVOX. Lancé à la main, sans cette variable, il ne regarde pas son entrée standard.
+
+Si le port est déjà pris, le service attend 10 s (un précédent service qui se termine), puis s'arrête avec le code 3 et
+un message sur la sortie d'erreur. Il n'arrête jamais le programme qui tient le port.
+
 ## Tests
 
     runtime/rvc-venv/bin/python -m pytest                    # rapides (faux composants)

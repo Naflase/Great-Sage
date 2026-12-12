@@ -53,6 +53,32 @@ describe("startVoiceService", () => {
     expect(path).toBe(process.env.PATH);
   });
 
+  it("the service can see that the app is gone: a pipe on its stdin, closed by the system when the app dies", async () => {
+    const lines: string[] = [];
+    const svc = startVoiceService({
+      command: node, cwd: process.cwd(), log: (l) => lines.push(l),
+      args: ["-e", "console.error(process.env.SAGE_STOP_WITH_PARENT, require('fs').fstatSync(0).isCharacterDevice());"
+        + "process.stdin.on('end', () => process.exit(7)); process.stdin.resume();"],
+    });
+    await vi.waitFor(() => expect(lines.join("")).toBe("1 false\n"));
+    const early = await Promise.race([svc.exited, new Promise((r) => setTimeout(() => r("running"), 200))]);
+    expect(early).toBe("running"); // open and silent for as long as the app lives
+    await svc.stop();
+  });
+
+  it("on Windows, stop() closes stdin: SIGTERM would end Python without a chance to stop VOICEVOX", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      const svc = startVoiceService({ command: node, cwd: process.cwd(),
+        args: ["-e", "process.stdin.on('end', () => process.exit(7)); process.stdin.resume();"] });
+      await svc.stop();
+      expect(await svc.exited).toBe(7);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
+  });
+
   it("a missing interpreter does not throw", async () => {
     const lines: string[] = [];
     const svc = startVoiceService({ command: "/nonexistent/python", args: [], cwd: process.cwd(), log: (l) => lines.push(l) });

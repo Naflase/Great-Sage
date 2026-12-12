@@ -18,9 +18,13 @@ export interface VoiceServiceOptions {
 /**
  * Runs `python -m voice` as a child process; stop() sends SIGTERM (the service cleans up VOICEVOX), then SIGKILL, and
  * always ends: it waits at most 2 s for the exit after SIGKILL, so quitting the app never hangs on it.
+ * Its stdin is a pipe nobody writes to: it closes when the app dies in any way, and the service then ends with its engine.
  */
 export function startVoiceService(o: VoiceServiceOptions): VoiceService {
-  const child = spawn(o.command, o.args, { cwd: o.cwd, env: { ...process.env, ...o.env }, stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(o.command, o.args, {
+    cwd: o.cwd, env: { ...process.env, ...o.env, SAGE_STOP_WITH_PARENT: "1" }, stdio: ["pipe", "ignore", "pipe"],
+  });
+  child.stdin?.on("error", () => {}); // the service is already gone
   let done = false;
   const exited = new Promise<number | null>((resolve) => {
     child.once("exit", (code) => {
@@ -50,7 +54,8 @@ export function startVoiceService(o: VoiceServiceOptions): VoiceService {
     exited,
     async stop() {
       if (done) return;
-      child.kill("SIGTERM");
+      if (process.platform === "win32") child.stdin?.end(); // SIGTERM would end it at once there, leaving VOICEVOX running
+      else child.kill("SIGTERM");
       if (await waitForExit(o.stopTimeoutMs ?? 8000)) return;
 
       child.kill("SIGKILL");
