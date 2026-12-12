@@ -31,6 +31,7 @@ class Settings:
     voicevox_url: str = "http://127.0.0.1:50021"
     voicevox_engine: str = str(ROOT / "runtime/voicevox_engine/run")
     rvc_dir: str = str(ROOT / "voices/rvc")
+    rvc_fallback_dir: str = ""  # searched while rvc_dir holds no model
     cache_dir: str = str(ROOT / "runtime/cache/speech")
     host: str = "127.0.0.1"
     port: int = 8765
@@ -48,17 +49,16 @@ def load_settings(path: Path | None = None) -> Settings:
     """Read the `voice_service` section of settings.json; unknown keys are ignored."""
     path = path or ROOT / "settings.json"
     settings = Settings()
+    if os.environ.get("SAGE_RVC_DIR"):  # packaged app: the user's folder first, then the project's
+        settings = replace(settings, rvc_dir=os.environ["SAGE_RVC_DIR"], rvc_fallback_dir=settings.rvc_dir)
     if not path.exists():
-        user_rvc_dir = os.environ.get("SAGE_RVC_DIR")
-        if user_rvc_dir:
-            settings.rvc_dir = user_rvc_dir
         return settings
     section = json.loads(path.read_text(encoding="utf-8")).get("voice_service", {})
     nested = {"voice": VoiceSettings, "listen": ListenSettings}
     flat = {k: v for k, v in section.items() if k not in nested}
+    if "rvc_dir" in flat:  # an explicit folder is the only one
+        settings.rvc_fallback_dir = ""
     settings = _merge(settings, flat)
-    if "rvc_dir" not in flat and os.environ.get("SAGE_RVC_DIR"):
-        settings.rvc_dir = os.environ["SAGE_RVC_DIR"]
     for key in nested:
         if key in section:
             values = dict(section[key])

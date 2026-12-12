@@ -12,7 +12,7 @@ def test_defaults_when_file_missing(tmp_path, monkeypatch):
     assert s.voice.speaker == 30 and s.voice.speed == 0.95 and s.voice.intonation == 0.8
     assert s.voice.effect == 1.0 and s.voice.use_rvc is True and s.voice.pitch == 0
     assert s.listen.language == "fr"
-    assert s.rvc_dir == str(ROOT / "voices/rvc")
+    assert s.rvc_dir == str(ROOT / "voices/rvc") and s.rvc_fallback_dir == ""
 
 
 def test_user_rvc_directory_is_used_only_when_not_configured(tmp_path, monkeypatch):
@@ -20,11 +20,16 @@ def test_user_rvc_directory_is_used_only_when_not_configured(tmp_path, monkeypat
     monkeypatch.setenv("SAGE_RVC_DIR", str(user_dir))
     absent = load_settings(tmp_path / "absent.json")
     assert absent.rvc_dir == str(user_dir)
+    assert absent.rvc_fallback_dir == str(ROOT / "voices/rvc")  # where the model was before the app was packaged
 
     settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"voice_service": {"port": 1}}), encoding="utf-8")
+    unset = load_settings(settings)
+    assert (unset.rvc_dir, unset.rvc_fallback_dir) == (str(user_dir), str(ROOT / "voices/rvc"))
+
     settings.write_text(json.dumps({"voice_service": {"rvc_dir": "legacy-models"}}), encoding="utf-8")
     configured = load_settings(settings)
-    assert configured.rvc_dir == "legacy-models"
+    assert configured.rvc_dir == "legacy-models" and configured.rvc_fallback_dir == ""
 
 
 def test_file_overrides_and_ignores_unknown_keys(tmp_path):

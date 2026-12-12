@@ -41,8 +41,9 @@ jamais gardée comme phrase préparée.
 
 Le dossier de modèles est `voices/rvc/` en développement. Dans l'application empaquetée,
 il se trouve dans le dossier utilisateur de l'application (`userData/voices/rvc/`), accessible
-par le bouton « Ouvrir le dossier ». Un `voice_service.rvc_dir` existant dans `settings.json`
-reste prioritaire ; `SAGE_RVC_DIR` fournit le dossier par défaut quand aucun réglage n'est défini.
+par le bouton « Ouvrir le dossier » ; tant que ce dossier ne contient aucun modèle, celui du projet
+(`voices/rvc/`) est utilisé. Un `voice_service.rvc_dir` existant dans `settings.json` reste prioritaire et
+est alors le seul lu ; `SAGE_RVC_DIR` fournit le dossier par défaut quand aucun réglage n'est défini.
 Le service surveille les changements de modèle et signale automatiquement son état ; « Rafraîchir »
 reste disponible pour relancer la détection manuellement.
 

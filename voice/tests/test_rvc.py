@@ -30,3 +30,16 @@ def test_convert_without_model_raises(tmp_path):
     assert conv.available() is False
     with pytest.raises(RvcError, match="aucun modèle"):
         conv.convert(tmp_path / "in.wav", tmp_path / "out.wav")
+
+
+def test_the_project_folder_is_used_while_the_user_folder_has_no_model(tmp_path):
+    """An app packaged after the model was put in the project must still speak with it."""
+    user, project = tmp_path / "user", tmp_path / "project"
+    project.mkdir()
+    conv = RvcConverter(user, fallback_dir=project)
+    assert conv.available() is False and conv.signature() == ""
+    (project / "old.pth").write_bytes(b"a")  # each is found as soon as it is there, without a restart
+    assert conv.available() is True and conv.signature().startswith("old.pth:")
+    user.mkdir()
+    (user / "new.pth").write_bytes(b"b")
+    assert conv.signature().startswith("new.pth:")

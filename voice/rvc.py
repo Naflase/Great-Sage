@@ -20,19 +20,23 @@ def find_model(model_dir: Path) -> tuple[Path, Path | None] | None:
 class RvcConverter:
     """Loads the user's RVC model lazily; reloads it when the files in the folder change."""
 
-    def __init__(self, model_dir: Path, pitch: int = 0, device: str = "mps:0"):
+    def __init__(self, model_dir: Path, pitch: int = 0, device: str = "mps:0", fallback_dir: Path | None = None):
         self.model_dir = model_dir
+        self.fallback_dir = fallback_dir  # searched while model_dir holds no model
         self.pitch = pitch
         self.device = device
         self._rvc = None
         self._loaded_key: tuple | None = None
 
+    def _find(self) -> tuple[Path, Path | None] | None:
+        return find_model(self.model_dir) or (find_model(self.fallback_dir) if self.fallback_dir else None)
+
     def available(self) -> bool:
-        return find_model(self.model_dir) is not None
+        return self._find() is not None
 
     def signature(self) -> str:
         """Identity of the model files: a new or edited model changes it (prepared phrases are redone)."""
-        found = find_model(self.model_dir)
+        found = self._find()
         if found is None:
             return ""
         parts = []
@@ -59,7 +63,7 @@ class RvcConverter:
         return rvc
 
     def convert(self, src: Path, dst: Path) -> None:
-        found = find_model(self.model_dir)
+        found = self._find()
         if found is None:
             raise RvcError(f"aucun modèle .pth dans {self.model_dir}")
         pth, index = found
