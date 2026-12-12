@@ -2182,7 +2182,7 @@ export class Orchestrator {
       this.lastHeard = h.wake ? null : { text: h.text, at: now };
     }
     this.inputType = input.type;
-    this.growth.input(input);
+    if (!this.routing) this.growth.input(input); // the request being routed is counted as it was made
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined,
       abilities: menuAbilities(abilities(this.ownedNow), { voice: this.voiceFeelOwned, grants: !!this.opts.self?.setGrant }), muet: this.output.manual, aide: this.aide,
       ...(this.state.menu?.page === "projets" && this.rituals ? { projects: this.rituals.projectNames() } : {}) });
@@ -2521,12 +2521,18 @@ export class Orchestrator {
    * first, with the main provider, and everything goes on as without a router. A stop is not one (see `stopTask`).
    */
   private overtakes(input: Input): boolean {
-    if (input.type === "heard" && (input.heard.wake || input.heard.mode)) return !input.heard.stop;
+    if (input.type === "heard" && input.heard.wake) return !input.heard.stop;
     return reduce(this.state, input).state !== this.state;
   }
 
-  /** Asks the router, then starts the request once: with its answer, or without one after ROUTE_WAIT_MS. */
+  /**
+   * Asks the router, then starts the request once: with its answer, or without one after ROUTE_WAIT_MS. An older task the
+   * menu left behind is let go now, as when the new task starts: its late events and questions are not for this request.
+   */
   private askRoute(command: string, start: (decision: RouteDecision | null) => void): void {
+    this.task = null;
+    this.attempt = null;
+    this.growth.endTask();
     const routing = { start, timer: setTimeout(() => settle(null), ROUTE_WAIT_MS) };
     const settle = (decision: RouteDecision | null) => { if (this.routing === routing) this.settleRoute(decision); }; // a late answer is dropped
     this.routing = routing;
@@ -2567,7 +2573,8 @@ export class Orchestrator {
         this.continued = context !== undefined;
         const heard = this.inputType === "heard" && !e.routine;
         const start = (decision: RouteDecision | null) => this.startTask(e, heard, provider, context, decision);
-        // a fresh request the user just said or typed; one that continues a conversation needs its context
+        // a fresh request the user just said or typed; one that continues a conversation needs its context. No heard request
+        // carries a workdir, a prompt or a mode today: checked all the same, the router reads only the phrase
         if (this.brain.route && heard && e.workdir === undefined && e.prompt === undefined && e.mode === undefined && context === undefined) {
           this.askRoute(e.command, start);
         } else start(null);
@@ -2590,6 +2597,7 @@ export class Orchestrator {
       case "stopTask":
         if (this.routing) { // Escape / « stop » before any task: nothing ran, the request ends here
           this.dropRoute();
+          this.held = []; // as for a started task: an older task's held question would wait forever
           this.dispatch({ type: "brain", event: { type: "stopped" } });
           return;
         }

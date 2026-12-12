@@ -139,6 +139,18 @@ describe("routing a request before its task", () => {
     expect(t.r.asked).toEqual([]);
   });
 
+  // No heard request carries these today. The router reads only the phrase: an improvement of the Sage's own code, another text
+  // sent to the brain or a mode already granted must never reach the local AI if one does someday.
+  it.each([["workdir", { workdir: "/copies/x" }], ["prompt", { prompt: "corrige le build" }], ["mode", { mode: "execution" }]])(
+    "a heard request that carries a %s is never routed", (_name, more) => {
+      const t = setupRoute();
+      t.hear({ text: "du bruit" }); // the last input is a phrase
+      (t.orch as unknown as { run: (e: object) => void }).run({ type: "startTask", command: SIMPLE, ...more });
+      expect(t.r.asked).toEqual([]);
+      expect(t.task.runs).toBe(1);
+      expect(t.task.extra?.provider).toBe("claude");
+    });
+
   it("a retry of a routed task stays local and is not routed again", async () => {
     const t = setupRoute();
     ask(t);
@@ -312,11 +324,24 @@ describe("something happens while the router decides", () => {
     ask(t);
     t.hear({ text: "bonjour tout le monde" });
     t.hear({ text: "oui", confirm: "yes" });
+    t.hear({ text: "mode direct", mode: "direct" }); // overheard in the room: not an order without the wake word
     t.orch.dispatch({ type: "hotkey" });
     t.orch.speechDone("s0");
     expect(t.task.runs).toBe(0);
     await t.r.answer(LOCAL);
     expect(t.task.extra?.provider).toBe("local");
+  });
+
+  it("a spoken request stays counted as spoken when the hotkey is pressed while the router decides", async () => {
+    for (const route of [undefined, async () => LOCAL]) {
+      const growth = growthPort();
+      const t = setup({ now: () => 0, growth, ...(route ? { route } : {}) });
+      ask(t);
+      t.orch.dispatch({ type: "hotkey" });
+      await tick();
+      expect(t.task.runs).toBe(1);
+      expect(growth.data.compteurs).toMatchObject({ demandesVoix: 1, demandesClavier: 0 });
+    }
   });
 
   it("quitting while the router decides starts nothing and leaves no timer", async () => {
@@ -330,6 +355,99 @@ describe("something happens while the router decides", () => {
     await vi.advanceTimersByTimeAsync(ROUTE_WAIT_MS * 2);
     await late;
     expect(t.task.runs).toBe(0);
+  });
+});
+
+describe("an older task still running while the router decides", () => {
+  type Old = Pick<T["task"], "emit" | "confirmer">;
+  const QUESTION = { id: "c1", kind: "action" as const, tool: "Bash", detail: "rm x", reason: "r" };
+  const asks = (old: Old) => {
+    const answers: unknown[] = [];
+    void old.confirmer!(QUESTION, new AbortController().signal).then((a) => answers.push(a));
+    old.emit({ type: "confirm", ...QUESTION });
+    return answers;
+  };
+  const stop = async (t: T) => {
+    t.orch.dispatch({ type: "escape" });
+    if (t.task.stopped) t.task.emit({ type: "stopped" }); // without a route, the new task has started and ends here
+    await tick();
+    await endSpeech(t);
+  };
+
+  /** The menu leaves a first task running, a second request follows, then `act`: all that is shown, said and answered. */
+  async function play(routed: boolean, act: (t: T, old: Old) => Promise<void>) {
+    const r = pendingRoute();
+    const t = setup({ now: () => 0, provider: () => "claude", growth: growthPort(), ...(routed ? { route: r.route } : {}) });
+    ask(t, "corrige le build");
+    if (routed) await r.answer(null);
+    const old = { emit: t.task.emit, confirmer: t.task.confirmer };
+    t.orch.dispatch({ type: "menuOpen" });
+    ask(t);
+    await act(t, old);
+    await tick();
+    const changes = (list: string[]) => list.filter((v, i) => v !== list[i - 1]);
+    const stopped = t.orch.phase !== "reflexion";
+    const inside = t.orch as unknown as { task: unknown; growth: { taskRunning: boolean } };
+    if (routed && !stopped) await r.answer(MAIN); // without a route, the new task has already started
+    return { plays: t.plays, spoken: t.spoken, phases: changes(t.phases),
+      views: changes(t.views.map((v) => `${v.phase} | ${v.command} | ${v.confirm?.detail} | ${v.subtitle?.fr}`)),
+      working: inside.growth.taskRunning, busy: inside.task !== null, // what keeps a naming, a switch of provider… waiting
+      ...(stopped ? {} : { runs: t.task.runs, command: t.task.command, provider: t.task.extra?.provider }) };
+  }
+
+  it.each<[string, (t: T, old: Old) => Promise<void>]>([
+    ["its question is never shown, and « oui » authorises nothing", async (t, old) => {
+      const answers = asks(old);
+      await tick();
+      t.orch.dispatch({ type: "click", id: "c1", ok: true });
+      t.hear({ text: "oui", confirm: "yes" });
+      await tick();
+      expect(answers).toEqual([]);
+      expect(t.orch.phase).toBe("reflexion");
+    }],
+    ["its answer is never shown as the new request's", async (t, old) => {
+      old.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, fr: "ancienne réponse" }, estimatedCostUsd: 0 });
+      await tick();
+      expect(t.orch.phase).toBe("reflexion");
+    }],
+    ["its failure neither", async (t, old) => { old.emit({ type: "failed", reason: "boom" }); await tick(); expect(t.orch.phase).toBe("reflexion"); }],
+    ["after Escape, its answer stays silent", async (t, old) => {
+      await stop(t);
+      old.emit({ type: "done", mode: "analyse", summary: { ...SUMMARY, fr: "ancienne réponse" }, estimatedCostUsd: 0 });
+      await tick();
+      expect(t.orch.phase).toBe("veille");
+    }],
+    ["after Escape, its question stays hidden", async (t, old) => { await stop(t); const answers = asks(old); await tick(); expect(answers).toEqual([]); }],
+    ["after Escape, a question held by a video blocks nothing", async (t, old) => {
+      await stop(t);
+      t.orch.dispatch({ type: "menuOpen" });
+      t.orch.setCategory("video");
+      asks(old);
+      t.orch.setCategory("autre");
+      expect(t.orch.phase).toBe("menu");
+    }],
+  ])("%s, as without a route", async (_name, act) => {
+    expect(await play(true, act)).toEqual(await play(false, act));
+  });
+
+  it("a question already held by a video is dropped with the request when it is stopped, as without a route", async () => {
+    const run = async (routed: boolean) => {
+      const r = pendingRoute();
+      const t = setup({ now: () => 0, provider: () => "claude", ...(routed ? { route: r.route } : {}) });
+      ask(t, "corrige le build");
+      if (routed) await r.answer(null);
+      const old = { emit: t.task.emit, confirmer: t.task.confirmer };
+      t.orch.dispatch({ type: "menuOpen" });
+      t.orch.setCategory("video");
+      asks(old);
+      ask(t);
+      await stop(t);
+      t.orch.setCategory("autre");
+      t.orch.dispatch({ type: "menuOpen" });
+      return t.orch.phase;
+    };
+    expect(await run(false)).toBe("menu");
+    expect(await run(true)).toBe("menu");
   });
 });
 
