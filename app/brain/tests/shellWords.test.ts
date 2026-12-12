@@ -31,7 +31,7 @@ describe("parseShell", () => {
     "a $X", "a `b`", "a $(b)", 'a "$X"', 'a "`b`"', "a $'x'", "r\\m a", "a \\\n b", 'a "b\\\nc"', "a 'b", 'a "b', "a # b", "#a", "(a)", "a() { b; }", "{ a; }",
     "a {b,c}", "a ~", "a ~/b", "a x=~/b", "a x:~/b", "=ls", "a =ls", "a <<E\n$b\nE", "a <<E\n`b`\nE", "a <<E\nb\\\\c\nE", "a <<'E'\nb", "a <<-E\nb\nE", "a <<\\\\E\nb\nE", "a <<A <<B\nA\nB", "a <<E; b $X\nE", "a <<< b", "a <(b)", "a >(b)", "a <> b", "a & b", "a &", "a |& b", "a ;; b", "a &| b",
     "; a", "a && && b", "a | | b", "a >", "a > ; b", "a > > b", "> f", ">&2", "a && >&2", "a >&f", "a >& 2", "a >&2x", "a 12>f", "a! b", "a ^b", "a\u00a0b", "a \u2003b", "a é", "a\rb", "a\fb", "a\0b",
-    "if a; then b; fi", "x=1 - rm a", "a ''=ls", "time a", "for x in a; do b; done", "function f", "- a", "noglob a", "a >! b", "a 2&>f", "a; ! b", "a *(x)",
+    "if a; then b; fi", "x=1 - rm a", "''- rm a", "a ''=ls", "time a", "for x in a; do b; done", "function f", "- a", "noglob a", "a >! b", "a 2&>f", "a; ! b", "a *(x)",
   ])("is not sure of %j", (line) => {
     expect(parseShell(line)).toBeNull();
   });
@@ -89,7 +89,7 @@ describe("parsePieces", () => {
     expect(parsePieces("a $X <<'E'\nrm b\nE\nc").outline).toBe("a $X <<'E'\n\nc");
     expect(parsePieces("a $X <<E\nrm b\nE\nc").outline).toContain("rm b");
     expect(parsePieces("a $X \"$(cat <<'E'\nrm b\nE\n)\"").outline).not.toContain("rm b");
-    expect(parsePieces("a $X $(cat <<'E'\nit's ) b\nE\n) c").inner.map((p) => p.text)).toEqual(["cat <<'E'\nit's ) b\nE\n"]);
+    expect(parsePieces("a $X $(cat <<'E'\nit's ) b\nE\n) c").inner.map((p) => p.text)).toEqual(["cat <<'E'\nit's ) b\nE\n", " b\nE\n"]); // bash 3.2 may run the end
   });
 
   it("decodes $'…'", () => expect(decode("\\x41\\102\\n\\\\\\u0043\\'")).toBe("AB\n\\C'"));

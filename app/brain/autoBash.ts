@@ -272,7 +272,7 @@ function judgeLine(commands: Command[], ctx: Context): Reason {
     }
     for (const word of words.length ? pathWords(command, feeds) : []) {
       const outside = pathReason(word.text, place, !word.glob);
-      if (word.unknown && outside === OUTSIDE && /^\/|\.\.|~/.test(word.text)) continue; // $dir/a: textPaths() has read it
+      if (word.unknown && outside === OUTSIDE && /^\//.test(word.text)) continue; // $dir/a: textPaths() has read it
       if (outside) return outside;
     }
     remember(command, ctx.written);

@@ -129,7 +129,7 @@ class Reader {
     const { cmd } = this;
     if (this.strict) {
       const first = cmd.words.find((w) => !ASSIGN.test(w.text)) ?? cmd.words[0];
-      if (this.redirect || !first || (!first.quoted && KEYWORDS.has(first.text))) this.unsure();
+      if (this.redirect || !first || first.text === "-" || (!first.quoted && KEYWORDS.has(first.text))) this.unsure(); // zsh: ""- is - too
     } else {
       while (cmd.words[0] && !cmd.words[0].quoted && KEYWORDS.has(cmd.words[0].text)) {
         if (HEADERS.has(cmd.words[0].text)) cmd.words = [];
@@ -255,7 +255,7 @@ class Reader {
   private oddRedirection(here: string): void {
     if (/^[<>]\(/.test(here)) {
       const end = closing(here, 1);
-      this.inner.push({ text: here.slice(2, end), piped: here[0] === ">" });
+      this.inner.push({ text: inside(here, end), piped: here[0] === ">" });
       this.add("", { unknown: "all" });
       if (here[0] === "<") this.cmd.fromProcess = true;
       this.i += end + 1;
@@ -339,7 +339,7 @@ class Reader {
     } else if (here.startsWith("$(")) {
       const end = closing(here, 1);
       if (here.startsWith("$((")) unknown();
-      else this.substitution(here.slice(2, end), unknown);
+      else this.substitution(inside(here, end), unknown);
       this.i += end + 1;
     } else if (here.startsWith("${")) {
       const end = here.indexOf("}");
@@ -360,10 +360,16 @@ class Reader {
     if (said !== undefined || folder !== null) this.add(said ?? folder!, {});
     else {
       this.inner.push({ text, piped: false });
+      // macOS bash 3.2 may run what follows a « ) » of the heredoc (see literalInside)
+      const body = /<<-?[ \t]*(['"]?)[\w.-]+\1[^\n]*\n([^]*)/.exec(text)?.[2];
+      if (body && !literalInside(body)) this.inner.push({ text: body.slice(body.indexOf(")") + 1), piped: false });
       unknown();
     }
   }
 }
+
+/** What $( … ) holds; with a « case », whose patterns close a parenthesis they never opened, all the rest. */
+const inside = (here: string, end: number): string => here.slice(2, /\bcase\s/.test(here.slice(2, end)) ? undefined : end);
 
 /** The index of the parenthesis that closes the one at `open`, quotes skipped; the end of the text when there is none. */
 function closing(text: string, open: number): number {
@@ -373,6 +379,7 @@ function closing(text: string, open: number): number {
     const doc = c === "<" ? /^<<-?[ \t]*(['"]?)([\w.-]+)\1[^\n]*\n/.exec(text.slice(i, i + 400)) : null;
     const end = doc ? text.indexOf(`\n${doc[2]}\n`, i + doc[0].length - 1) : -1;
     if (doc && end >= 0) i = end + doc[2].length; // what a heredoc holds is not read
+    else if (c === "#" && /\s/.test(text[i - 1])) i = (text.indexOf("\n", i) + 1 || text.length + 1) - 1;
     else if (c === "\\") i++;
     else if (c === "'" || c === '"') {
       for (i++; i < text.length && text[i] !== c; i++) if (c === '"' && text[i] === "\\") i++;
