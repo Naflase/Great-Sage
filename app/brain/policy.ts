@@ -130,8 +130,8 @@ function readTargets(tool: string, input: Record<string, unknown>): string[] {
 
 export function decide(tool: string, input: Record<string, unknown>, mode: Mode, confirmation: Confirmation,
   projectDir: string, grants: Grants = NO_GRANTS, cwd: string = projectDir): Decision {
-  /** A path as the tool reads it: from the folder the session is in. */
-  const at = (path: string) => (path.startsWith("~") ? path : resolve(cwd, path));
+  /** A path as the tool reads it: without the spaces around it, from the folder the session is in. */
+  const at = (path: string) => (/^\s*~/.test(path) ? path.trim() : resolve(cwd, path.trim()));
   // The app's own private state (core/privateFiles.ts) is refused in every mode and at every confirmation level.
   const priv = privateAccessReason(tool, input, projectDir, cwd);
   if (priv) return { action: "deny", reason: priv };

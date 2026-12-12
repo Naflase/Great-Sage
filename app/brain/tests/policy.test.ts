@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EXECUTION_TOOLS, type Grants, NO_GRANTS, decide, isInside, isSafeBash, riskyBash } from "../policy.js";
 import { t } from "../../core/i18n.js";
 
@@ -400,6 +400,72 @@ describe("the app's private state file is out of the brain's reach", () => {
     expect(denied("Grep", { pattern: "x", type: "ts" }, dir)).toBe(false);
     expect(denied("Grep", { pattern: "x", path: "app" }, dir)).toBe(false);
     expect(denied("Grep", { pattern: "x" }, project().replace(/proj-.*/, "no-such"))).toBe(false);
+  });
+
+  describe("a Grep that would open it, however it is written", () => {
+    const grep = (input: Record<string, unknown>, dir: string, cwd = dir) =>
+      (["toujours", "risque", "auto"] as const).map((level) => decide("Grep", { pattern: "x", ...input }, "execution", level, dir, undefined, cwd).action);
+    const linked = () => {
+      const dir = project();
+      mkdirSync(join(dir, "src"));
+      symlinkSync("data", join(dir, "notes"));
+      symlinkSync("data/onboarding.json", join(dir, "name.txt"));
+      return dir;
+    };
+
+    it.each([
+      // globs
+      { glob: "**/*" }, { glob: "**" }, { glob: "/data/**" }, { glob: "data/**" }, { glob: "**/*.json" }, { glob: "**/data/*" }, { glob: "d*/**/*.json" }, { glob: "data/**/o*" }, { glob: "*" }, { glob: "onb*" }, { glob: "?nboarding.json" },
+      { glob: "[a-z]*.json" }, { glob: "[!a]*.json" }, { glob: "*.{ts,json}" }, { glob: "{src,data}/**" }, { glob: "{*.ts,*.json}" }, { glob: "*.js{,on}" }, { glob: "*.j\\son" }, { glob: "*.{ts" },
+      // several, or only what it leaves out
+      { glob: "*.ts *.json" }, { glob: "*.ts,*.json" }, { glob: "*.ts\t**/*.json" }, { glob: "*.{ts,tsx} *.json" }, { glob: "!*.ts" }, { glob: "!*.ts !*.md" }, { glob: "*.json !*.ts" }, { glob: " " }, { glob: "," },
+      // types, and a glob that wins over the type
+      { type: "json" }, { type: "all" }, { type: "json", glob: "!*.ts" }, { type: "ts", glob: "*.json" },
+      // links, case, spaces, the older name of the field
+      { path: "notes" }, { path: "./notes/" }, { path: "DATA" }, { path: "Notes" }, { path: " data " }, { path: "name.txt" }, { path: "notes", glob: "*.json" }, { path: "src/../data" }, { file_path: "notes" },
+    ])("is refused at every level: %j", (input) => {
+      expect(grep(input, linked())).toEqual(["deny", "deny", "deny"]);
+    });
+
+    it("through the home folder, from another folder, and for its copies", () => {
+      const dir = linked();
+      vi.stubEnv("HOME", dir);
+      expect(grep({ path: "~/notes" }, dir)).toEqual(["deny", "deny", "deny"]);
+      vi.unstubAllEnvs();
+      expect(grep({ path: "../notes" }, dir, join(dir, "src"))[2]).toBe("deny");
+      expect(grep({}, dir, join(dir, "src"))[2]).toBe("allow");
+      renameSync(join(dir, "data/onboarding.json"), join(dir, "data/onboarding.json.corrompu-1"));
+      expect([grep({}, dir)[2], grep({ glob: "*corrompu*" }, dir)[2], grep({ glob: "*.ts" }, dir)[2]]).toEqual(["deny", "deny", "allow"]);
+    });
+
+    it.each([
+      { glob: "*.ts" }, { glob: "**/*.ts" }, { glob: "src/**" }, { glob: "/src/**/*" }, { glob: "**/*.{ts,tsx}" }, { glob: "{src,test}/**/*.{test,spec}.{ts,tsx}" }, { glob: "*.ts *.md" }, { glob: "*.ts,*.tsx" }, { glob: "*.ts !*.test.ts" }, { glob: "package.json" },
+      { glob: "tsconfig*.json" }, { glob: "src/**/*.json" }, { type: "ts" }, { type: "ts", glob: "!*.test.ts" }, { type: "py" }, { path: "src" }, { path: "src", glob: "**/*" }, { path: "src", type: "json" },
+    ])("is allowed when it cannot open it: %j", (input) => {
+      expect(grep(input, linked())).toEqual(["allow", "allow", "allow"]);
+    });
+
+    it("is allowed in a project without the file, whatever the glob", () => {
+      const dir = linked();
+      rmSync(join(dir, "data/onboarding.json"));
+      for (const input of [{}, { glob: "**/*" }, { glob: "**/*.json" }, { glob: "!*.ts" }, { type: "json" }, { path: "data" }, { path: "notes" }, { path: "DATA" }]) expect(grep(input, dir), JSON.stringify(input)).toEqual(["allow", "allow", "allow"]);
+    });
+
+    it("a hostile glob does not keep the app busy", () => {
+      const dir = linked();
+      const start = performance.now();
+      for (const part of ["*", "**/", "*?", "**?", "*a", "**n", "{*,*}", "{,x}*", "[a]*", "{", "[", "{a,", "{{a,b},"]) for (const n of [12, 400, 20_000]) grep({ glob: `${part.repeat(n)}z` }, dir);
+      expect(performance.now() - start).toBeLessThan(1_000);
+    });
+  });
+
+  it("a path is read without the spaces around it, like the tools do", () => {
+    const dir = project();
+    for (const file_path of [" ../key", " ~/.ssh/id_rsa", "\t/etc/passwd"]) {
+      expect(decide("Read", { file_path }, "execution", "auto", dir).action, file_path).toBe("ask");
+      expect(decide("Write", { file_path }, "execution", "auto", dir).action, file_path).toBe("ask");
+    }
+    expect(decide("Read", { file_path: " a.ts " }, "execution", "auto", dir).action).toBe("allow");
   });
 
   it("source files that talk about it, and other data files, stay readable", () => {

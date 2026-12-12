@@ -1,5 +1,6 @@
 import { t } from "./i18n.js";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
 /**
@@ -8,8 +9,6 @@ import { join, relative, resolve } from "node:path";
  */
 const PRIVATE_NAME = /^onboarding\.json(\.(tmp|corrompu-.*))?$/i;
 const TOKEN_SPLIT = /[\s"'`=;&|()<>,:]+/;
-/** Where the store lives under the project (data/, next to the other saves). */
-const PRIVATE_FILE = join("data", "onboarding.json");
 
 /**
  * Absolute paths of the private files of a project, for a sandbox that hides them (Codex): the store and its temp file
@@ -29,17 +28,39 @@ export function mentionsPrivateFile(text: string): boolean {
   return text.split(TOKEN_SPLIT).some((t) => PRIVATE_NAME.test(t.split(/[\\/]/).pop() ?? ""));
 }
 
-/** ripgrep-like glob → does it select the private file? (`*.ts` no, `*.json` and `data/**` yes). */
-export function globSelectsPrivate(glob: string): boolean {
-  const body = glob.replace(/[.+^$|\\()]/g, "\\$&")
-    .replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, "(?:.*/)?")
-    .replace(/\?/g, "[^/]")
-    .replace(/\{([^{}]*)\}/g, (_m, alts: string) => `(?:${alts.split(",").join("|")})`)
-    .replace(/\[!/g, "[^");
+/** Whether one ripgrep glob selects the file, wherever the search starts. Braces are spread first: « *.{ts,json} » is two globs. */
+function globSelects(glob: string, file: string): boolean {
+  if (glob.includes("\\")) return true; // in doubt it is refused, like every return true below
+  const forms = [glob];
+  for (let i = 0; i < forms.length; i++) {
+    for (let m; (m = /\{([^{}]*)\}/.exec(forms[i]));) {
+      const [first, ...others] = m[1].split(",").map((part) => forms[i].slice(0, m!.index) + part + forms[i].slice(m!.index + m![0].length));
+      forms[i] = first;
+      forms.push(...others);
+      if (forms.length > 200) return true;
+    }
+    if (/[{}]/.test(forms[i])) return true;
+  }
+  // « [a-z] » is read « ? », « *? » is « * » and « **/**/ » is « **/ »: a little wider than they are, and no glob takes for ever.
+  const toRegExp = (form: string) => form.replace(/^\//, "").replace(/\[[!^]?\]?[^\]]*\]/g, "?").replace(/([*?]*\*\*[*?]*\/)+/g, "**/")
+    .replace(/([*?]+)(\/?)|[.+^$|()[\]]/g, (c, wild?: string, slash = "") =>
+      !wild ? `\\${c}` : wild.includes("**") ? (slash ? "(?:.*/)?" : ".*") : (wild.includes("*") ? "[^/]*" : "[^/]".repeat(wild.length)) + slash);
+  return forms.some((form) => new RegExp(`(?:^|/)${toRegExp(form)}$`, "i").test(file));
+}
+
+/** Whether a Grep that reaches the file opens it. Like the tool, which cuts the globs at spaces and commas, and like ripgrep: a glob wins over the type, and « !… » alone keeps all the rest. */
+function grepSelects(glob: string | null, type: string | null, file: string): boolean {
+  if (glob && glob.length > 1_000) return true;
+  const globs = (glob ?? "").split(/\s+/).flatMap((g) => (/\{.*\}/.test(g) ? g : g.split(","))).filter((g) => g && !g.startsWith("!"));
+  return globs.length ? globs.some((g) => globSelects(g, file)) : !type || /^(json|all)$/.test(type);
+}
+
+/** The path the disk knows: links followed, and the real case of the names. */
+function realPath(path: string): string {
   try {
-    return new RegExp(`^(?:.*/)?${body}$`).test("data/onboarding.json") || new RegExp(`^${body}$`).test("onboarding.json");
+    return realpathSync.native(path);
   } catch {
-    return true; // an unreadable glob is refused rather than trusted
+    return path;
   }
 }
 
@@ -47,7 +68,7 @@ const FIELDS = ["file_path", "path", "notebook_path"] as const;
 
 /**
  * Why a tool call must be refused because of a private state file, or null. Covers Read/Edit/Write (file_path), Grep and Glob
- * (path, glob, pattern), Bash (any token naming the file) and a Grep rooted above the file with no narrowing glob or type.
+ * (path, glob, pattern), Bash (any token naming the file) and a Grep rooted above the file that would open it.
  */
 export function privateAccessReason(tool: string, input: Record<string, unknown>, projectDir: string, cwd: string = projectDir): string | null {
   const refuse = t("privateFiles.refuse");
@@ -67,12 +88,10 @@ export function privateAccessReason(tool: string, input: Record<string, unknown>
   if (tool === "Grep") {
     const g = str(input.glob);
     if (g && mentionsPrivateFile(g)) return refuse;
-    const root = resolve(cwd, str(input.path) ?? ".");
-    const file = join(resolve(projectDir), PRIVATE_FILE);
-    const above = !relative(root, file).startsWith("..");
-    if (above && existsSync(file) && !str(input.type) && !(g !== null && !globSelectsPrivate(g))) {
-      return t("privateFiles.narrowSearch");
-    }
+    const path = (str(input.path) ?? str(input.file_path) ?? "").trim();
+    const root = realPath(resolve(cwd, path.replace(/^~(?=\/|$)/, homedir())));
+    const opened = privateFilePaths(projectDir).filter((f) => existsSync(f)).map(realPath);
+    if (opened.some((f) => !relative(root, f).startsWith("..") && grepSelects(g, str(input.type), f))) return t("privateFiles.narrowSearch");
   }
   return null;
 }
