@@ -48,7 +48,7 @@ export function judgeGit(args: Word[], place: Place): Reason {
     clean: () => !has(/^(-[dxXfq]*n[dxXfq]*|--dry-run)$/) || !only(/^(-[dxXfqn]+|--dry-run)$/),
     restore: () => !has(/^(--staged|-S)$/) || !only(/^(--staged|-S)$/),
     rebase: () => rest.length !== 1 || rest[0].text !== "--abort",
-    checkout: () => !only(/^(-q|-b|-t|--track|--detach)$/) || !(has(/^-b$/) || branch),
+    checkout: () => !(rest.length === 1 && rest[0].text === "-") && (!only(/^(-q|-b|-t|--track|--detach)$/) || !(has(/^-b$/) || branch)),
     switch: () => has(/^-[a-zA-Z]*[Cf]|^--(di|forc)/),
     branch: () => has(/^-[a-zA-Z]*[DMCf]|^--forc/),
     tag: () => has(/^-[a-zA-Z]*[df]|^--(d|forc)/),

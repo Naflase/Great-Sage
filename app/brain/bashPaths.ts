@@ -1,10 +1,9 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
-import { isSensitivePath } from "../core/beatRules.js";
 import type { MessageKey } from "../core/i18n.js";
 import { mentionsPrivateFile, privateFilePaths } from "../core/privateFiles.js";
-import { SENSITIVE } from "./projectPaths.js";
+import { SENSITIVE_FILE } from "../core/sensitiveFiles.js";
 
 // Where the paths of a shell command really lead, from the folder the command runs in.
 
@@ -60,7 +59,7 @@ function follow(known: Map<string, string | null>, from: string, path: string): 
 }
 
 /** Why a path may not be used without asking, once links are followed: it leaves the project, or it is sensitive or private. */
-function placeReason(place: Place, path: string, sensitive: (rel: string) => boolean): Reason {
+function placeReason(place: Place, path: string): Reason {
   const key = `${place.cwds.join("\0")}\0${path}`;
   const known = place.seen.get(key);
   if (known !== undefined) return known;
@@ -70,7 +69,8 @@ function placeReason(place: Place, path: string, sensitive: (rel: string) => boo
       const real = follow(place.real, cwd, path);
       if (real === null || !isUnder(place.root, real)) return OUTSIDE;
       const rel = relative(place.root, real);
-      if ([path, rel].some((p) => mentionsPrivateFile(p)) || sensitive(rel)) return PRIVATE;
+      const typed = isAbsolute(path) ? relative(place.root, path) : path;
+      if ([typed, rel].some((p) => mentionsPrivateFile(p) || SENSITIVE_FILE.test(p))) return PRIVATE;
       return place.privates.some((f) => dirname(f) === real) ? PRIVATE : null; // the folder of the app's private files
     } catch {
       return OUTSIDE;
@@ -81,13 +81,8 @@ function placeReason(place: Place, path: string, sensitive: (rel: string) => boo
   return reason;
 }
 
-const SENSITIVE_HERE = new RegExp(SENSITIVE.source, "i"); // « .ENV » is « .env » on a Mac disk
-const relativeReason = (place: Place, path: string): Reason =>
-  placeReason(place, path, (rel) => SENSITIVE_HERE.test(rel)) ?? (SENSITIVE_HERE.test(path) ? PRIVATE : null);
-
-/** A plain absolute path that really stays inside the project. « .. » after a link is not the same for a shell's cd. */
-export const surelyInside = (place: Place, path: string): boolean =>
-  !place.holdsHome && placeReason(place, path, isSensitivePath) === null && !isSensitivePath(relative(place.root, path));
+/** A plain absolute path that really stays inside the project. */
+export const surelyInside = (place: Place, path: string): boolean => !place.holdsHome && placeReason(place, path) === null;
 
 /** The folders after « cd path », or null when it may lead out of the project. */
 export function enter(place: Place, path: string): { cwds: string[]; sure: boolean } | null {
@@ -107,7 +102,7 @@ export function enter(place: Place, path: string): { cwds: string[]; sure: boole
 /** A shell glob as a regular expression that selects at least as much. */
 const globToRegExp = (glob: string): RegExp => new RegExp(`^${glob.replace(/\[[^/]*\]/g, "?").replace(/[.+^$|\\()[\]{}]/g, "\\$&")
   .replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\0/g, ".*")}$`, "i");
-const SENSITIVE_NAMES = [".git", ".claude", ".husky", ".mcp.json", ".env", ".env.local", ".htpasswd", "id_rsa", "id_ed25519"];
+const SENSITIVE_NAMES = [".git", ".claude", ".husky", ".mcp.json", ".env", ".env.local", ".htpasswd", ".npmrc", ".netrc", "id_rsa", "id_ed25519"];
 
 /** Whether a glob can select a sensitive name, or one of the app's private files or its folder. A bare « * » is as wide as « . ». */
 function globReason(glob: string, place: Place, quoted: boolean): Reason {
@@ -155,11 +150,11 @@ export function pathReason(text: string, place: Place, exact = false): Reason {
       if (piece.startsWith("/")) {
         if (!inside(word.replace(/^-[A-Za-z]+(?=\/)/, ""))) return OUTSIDE; // the whole word: « /project@ » is another folder
       } else if (piece.split("/").every((s) => s.length < 256)) { // longer: not a file name
-        const reason = relativeReason(place, piece);
+        const reason = placeReason(place, piece);
         if (reason) return reason;
         // -olink/a, -fid_rsa: the value may start after any letter of the group
         for (let i = 2; exact && /^-[A-Za-z]/.test(piece) && i < Math.min(piece.length, 8) && /^[A-Za-z]+$/.test(piece.slice(1, i)); i++) {
-          const value = relativeReason(place, piece.slice(i));
+          const value = placeReason(place, piece.slice(i));
           if (value) return value;
         }
       }

@@ -1,4 +1,5 @@
 import { looksLikePermission, looksSecret } from "./learning.js";
+import { SENSITIVE_FILE } from "./sensitiveFiles.js";
 
 // Shared by the app (beat server, work store) and the editor extension: pure TypeScript, no Node or Electron import.
 
@@ -11,8 +12,8 @@ export const MAX_PATH = 300;
 /** Two beats less than this apart are one stretch of work (credited to the first); also the window of an agent Stop beat. */
 export const GAP_MS = 15 * 60_000;
 
-// Same protected paths as brain/projectPaths.ts SENSITIVE (beats never contain « \ »), plus keys, credentials and secrets.
-export const SENSITIVE_PATH = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)|(^|\/)\.mcp\.json$|(^|\/)\.env[^/]*(\/|$)|(^|\/)\.(netrc|npmrc|pypirc|pgpass|htpasswd)$|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|gpg|asc|keychain(-db)?|tfstate|tfvars)$|(^|\/)id_(rsa|dsa|ecdsa|ed25519)[^/]*$|(^|\/)onboarding\.json(\.[^/]*)?$|secret|credential/i;
+// The sensitive files of the policy, and more: whole folders, every name with « secret » or « credential », the first-launch store.
+export const SENSITIVE_PATH = new RegExp(String.raw`${SENSITIVE_FILE.source}|(^|\/)\.docker(\/|$)|(^|\/)\.env[^/]*(\/|$)|(^|\/)onboarding\.json(\.[^/]*)?$|secret|credential`, "i");
 // Protected folders: the only rule a project path is judged by (its name may say « secret » or « credentials »).
 // Case-insensitive like macOS: « ~/.SSH » is « ~/.ssh ».
 export const SENSITIVE_DIR = /(^|\/)(\.git|\.claude|\.husky|\.ssh|\.gnupg|\.aws|\.docker|\.kube)(\/|$)/i;

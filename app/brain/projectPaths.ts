@@ -1,4 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
+import { SENSITIVE_FILE } from "../core/sensitiveFiles.js";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** Real path of `p`, following symlinks of the deepest existing ancestor (the file itself may not exist yet). */
@@ -20,6 +21,8 @@ export function isInside(projectDir: string, target: string): boolean {
   return rel === "" || (rel.split(sep)[0] !== ".." && !isAbsolute(rel));
 }
 
-// Files that change how git, Claude Code, MCP or the environment behave later.
-// core/beatRules.ts SENSITIVE_PATH repeats these paths for heartbeats (no « \ » there): change both together.
-export const SENSITIVE = /(^|[\\/])(\.git|\.claude|\.husky)([\\/]|$)|(^|[\\/])\.mcp\.json$|(^|[\\/])\.env(\.[^\\/]*)?$|(^|[\\/])id_(rsa|dsa|ecdsa|ed25519)[^\\/]*$|(^|[\\/])\.htpasswd$|\.(p8|keychain(-db)?|tfstate|tfvars)$/;
+/** Whether a path names a sensitive file of the project, by its own name or by what its links lead to. */
+export function isSensitive(projectDir: string, target: string): boolean {
+  const path = resolve(projectDir, target);
+  return SENSITIVE_FILE.test(relative(resolve(projectDir), path)) || SENSITIVE_FILE.test(relative(realish(resolve(projectDir)), realish(path)));
+}

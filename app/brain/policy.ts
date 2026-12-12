@@ -1,9 +1,9 @@
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { siteOf } from "../core/autonomy.js";
-import { privateAccessReason } from "../core/privateFiles.js";
+import { mentionsPrivateFile, privateAccessReason } from "../core/privateFiles.js";
 import { type MessageKey, t } from "../core/i18n.js";
 import { MAX_LENGTH, dangerousBash } from "./autoBash.js";
-import { SENSITIVE, isInside } from "./projectPaths.js";
+import { isInside, isSensitive, realish } from "./projectPaths.js";
 import type { Confirmation } from "./settings.js";
 
 export { dangerousBash, isInside };
@@ -135,6 +135,8 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   // The app's own private state (core/privateFiles.ts) is refused in every mode and at every confirmation level.
   const priv = privateAccessReason(tool, input, projectDir, cwd);
   if (priv) return { action: "deny", reason: priv };
+  const files = [input.file_path, input.path, input.notebook_path].filter((v): v is string => typeof v === "string" && v !== "");
+  if (tool !== "Bash" && files.some((f) => mentionsPrivateFile(realish(at(f))))) return { action: "deny", reason: t("privateFiles.refuse") }; // through a link
   if (READ_ONLY.has(tool)) {
     if (readTargets(tool, input).some((t) => !isInside(projectDir, at(t)))) {
       return { action: "ask", reason: t("policy.reason.readOutside") };
@@ -145,7 +147,7 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   if (WRITE_TOOLS.has(tool)) {
     const target = String(input.file_path ?? input.notebook_path ?? "");
     if (!target || !isInside(projectDir, at(target))) return { action: "ask", reason: t("policy.reason.writeOutsideFolder") };
-    if (SENSITIVE.test(relative(resolve(projectDir), resolve(projectDir, at(target))))) {
+    if (isSensitive(projectDir, at(target))) {
       return { action: "ask", reason: t("policy.reason.sensitive") };
     }
     return confirmation === "toujours" ? { action: "ask", reason: t("policy.reason.fileEdit") } : { action: "allow" };

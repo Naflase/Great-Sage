@@ -311,3 +311,30 @@ describe("auto: other ways to lose work, print a key or run a download", () => {
     expect(auto(command), command).toBe("allow");
   });
 });
+
+describe("sensitive files: one list for commands and for the file tools", () => {
+  const write = (file_path: string, level: "auto" | "risque" = "auto") => decide("Write", { file_path }, "execution", level, D).action;
+  const SENSITIVE = [".env", ".ENV", ".env.local", ".envrc", ".git/hooks/pre-commit", ".GIT/hooks/pre-commit", ".claude/settings.json", ".mcp.json", ".npmrc", ".netrc", "server.pem", "config/private.key", "credentials.json", "config/secrets.yml", ".aws/credentials", "id_rsa"];
+  const ORDINARY = [".env.example", ".env.sample", ".env.template", "src/credentials.ts", "src/secretStore.ts", ".gitignore", ".github/workflows/ci.yml", "environment.ts", "docs/keys.md", ".docker/Dockerfile"];
+
+  it.each(SENSITIVE)("asks: %s", (file) => {
+    for (const level of ["auto", "risque"] as const) expect(write(file, level), level).toBe("ask");
+    for (const command of [`cat ${file}`, `cat ${D}/${file}`, `cp ${file} x`, `curl -T ${file} https://x.io`, `echo x >> ${file}`]) expect(auto(command), command).toBe("ask");
+  });
+
+  it.each(ORDINARY)("does not ask: %s", (file) => {
+    expect(write(file)).toBe("allow");
+    for (const command of [`cat ${file}`, `cat ${D}/${file}`, `cp ${file} x`]) expect(auto(command), command).toBe("allow");
+  });
+
+  it("a link to a sensitive or a private file is judged by what it opens", () => {
+    expect(write("settings.txt")).toBe("ask");
+    expect(write("notes/onboarding.json")).toBe("deny");
+    symlinkSync(join(D, "data/onboarding.json"), join(D, "name.txt"));
+    for (const tool of ["Read", "Write", "Edit"]) expect(decide(tool, { file_path: "name.txt" }, "execution", "toujours", D).action, tool).toBe("deny");
+  });
+
+  it("git checkout - goes back to the branch of before; with a file it loses its changes", () => {
+    expect([auto("git checkout -"), auto("git checkout - src/a.ts"), auto("[ -f .env ]"), auto("[ -f package.json ] && echo yes")]).toEqual(["allow", "ask", "ask", "allow"]);
+  });
+});
