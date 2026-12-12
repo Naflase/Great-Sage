@@ -252,8 +252,9 @@ export const CONVERSATION_MS = 15 * 60_000;
 
 /** A coach phrase synthesised later than this is stale: it is not played. */
 export const COACH_VOICE_LATE_MS = 2500;
-/** The text waits for its voice so that both start together; a voice slower than this joins a text already shown. */
-export const TEXT_WAIT_MS = 1200;
+/** The text waits for its voice so that both start together; a voice slower than this joins a text already shown.
+ *  A phrase that is not prepared is usually heard after 0.9 to 1.5 s (measured on an M4 Pro, load 15 to 35). */
+export const TEXT_WAIT_MS = 1500;
 /** The microphone reopens this long after a coach phrase's duration when the screen never says it ended. */
 export const COACH_SPEECH_GRACE_MS = 1000;
 
