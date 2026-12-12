@@ -36,8 +36,13 @@ doit renvoyer `false` immédiatement (spec §5).
 ## Réglages (`settings.json` → `brain`)
 
 `projectDir` (relatif à la racine du dépôt), `confirmation` (`toujours` | `risque` | `auto`),
-`model` (optionnel), `maxTurns`, `confirmTimeoutMs`, `longTaskMs`, `localSimple` (activé par défaut ; seul
-`false` l'éteint : l'IA locale répond aux demandes simples, voir « Routeur »).
+`model` (optionnel), `maxTurns`, `confirmTimeoutMs`, `longTaskMs`, `localSimple` (l'IA locale
+répond aux demandes simples, voir « Routeur »). **`localSimple` est sans effet tant que l'IA locale n'existe pas** : aujourd'hui,
+chaque demande part au fournisseur choisi, quelle que soit sa valeur.
+
+`localSimple` est activé quand `settings.json` ou la clé est absent. Toute valeur autre que `true` l'éteint (`"true"`, `1` et
+`null` aussi). Un `settings.json` illisible l'éteint également, alors que les autres réglages reprennent leur valeur par
+défaut : dans le doute, la demande part au fournisseur principal.
 
 ### Où les appels de Claude sont jugés
 
@@ -172,10 +177,12 @@ fil d'exécution ne peut pas être interrompu : l'étape 3 doit le lancer ailleu
 - Les villes sont une liste connue. Celles qui portent aussi le nom d'un logiciel (Phoenix, Monaco, Jakarta…) demandent
   une question complète : « quel temps fait-il à Monaco », pas « météo à Monaco ».
 - Vont toujours au fournisseur principal : deux demandes enchaînées, un émoji ou un nom de fichier, une demande qui suit
-  une conversation (15 minutes), une suggestion acceptée, une routine.
+  une conversation (15 minutes, ou 30 avec la compétence « Maître du dialogue »), une suggestion acceptée, une routine.
 - Le Sage répond déjà lui-même à « quelle heure est-il » et à quelques phrases voisines : elles n'atteignent pas le
   routeur, pas plus que les raccourcis, les mots de mode, les rituels et les phrases d'apprentissage.
-- En mode « IA locale seule », avec `localSimple: false` ou sans IA locale prête, le routeur n'est pas consulté (`routeGate.ts`).
+- La phrase courte d'une compétence émergente est remplacée par sa demande habituelle, et c'est cette demande que le routeur lit.
+- En mode « IA locale seule », avec `localSimple` éteint ou sans IA locale prête, le routeur n'est pas consulté (`routeGate.ts`).
+  Ces conditions sont relues après sa décision : si l'une a changé entre-temps, la demande part au fournisseur principal.
 
 ### Modifier et vérifier
 
