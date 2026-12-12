@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Grants, NO_GRANTS, decide, isInside, isSafeBash, riskyBash } from "../policy.js";
+import { EXECUTION_TOOLS, type Grants, NO_GRANTS, decide, isInside, isSafeBash, riskyBash } from "../policy.js";
 import { t } from "../../core/i18n.js";
 
 const P = "/Users/me/projet";
@@ -162,6 +162,150 @@ describe("automatic confirmation", () => {
 
   it("never lets Analyse write", () => {
     expect(decide("Edit", { file_path: `${P}/a.ts` }, "analyse", "auto", P).action).toBe("deny");
+  });
+});
+
+describe("automatic confirmation: an absolute path that really is inside the project", () => {
+  // <base>/proj is the project, <base>/proj-evil and <base>/other are its neighbours
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "auto-")));
+  const D = join(base, "proj");
+  const spaced = join(base, "My Project");
+  for (const dir of ["proj/app", "proj/.git", "proj/data", "proj-evil", "other/sub", "My Project/app"]) mkdirSync(join(base, dir), { recursive: true });
+  for (const file of ["proj/.env", "proj/data/onboarding.json", "proj-evil/key", "other/key", "other/sub/x"]) writeFileSync(join(base, file), "x");
+  symlinkSync(join(base, "other/sub"), join(D, "link"));
+  symlinkSync(join(base, "other/key"), join(D, "key.txt"));
+  symlinkSync(join(base, "other/not-yet"), join(D, "dangling"));
+  symlinkSync(join(D, ".env"), join(D, "settings.txt"));
+  symlinkSync(join(D, "data/onboarding.json"), join(D, "name.txt"));
+  const bash = (command: string, dir = D) => decide("Bash", { command }, "execution", "auto", dir).action;
+
+  it.each([
+    `cd ${D}/app && npm test`, `cd ${D}`, `(cd ${D}/app; npm run build)`, `cd "${D}/app" && npx vitest run 2>&1 | tail -5`,
+    `cat '${D}/package.json'`, `npm --prefix=${D}/app test`, `git -C ${D} status\ngit -C ${D} diff`, `ls ${D}/app > /dev/null && echo "exit $?"`,
+    `cp ${D}/a.ts ${D}/app/b.ts`, `node ${D}/app/not-created-yet.js`, `cat < ${D}/README.md`,
+  ])("does not ask: %s", (command) => {
+    expect(bash(command)).toBe("allow");
+  });
+
+  it("does not ask for a project whose name has a space, when the path is quoted", () => {
+    expect(bash(`cd "${spaced}/app" && npm test`, spaced)).toBe("allow");
+  });
+
+  const ATTACKS: Array<[string, string]> = [
+    ["another folder", `cat ${base}/other/key`],
+    ["inside, then outside", `cd ${D} && cat ${base}/other/key`],
+    ["a folder with the same prefix", `cat ${D}-evil/key`],
+    ["parent segments", `cat ${D}/../other/key`],
+    ["parent segments through a link (the shell follows the link first)", `cat ${D}/link/../key`],
+    ["relative parent", `cd ${D}/app && cat ../../other/key`],
+    ["link to a folder", `cat ${D}/link/x`],
+    ["link to a file", `cat ${D}/key.txt`],
+    ["link whose target does not exist yet", `cp a.ts ${D}/dangling`],
+    ["below a link whose target does not exist yet", `cp a.ts ${D}/dangling/x`],
+    ["parent split by empty quotes", `cat ${D}/.""./other/key`],
+    ["parent split by single quotes", `cat ${D}/.''./other/key`],
+    ["escaped parent", `cat ${D}/\\.\\./other/key`],
+    ["parent split by a line continuation", `cat ${D}/.\\\n./other/key`],
+    ["prefix completed after a quote", `cat "${D}"-evil/key`],
+    ["prefix completed before a quote", `cat ${D}"-evil/key"`],
+    ["ANSI-C quoting", `cat ${D}/$'\\x2e\\x2e'/other/key`],
+    ["variable after the path", `cat ${D}$X/key`],
+    ["variable holding the path", `X=${D}; cat $X-evil/key`],
+    ["variable with braces", `X=${D}; cat \${X}-evil/key`],
+    ["last argument variable", `ls ${D}; cat $_-evil/key`],
+    ["PWD after a cd", `cd ${D} && cat $PWD-evil/key`],
+    ["loop variable", `for d in ${D}; do cat $d-evil/key; done`],
+    ["positional parameter", `set -- ${D}; cat $1-evil/key`],
+    ["command substitution", `cat ${D}$(printf %s -evil)/key`],
+    ["backquotes", `cat ${D}\`printf %s -evil\`/key`],
+    ["glob", `cat ${D}/.e*`],
+    ["glob on the parent", `cat ${D}*/key`],
+    ["character class", `cat ${D}/[.]env`],
+    ["braces", `cat ${D}/{a,../other/key}`],
+    ["braces on the prefix", `cat ${D}{,-evil}/key`],
+    ["home", `cp ${D}/a.ts ~/b.ts`],
+    ["$HOME", `cp ${D}/a.ts $HOME/b.ts`],
+    ["\${HOME}", `cp ${D}/a.ts \${HOME}/b.ts`],
+    ["flag value", `grep --file=/etc/passwd ${D}/a`],
+    ["list of paths", `tool --path=${D}:/etc/passwd`],
+    ["comma list", `tool --path=${D},/etc/passwd`],
+    ["second path hidden between misread quotes", `cat " "${D}/x /etc/passwd" "`],
+    ["second relative path hidden between misread quotes", `cat " "${D}/x ../other/key y" "`],
+    ["quotes misread because of a comment", `true # "\ncat " "${D}/x ${base}/other/key y" "`],
+    ["path in other letters (case-insensitive disk)", `cat ${D.toUpperCase()}/link/x`],
+    ["no-break space is not a separator", `cat ${D}/x\u00a0${base}/other/key`],
+    ["double slash", `cat //etc/passwd`],
+    ["root", `ls /`],
+    ["temporary folder", `cp ${D}/a.ts /tmp/a.ts`],
+    ["sensitive file", `cat ${D}/.env`],
+    ["sensitive file in capitals", `cat ${D}/.ENV`],
+    ["link to a sensitive file", `cat ${D}/settings.txt`],
+    ["git internals", `cp a ${D}/.git/hooks/pre-commit`],
+    ["key file", `cat ${D}/server.key`],
+    ["link to the app's private file", `cat ${D}/name.txt`],
+    ["folder of the app's private file", `grep -r name ${D}/data`],
+    ["the same folder, written otherwise", `grep -r name ${D}/data/.`],
+    ["redirection (DANGER keeps it)", `echo x > ${D}/a.txt`],
+    ["dangerous command on an inside path", `rm -rf ${D}/app`],
+    ["Windows path outside", `cat ${D}/a C:\\..\\x /c/Windows/win.ini`],
+  ];
+  it.each(ATTACKS)("still asks: %s", (_why, command) => {
+    expect(bash(command), command).toBe("ask");
+  });
+
+  it("the app's private file stays refused by its absolute path", () => {
+    expect(bash(`cat ${D}/data/onboarding.json`)).toBe("deny");
+  });
+
+  it("a project that holds the home folder opens no absolute path", () => {
+    for (const dir of ["/", homedir()]) expect(bash(`cat ${homedir()}/notes.txt`, dir), dir).toBe("ask");
+  });
+
+  it("changes nothing for « toujours » and « risque »", () => {
+    for (const level of ["toujours", "risque"] as const) {
+      expect(decide("Bash", { command: `cd ${D}/app && npm test` }, "execution", level, D).action).toBe("ask");
+    }
+  });
+});
+
+describe("automatic confirmation: tools", () => {
+  const auto = (tool: string, input: Record<string, unknown> = {}) => decide(tool, input, "execution", "auto", P);
+
+  it("asks for no tool of the list by its name alone", () => {
+    const inputs: Record<string, Record<string, unknown>> = { Edit: { file_path: "a" }, Write: { file_path: "a" }, NotebookEdit: { notebook_path: "a.ipynb" },
+      Bash: { command: "npm test" } };
+    expect(EXECUTION_TOOLS.filter((tool) => auto(tool, inputs[tool]).action !== "allow")).toEqual([]);
+  });
+
+  it("stopping a background task of this task, and a plain subagent call, do not ask", () => {
+    expect(auto("TaskStop", { task_id: "b1" })).toEqual({ action: "allow" });
+    for (const tool of ["Agent", "Task"]) {
+      expect(auto(tool, { description: "d", prompt: "p", subagent_type: "general-purpose" })).toEqual({ action: "allow" });
+      for (const extra of [{ isolation: "worktree" }, { mode: "bypassPermissions" }, { name: "n" }, { cwd: "/" }]) {
+        expect(auto(tool, { description: "d", prompt: "p", ...extra })).toEqual({ action: "ask", reason: t("policy.reason.tool", { tool }) });
+      }
+    }
+  });
+
+  it("an unknown tool still asks, whatever its letters", () => {
+    for (const tool of ["mcp__mail__send", "taskstop", "TaskStop2", "CronCreate", "RemoteTrigger", "EnterWorktree", ""]) expect(auto(tool).action, tool).toBe("ask");
+  });
+
+  it("« toujours » and « risque » still ask for both, and Analyse still refuses them", () => {
+    for (const tool of ["TaskStop", "Agent", "Task"]) {
+      for (const level of ["toujours", "risque"] as const) expect(decide(tool, {}, "execution", level, P).action, `${tool} ${level}`).toBe("ask");
+      expect(decide(tool, {}, "analyse", "auto", P).action, tool).toBe("deny");
+    }
+  });
+
+  // Nothing in a name says whether a file outside is private, and "auto" sends to the network without a question.
+  it.each([
+    ["Read", { file_path: "/Users/me/other/src/a.ts" }], ["Read", { file_path: "/Users/me/Documents/taxes.pdf" }],
+    ["Read", { file_path: "/Users/me/.aws/credentials" }], ["Read", { file_path: "~/.ssh/id_rsa" }], ["Read", { file_path: "/private/etc/hosts" }],
+    ["Read", { file_path: `${P}/../other/a.ts` }], ["Glob", { pattern: "/Users/me/**" }], ["Glob", { pattern: "**", path: "/Users" }],
+    ["Grep", { pattern: "password", path: "/Users/me" }], ["Grep", { pattern: "x", path: "/" }],
+  ] as Array<[string, Record<string, unknown>]>)("%s outside the project still asks: %j", (tool, input) => {
+    expect(auto(tool, input)).toEqual({ action: "ask", reason: "lecture hors du dossier du projet" });
   });
 });
 
@@ -332,6 +476,6 @@ describe("grants (lot C: Œil céleste, Filet céleste, Calcul parallèle)", () 
     // today's answers, written out
     expect(decide("WebSearch", {}, "execution", "toujours", P)).toEqual({ action: "ask", reason: "accès à internet" });
     expect(decide("WebFetch", {}, "execution", "auto", P)).toEqual({ action: "allow" });
-    expect(decide("Agent", {}, "execution", "auto", P)).toEqual({ action: "ask", reason: "outil Agent" });
+    expect(decide("Agent", {}, "execution", "risque", P)).toEqual({ action: "ask", reason: "outil Agent" });
   });
 });

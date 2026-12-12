@@ -1,7 +1,9 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { siteOf } from "../core/autonomy.js";
-import { privateAccessReason } from "../core/privateFiles.js";
+import { isSensitivePath } from "../core/beatRules.js";
+import { privateAccessReason, privateFilePaths } from "../core/privateFiles.js";
 import { type MessageKey, t } from "../core/i18n.js";
 import type { Confirmation } from "./settings.js";
 
@@ -33,13 +35,15 @@ export const NO_GRANTS: Grants = Object.freeze({ webSearch: false, webFetch: fal
  */
 const AGENT_KEYS = new Set(["description", "prompt", "subagent_type", "model", "run_in_background"]);
 
+const plainSubagent = (tool: string, input: Record<string, unknown>): boolean =>
+  SUBAGENT_TOOLS.has(tool) && Object.keys(input).every((k) => AGENT_KEYS.has(k));
+
 /** The grant that would open `tool`, if any; only a strict `true` counts. */
 function granted(tool: string, input: Record<string, unknown>, grants: Grants): boolean {
   if (tool === "WebSearch") return grants.webSearch === true;
   // Only an https page of a public name: http, localhost, an IP, file://, a one-label or a local-network name (.local, .lan…) keep the question.
   if (tool === "WebFetch") return grants.webFetch === true && typeof input.url === "string" && siteOf(input.url) !== null;
-  if (SUBAGENT_TOOLS.has(tool)) return grants.subagents === true && Object.keys(input).every((k) => AGENT_KEYS.has(k));
-  return false;
+  return grants.subagents === true && plainSubagent(tool, input);
 }
 
 // Labels for the confirmation question. Safety does not rely on this list: see isSafeBash().
@@ -76,9 +80,36 @@ function outsidePath(command: string): boolean {
     || t.split("/").includes(".."));
 }
 
-export function dangerousBash(command: string): string | null {
+/**
+ * An absolute path that is a whole word of the command and is written plainly, between quotes if it has a space: no
+ * variable, escape, glob, brace or list (« : », « , »). Separators are the shell's own, not every Unicode space.
+ */
+const PLAIN_PATH = /(?<=^|(?<!\\)[ \t\n=;&|<>(])(?:(["'])(\/[\p{L}\p{N}_@%+./ -]+)\1|\/[\p{L}\p{N}_@%+./-]+)(?=$|[ \t\n;&|<>)])/gu;
+
+/** Whether a plain absolute path really stays inside the project and is neither sensitive nor private. In doubt: false. */
+function surelyInside(projectDir: string, path: string): boolean {
+  try {
+    // « .. » after a link means something else for the shell than for resolve(); a project that holds the home folder proves nothing.
+    if (path.split("/").includes("..") || !isInside(projectDir, path) || isInside(projectDir, homedir())) return false;
+    // Quotes may be misread (a comment, nested quotes): what follows a space is also judged as words of its own.
+    if (outsidePath(path.split(" ").slice(1).join(" "))) return false;
+    for (let p = path; p !== dirname(p); p = dirname(p)) {
+      if (!existsSync(p) && lstatSync(p, { throwIfNoEntry: false })) return false; // a link to nowhere yet
+    }
+    const root = resolve(projectDir);
+    if ([relative(root, path), relative(realish(root), realish(path))].some(isSensitivePath)) return false;
+    return !privateFilePaths(dirname(path)).some((p) => existsSync(join(path, basename(p)))); // the folder of the app's private files
+  } catch {
+    return false;
+  }
+}
+
+/** "auto" only. A variable or a substitution could complete an accepted path: then no absolute path is accepted (« $? » is a number). */
+export function dangerousBash(command: string, projectDir: string): string | null {
   for (const [re, reason] of DANGER) if (re.test(command)) return t(reason);
-  return outsidePath(command) ? t("policy.reason.pathOutside") : null;
+  const rest = /`|\$(?!\?)/.test(command) ? command
+    : command.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (surelyInside(projectDir, quoted ?? word) ? "." : word));
+  return outsidePath(rest) ? t("policy.reason.pathOutside") : null;
 }
 
 // "risque" only auto-allows known-safe shapes: no shell metacharacters, no path leaving the project.
@@ -154,7 +185,7 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   if (tool === "Bash") {
     const command = String(input.command ?? "");
     if (confirmation === "auto") {
-      const danger = dangerousBash(command);
+      const danger = dangerousBash(command, projectDir);
       return danger ? { action: "ask", reason: danger } : { action: "allow" };
     }
     const risk = riskyBash(command);
@@ -165,5 +196,8 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   // Last step: only the network and subagent questions below can be turned into « allow » by a grant.
   if (granted(tool, input, grants)) return { action: "allow" };
   if (NETWORK_TOOLS.has(tool)) return confirmation === "auto" ? { action: "allow" } : { action: "ask", reason: t("policy.reason.internet") };
+  // TaskStop only reaches what this task started, and each call of a subagent comes back here. This does not offer the
+  // Agent tool: task.ts lists it only with the user's grant.
+  if (confirmation === "auto" && (tool === "TaskStop" || plainSubagent(tool, input))) return { action: "allow" };
   return { action: "ask", reason: t("policy.reason.tool", { tool }) };
 }

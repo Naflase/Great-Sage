@@ -33,7 +33,7 @@ describe("electron messages", () => {
   it("the permission reasons follow the active language", () => {
     setLanguage("en");
     expect(riskyBash("rm -rf x")).toBe("file deletion");
-    expect(dangerousBash("ls /etc")).toBe("path outside the project");
+    expect(dangerousBash("ls /etc", "/tmp/p")).toBe("path outside the project");
     expect(decide("mcp__a__b", {}, "execution", "risque", "/tmp/p")).toEqual({ action: "ask", reason: "tool mcp__a__b" });
     expect(decide("Edit", {}, "analyse", "risque", "/tmp/p")).toMatchObject({ action: "deny", reason: t("policy.reason.analyse") });
     setLanguage("fr");
