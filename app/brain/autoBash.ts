@@ -221,9 +221,9 @@ function textPaths(command: string, place: Place): Reason {
   return pathReason(rest, place) ?? pathReason(spelledOut(rest), place);
 }
 
-/** sed '/x/d' and awk '/x/ {print}': a script starts with a pattern, not with a path. The rest of it is still read. */
+/** sed '/x/,/y/d' and awk '/x/ {print}': a script starts with a pattern or two, not with a path. The rest of it is still read. */
 function withoutPattern(name: string, words: Word[]): Word[] {
-  if (words.some((w) => /^(-[a-zA-Z]*f|--file)/.test(w.text))) return words;
+  if (words.some((w) => /^(-[a-zA-Z]*f|--file)/.test(w.text) || (name === "sed" && /^(-[a-zA-Z]*e.|--expression)/.test(w.text)))) return words;
   const given = name === "sed" && words.some((w) => w.text === "-e");
   let done = given;
   return words.map((w, i) => {
@@ -231,7 +231,7 @@ function withoutPattern(name: string, words: Word[]): Word[] {
     const script = given ? before === "-e" : !done && i > 0 && w.text !== "" && !w.text.startsWith("-") && !(name !== "sed" && /^-[Fv]$/.test(before));
     if (!script) return w;
     done = true;
-    return { ...w, text: w.text.replace(/^\/(?:[^/\\\n]|\\.)*\/(?=[\s,!{}a-zA-Z]|$)/, "") };
+    return { ...w, text: w.text.replace(/^(?:\/(?:[^/\\\n]|\\.)*\/|\d+(?=,\/))(?:,\s*\/(?:[^/\\\n]|\\.)*\/)?(?=[\s,!{}a-zA-Z]|$)/, "") };
   });
 }
 

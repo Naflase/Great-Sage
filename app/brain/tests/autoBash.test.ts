@@ -373,6 +373,20 @@ describe("auto: the last points of the review", () => {
   ])("does not ask: %s", (command) => {
     expect(auto(command), command).toBe("allow");
   });
+
+  it.each([
+    "git add src && git commit -m \"$(cat <<'EOF'\nrefactor: split\n\n- kill the \"dead\" branch (it wasn't used)\n- rm -rf of the cache\n\nCloses #42\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nit isn't (a) b\nrm a\nEOF\n)\"",
+    "sed -n '/function add/,/^}/p' src/a.ts", "sed '/a/,/b/d' src/a.ts", "sed -n '/a b/,+3p' src/a.ts", "sed -n '2,/^}/p' src/a.ts", "sed -e '/x y/,/z/!d' src/a.ts", "cp .env.example .env.test.example", "cat .env.local.example", "diff .env.example .env.production.sample",
+  ])("needless question: %s", (command) => {
+    expect(auto(command), command).toBe("allow");
+  });
+
+  it.each([
+    "git commit -m \"$(cat <<'EOF'\nfix) rm a\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nit's) ; rm a\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\na ('b) c') ; rm a\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\n(a' ) ; rm a ' )\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\n(`rm a`) \nEOF\n)\"",
+    "sed -n '/a/,/b/p' /etc/passwd", "sed -n '/a/,/b/w /etc/x' a", "sed -n '/a/,/b/w .env' a", "sed -n '/a/,/b/r /etc/passwd' a", "sed --expression=p /etc/passwd", "sed -nep /etc/passwd", "git commit -m \"$(cat <<'EOF'\n(it's) a ; rm a\nEOF\n)\" && echo ') ; rm b'", "sed -n '/a/p;/b/w /etc/x' a", "cp .env.example .env.test", "cat .env.example.local", "cat .env.test", "cat .env.example/.env", "cat .git/.env.a.example", "cat .ssh/.env.a.example",
+  ])("still asks: %s", (command) => {
+    expect(auto(command), command).toBe("ask");
+  });
 });
 
 describe("auto: other ways to lose work, print a key or run a download", () => {
@@ -419,6 +433,12 @@ describe("sensitive files: one list for commands and for the file tools", () => 
   it.each(ORDINARY)("does not ask: %s", (file) => {
     expect(write(file)).toBe("allow");
     for (const command of [`cat ${file}`, `cat ${D}/${file}`, `cp ${file} x`]) expect(auto(command), command).toBe("allow");
+  });
+
+  it("the model of a .env with a name is ordinary for a command in auto only", () => {
+    expect(auto("cat .env.test.example")).toBe("allow");
+    expect(decide("Bash", { command: "cat .env.test.example" }, "execution", "risque", D).action).toBe("ask");
+    for (const level of ["auto", "risque"] as const) expect(write(".env.test.example", level), level).toBe("ask");
   });
 
   it("a link to a sensitive or a private file is judged by what it opens", () => {

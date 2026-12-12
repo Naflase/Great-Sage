@@ -57,6 +57,9 @@ function follow(known: Map<string, string | null>, from: string, path: string): 
   return at;
 }
 
+/** .env.test.example is a model too, like .env.example. Here only: the Write tool still asks. */
+const ENV_MODEL = /((?:^|[\\/])\.env)\.[\w-]+(\.(?:example|sample|template|dist))$/i;
+
 /** Why a path may not be used without asking, once links are followed: it leaves the project, or it is sensitive or private. */
 function placeReason(place: Place, path: string): Reason {
   const key = `${place.cwds.join("\0")}\0${path}`;
@@ -69,7 +72,7 @@ function placeReason(place: Place, path: string): Reason {
       if (real === null || !isUnder(place.root, real)) return OUTSIDE;
       const rel = relative(place.root, real);
       const typed = isAbsolute(path) ? relative(place.root, path) : path;
-      if ([typed, rel].some((p) => mentionsPrivateFile(p) || SENSITIVE_FILE.test(p))) return PRIVATE;
+      if ([typed, rel].some((p) => mentionsPrivateFile(p) || SENSITIVE_FILE.test(p.replace(ENV_MODEL, "$1$2")))) return PRIVATE;
       return place.privates.some((f) => dirname(f) === real) ? PRIVATE : null; // the folder of the app's private files
     } catch {
       return OUTSIDE;

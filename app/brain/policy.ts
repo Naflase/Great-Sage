@@ -161,7 +161,8 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
     // A very long command would keep the app busy for seconds: it asks at these levels anyway.
     const risk = command.length > MAX_LENGTH ? null : riskyBash(command);
     if (risk) return { action: "ask", reason: risk };
-    if (confirmation === "risque" && command.length <= MAX_LENGTH && isSafeBash(command) && !dangerousBash(command, projectDir, cwd)) return { action: "allow" };
+    // « .env.test.example » is ordinary in auto only
+    if (confirmation === "risque" && command.length <= MAX_LENGTH && isSafeBash(command) && !/\.env\.[^\s/]+\./i.test(command) && !dangerousBash(command, projectDir, cwd)) return { action: "allow" };
     return { action: "ask", reason: t(confirmation === "risque" ? "policy.reason.unknownCommand" : "policy.reason.command") };
   }
   // Last step: only the network and subagent questions below can be turned into « allow » by a grant.

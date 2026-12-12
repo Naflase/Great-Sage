@@ -58,9 +58,11 @@ const MESSAGE = /"\$\(cat <<'([A-Z_]+)'\n/y;
 /**
  * Whether a heredoc inside $( … ) is literal for macOS bash 3.2 too: it may take a « ) » of the text for the end of the
  * substitution, and run what follows. Each one must close a « ( » of its line, with no quote in between. It also joins
- * a line that ends with a backslash to the next one, even the line that ends the heredoc.
+ * a line that ends with a backslash to the next one, even the line that ends the heredoc. A lone apostrophe (it wasn't)
+ * opens a quote that nothing closes, up to the end of the line: then it runs nothing. `rest`: what follows the body.
  */
-function literalInside(body: string): boolean {
+function literalInside(body: string, rest = "'"): boolean {
+  if (!rest.includes("'") && body.split("'").length === 2) body = body.replace("'", "");
   if (/\\(?:\n|$)/.test(body)) return false;
   if (!body.includes(")")) return true;
   if (body.includes("\\")) return false;
@@ -303,7 +305,7 @@ class Reader {
       const from = this.i + message[0].length;
       const end = line.indexOf(`\n${message[1]}\n`, from - 1);
       const body = line.slice(from, Math.max(from, end));
-      if (end >= 0 && line.startsWith(')"', end + message[1].length + 2) && literalInside(body)) {
+      if (end >= 0 && line.startsWith(')"', end + message[1].length + 2) && literalInside(body, line.slice(Math.max(from, end)))) {
         this.add(body.replace(/\n+$/, ""), { quoted: true });
         this.literal.push([from, Math.max(from, end)]);
         this.i = end + message[1].length + 4;
