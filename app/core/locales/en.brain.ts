@@ -110,6 +110,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
 
   "brain.task.refused": "The user refused this action. Do not insist.",
   "brain.task.refusedAlternative": "The user refused this action. Do not ask again; propose another approach or stop.",
+  "brain.task.unreadable": "this call could not be checked: refused",
   "brain.task.restricted": "not allowed during an improvement of the Great Sage",
   "brain.task.longTask": "task running for a long time",
   "brain.task.maxTurns": "Maximum number of steps reached.",

@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
-import type { CanUseTool, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, HookCallback, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import { claudeQuery as sdkQuery } from "./claudeQuery.js";
 import { type QueryFn, classifyMode } from "./classify.js";
 import { type Confirmer, type PauseGate, withTimeout } from "./confirm.js";
 import { describeTool, toolTarget } from "./describe.js";
 import type { BrainEvent, Learned, Summary, TaskOutcome } from "./events.js";
-import { EXECUTION_TOOLS, type Grants, type Mode, NO_GRANTS, READ_ONLY_TOOLS, SUBAGENT_TOOLS, decide } from "./policy.js";
+import { type Decision, EXECUTION_TOOLS, type Grants, type Mode, NO_GRANTS, READ_ONLY_TOOLS, SUBAGENT_TOOLS, dangerousBash, decide } from "./policy.js";
 import { type MemoryContext, sageInstructions } from "./prompt.js";
 import type { BrainSettings, Confirmation } from "./settings.js";
 import { type MessageKey, t } from "../core/i18n.js";
@@ -180,31 +180,57 @@ export function runTask(o: RunTaskOptions): TaskHandle {
 
       // A subagent let through runs in the foreground (the SDK default is the background): it ends inside its task, so its
       // work is in the report and in the review, and none of its calls can arrive after « done ».
-      const allow = (toolName: string, input: Record<string, unknown>) => ({ behavior: "allow" as const,
-        updatedInput: SUBAGENT_TOOLS.has(toolName) ? { ...input, run_in_background: false } : input });
-      const canUseTool: CanUseTool = async (toolName, input) => {
-        const detail = describeTool(toolName, input, o.settings.projectDir);
-        if (o.restricted && toolName === "Bash" && RESTRICTED_BASH.test(String(input.command ?? ""))) {
-          const reason = t("brain.task.restricted");
-          emit({ type: "denied", tool: toolName, detail, reason });
-          return { behavior: "deny", message: reason };
+      const pinned = (tool: string, input: Record<string, unknown>) => (SUBAGENT_TOOLS.has(tool) ? { ...input, run_in_background: false } : input);
+      const { projectDir } = o.settings;
+      // Subagent calls are judged here too (the SDK forwards them, with their agent id): same rules, same grants.
+      const judge = (tool: string, input: Record<string, unknown>, at = level()): Decision =>
+        o.restricted && tool === "Bash" && RESTRICTED_BASH.test(String(input.command ?? ""))
+          ? { action: "deny", reason: t("brain.task.restricted") }
+          : decide(tool, input, mode, at, projectDir, grants);
+      const denied = (tool: string, input: Record<string, unknown>, reason: string) =>
+        emit({ type: "denied", tool, detail: describeTool(tool, input, projectDir), reason });
+
+      /** Decisions of the hook that need the user, by call: canUseTool asks, and does not decide a second time. */
+      const decided = new Map<string, Decision>();
+      // Claude Code runs by itself what it finds read-only in its folder, without canUseTool. This hook sees every call.
+      // It never waits for the user: Claude Code gives a hook a limited time (then it refuses), and a pause has none.
+      // An error must be answered « deny »: without an answer, the call would go ahead.
+      const beforeTool: HookCallback = async (event) => {
+        const answer = (permissionDecision: "allow" | "deny" | "ask", extra: object = {}) =>
+          ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision, ...extra } });
+        try {
+          if (event.hook_event_name !== "PreToolUse" || INTERNAL_TOOLS.has(event.tool_name)) return {};
+          const tool = event.tool_name;
+          const input = event.tool_input as Record<string, unknown>;
+          const d = judge(tool, input);
+          if (d.action === "allow") return answer("allow", { updatedInput: pinned(tool, input) });
+          if (d.action === "deny") {
+            denied(tool, input, d.reason);
+            return answer("deny", { permissionDecisionReason: d.reason });
+          }
+          decided.set(event.tool_use_id, d);
+          // Below "auto", Claude Code still decides alone for a command that only looks around (ls, git status).
+          if (tool === "Bash" && level() !== "auto" && !dangerousBash(String(input.command ?? ""), projectDir)) return {};
+          return answer("ask", { permissionDecisionReason: d.reason });
+        } catch {
+          return answer("deny", { permissionDecisionReason: t("brain.task.unreadable") });
         }
-        // Subagent calls arrive here too (the SDK forwards them with options.agentID): same rules, same grants.
-        const d = decide(toolName, input, mode, level(), o.settings.projectDir, grants);
-        if (d.action === "allow") return allow(toolName, input);
+      };
+
+      const canUseTool: CanUseTool = async (toolName, input, options) => {
+        const allow = { behavior: "allow" as const, updatedInput: pinned(toolName, input) };
+        const d = decided.get(options.toolUseID) ?? judge(toolName, input);
+        decided.delete(options.toolUseID);
+        if (d.action === "allow") return allow;
         if (d.action === "deny") {
-          emit({ type: "denied", tool: toolName, detail, reason: d.reason });
+          denied(toolName, input, d.reason);
           return { behavior: "deny", message: d.reason };
         }
-        // re-checked now: « tout accepter » may have been answered while this call waited
-        if (acceptAll && !o.restricted && decide(toolName, input, mode, "auto", o.settings.projectDir, grants).action === "allow") {
-          return allow(toolName, input);
-        }
-        const ok = await ask("action", toolName, detail, d.reason,
-          decide(toolName, input, mode, "auto", o.settings.projectDir, grants).action === "allow");
-        return ok
-          ? allow(toolName, input)
-          : { behavior: "deny", message: t(o.aptitudes?.autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") };
+        // « tout accepter » may have been answered while this call waited
+        const auto = !o.restricted && judge(toolName, input, "auto").action === "allow";
+        if (acceptAll && auto) return allow;
+        const ok = await ask("action", toolName, describeTool(toolName, input, projectDir), d.reason, auto);
+        return ok ? allow : { behavior: "deny", message: t(o.aptitudes?.autreApproche ? "brain.task.refusedAlternative" : "brain.task.refused") };
       };
 
       const armLongTaskCheck = (delay = o.settings.longTaskMs) => {
@@ -231,9 +257,10 @@ export function runTask(o: RunTaskOptions): TaskHandle {
           abortController: abort,
           settingSources: [], // user "always allow" rules must not bypass the Sage's confirmation
           permissionMode: "default",
-          canUseTool, // no allowedTools: bare entries would skip this callback, so every call meets decide()
+          canUseTool, // asks the user; no allowedTools: bare entries would skip this callback
+          hooks: { PreToolUse: [{ hooks: [beforeTool] }] }, // every call meets decide() here
           // A subagent's tools are taken from this list (built-in agents: all of it, or less), and each of its calls
-          // meets canUseTool: it can never do more than the task. No `agents` option: no definition with its own mode.
+          // meets the hook: it can never do more than the task. No `agents` option: no definition with its own mode.
           tools: mode === "analyse" ? [...READ_ONLY_TOOLS] : [...EXECUTION_TOOLS, ...(grants.subagents === true ? ["Agent"] : [])],
           systemPrompt: { type: "preset", preset: "claude_code", append: sageInstructions(mode, o.preferences ?? [], (o.now ?? (() => new Date()))(), o.memory ?? {}, o.aide ?? "direct", "claude", o.aptitudes) },
           outputFormat: { type: "json_schema", schema: SUMMARY_SCHEMA },

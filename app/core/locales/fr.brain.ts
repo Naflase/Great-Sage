@@ -118,6 +118,7 @@ export const fr_brain = {
   // brain/task.ts — answers to Claude's tool calls and end-of-task reasons
   "brain.task.refused": "L'utilisateur a refusé cette action. N'insiste pas.",
   "brain.task.refusedAlternative": "L'utilisateur a refusé cette action. Ne la redemande pas ; propose une autre approche ou arrête-toi.",
+  "brain.task.unreadable": "cet appel n'a pas pu être vérifié : refusé",
   "brain.task.restricted": "interdit pendant une amélioration du Grand Sage",
   "brain.task.longTask": "tâche en cours depuis longtemps",
   "brain.task.maxTurns": "Nombre maximal d'étapes atteint.",
