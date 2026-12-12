@@ -1,4 +1,5 @@
-import { type Reason } from "./bashPaths.js";
+import { posix } from "node:path";
+import type { Reason } from "./bashPaths.js";
 import { INDIRECT, INLINE_DANGER, SCRIPT, hidden } from "./bashText.js";
 import type { Word } from "./shellWords.js";
 
@@ -21,7 +22,7 @@ const VALUED = /^(-[rWXCI]|--(require|import|loader|experimental-loader|env-file
 const codeOption = (name: string): RegExp => (/^(python|pypy|ipython)/.test(name) ? /^-[A-Za-z]*c/ : ALWAYS.test(name) ? /^-\w*[eErnp]/ : /^(-[pe]+|--eval|--print)(=|$)/);
 
 /** The text of a file this line wrote, « null » when it did not write it or its text is not known. */
-const writtenText = (source: Source, file: string): string | null => source.written.get(file.replace(/^(\.\/)+/, "")) ?? null;
+const writtenText = (source: Source, file: string): string | null => source.written.get(posix.normalize(file)) ?? null;
 
 export function judgeInterpreter(name: string, args: Word[], source: Source): Reason {
   const code = (text: string): Reason => (ALWAYS.test(name) || text === DOWNLOAD || INLINE_DANGER.test(text) ? (text === DOWNLOAD ? SCRIPT : INDIRECT) : null);

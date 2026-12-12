@@ -19,8 +19,8 @@ export interface Command {
   /** Only in a line read piece by piece: one of its words is a <( … ). */
   fromProcess?: boolean;
 }
-/** A line read piece by piece: its commands, and the texts of its substitutions. */
-export interface Pieces { commands: Command[]; inner: Array<{ text: string; piped: boolean }> }
+/** A line read piece by piece: its commands, the texts of its substitutions, and the line without its literal heredocs. */
+export interface Pieces { commands: Command[]; inner: Array<{ text: string; piped: boolean }>; outline: string }
 
 // They change how what follows is read: never taken for a command name.
 const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "time", "coproc",
@@ -31,7 +31,8 @@ const ASSIGN = /^([A-Za-z_]\w*)\+?=/;
 
 /**
  * The simple commands of a line that bash and zsh are certain to read the same way: plain ASCII words, '…', "…" without
- * expansion, ; && || | and newlines, redirections to a file or a descriptor. Anything else is null, never a guess.
+ * expansion, ; && || | and newlines, redirections to a file or a descriptor, one literal heredoc, and the usual
+ * "$(cat <<'EOF' … )" of a commit message. Anything else is null, never a guess.
  */
 export const parseShell = (line: string): Command[] | null => new Reader(line, true).read()?.commands ?? null;
 
@@ -49,6 +50,29 @@ const spreadBraces = (line: string): string =>
 
 const empty = (piped = false): Command => ({ words: [], redirects: [], piped, pipes: false, after: ";", input: null });
 
+/** "$(cat <<'EOF'\n … \nEOF\n)": one literal word, the usual way to write a commit message. */
+const MESSAGE = /"\$\(cat <<'([A-Z_]+)'\n/y;
+
+/**
+ * Whether a heredoc inside $( … ) is literal for macOS bash 3.2 too: it may take a « ) » of the text for the end of the
+ * substitution, and run what follows. Each one must close a « ( » of its line, with no quote in between. It also joins
+ * a line that ends with a backslash to the next one, even the line that ends the heredoc.
+ */
+function literalInside(body: string): boolean {
+  if (/\\(?:\n|$)/.test(body)) return false;
+  if (!body.includes(")")) return true;
+  if (body.includes("\\")) return false;
+  return body.split("\n").every((l) => {
+    const open: boolean[] = [];
+    for (const c of l) {
+      if (c === "(") open.push(true);
+      else if (/['"`]/.test(c)) open.fill(false);
+      else if (c === ")" && !open.pop()) return false;
+    }
+    return true;
+  });
+}
+
 /** A construct that is not certain, in a line that must be. */
 class Uncertain extends Error {}
 
@@ -61,6 +85,8 @@ class Reader {
   private readonly commands: Command[] = [];
   private readonly inner: Pieces["inner"] = [];
   private readonly vars = new Map<string, string>();
+  /** Where the bodies of the literal heredocs are. */
+  private readonly literal: Array<[from: number, to: number]> = [];
 
   constructor(private readonly line: string, private readonly strict: boolean, private readonly top: string | null = null) {}
 
@@ -70,7 +96,8 @@ class Reader {
       while (this.i < this.line.length) this.step();
       if (this.word || this.redirect || this.cmd.words.length || this.cmd.redirects.length) this.endCommand(";");
       if (this.heredoc) this.unsure();
-      return { commands: this.commands, inner: this.inner };
+      const outline = this.literal.reduceRight((text, [from, to]) => text.slice(0, from) + text.slice(to), this.line);
+      return { commands: this.commands, inner: this.inner, outline };
     } catch (error) {
       if (error instanceof Uncertain) return null;
       throw error;
@@ -186,7 +213,9 @@ class Reader {
         this.unsure();
         for (const m of heredoc.to.input.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) this.inner.push({ text: m[1] ?? m[2], piped: false });
       }
-      this.i = Math.min(line.length, this.i + body.join("\n").length + (body.length ? 1 : 0) + (end < 0 ? 0 : lines[end].length));
+      const from = this.i;
+      this.i = Math.min(line.length, from + body.join("\n").length + (body.length ? 1 : 0) + (end < 0 ? 0 : lines[end].length));
+      if (heredoc.plain && end >= 0) this.literal.push([from, this.i]);
       this.heredoc = null;
     }
     if (open) this.endCommand(";");
@@ -206,7 +235,7 @@ class Reader {
     const dup = /^>&[\d-](?=[ \t\n;|]|$)/.exec(here)?.[0];
     const op = /^(?:&>>?|>>|>\||>|<)(?![<>&|])/.exec(here)?.[0];
     if (doc && !here.startsWith("<<<")) {
-      this.unsure();
+      if (doc[1] || doc[4] || this.heredoc) this.unsure();
       this.heredoc = { end: doc[2] ?? doc[3] ?? doc[5], tabs: !!doc[1], plain: !doc[5] || !!doc[4], to: this.cmd };
       this.i += doc[0].length;
     } else if (dup) {
@@ -253,6 +282,19 @@ class Reader {
 
   private double(): void {
     const { line } = this;
+    MESSAGE.lastIndex = this.i;
+    const message = MESSAGE.exec(line);
+    if (message) {
+      const from = this.i + message[0].length;
+      const end = line.indexOf(`\n${message[1]}\n`, from - 1);
+      const body = line.slice(from, Math.max(from, end));
+      if (end >= 0 && line.startsWith(')"', end + message[1].length + 2) && literalInside(body)) {
+        this.add(body.replace(/\n+$/, ""), { quoted: true });
+        this.literal.push([from, Math.max(from, end)]);
+        this.i = end + message[1].length + 4;
+        return;
+      }
+    }
     this.add("", { quoted: true });
     for (this.i++; this.i < line.length && line[this.i] !== '"';) {
       const c = line[this.i];
@@ -327,12 +369,12 @@ function closing(text: string, open: number): number {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
     const c = text[i];
-    if (c === "\\") i++;
+    const doc = c === "<" ? /^<<-?[ \t]*(['"]?)([\w.-]+)\1[^\n]*\n/.exec(text.slice(i, i + 400)) : null;
+    const end = doc ? text.indexOf(`\n${doc[2]}\n`, i + doc[0].length - 1) : -1;
+    if (doc && end >= 0) i = end + doc[2].length; // what a heredoc holds is not read
+    else if (c === "\\") i++;
     else if (c === "'" || c === '"') {
-      let end = i + 1;
-      while (end < text.length && text[end] !== c) end += c === '"' && text[end] === "\\" ? 2 : 1;
-      if (end >= text.length) return text.length; // an apostrophe in a heredoc: the rest is read with it
-      i = end;
+      for (i++; i < text.length && text[i] !== c; i++) if (c === '"' && text[i] === "\\") i++;
     } else if (c === "(") depth++;
     else if (c === ")" && --depth === 0) return i;
   }

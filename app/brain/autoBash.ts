@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { t } from "../core/i18n.js";
 import { judgeGit, withoutMessages } from "./bashGit.js";
 import { OUTSIDE, type Place, type Reason, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
-import { INTERPRETERS, type Source, judgeInterpreter, judgeShell } from "./bashCode.js";
+import { DOWNLOAD, INTERPRETERS, type Source, judgeInterpreter, judgeShell } from "./bashCode.js";
 import { INDIRECT, RM, RUNS, SCRIPT, SHELL, baseOf, hidden, lost, named, searchText, spelledOut } from "./bashText.js";
 import { type Command, type Word, parsePieces, parseShell } from "./shellWords.js";
 
@@ -85,6 +85,7 @@ function judge(words: Word[], ctx: Context): Reason {
     const [flag, valued, skip] = LAUNCHERS[name];
     let inner = after(args, flag, valued, skip);
     if (!inner) return hidden(args);
+    if (name === "xargs" && ctx.input !== null) return pathReason(ctx.input, ctx.place) ?? judge([...inner, STDIN], { ...ctx, input: null, mass: true });
     if (name === "xargs" && inner.length) {
       const at = args.findIndex((a) => a.text.startsWith("-I"));
       const mark = at < 0 || args.length - at <= inner.length ? "" : args[at].text.slice(2) || args[at + 1].text;
@@ -101,7 +102,10 @@ function judge(words: Word[], ctx: Context): Reason {
   if (name === "git") return judgeGit(args, ctx.place);
   if (name === "find") return judgeFind(args, ctx);
   if (ctx.fromProcess && (name === "source" || name === "." || INTERPRETERS.test(name) || new RegExp(`^${SHELL}$`).test(name))) return SCRIPT;
-  if (new RegExp(`^${SHELL}$`).test(name)) return judgeShell(args, ctx, (text) => readLine(text, { ...ctx, piped: false, input: null }));
+  const run = (text: string) => readLine(text, { ...ctx, piped: false, input: null });
+  const own = ctx.written.get(posix.normalize(name === "source" || name === "." ? args[0]?.text ?? "" : words[0].text)); // ./a.sh, written by this line
+  if (own) return own === DOWNLOAD ? SCRIPT : run(own);
+  if (new RegExp(`^${SHELL}$`).test(name)) return judgeShell(args, ctx, run);
   if (INTERPRETERS.test(name)) return judgeInterpreter(name, args, ctx);
   if (RUNNERS.test(name) && /^(run|exec)$/.test(args[0]?.text ?? "")) {
     const inner = after(args.slice(1), /^(--no-[\w-]+|--[\w-]+=.*|-q|--quiet|--frozen|--locked|--isolated|--active)$/, /^(-n|-p|--(name|prefix|python|with|group|extra|env-file|directory|project|package))$/);
@@ -110,7 +114,8 @@ function judge(words: Word[], ctx: Context): Reason {
   }
   if (/^(n?vim?|ex|emacs)$/.test(name)) return args.some((a) => /!|\bdelete\b|\bdelete-|\bsystem\(/.test(a.text)) ? INDIRECT : hidden(args);
   if (name === "sed" && ctx.mass && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a.text)) && !args.some((a) => /^(-e)?([\d,$]*)s(\W).*\3.*\3[gIp\d]*$/.test(a.text))) return RM; // empties many files
-  if (/^(echo|printf)$/.test(name)) return ctx.feeds ? hidden(args) : null; // it may write a script
+  if (/^(echo|printf)$/.test(name)) return null; // what runs its text asks: a shell after a pipe, or the file it wrote
+  if (name === "ssh" && ctx.input !== null) return run(ctx.input);
   if ((name === "rg" || name === "sort") && args.some((a) => /^--(pre(=|$)|hostname-bin|comp)/.test(a.text))) return INDIRECT;
   if (DATA.has(name)) return null;
   return name.startsWith("git-") ? searchText(words.map((w) => w.text).join(" ")) : hidden(args);
@@ -191,9 +196,9 @@ function textPaths(command: string, place: Place): Reason {
 }
 
 /** The words of a command that can name a file: not a search pattern, a commit message or a text only printed. */
-function pathWords({ words }: Command, feeds: boolean): Word[] {
+function pathWords({ words, pipes }: Command, feeds: boolean): Word[] {
   const name = words[0].text;
-  if ((name === "echo" || name === "printf") && !feeds) return [];
+  if ((name === "echo" || name === "printf") && !pipes) return [];
   if (/^([ef]?grep|rg)$/.test(name)) {
     const i = words.findIndex((w, j) => j > 0 && !/^-[a-zA-Z]+$/.test(w.text));
     if (i > 0 && !words[i].text.startsWith("-") && !words.slice(1, i).some((w) => /[ef]/.test(w.text))) return words.filter((_, j) => j !== i);
@@ -203,6 +208,15 @@ function pathWords({ words }: Command, feeds: boolean): Word[] {
   }
   if (name === "find") return words.filter((_, j) => !/^-i?(name|path|wholename|regex)$/.test(words[j - 1]?.text ?? "")); // it prints names
   return name === "git" && words[1]?.text === "commit" ? withoutMessages(words) : words.filter((w) => !w.text.startsWith("--exclude"));
+}
+
+/** Notes the files this command writes, and their text when the line holds it: « cat > a.sh <<'E' … E; sh a.sh ». */
+function remember({ words, redirects, input }: Command, written: Map<string, string | null>): void {
+  const name = words[0]?.text;
+  const text = /^(echo|printf)$/.test(name ?? "") ? words.slice(1).map((w) => w.text).join(" ") : name === "cat" || name === "tee" ? input : null;
+  const files = redirects.filter((r) => r.write).map((r) => r.target.text);
+  if (name === "tee") files.push(...words.slice(1).map((w) => w.text));
+  for (const file of files) written.set(posix.normalize(file), text);
 }
 
 function judgeLine(commands: Command[], ctx: Context): Reason {
@@ -223,10 +237,12 @@ function judgeLine(commands: Command[], ctx: Context): Reason {
       if (outside) return write && outside === OUTSIDE ? "policy.reason.writeOutside" : outside;
     }
     for (const word of words.length ? pathWords(command, feeds) : []) {
-      if (word.unknown) continue;
+      if (word.unknown === "all") continue;
       const outside = pathReason(word.text, place, !word.glob);
-      if (outside && (outside === OUTSIDE || pipes || !/^(echo|printf)$/.test(words[0].text))) return outside; // echo .env >> .gitignore
+      if (word.unknown && outside === OUTSIDE && /^\/|\.\.|~/.test(word.text)) continue; // $dir/a: textPaths() has read it
+      if (outside) return outside;
     }
+    remember(command, ctx.written);
     if (words[0]?.text === "popd") place = { ...place, cwds: [...new Set([...origin, ...place.cwds])] };
     if (/^(cd|chdir|pushd)$/.test(words[0]?.text ?? "") && !(words.length === 1 && words[0].text === "pushd")) {
       const folder = words.length === 2 && !words[1].unknown ? enter(place, words[1].text) : null; // zsh reads two words as a replacement in the path
@@ -263,12 +279,12 @@ function readLine(text: string, ctx: Context): Reason {
   ctx = { ...ctx, depth: ctx.depth + 1 };
   const certain = parseShell(text);
   if (certain) return judgeLine(certain, ctx);
-  if (text.length > MAX_LENGTH) return INDIRECT;
-  const found = searchText(text) ?? textPaths(text, ctx.place);
-  if (found) return found;
   // Whatever is put around a dangerous command, its readable pieces are judged like the others.
   const { root } = ctx.place;
-  const { commands, inner } = parsePieces(text, existsSync(join(root, ".git")) ? root : null);
+  const { commands, inner, outline } = parsePieces(text, existsSync(join(root, ".git")) ? root : null);
+  if (outline.length > MAX_LENGTH) return INDIRECT;
+  const found = searchText(outline) ?? textPaths(outline, ctx.place);
+  if (found) return found;
   for (const part of inner) {
     const reason = readLine(part.text, { ...ctx, piped: part.piped });
     if (reason) return reason;
