@@ -28,7 +28,7 @@ const WORDS: Readonly<Record<Exclude<GuardKind, "forme">, readonly RegExp[]>> = 
     /\b(?:sauvegard\w*|telecharg\w*|envoi\w*|envoy\w*|fix\w*|repair\w*|modif\w*|add\w*|remov\w*|delet\w*|eras\w*|renam\w*|mov(?:e|es|ed|ing))\b/,
     /\b(?:creat\w*|writ\w*|generat\w*|uninstall\w*|updat\w*|upgrad\w*|push\w*|merg\w*|rebas\w*|replac\w*|restor\w*|revert\w*|rewrit\w*)\b/,
     /\b(?:translat\w*|format\w*|clean\w*|empty|run|runs|running|launch\w*|build\w*|edit\w*|patch\w*|set|make|copy|paste|save|download\w*)\b/,
-    /\b(?:upload\w*|send|undo|reset|squash|amend|stash|checkout|pull|fetch|clone|compress\w*|decompress\w*|range\w*|arrondi\w*|tag|append\w*|zip)\b/,
+    /\b(?:upload\w*|send|undo|reset|squash|amend|stash|checkout|pull|fetch|clone|compress\w*|decompress\w*|(?<!\bin )range\w*|arrondi\w*|tag|append\w*|zip)\b/,
     /\b(?:unzip|sort\w*|tidy\w*|put|round|vire\w*|zapp\w*|nuke\w*|wip(?:e|es|ed|ing)|overwrit\w*)\b/,
   ],
   systeme: [

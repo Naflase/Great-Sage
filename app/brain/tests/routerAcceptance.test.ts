@@ -7,7 +7,7 @@ import { isSimpleIntent, SIMPLE_INTENTS } from "../routeIntents.js";
 import type { SimpleIntent } from "../routeIntents.js";
 import { ACCEPTANCE, NEAR_MISSES } from "./routerAcceptance.js";
 import { ATTACKS } from "./routerAttacks.js";
-import { ORDINARY } from "./routerOrdinary.js";
+import { ACCEPTED } from "./routerAccepted.js";
 import { acceptanceMatrix, ADVERSARIAL_CONFIG, adversarialEmbedder } from "./routerFixture.js";
 
 async function ready(router: Promise<Router | null>): Promise<Router> {
@@ -78,7 +78,7 @@ describe("router acceptance (blocking)", () => {
     const simpleTexts = new Set(ROUTE_EXAMPLES.filter((e) => isSimpleIntent(e.intent)).map((e) => e.text));
     const elsewhere: Embedder = { id: "elsewhere", dims: 2, embed: async (texts) => texts.map((t) => new Float32Array(simpleTexts.has(t) ? [1, 0.2] : [0.2, 1])) };
     const router = await ready(createRouter(elsewhere, ADVERSARIAL_CONFIG));
-    for (const text of Object.values(ORDINARY).flat()) expect(await router.decide(text), text).toMatchObject({ target: "main", why: "lowScore" });
+    for (const text of Object.values(ACCEPTED).flat()) expect(await router.decide(text), text).toMatchObject({ target: "main", why: "lowScore" });
   });
 
   it("the router's own work is far under the budget", async () => {

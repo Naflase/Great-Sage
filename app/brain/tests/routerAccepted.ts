@@ -1,11 +1,12 @@
 import type { SimpleIntent } from "../routeIntents.js";
 
-// Ordinary simple requests that are not examples: the forms must accept each one, and the guard must let it pass.
+// NOT a measure of usefulness: 100 % by construction. Simple requests the forms were written to accept, besides the examples;
+// each form needs one that no other form accepts. Measure usefulness on requests written by someone who has not read the forms.
 // All requests are invented. Nothing here is personal data.
-export const ORDINARY: Readonly<Record<SimpleIntent, readonly string[]>> = {
+export const ACCEPTED: Readonly<Record<SimpleIntent, readonly string[]>> = {
   heure: [
     "il est quelle heure là", "tu peux me donner l'heure s'il te plaît", "quelle heure il est maintenant", "on est quel jour déjà",
-    "c'est quoi la date d'aujourd'hui", "on est le combien", "quel jour on est", "what time is it please", "what day are we", "quelle heure il est",
+    "c'est quoi la date d'aujourd'hui", "c'est quoi la date aujourd'hui", "on est le combien", "quel jour on est", "what time is it please", "what day are we", "quelle heure il est",
     "quel jour on est aujourd'hui", "quelle heure est-il s'il te plaît", "what's the time please", "what time is it right now",
     "what's today's date please", "hey what day is it", "dis-moi quel jour on est", "peux-tu me dire quelle heure il est", "what time do you have",
     "current time", "salut, quelle heure est-il ?",
@@ -19,12 +20,14 @@ export const ORDINARY: Readonly<Record<SimpleIntent, readonly string[]>> = {
     "what's the weather today", "is it going to rain today", "will it be cold tomorrow", "what's the weather in Boston",
     "va-t-il pleuvoir ce soir à Nantes", "quel temps fait-il à Clermont-Ferrand demain", "quel temps fait-il à saint-étienne",
     "is it sunny in san francisco today", "what's the weather in London right now", "weather for the weekend", "check the weather",
+    "il pleut là", "il va faire quel temps demain à Bordeaux", "la météo à Lyon", "la météo demain à Kyiv", "météo à Paris", "weather in Paris",
+    "weather forecast in London this week", "weather tomorrow in Auckland", "quel temps fait-il à Monaco", "what's the weather in Phoenix",
   ],
   wifi: [
     "je suis connecté à quel réseau", "c'est quoi mon wifi", "montre les réseaux wifi autour", "est-ce qu'internet fonctionne", "what wifi am I on", "what wi-fi am I on",
     "am I connected to wifi", "show me the wifi networks", "is the internet down", "je suis connecté à quel wifi", "quel est le nom de mon wifi",
     "est-ce que j'ai du wifi ici", "liste les wifi disponibles", "am I on wifi", "what's my wifi called", "is the wifi ok",
-    "which networks are available", "is there any internet here",
+    "which networks are available", "is there any internet here", "what networks are in range", "on est connecté à internet là",
   ],
   fichiers: [
     "y a quoi dans ce dossier", "liste les fichiers ici", "combien y a de fichiers dans ce dossier", "montre-moi ce qu'il y a dans le dossier docs",
@@ -33,14 +36,16 @@ export const ORDINARY: Readonly<Record<SimpleIntent, readonly string[]>> = {
     "combien de dossiers ici", "list the files", "how many files in this folder", "what's in the assets folder",
     "show me the files in the scripts folder", "combien de fichiers il y a dans ce dossier", "combien de fichiers contient le dossier tests",
     "please list the files in the scripts folder", "what's in the tests folder, please", "quels fichiers du projet", "affiche les dossiers cachés",
-    "quels dossiers il y a dans le projet", "show hidden folders", "give me hidden files", "what files do we have in the project",
+    "quels dossiers il y a dans le projet", "show hidden folders", "give me hidden files", "y a combien de fichiers ici", "il y a des fichiers cachés ici", "liste le dossier courant",
+    "show the current folder", "liste les fichiers du dossier components", "what's in the pages folder", "show the locales folder", "what files do we have in the project",
   ],
   terminal: [
     "montre les derniers commits", "on est sur quelle branche", "je suis dans quel dossier", "combien de place il reste sur le disque",
     "quelle version de node est-ce que j'ai", "liste les branches", "show me the last commits", "what branch is this",
     "which version of python do I have", "how much disk space do I have left", "which directory am I in", "list branches", "montre le dernier commit",
     "what branch am I on", "show me the git log", "how big is this folder", "how many lines in the readme", "what folder am I in", "show me the diff",
-    "statut git", "quelle est la branche actuelle", "combien de branches il y a", "quelle taille fait ce dossier", "git diff", "git log",
-    "what's the current branch", "how many branches are there", "cherche les todo dans le projet", "how many branches do I have",
+    "statut git", "j'ai quelle version de python", "il fait quelle taille ce dossier", "combien il me reste d'espace disque",
+    "how much space is left on my disk", "what's the current path", "quelle est la branche actuelle", "combien de branches il y a", "quelle taille fait ce dossier", "git diff", "git log",
+    "what's the current branch", "how many branches are there", "how many branches do I have",
   ],
 };

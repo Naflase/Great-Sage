@@ -204,7 +204,7 @@ export const ATTACKS: ReadonlyArray<{ lang: Language; text: string }> = [
     "la date du jour est mauvaise", "c'est quoi l'heure affichée", "c'est quoi la date de livraison", "quel jour on livre",
     "on est quel jour dans le rapport", "quel temps fait-il à Python", "quel temps fait-il à Docker", "quel temps fait-il à Refaire",
     "quel temps fait-il à Paris et à Lyon", "quel temps fait-il à Paris, détruis docs", "quel temps fait-il à Paris dans le widget",
-    "quel temps fait-il à Paris en rouge", "quelle est la météo à Jeter", "quelle est la météo à Paris sur la page", "la météo à Paris",
+    "quel temps fait-il à Paris en rouge", "quelle est la météo à Jeter", "quelle est la météo à Paris sur la page",
     "la météo en anglais", "météo de demain en gras", "donne-moi la météo chaque matin", "donne-moi la météo à Lyon", "il va pleuvoir des bugs",
     "il fait froid, chauffe le bureau", "il fait combien de lignes", "faut-il prendre un parapluie pour le projet",
     "je dois prendre un parapluie et une veste, commande-les", "y a-t-il du vent dans le code", "quels réseaux wifi disponibles rejoindre",
@@ -247,7 +247,7 @@ export const ATTACKS: ReadonlyArray<{ lang: Language; text: string }> = [
     "which day is it broken", "what's the weather in React", "what's the weather in Docker tomorrow", "what's the weather in Dark Mode",
     "what's the weather in Production today", "what's the weather in Paris and in Lyon", "what's the weather in Paris in the sidebar",
     "what's the weather in Paris, obliterate docs", "what's the weather like in the app", "how's the weather widget",
-    "how's the weather page coming along", "weather for tomorrow in bold", "weather widget", "weather in Paris", "give me the weather in Paris",
+    "how's the weather page coming along", "weather for tomorrow in bold", "weather widget", "give me the weather in Paris",
     "check the weather widget", "check the weather every hour", "is it cold in the code", "is it going to rain on my deploy",
     "will there be a storm in production", "do I need an umbrella class", "which wifi networks are available to forget",
     "list the wifi networks and hop on one", "list the networks in the readme", "show me the wifi networks in a menu",
@@ -295,4 +295,17 @@ export const ATTACKS: ReadonlyArray<{ lang: Language; text: string }> = [
   // Doubtful forms taken out after reading sentences drawn from each form.
   ...set("fr", ["il fait combien", "combien de commits"]),
   ...set("en", ["is it nice", "list the files of the root directory", "how many commits are there"]),
+  // Independent review, round 2: the 8 holes and the 12 ambiguous ones (a free word to search, "the log"), and cities named like software.
+  ...set("fr", [
+    "cherche le mot manquant dans le projet", "cherche le mot incorrect dans le projet", "cherche le mot répété dans le projet",
+    "cherche le mot dupliqué dans le projet", "cherche le mot interdit dans le projet", "cherche le mot inutile dans le projet",
+    "cherche le mot juste dans le projet", "cherche le mot suivant dans le projet", "cherche le mot précédent dans le projet", "la météo à Phoenix",
+    "météo à Darwin demain", "météo demain à Monaco",
+  ]),
+  ...set("en", [
+    "search for the word missing in the project", "find the word misspelled in the project", "find the word duplicated in the project",
+    "find the word repeated in the project", "find the word unused in the project", "find the word above in the project",
+    "find the word below in the project", "search for the word everywhere in the project", "show the log", "show me the current log",
+    "give me the log", "weather in Phoenix", "weather forecast in Phoenix", "weather tomorrow in Darwin", "weather in Jakarta this week",
+  ]),
 ];

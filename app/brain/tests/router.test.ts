@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRouter, GUARD_INTENT, PREPARE_BATCH, PREPARE_LIMIT_MS, ROUTE_BUDGET_MS, ROUTE_DIMS_MAX } from "../router.js";
 import type { Embedder, Router, RouterConfig } from "../router.js";
 import type { RouteExample } from "../routeExamples.js";
+import { FORMS } from "../routeForms.js";
 import { GUARD_KINDS } from "../routeGuard.js";
 import type { Intent } from "../routeIntents.js";
 import { controllable, tableEmbedder } from "./routerFixture.js";
@@ -142,6 +143,30 @@ describe("router", () => {
     blockMs = 170;
     expect(await router.decide(HEURE)).toMatchObject({ target: "main", why: "timeout", score: null });
     clock.mockRestore();
+  });
+
+  it("every form is compiled before the router is ready, for both kinds of string", async () => {
+    // A cold start costs 100 to 250 ms: more than the whole budget. Counted, not timed: V8 compiles a pattern on its first two uses.
+    const uses = FORMS.map(({ pattern }) => vi.spyOn(pattern, "test"));
+    await routerOf(tableEmbedder(AXES, 5));
+    for (const { mock } of uses) expect(mock.calls.length).toBeGreaterThanOrEqual(4);
+    vi.restoreAllMocks();
+  });
+
+  it("the embedder gets what reading the request left of the budget", async () => {
+    const embedder = controllable(tableEmbedder({ ...AXES, [HEURE]: [1] }, 5));
+    const router = await routerOf(embedder);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.spyOn(FORMS[0].pattern, "test").mockImplementation(() => { now += 100; return true; });
+    embedder.delayMs = 500;
+    const decision = router.decide(HEURE);
+    await vi.advanceTimersByTimeAsync(59);
+    expect(embedder.lastSignal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await decision).toMatchObject({ target: "main", why: "timeout" });
+    vi.restoreAllMocks();
   });
 
   it("a preparation that hangs is abandoned and aborted", async () => {

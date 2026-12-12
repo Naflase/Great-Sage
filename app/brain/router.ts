@@ -1,7 +1,7 @@
 import { UNSAFE_CHARS } from "../core/typed.js";
 import { ROUTE_EXAMPLES } from "./routeExamples.js";
 import type { RouteExample } from "./routeExamples.js";
-import { simpleForm } from "./routeForms.js";
+import { simpleForm, warmForms } from "./routeForms.js";
 import { guardHit } from "./routeGuard.js";
 import type { GuardKind } from "./routeGuard.js";
 import { ROUTE_MAX_CHARS } from "./routeIntents.js";
@@ -106,13 +106,14 @@ export async function createRouter(embedder: Embedder, config: RouterConfig, exa
       return [intent, block];
     }));
   }
+  warmForms();
   const classes = await within(PREPARE_LIMIT_MS, prepare).catch(() => null);
   if (!classes || classes === "timeout") return null;
 
   /** The query's unit vector within the budget, or why there is none. */
-  async function embedQuery(text: string): Promise<Float32Array | "timeout" | "embedFailed"> {
+  async function embedQuery(text: string, ms: number): Promise<Float32Array | "timeout" | "embedFailed"> {
     try {
-      const embedded = await within(budgetMs * EMBED_SHARE, (signal) => embedder.embed([text], signal));
+      const embedded = await within(ms, (signal) => embedder.embed([text], signal));
       return embedded === "timeout" ? embedded : unitVector(embedded.length === 1 ? embedded[0] : null, dims) ?? "embedFailed";
     } catch {
       return "embedFailed";
@@ -121,6 +122,7 @@ export async function createRouter(embedder: Embedder, config: RouterConfig, exa
 
   return {
     async decide(raw) {
+      const start = performance.now();
       // typedHeard cuts at 500 characters: far longer is not a request, and cleaning it would take time.
       if (raw.length > 10 * ROUTE_MAX_CHARS) return main("tooLong");
       // Line breaks become spaces first: UNSAFE_CHARS alone would glue « heure\nest-il » into one word.
@@ -132,7 +134,7 @@ export async function createRouter(embedder: Embedder, config: RouterConfig, exa
       const simple = simpleForm(text);
       if (!simple) return main("noForm");
 
-      const query = await embedQuery(text);
+      const query = await embedQuery(text, budgetMs * EMBED_SHARE - (performance.now() - start));
       if (typeof query === "string") return main(query);
       const ranked = [...classes].map(([intent, block]) => ({ intent, score: classScore(query, block, topK) })).sort((a, b) => b.score - a.score);
       const score = ranked.find((c) => c.intent === simple)?.score ?? -1;
