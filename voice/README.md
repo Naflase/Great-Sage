@@ -10,7 +10,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 |---|---|
 | client → service | `{"type":"speak","id":"<id>","text":"<japonais>"}` |
 | client → service | `{"type":"listen","enabled":true\|false}` — couper le micro pendant que le Sage parle |
-| client → service | `{"type":"prepare","texts":["<japonais>", …]}` — phrases fixes à préparer d'avance (une par une, sans bloquer les `speak`) |
+| client → service | `{"type":"prepare","texts":["<japonais>", …]}` — phrases fixes à préparer d'avance, à demander une fois par connexion (une par une ; un `speak` passe avant elles et attend au plus la phrase en cours). Une nouvelle demande remplace celle en cours |
 | client → service | `{"type":"settings","speed":0.95,"intonation":0.8}` — change la vitesse (0,5 à 1,5) et/ou l'intonation (0 à 2) à chaud, sans redémarrer ; une valeur hors bornes ou non numérique est refusée en entier (`error`), rien n'est appliqué |
 | client → service | `{"type":"ping"}` |
 | client → service | `{"type":"rescan"}` — relire le dossier du modèle RVC et renvoyer l'état courant (rechargement paresseux à la prochaine synthèse) |
@@ -18,7 +18,7 @@ Serveur local (WebSocket `ws://127.0.0.1:8765`) qui fait parler le Sage
 | service → client | `{"type":"spoken","id","path","duration","voice","warnings":[...]}` |
 | service → client | `{"type":"heard","text","wake","command","stop","confirm","mode"}` à chaque phrase entendue ; `mode` vaut `"mute"`, `"unmute"`, `"learn"`, `"direct"` ou `null` |
 | service → client | `{"type":"error","id":"<id ou null>","message":"<français>"}` |
-| service → client | `{"type":"prepared","count":n}` quand les phrases demandées sont prêtes |
+| service → client | `{"type":"prepared","count":n}` quand les phrases de la dernière demande sont prêtes |
 | service → client | `{"type":"settings","speed"?,"intonation"?}` valeurs appliquées ; les phrases préparées sont alors refaites avec la nouvelle voix |
 | service → client | `{"type":"pong"}` |
 
@@ -33,8 +33,9 @@ normale. « tais-toi » (ou « mode muet ») active le mode muet (`mode: "mute"`
 arrêter la tâche en cours ; « stop », « arrête » et « halte » restent l'arrêt.
 
 Une phrase préparée est prononcée sans nouvelle synthèse (`runtime/cache/speech/phrases/`). Elle est refaite
-automatiquement si les réglages de voix ou le modèle RVC changent ; une voix dégradée (Kyoko, sans RVC) n'est
-jamais gardée comme phrase préparée.
+automatiquement par le service si les réglages de voix ou le modèle RVC changent, ou quand VOICEVOX revient. Sans
+aucun modèle RVC, la phrase est gardée telle quelle et refaite dès qu'un modèle apparaît ; une voix dégradée par un
+échec (Kyoko, erreur RVC) n'est jamais gardée.
 
 `voice` vaut `voicevox+rvc`, `voicevox` (pas de modèle RVC ou échec RVC) ou
 `kyoko` (VOICEVOX indisponible) ; `warnings` explique chaque repli.

@@ -182,6 +182,21 @@ describe("prepared phrases", () => {
     expect(sockets[0].sent).toContainEqual({ type: "prepare", texts: ["了。", "問。"] });
   });
 
+  it("asks once per connection: a mere status change (the microphone, at each phrase spoken) prepares nothing", async () => {
+    const { client, sockets, ready } = setup({ prepare: ["了。"], retryMs: 1 });
+    const asked = (i: number) => sockets[i].sent.filter((m) => m.type === "prepare").length;
+    ready();
+    sockets[0].receive({ type: "ready", voicevox: true, rvc: true, listening: false });
+    ready();
+    expect(asked(0)).toBe(1);
+    expect(client.status.listening).toBe(true); // the status itself is still followed
+    sockets[0].close();
+    await tick(20);
+    ready();
+    expect(asked(1)).toBe(1);
+    client.stop();
+  });
+
   it("sends nothing to prepare when there is no list", () => {
     const { sockets, ready } = setup();
     ready();

@@ -188,11 +188,13 @@ export class VoiceClient {
     }
     if (!m || typeof m !== "object") return;
     if (m.type === "ready") {
+      const connecting = !this.status.connected;
       if (this.listeningLanguage) this.send({ type: "settings", language: this.listeningLanguage });
       this.setStatus({ connected: true, voicevox: m.voicevox === true, rvc: m.rvc === true, listening: m.listening === true });
       for (const finish of [...this.rescans]) finish(this.status);
+      // once per connection: the service itself redoes the phrases when the model or the voice changes (voice/README.md)
       const world = this.opts.prepareWorld ?? [];
-      if (this.opts.prepare?.length || world.length) {
+      if (connecting && (this.opts.prepare?.length || world.length)) {
         this.send({ type: "prepare", texts: this.opts.prepare ?? [], ...(world.length ? { world } : {}) });
       }
     } else if (m.type === "heard") {
