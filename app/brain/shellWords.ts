@@ -5,6 +5,8 @@ export interface Word {
   quoted: boolean;
   /** Only in a line read piece by piece: a variable or a substitution makes a part of the word, or all of it. */
   unknown?: "part" | "all";
+  /** It holds the variable of a loop or of « read », or an argument of a function: most often a file. */
+  each?: boolean;
 }
 export interface Command {
   words: Word[];
@@ -86,6 +88,7 @@ class Reader {
   private readonly commands: Command[] = [];
   private readonly inner: Pieces["inner"] = [];
   private readonly vars = new Map<string, string>();
+  private readonly each = new Set<string>();
   /** Where the bodies of the literal heredocs are. */
   private readonly literal: Array<[from: number, to: number]> = [];
 
@@ -113,7 +116,7 @@ class Reader {
     const w = this.word;
     const whole = (w?.text ?? "") + text;
     const unknown = w?.unknown || kind.unknown ? (whole ? "part" : "all") : undefined;
-    this.word = { text: whole, glob: !!(w?.glob || kind.glob), quoted: !!(w?.quoted || kind.quoted), ...(unknown ? { unknown } : {}) };
+    this.word = { text: whole, glob: !!(w?.glob || kind.glob), quoted: !!(w?.quoted || kind.quoted), ...(unknown ? { unknown } : {}), ...(w?.each || kind.each ? { each: true } : {}) };
   }
 
   private endWord(): void {
@@ -132,7 +135,10 @@ class Reader {
       if (this.redirect || !first || first.text === "-" || (!first.quoted && KEYWORDS.has(first.text))) this.unsure(); // zsh: ""- is - too
     } else {
       while (cmd.words[0] && !cmd.words[0].quoted && KEYWORDS.has(cmd.words[0].text)) {
-        if (HEADERS.has(cmd.words[0].text)) cmd.words = [];
+        if (HEADERS.has(cmd.words[0].text)) {
+          this.loop(cmd.words[1]);
+          cmd.words = [];
+        }
         else cmd.words.shift();
       }
       this.remember(cmd);
@@ -144,8 +150,16 @@ class Reader {
     this.cmd = empty(cmd.pipes);
   }
 
+  private loop(variable: Word | undefined): void {
+    if (!variable) return;
+    this.each.add(variable.text);
+    this.vars.delete(variable.text);
+  }
+
   /** X=rm; $X a */
   private remember(cmd: Command): void {
+    const read = cmd.words.findIndex((w) => w.text === "read");
+    if (read >= 0) cmd.words.slice(read + 1).forEach((w) => this.loop(w));
     for (const w of cmd.words) {
       const name = ASSIGN.exec(w.text)?.[1];
       if (!name) { if (!/^(export|local|declare|typeset|readonly)$/.test(w.text)) return; continue; }
@@ -320,7 +334,8 @@ class Reader {
   private expansion(quoted: boolean): void {
     const here = this.line.slice(this.i);
     const name = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/.exec(here);
-    const unknown = () => this.add("", { unknown: "all", quoted });
+    const each = /^\$\{?([\d@*]|[A-Za-z_]\w*)/.exec(here)?.[1] ?? "";
+    const unknown = () => this.add("", { unknown: "all", quoted, each: /^[\d@*]/.test(each) || this.each.has(each) });
     if (here.startsWith("$'") && !quoted) {
       const end = /^\$'(?:[^'\\]|\\[^])*'/.exec(here)?.[0] ?? here;
       this.add(decode(end.slice(2, -1)), { quoted: true });

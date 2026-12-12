@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { resolve } from "node:path";
 import { type Place, type Reason, codeReason } from "./bashPaths.js";
 import { INDIRECT, INLINE_DANGER, SCRIPT, hidden } from "./bashText.js";
 import type { Word } from "./shellWords.js";
@@ -11,9 +11,12 @@ export interface Source {
   piped: boolean;
   /** Standard input written in the line itself (heredoc). */
   input: string | null;
-  /** What this line wrote before, by file: its text, DOWNLOAD, or null when unknown. */
+  /** What this line wrote before, by absolute path (fileKey): its text, DOWNLOAD, or null when unknown. */
   written: Map<string, string | null>;
+  /** How many characters of them were read again: scripts that start each other could take for ever. */
+  cost: { read: number };
 }
+const MAX_READ = 50_000;
 export const DOWNLOAD = "\0download";
 
 const ALWAYS = /^(perl|ruby|php)/; // their short forms are too many to read
@@ -22,8 +25,15 @@ export const INTERPRETERS = /^(python[\d.]*|pypy3?|ipython3?|node|nodejs|deno|bu
 const VALUED = /^(-[rWXCI]|--(require|import|loader|experimental-loader|env-file|conditions|check-hash-based-pycs))$/;
 const codeOption = (name: string): RegExp => (/^(python|pypy|ipython)/.test(name) ? /^-[A-Za-z]*c/ : ALWAYS.test(name) ? /^-\w*[eErnp]/ : /^(-[pe]+|--eval|--print)(=|$)/);
 
-/** The text of a file this line wrote, « null » when it did not write it or its text is not known. */
-const writtenText = (source: Source, file: string): string | null => source.written.get(posix.normalize(file)) ?? null;
+export const fileKey = (cwd: string, file: string): string => resolve(cwd, file).toLowerCase();
+/** The text of a file this line wrote, « null » when it did not write it or its text is not known. Read from the project too: a « cd » in ( … ) does not last. */
+export function writtenText({ place, written, cost }: Source, file: string): string | null {
+  if (!written.size) return null;
+  const text = [...place.cwds, place.root].map((cwd) => written.get(fileKey(cwd, file))).find((found) => found) ?? null;
+  if (text && cost.read > 0 && cost.read + text.length > MAX_READ) return DOWNLOAD; // not read: it asks
+  cost.read += text?.length ?? 0;
+  return text;
+}
 
 export function judgeInterpreter(name: string, args: Word[], source: Source): Reason {
   const code = (text: string): Reason => (ALWAYS.test(name) || text === DOWNLOAD || INLINE_DANGER.test(text) ? (text === DOWNLOAD ? SCRIPT : INDIRECT) : codeReason(text, source.place));

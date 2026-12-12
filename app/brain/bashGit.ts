@@ -38,8 +38,8 @@ export function judgeGit(args: Word[], place: Place): Reason {
   const names = rest.filter((a) => !a.text.startsWith("-"));
   // A file called « -f » or « . » would become an option or a path.
   const unsure = rest.some((a) => a.glob && !/^[\w.]+[\w/]/.test(a.text));
-  // One name that is not a file here: « git checkout a.ts » loses the changes of a.ts. A variable most often holds a branch.
-  const branch = names.length === 1 && (names[0].unknown === "all"
+  // One name that is not a file here: « git checkout a.ts » loses the changes of a.ts. A variable most often holds a branch, except in a loop.
+  const branch = names.length === 1 && ((names[0].unknown === "all" && !names[0].each)
     || (/^\w[\w./~@+-]*$/.test(names[0].text) && !folders.some((cwd) => existsSync(join(cwd, names[0].text)))));
   const asks = {
     push: () => !has(/^(-n|--dry-run)$/) || !only(/^(-n|--dry-run|-u|-f|-v|--force|--tags|--all|--set-upstream|--force-with-lease)$/) || has(/::/),

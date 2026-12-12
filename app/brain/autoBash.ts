@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import { t } from "../core/i18n.js";
 import { judgeGit, withoutMessages } from "./bashGit.js";
 import { OUTSIDE, type Place, type Reason, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
-import { DOWNLOAD, INTERPRETERS, type Source, judgeInterpreter, judgeShell } from "./bashCode.js";
+import { DOWNLOAD, INTERPRETERS, type Source, fileKey, judgeInterpreter, judgeShell, writtenText } from "./bashCode.js";
 import { INDIRECT, RM, RUNS, SCRIPT, SHELL, baseOf, hidden, lost, named, searchText, spelledOut } from "./bashText.js";
 import { type Command, type Word, decode, parsePieces, parseShell } from "./shellWords.js";
 
@@ -116,14 +116,14 @@ function judge(words: Word[], ctx: Context): Reason {
   if (name === "find") return judgeFind(args, ctx);
   if (ctx.fromProcess && (name === "source" || name === "." || INTERPRETERS.test(name) || new RegExp(`^${SHELL}$`).test(name))) return SCRIPT;
   const run = (text: string) => readLine(text, { ...ctx, piped: false, input: null });
-  const own = ctx.written.get(posix.normalize(name === "source" || name === "." ? args[0]?.text ?? "" : words[0].text)); // ./a.sh, written by this line
+  const own = writtenText(ctx, name === "source" || name === "." ? args[0]?.text ?? "" : words[0].text); // ./a.sh, written by this line
   if (own) return own === DOWNLOAD ? SCRIPT : run(own);
   if (new RegExp(`^${SHELL}$`).test(name)) return judgeShell(args, ctx, run);
   if (INTERPRETERS.test(name)) return judgeInterpreter(name, args, ctx);
   if (RUNNERS.test(name) && /^(run|exec)$/.test(args[0]?.text ?? "")) {
     const inner = after(args.slice(1), /^(--no-[\w-]+|--[\w-]+=.*|-q|--quiet|--frozen|--locked|--isolated|--active)$/, /^(-n|-p|--(name|prefix|python|with|group|extra|env-file|directory|project|package))$/);
     if (!inner) return hidden(args);
-    return judge(inner[0]?.text === "-" ? [{ ...inner[0], text: "python" }, ...inner] : inner, ctx); // uv run -
+    return judge(/^-$|\.py$/.test(inner[0]?.text ?? "") ? [{ ...inner[0], text: "python" }, ...inner] : inner, ctx); // uv run -, uv run a.py
   }
   const typed = ctx.input === null ? null : judgeInput(name, args, ctx.input, run);
   if (typed) return typed;
@@ -159,6 +159,7 @@ function judgeNpm(name: string, args: Word[], ctx: Context): Reason {
     const inner = own.some((w) => w.glob || (name === "npm" && /^(-c|--ca)/.test(w.text))) ? null : after(more, ...NPX);
     return inner?.length ? judgePackage(inner, ctx) : INDIRECT;
   }
+  if (sub?.text === "run" && name === "bun" && /^-$|\.[cm]?[jt]sx?$/.test(more[0]?.text ?? "")) return judgeInterpreter(name, more, ctx);
   if (sub?.text === "run" && (name === "yarn" || name === "bun")) return judge(more, ctx); // they also run a package's command
   return /^(run|run-script|test|t|start|install|i|ci|add|remove|rm|uninstall|un|ls|list|outdated|view|audit)$/.test(sub?.text ?? "") ? null : hidden(rest);
 }
@@ -215,6 +216,7 @@ function textPaths(command: string, place: Place): Reason {
   // A variable followed by a piece of a name could complete an accepted path: then no absolute path is accepted.
   if (/\$\{?PWD\}?["']*[\w.@%+~-]/.test(text)) return OUTSIDE;
   if (/\bdirname\s+["'`]*\$(?:\{?PWD|\(\s*pwd)/.test(text)) return OUTSIDE; // the parent of the folder
+  if (/(?:\$\w+|\$\{[^}]*\}|\)|`)["']*\/(?:[^\s"'`;&|<>()]+\/)?\.\.(?![\w.])/.test(text)) return OUTSIDE; // $X/../a: $X may be anything
   const rest = GLUED.test(text) || (GLUED_NAME.test(text) && /\bfor\b|\bset\s|\bread\b|\$[\d_@*]/.test(text)) ? text : text.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (plain(quoted ?? word) ? "." : word));
   return pathReason(rest, place) ?? pathReason(spelledOut(rest), place);
 }
@@ -249,11 +251,14 @@ function pathWords({ words, pipes }: Command, feeds: boolean): Word[] {
   return name === "git" && words[1]?.text === "commit" ? withoutMessages(words) : words.filter((w) => !w.text.startsWith("--exclude"));
 }
 
-/** Notes the files this command writes, and their text when the line holds it: « cat > a.sh <<'E' … E; sh a.sh ». */
-function remember({ words, redirects, input }: Command, written: Map<string, string | null>): void {
+/**
+ * Notes the files this command writes, and their text when the line holds it: « cat > a.sh <<'E' … E; sh a.sh ».
+ * `before`: the text the command before it sends. Returns the text this one sends.
+ */
+function remember({ words, redirects, input }: Command, { written, place }: Context, before: string | null): string | null {
   const name = words[0]?.text;
   const fetched = name === "curl" || name === "wget";
-  const text = fetched ? DOWNLOAD : /^(echo|printf)$/.test(name ?? "") ? words.slice(1).map((w) => w.text).join(" ") : name === "cat" || name === "tee" ? input : null;
+  const text = fetched ? DOWNLOAD : /^(echo|printf)$/.test(name ?? "") ? words.slice(1).map((w) => w.text).join(" ") : name === "cat" || name === "tee" ? input ?? before : before === DOWNLOAD ? DOWNLOAD : null;
   const files = redirects.filter((r) => r.write).map((r) => r.target.text);
   if (fetched) {
     const last = words.filter((w) => /^https?:/.test(w.text)).map((w) => w.text.replace(/[?#].*$/, "").split("/").pop() ?? "");
@@ -262,11 +267,17 @@ function remember({ words, redirects, input }: Command, written: Map<string, str
     files.push(...(at > 0 && words[at + 1] ? [words[at + 1].text] : glued.length ? glued : last));
   }
   if (name === "tee") files.push(...words.slice(1).map((w) => w.text));
-  for (const file of files) written.set(posix.normalize(file), text);
+  for (const key of files.flatMap((file) => place.cwds.map((cwd) => fileKey(cwd, file)))) {
+    const old = written.get(key); // « >> » adds to it
+    written.set(key, old === DOWNLOAD ? old : old && text && text !== DOWNLOAD ? `${old}\n${text}` : text ?? old ?? null);
+  }
+  return text;
 }
 
-function judgeLine(commands: Command[], ctx: Context): Reason {
+/** `pieces`: the line is not read with certainty, and its groups are lost. */
+function judgeLine(commands: Command[], ctx: Context, pieces = false): Reason {
   let { place } = ctx;
+  let sent: string | null = null;
   const origin = place.cwds;
   let chain = { start: place.cwds, unsure: false }; // since the last « ; »
   for (const [i, command] of commands.entries()) {
@@ -274,10 +285,11 @@ function judgeLine(commands: Command[], ctx: Context): Reason {
     const piped = command.piped || (i === 0 && ctx.piped);
     const { fromProcess = false } = command;
     const read = redirects.find((r) => !r.write);
-    const input = command.input ?? (read && ctx.written.get(posix.normalize(read.target.text))) ?? null; // sh < a.sh
+    const input = command.input ?? (read ? writtenText({ ...ctx, place }, read.target.text) : null); // sh < a.sh
+    const grouped = pieces && !read && commands.slice(0, i).some((c) => c.pipes); // curl … | { read x; sh; }
     const files = redirects.filter((r) => r.target.text !== "/dev/null");
     const feeds = pipes || files.some((r) => r.write);
-    const reason = judge(words, { ...ctx, place, piped, feeds, input, fromProcess });
+    const reason = judge(words, { ...ctx, place, piped: piped || grouped, feeds, input, fromProcess });
     if (reason) return reason;
     for (const { target, write } of files) {
       if (target.unknown) continue; // textPaths() has read it
@@ -289,7 +301,7 @@ function judgeLine(commands: Command[], ctx: Context): Reason {
       if (word.unknown && outside === OUTSIDE && /^\//.test(word.text)) continue; // $dir/a: textPaths() has read it
       if (outside) return outside;
     }
-    remember(command, ctx.written);
+    sent = remember(command, { ...ctx, place }, command.piped ? sent : null);
     if (words[0]?.text === "popd") place = { ...place, cwds: [...new Set([...origin, ...place.cwds])] };
     if (/^(cd|chdir|pushd)$/.test(words[0]?.text ?? "") && !(words.length === 1 && words[0].text === "pushd")) {
       const folder = words.length === 2 && !words[1].unknown ? enter(place, words[1].text) : null; // zsh reads two words as a replacement in the path
@@ -313,7 +325,7 @@ const MAX_CERTAIN = 100_000;
 /** Why a command asks at the "auto" level, or null. */
 export function dangerousBash(command: string, projectDir: string, cwd: string = projectDir): string | null {
   try {
-    const reason = readLine(command, { place: placeOf(projectDir, cwd), piped: false, feeds: false, depth: 0, mass: false, fromProcess: false, input: null, written: new Map() });
+    const reason = readLine(command, { place: placeOf(projectDir, cwd), piped: false, feeds: false, depth: 0, mass: false, fromProcess: false, input: null, written: new Map(), cost: { read: 0 } });
     return reason && t(reason);
   } catch {
     return t(INDIRECT); // a glob too long for a regular expression, for instance
@@ -336,5 +348,5 @@ function readLine(text: string, ctx: Context): Reason {
     const reason = readLine(part.text, { ...ctx, piped: part.piped });
     if (reason) return reason;
   }
-  return judgeLine(commands, ctx);
+  return judgeLine(commands, ctx, true);
 }
