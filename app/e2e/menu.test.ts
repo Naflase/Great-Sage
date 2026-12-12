@@ -17,7 +17,12 @@ describe.skipIf(!process.env.RUN_E2E)("ring menu (fake mode)", () => {
     await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="confirmations"]', { timeout: 15_000 });
     await page.waitForTimeout(900);
     await page.screenshot({ path: join(OUT, "menu-1-principal.png") });
-    expect(await page.locator("#ring-menu .node").count()).toBe(14); // includes the provider and League coach entries
+    expect(await page.locator("#ring-menu .node").count()).toBe(15); // includes the provider, League coach and display entries
+    expect(await page.evaluate(() => { // really drawn: no card over another, nor outside the window
+      const r = [...document.querySelectorAll("#ring-menu .node")].map((n) => n.getBoundingClientRect());
+      return r.some((a, i) => a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight
+        || r.slice(i + 1).some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    })).toBe(false);
     await page.click('#ring-menu .node[data-key="confirmations"]');
     await page.waitForSelector('#ring-menu[data-page="confirmations"] .node[data-key="auto"]', { timeout: 15_000 });
     await page.waitForTimeout(700);

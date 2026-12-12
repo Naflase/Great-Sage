@@ -9,12 +9,8 @@
   <body>
     <div id="sage" data-phase="veille" data-mode="" data-voice="on" data-mic="on" data-confirm="off" data-outcome="none" data-continued="off" data-result="" data-theme="sage" data-stage="0" data-celebration="" data-report="" data-mood="repos" data-speaking="off">
       <canvas id="scene"></canvas>
-      <div id="mini" class="core" role="button" tabindex="0" data-i18n-aria-label="ui.main.orbLabel" aria-label="Écrire au Grand Sage" aria-controls="typed-box" aria-expanded="false"></div>
-      <div id="typed-box" hidden>
-        <input id="typed-input" aria-describedby="typed-hint" type="text" maxlength="500" data-i18n-aria-label="ui.main.inputLabel" aria-label="Votre demande au Grand Sage" data-i18n-placeholder="ui.main.inputPlaceholder" placeholder="Écrivez votre demande…" autocomplete="off" />
-        <p id="typed-hint" role="status" hidden></p>
-      </div>
-      <div id="ring-menu" data-page=""><div class="ring"></div><div class="hint" data-i18n="ui.main.menuHint">dis le nom ou clique · « stop » pour fermer</div><p class="legal" lang="en" data-i18n="ui.main.coachLegal">Grand Sage isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p></div>
+      <div id="mini" class="core" role="button" tabindex="0" data-i18n-aria-label="ui.main.orbLabel" aria-label="Écrire au Grand Sage" data-i18n-title="ui.main.orbTitle" title="Clic : écrire · glisser : déplacer · flèches : déplacer au clavier · Début : coin par défaut" aria-controls="typed-box" aria-expanded="false"></div>
+      <div id="ring-menu" data-page=""><div class="nebula"></div><svg class="rays" preserveAspectRatio="none" aria-hidden="true"></svg><svg class="sigil" viewBox="-100 -100 200 200" aria-hidden="true"><defs><path id="menu-script" d="M0 -77a77 77 0 1 1 -.01 0z"/></defs><g class="turn"><circle class="band" r="92"/><circle class="line" r="98"/><circle class="ticks" r="86"/></g><g class="back"><text class="script"><textPath href="#menu-script" textLength="478">Sapientia · Memoria · Veritas · Lumen · Ratio · Analysis · Scientia · Omnia · </textPath></text><path class="hex" d="M0 -70 60.6 -35 60.6 35 0 70 -60.6 35 -60.6 -35z"/></g><g class="turn slow"><ellipse class="gyro" rx="90" ry="52" transform="rotate(-38)"/></g></svg><div class="hint" data-i18n="ui.main.menuHint">dis le nom ou clique · « stop » pour fermer</div><p class="legal" lang="en" data-i18n="ui.main.coachLegal">Grand Sage isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p></div>
       <section id="agent-confirm" role="dialog" aria-modal="true" aria-labelledby="agent-confirm-title" aria-describedby="agent-confirm-message" hidden>
         <div class="agent-confirm-card"><span id="agent-confirm-agent" class="agent-confirm-mark" aria-hidden="true"></span><h2 id="agent-confirm-title"></h2><p id="agent-confirm-message"></p><pre id="agent-confirm-detail" tabindex="0"></pre><div class="agent-confirm-buttons"><button id="agent-confirm-cancel" type="button"></button><button id="agent-confirm-ok" type="button"></button></div></div>
       </section>
@@ -78,23 +74,34 @@
       <div id="notice"><div class="frame"></div><div><span class="chip" id="notice-jp"></span><span id="notice-jp-rest">を開始</span></div><div id="notice-en"></div></div>
 
       <div id="beam"></div>
-      <div id="panel">
-        <div id="panel-flash"></div>
-        <div class="head"><i class="gem-icon"></i><span id="panel-title"></span><span id="continued"></span><span id="badge"></span></div>
-        <div id="command"></div>
-        <ol id="tools"></ol>
-        <div id="confirm">
-          <p class="ask">《問》</p>
-          <p id="confirm-text"></p>
-          <div class="buttons"><button id="yes" type="button" data-i18n="ui.main.yes">Oui</button><button id="no" type="button" data-i18n="ui.main.no">Non</button><button id="all" type="button" hidden data-i18n="ui.main.acceptAll">Tout accepter</button></div>
+      <!-- attached to the orb: opens on the side where there is room (ui/orb.ts) -->
+      <div id="dock">
+        <div id="typed-box" hidden>
+          <input id="typed-input" aria-describedby="typed-hint" type="text" maxlength="500" data-i18n-aria-label="ui.main.inputLabel" aria-label="Votre demande au Grand Sage" data-i18n-placeholder="ui.main.inputPlaceholder" placeholder="Écrivez votre demande…" autocomplete="off" />
+          <p id="typed-hint" role="status" hidden></p>
         </div>
+        <div id="panel" role="region" data-i18n-aria-label="ui.card.label" aria-label="Demande en cours et réponse">
+          <div id="panel-flash"></div>
+          <div class="head"><i class="gem-icon"></i><span id="panel-title"></span><span id="continued"></span><span id="badge"></span><button id="card-stop" type="button" data-i18n="ui.card.stop" data-i18n-aria-label="ui.card.stopAria" aria-label="Arrêter la demande en cours" hidden>Stop</button><button id="card-close" type="button" data-i18n-aria-label="ui.card.close" aria-label="Fermer la réponse" hidden>✕</button></div>
+          <div id="command"></div>
+          <ol id="tools"></ol>
+          <p id="card-step"></p>
+          <div id="card-answer" tabindex="0" role="group" data-i18n-aria-label="ui.card.answerLabel" aria-label="Texte de la réponse"></div>
+          <p id="card-chips"></p>
+          <p id="card-line"></p>
+          <div id="confirm">
+            <p class="ask">《問》</p>
+            <p id="confirm-text" aria-live="polite"></p>
+            <div class="buttons"><button id="yes" type="button" data-i18n="ui.main.yes">Oui</button><button id="no" type="button" data-i18n="ui.main.no">Non</button><button id="all" type="button" hidden data-i18n="ui.main.acceptAll">Tout accepter</button></div>
+          </div>
+        </div>
+        <ul id="notes" aria-live="polite"></ul>
       </div>
 
       <div id="herald" data-kind=""><div class="raysA"></div><div class="raysB"></div><div class="kl"></div><div class="kr"></div><div class="mid"></div><div class="dm"><i></i></div><div class="t"></div></div>
       <div id="retry" class="panels" data-stage="" data-still="off"></div>
       <div id="report"><div class="glow"></div><div class="diamond"></div><span class="kanji">告</span><span class="top">Notice.</span><span class="bottom">Notice</span></div>
       <div id="evo" data-step="" data-still="off"></div>
-      <ul id="notes" aria-live="polite"></ul>
       <span id="mute-mark" role="img" hidden>黙</span>
       <div id="subtitle"><div id="sub-jp"></div><div id="sub-fr"></div></div>
       <div id="warning"></div>

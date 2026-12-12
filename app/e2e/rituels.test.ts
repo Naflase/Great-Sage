@@ -45,10 +45,10 @@ async function typed(page: Page, text: string): Promise<void> {
 
 /**
  * With Aurore, the weather question of the day follows the greeting (R11). Typing is refused while a question is open,
- * so its written note is answered « non » by its own button; the Sage then says « C'est noté. » and rests.
+ * so it is answered « non » on the card beside the orb; the Sage then says « C'est noté. » and rests.
  */
 async function declineHabitQuestion(page: Page): Promise<void> {
-  await page.click('#notes .note[data-id="habit:meteo"] button[data-key="no"]', { timeout: 15_000 });
+  await page.click('#sage[data-confirm="on"] #no', { timeout: 15_000 });
   await expect.poll(() => page.getAttribute("#sage", "data-phase"), { timeout: 15_000, interval: 100 }).toBe("veille");
 }
 

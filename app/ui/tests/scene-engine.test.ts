@@ -191,7 +191,7 @@ describe("sceneViewOf", () => {
       confirm: { kind: "evolution" } as View["confirm"] }, false).phase).toBe("veille");
   });
 
-  const base = { phase: "travail", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
+  const base = { affichage: "scene", phase: "travail", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
     voiceOnline: true, micOnline: true, celebration: null, growth: null } as View;
   it("uses Raphael once evolved, and reduces motion by setting or by macOS", () => {
     expect(sceneViewOf(base, false)).toEqual({ phase: "travail", theme: "sage", scene: EMPTY_SCENE, reduced: false,

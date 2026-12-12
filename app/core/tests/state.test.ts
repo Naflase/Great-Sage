@@ -549,6 +549,16 @@ describe("ring menu", () => {
     expect(maj.effects).toContainEqual({ type: "menuAction", action: "majour" });
   });
 
+  it("Mettre à jour asks only when the update would restart the Sage", () => {
+    const pick = (restarts: boolean, key: "majour" | "recharger" = "majour") =>
+      reduce(open(), { type: "menuPick", key }, { updateRestarts: () => restarts });
+    expect(pick(true).state.confirms[0].id).toBe("menu:majour");
+    expect(pick(false)).toMatchObject({ state: { phase: "veille", menu: null }, effects: [{ type: "menuAction", action: "majour" }] });
+    expect(pick(false, "recharger").state.phase).toBe("confirmation");
+    const said = reduce(open(), { type: "heard", heard: { text: "mettre à jour", wake: false, command: "", stop: false, confirm: null } }, { updateRestarts: () => false });
+    expect(said.effects).toEqual([{ type: "menuAction", action: "majour" }]);
+  });
+
   it("a new request with the wake word closes the menu and starts", () => {
     const r = reduce(open(), { type: "heard", heard: { text: "Grand Sage, analyse", wake: true, command: "analyse", stop: false, confirm: null } });
     expect(r.state.phase).toBe("reflexion");

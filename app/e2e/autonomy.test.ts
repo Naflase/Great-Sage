@@ -40,11 +40,11 @@ const suggestionKeys = (dir: string): string[] => {
   try { return (JSON.parse(readDataFile(file)) as { items: Array<{ cle: string }> }).items.map((s) => s.cle); } catch { return []; }
 };
 const phase = (page: Page) => page.getAttribute("#sage", "data-phase");
-/** Back to rest; a proposal or a question shown after a task (a skill's offer) is answered « non » from its note. */
+/** Back to rest; a proposal or a question shown after a task (a skill's offer) is answered « non » on the card. */
 async function atRest(page: Page): Promise<void> {
   await expect.poll(async () => {
     const p = await phase(page);
-    if (p === "confirmation") await page.locator('#notes .note button[data-key="no"]').first().click({ timeout: 2_000 }).catch(() => {});
+    if (p === "confirmation") await page.locator("#no").click({ timeout: 2_000 }).catch(() => {});
     return p;
   }, { timeout: 30_000, interval: 300 }).toBe("veille");
 }
@@ -60,10 +60,10 @@ describe.skipIf(!process.env.RUN_E2E)("autonomy skills (fake mode, hidden window
   it("Maître du temps: a dictated routine is reformulated, saved on « oui », then runs at its minute in Analyse", async ({ resources }) => {
     const { app, page, dir } = await launch(resources, ["maitre-temps"]);
     await typed(page, PHRASE);
-    const note = page.locator('#notes .note[data-id="habit:routine-save"]');
-    await expect.poll(() => note.locator(".fr").textContent(), { timeout: 10_000, interval: 100 }).toContain("corrige le titre");
+    const question = page.locator('#sage[data-confirm="on"] #confirm-text');
+    await expect.poll(() => question.textContent({ timeout: 1_000 }).catch(() => ""), { timeout: 10_000, interval: 100 }).toContain("corrige le titre");
     expect(routines(dir)).toEqual([]); // nothing saved before « oui »
-    await note.locator('button[data-key="yes"]').click();
+    await page.click("#yes");
     await expect.poll(() => routines(dir).length, { timeout: 10_000, interval: 100 }).toBe(1);
     expect(routines(dir)[0]).toMatchObject({ jours: [1], heure: 9, minute: 0, commande: "corrige le titre", execution: false });
     await expect.poll(() => phase(page), { timeout: 10_000, interval: 100 }).toBe("veille");
@@ -73,7 +73,7 @@ describe.skipIf(!process.env.RUN_E2E)("autonomy skills (fake mode, hidden window
     await expect.poll(() => page.getAttribute("#sage", "data-mode"), { timeout: 10_000, interval: 100 }).toBe("analyse");
     await expect.poll(() => typeof routines(dir)[0]?.derniere, { timeout: 5_000, interval: 100 }).toBe("string"); // saved when it started
     await expect.poll(() => phase(page), { timeout: 20_000, interval: 200 }).not.toBe("travail");
-    expect(await page.locator('#notes .note[data-id="c1"]').count()).toBe(0);
+    expect(await page.getAttribute("#sage", "data-confirm")).toBe("off");
     await hidden(app);
     await resources.close(app);
   }, 60_000);
@@ -82,7 +82,7 @@ describe.skipIf(!process.env.RUN_E2E)("autonomy skills (fake mode, hidden window
     const { app, page, dir } = await launch(resources, []);
     await typed(page, PHRASE);
     await expect.poll(() => phase(page), { timeout: 10_000, interval: 100 }).toMatch(/reflexion|travail|confirmation/);
-    expect(await page.locator('#notes .note[data-id="habit:routine-save"]').count()).toBe(0);
+    expect(await page.textContent("#confirm-text")).toBe(""); // no question asked
     expect(routines(dir)).toEqual([]);
     await hidden(app);
     await resources.close(app);

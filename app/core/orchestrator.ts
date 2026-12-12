@@ -5,7 +5,7 @@ import { timeSummary } from "./workTime.js";
 import { languageMemory, codeReminders } from "./languageSkills.js";
 import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
 import type { Answer, Confirmer, PauseGate } from "../brain/confirm.js";
-import { type AideCode, type OutputState, autoMuted, channelFor, isAideCode, keepNewest, outputOf } from "./outputMode.js";
+import { type Affichage, type AideCode, type OutputState, autoMuted, channelFor, isAideCode, keepNewest, outputOf } from "./outputMode.js";
 import type { Category } from "./activity.js";
 import type { Moment } from "./moments.js";
 import { EMPTY_NOTES, type Note, type NoteStack, closeNote as dropNote, expireNotes, keepConfirms, nextExpiry, pushNote } from "./notes.js";
@@ -218,6 +218,9 @@ export interface SelfPort {
   setMuet?(on: boolean): void;
   aideCode?(): AideCode;
   setAideCode?(v: AideCode): void;
+  /** settings.json app.affichage (menu « Affichage »); absent in tests that do not use it. May throw. */
+  affichage?(): Affichage;
+  setAffichage?(v: Affichage): void;
   provider?(): ProviderId;
   setProvider?(v: "claude" | "codex"): void;
   /** settings.json brain.grants (the user's trust switches, lot C); absent in tests that do not use them. setGrant may throw. */
@@ -312,6 +315,8 @@ export interface OrchestratorOptions {
   onSuggestionsChanged?: () => void;
   onImprovementReady?: (v: ImprovementView) => void;
   onUpdateRequested?: () => void;
+  /** Whether an update would restart the Sage now: the menu asks first only then. Absent: it always asks. */
+  updateRestarts?: () => boolean;
   /** A suggestion asked by voice and left unanswered is put off after this delay (30 s by default). */
   suggestTimeoutMs?: number;
   /** settings.json app.animations: "reduit" plays only 了 and the emblem of the evolution. */
@@ -1619,6 +1624,14 @@ export class Orchestrator {
     this.reply(line, celebration);
   }
 
+  /** What « Mettre à jour » found: the user asked, so it is said over a video; during a task or a question it waits for rest. */
+  updateAnswer(line: Line): void {
+    const { phase, command } = this.state;
+    // « reflexion » without a command is the confirmed update itself: only this answer ends it
+    if (phase === "veille" || phase === "menu" || (phase === "reflexion" && !command)) this.reply(line);
+    else this.announcements.push({ line, celebration: null });
+  }
+
   /** The Sage answers what the user just did or asked (written over a video). */
   private reply(line: Line, celebration: Celebration | null = null): void {
     if (this.evolving || !this.screenReady) { // the sequence plays to the end, or the page is not loaded yet: it waits for rest
@@ -1772,6 +1785,7 @@ export class Orchestrator {
     this.ui.render({ ...toView(held ? { ...this.state, celebration: null } : this.state, waits || this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
       this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView(),
       skin: this.skin, lang: getLanguage(), output: outputOf(this.output), manualMute: this.output.manual, aide: this.aide,
+      affichage: this.opts.self?.affichage?.() ?? "discret", lineId: this.lastSayId,
       ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
     // a mood fades by itself after its 2-hour window: check again while it is not at rest
     clearTimeout(this.moodTimer);
@@ -1918,6 +1932,8 @@ export class Orchestrator {
       ...(this.opts.agents ? [{ key: "agents" as const, k: "代理", fr: t("menu.agents") }] : []),
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
         ? [{ key: "theme" as const, k: "色", fr: t("menu.theme"), v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
+      ...(this.opts.self?.setAffichage ? [{ key: "affichage" as const, k: "画面", fr: t("menu.display"),
+        v: t(this.opts.self.affichage?.() === "scene" ? "menu.display.scene" : "menu.display.discret") }] : []),
       ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: t("menu.voice"), v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
       ...(this.opts.self?.setGrant && allowed("confiance", abilities(this.ownedNow)) ? [{ key: "confiance" as const, k: "信頼", fr: t("menu.trust") }] : []),
       ...(this.opts.coach?.switches ? [{ key: "coach" as const, k: "指南", fr: t("tray.coach"), v: t(this.coachSettings()?.actif ? "menu.on" : "menu.off") }] : []),
@@ -2184,7 +2200,7 @@ export class Orchestrator {
     this.inputType = input.type;
     if (!this.routing) this.growth.input(input); // the request being routed is counted as it was made
     const { state, effects } = reduce(this.state, input, { shortcuts: this.shortcuts, phrases: this.growthData ? phrasesOf(this.growthData) : undefined,
-      abilities: menuAbilities(abilities(this.ownedNow), { voice: this.voiceFeelOwned, grants: !!this.opts.self?.setGrant }), muet: this.output.manual, aide: this.aide,
+      abilities: menuAbilities(abilities(this.ownedNow), { voice: this.voiceFeelOwned, grants: !!this.opts.self?.setGrant }), muet: this.output.manual, aide: this.aide, updateRestarts: this.opts.updateRestarts,
       ...(this.state.menu?.page === "projets" && this.rituals ? { projects: this.rituals.projectNames() } : {}) });
     this.state = state;
     if (input.type === "heard" && input.heard.wake && input.heard.stop && before === "annonce"
@@ -2778,6 +2794,11 @@ export class Orchestrator {
           if (next === DEFAULT_THEME) safely(() => self.setThemeAuto?.(false));
           this.opts.onSettingsChanged?.();
           this.reply({ jp: "了。テーマを変更しました。", fr: t("orchestrator.themeChanged", { theme: THEME_LABELS[next] }) });
+        } else if (e.action === "affichage" && this.opts.self?.setAffichage) {
+          const next: Affichage = this.opts.self.affichage?.() === "scene" ? "discret" : "scene";
+          let line: Line = { jp: "了。表示を変更しました。", fr: t("orchestrator.displayChanged", { mode: t(`menu.display.${next}`) }) };
+          try { this.opts.self.setAffichage(next); } catch { line = { jp: "告。設定を保存できませんでした。", fr: t("orchestrator.mode.saveFailed") }; }
+          this.reply(line);
         } else if ((e.action === "vitesse" || e.action === "intonation") && this.voiceFeelOwned) {
           const self = this.opts.self!;
           const feel = self.voiceFeel?.() ?? DEFAULT_FEEL;

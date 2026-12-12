@@ -12,7 +12,7 @@ import { bodyMarkup } from "./htmlBody.js";
 const body = bodyMarkup(readFileSync(join(import.meta.dirname, "../index.html"), "utf8"));
 const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
 const $ = (id: string) => document.getElementById(id)!;
-const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
+const base: View = { affichage: "scene", phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
   voiceOnline: true, micOnline: true, celebration: null, growth: null };
 const skill: View = { ...base, phase: "annonce", celebration: { kind: "skill", nom: "解析者 · Analyste", rang: "unique", motif: "acquisition" } };
 const suggestion: View = { ...base, phase: "confirmation", confirm: { id: "s1", kind: "suggestion", detail: "Lancer les tests ?", reason: "" } };

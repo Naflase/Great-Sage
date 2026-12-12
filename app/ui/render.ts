@@ -2,6 +2,7 @@ import { t } from "../core/i18n.js";
 import { askLine } from "../core/ritualLines.js";
 import { RAPHAEL_RANKS, heraldMs, heraldOf } from "../core/ranks.js";
 import type { View } from "../core/types.js";
+import { discreet } from "./card.js";
 import { miniMarkup } from "./mini.js";
 import { showRetry } from "./panels.js";
 import { showEvolution } from "./evolution.js";
@@ -22,6 +23,8 @@ function setText(doc: Document, id: string, value: string): void {
 export function render(doc: Document, v: View): void {
   const root = doc.getElementById("sage");
   if (!root) return;
+  const small = discreet(v); // the card beside the orb (ui/card.ts) instead of the full-screen scene
+  root.dataset.discret = small ? "on" : "off";
   root.dataset.phase = v.phase;
   root.dataset.mode = v.mode ?? "";
   root.dataset.voice = v.voiceOnline ? "on" : "off";
@@ -63,7 +66,7 @@ export function render(doc: Document, v: View): void {
   setText(doc, "confirm-text", !c ? "" : c.kind === "continue" ? t("ui.render.continueTask")
     : c.kind === "suggestion" ? t("ui.render.suggestion", { detail: c.detail })
     : c.kind === "confiance" ? t("lines.confirmUsualTask")
-    : c.kind === "habitude" && (c.detail === "meteo" || c.detail === "actus" || c.detail === "soir") ? askLine(c.detail).fr : t("ui.render.reasonDetail", { reason: c.reason, detail: c.detail }));
+    : c.kind === "habitude" && (c.detail === "meteo" || c.detail === "actus" || c.detail === "soir") ? askLine(c.detail).fr : c.reason && c.detail ? t("ui.render.reasonDetail", { reason: c.reason, detail: c.detail }) : c.reason || c.detail);
 
   const result = doc.getElementById("result");
   const o = v.outcome;
@@ -138,7 +141,7 @@ export function render(doc: Document, v: View): void {
         t: c.aVenir ? t("ui.render.futureEffect", { name: c.nom }) : c.nom, rank: rang, long: RAPHAEL_RANKS.has(rang) };
     } else if (v.phase === "annonce" && c?.kind === "croissance") {
       h = { kind: "croissance", l: "成", r: "長", mid: t("ui.render.growth"), t: "", rank: "", long: false };
-    } else if (v.phase === "confirmation" && v.confirm?.kind === "suggestion") {
+    } else if (!small && v.phase === "confirmation" && v.confirm?.kind === "suggestion") {
       h = { kind: "suggestion", l: "提", r: "案", mid: t("ui.render.suggestionMid"), t: v.confirm.detail, rank: "", long: false };
     }
     const kind = h?.kind ?? "";
@@ -161,7 +164,7 @@ export function render(doc: Document, v: View): void {
       else stopHerald(herald);
     }
   }
-  showRetry(doc, v.confirm ? null : v.retry ?? null, v.animations === "reduit");
+  showRetry(doc, small || v.confirm ? null : v.retry ?? null, v.animations === "reduit");
   const evoStep = v.celebration?.kind === "evolution" ? v.celebration.step : v.confirm?.kind === "evolution" ? "world" : null;
   showEvolution(doc, evoStep, v.animations === "reduit");
   showMenu(doc, v.phase === "menu" ? v.menu ?? null : null);

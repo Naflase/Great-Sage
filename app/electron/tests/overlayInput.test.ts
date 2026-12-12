@@ -8,6 +8,7 @@ function setup() {
   const mouse: unknown[][] = [];
   const heard: Heard[] = [];
   let typingOpen = false;
+  const orbs: unknown[] = [];
   let phase: Phase = "veille";
   let pending = false;
   let destroyed = false;
@@ -18,10 +19,10 @@ function setup() {
   };
   installOverlayInput({ on: (name, cb) => { handlers.set(name, cb); }, handle: (name, cb) => { handlers.set(name, cb); } }, win, {
     phase: () => phase, confirmationPending: () => pending,
-    onHeard: (h) => { heard.push(h); }, setTypingOpen: (on) => { typingOpen = on; },
+    onHeard: (h) => { heard.push(h); }, setTypingOpen: (on) => { typingOpen = on; }, onOrb: (p) => { orbs.push(p); },
   });
   const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
-  return { win, event, mouse, heard, lifecycle, send: (name: string, value: unknown, from = event) => handlers.get(name)!(from, value),
+  return { win, event, mouse, heard, orbs, lifecycle, send: (name: string, value: unknown, from = event) => handlers.get(name)!(from, value),
     typing: () => typingOpen, phase: (p: Phase) => { phase = p; }, pending: () => { pending = true; }, destroy: () => { destroyed = true; } };
 }
 
@@ -76,5 +77,14 @@ describe("overlay input boundary", () => {
     expect(() => s.lifecycle.get("render-process-gone")!()).not.toThrow();
     expect(s.typing()).toBe(false);
     expect(s.mouse).toEqual([]);
+  });
+  it("takes only a valid orb place, from the overlay page", () => {
+    const s = setup();
+    for (const bad of [{ x: 2, y: 0 }, { x: "1", y: 0 }, { x: NaN, y: 0 }, "x", undefined, [0, 1]]) s.send("orb-place", bad);
+    s.send("orb-place", { x: 0.5, y: 0.5 }, { ...s.event, sender: {} as never });
+    expect(s.orbs).toEqual([]);
+    s.send("orb-place", { x: 0.5, y: 1, z: "more" });
+    s.send("orb-place", null);
+    expect(s.orbs).toEqual([{ x: 0.5, y: 1 }, null]);
   });
 });

@@ -12,7 +12,7 @@ import type { Line } from "./lines.js";
 import type { GrowthCommand } from "./memory.js";
 import type { Scene } from "./scene.js";
 import type { Mood } from "./persona.js";
-import type { AideCode, Output } from "./outputMode.js";
+import type { Affichage, AideCode, Output } from "./outputMode.js";
 import type { Motif, Rank } from "./ranks.js";
 import type { HabitQuestion } from "./rituals.js";
 import type { RitualCommand } from "./ritualWords.js";
@@ -115,7 +115,7 @@ export type Effect =
   | { type: "withdrawEvolution" }
   /** A mode word (« tais-toi », « mode apprendre »…) or the menu: changes how the Sage answers, never the task. */
   | { type: "setMode"; mode: ModeWord }
-  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation" | "lecture" | "fournisseur";
+  | { type: "menuAction"; action: "memoire" | "amelioration" | "intro" | "export" | "majour" | "confirmation" | "theme" | "vitesse" | "intonation" | "lecture" | "fournisseur" | "affichage";
       value?: Confirmation }
   | { type: "menuAction"; action: "langue"; language: LanguageSetting }
   | { type: "menuAction"; action: "agents"; key: AgentMenuKey }
@@ -154,6 +154,10 @@ export interface View {
   manualMute?: boolean;
   /** settings.json app.aideCode: answer directly or teach (menu « Aide au code »). */
   aide?: AideCode;
+  /** settings.json app.affichage: the card beside the orb unless it is "scene" (menu « Affichage »). */
+  affichage?: Affichage;
+  /** Id of the last phrase said or written: a note with this id is the phrase of this very screen. */
+  lineId?: string | null;
   /** Inner state, shown on the orb only (spec conscience §5). */
   mood?: Mood;
   /** Failure of an attempt, then the new attempt (panels in app/ui/panels.ts). */

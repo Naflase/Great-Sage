@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("sage", {
   coachEnded: (id: string) => ipcRenderer.send("coach-ended", String(id)),
   click: (id: string, ok: boolean, all?: boolean) => ipcRenderer.send("click", id, ok, all === true),
   setInteractive: (on: boolean) => ipcRenderer.send("interactive", on),
+  placeOrb: (place: unknown) => ipcRenderer.send("orb-place", place),
+  onOrb: (cb: (place: unknown) => void) => ipcRenderer.on("orb", (_e, place) => cb(place)),
   typed: (text: string) => ipcRenderer.invoke("typed", text),
   typing: (on: boolean) => ipcRenderer.send("typing", on),
   onCloseTyped: (cb: () => void) => ipcRenderer.on("close-typed", () => cb()),

@@ -8,7 +8,7 @@ import { bodyMarkup } from "./htmlBody.js";
 
 const body = bodyMarkup(readFileSync(join(import.meta.dirname, "../index.html"), "utf8"));
 const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
-const base: View = { phase: "travail", mode: "execution", command: "répare", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
+const base: View = { affichage: "scene", phase: "travail", mode: "execution", command: "répare", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
   voiceOnline: true, micOnline: true, celebration: null, growth: null };
 const retry = () => document.getElementById("retry")!;
 

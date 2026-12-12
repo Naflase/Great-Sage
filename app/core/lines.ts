@@ -47,6 +47,9 @@ export function timeLine(d: Date): Line {
 
 export const RELOAD: Line = { jp: "了。再起動します。", get fr() { return t("lines.reload"); } };
 export const UPDATE_FAILED: Line = { jp: "告。更新に失敗しました。", get fr() { return t("lines.updateFailed"); } };
+export const UPDATE_CHECK_FAILED: Line = { jp: "告。更新を確認できませんでした。", get fr() { return t("lines.updateCheckFailed"); } };
+export const upToDate = (version: string): Line => ({ jp: "告。すでに最新の状態です。", fr: t("lines.upToDate", { version }) });
+export const updateAvailable = (version: string): Line => ({ jp: "告。新しいバージョンがあります。", fr: t("lines.updateAvailable", { version }) });
 
 /** `actions` = tool calls actually performed (not denied), announced after a stop (spec §5); `attempts` > 1 after retries. */
 export function outcomeLine(o: TaskOutcome, actions: number, attempts = 1): Line {

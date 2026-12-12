@@ -2,10 +2,13 @@ import type { View } from "../core/types.js";
 import { getLanguage, isLanguage, setLanguage, t } from "../core/i18n.js";
 import { applyDom } from "./i18nDom.js";
 import { mountAgentConfirm, type AgentConfirmQuestion } from "./agentConfirm.js";
+import { discreet, mountCard } from "./card.js";
+import { mountOrb } from "./orb.js";
 import { render } from "./render.js";
 import { mountGrowthPanel } from "./growthPanel.js";
 import { showNotes } from "./notes.js";
 import type { Note } from "../core/notes.js";
+import type { OrbPlace } from "../core/outputMode.js";
 import { mountScene, sceneViewOf } from "./scene/engine.js";
 
 export interface SageBridge {
@@ -32,6 +35,9 @@ export interface SageBridge {
   typed(text: string): Promise<boolean>;
   typing(on: boolean): void;
   onCloseTyped(cb: () => void): void;
+  placeOrb(place: OrbPlace | null): void;
+  /** The saved place of the orb, at load and when the menu bar puts it back in its corner. */
+  onOrb(cb: (place: OrbPlace | null) => void): void;
 }
 
 declare global {
@@ -62,21 +68,37 @@ let overPanel = false;
 let panelOpen = false;
 let overSkip = false;
 let overNotes = false;
+let overCard = false;
+let pointer: { x: number; y: number } | null = null;
+let last: View | null = null;
+let notes: Note[] = [];
+let cut = false; // the last phrase was cut short
 /** The evolution steps where « Passer » is shown (sage.css .skipb): elsewhere it is hidden and cannot hold the mouse. */
 const SKIP_STEPS = new Set(["ok", "prog", "attempt", "tiles", "veins", "ring"]);
 let orbAvailable = true;
 
-/** Only the currently pointed controls take the mouse from the apps underneath; the agent question takes it until answered. */
+/** Only the currently pointed controls take the mouse from the apps underneath; the agent question takes it until answered, the orb until it is let go. */
 function setInteractive(wanted: boolean): void {
-  const on = wanted || agentConfirm.isOpen();
+  const on = wanted || agentConfirm.isOpen() || mover.isHeld();
   if (on === interactive) return;
   interactive = on;
   window.sage.setInteractive(on);
 }
 
 function refreshInteractive(): void {
-  setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen) || overSkip || overNotes);
+  setInteractive((overOrb && orbAvailable && (!confirmId || cardMode())) || (overCard && cardMode() && root.dataset.card === "on") || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen) || overSkip || overNotes);
 }
+
+/** The discreet mode is drawing this view: the orb stays in place and can be moved even during a question. */
+const cardMode = (): boolean => last !== null && discreet(last);
+
+const mover = mountOrb(orb, root, {
+  movable: () => orbAvailable && last?.phase !== "menu",
+  open: openTyped,
+  held: (on, over) => { if (!on) overOrb = over; refreshInteractive(); },
+  save: (place) => window.sage.placeOrb(place),
+});
+window.sage.onOrb(mover.place);
 
 const agentConfirm = mountAgentConfirm(document, {
   shown: (id) => window.sage.agentConfirmShown(id),
@@ -111,10 +133,6 @@ function openTyped(): void {
 
 orb.addEventListener("mouseenter", () => { overOrb = true; refreshInteractive(); });
 orb.addEventListener("mouseleave", () => { overOrb = false; refreshInteractive(); });
-orb.addEventListener("click", openTyped);
-orb.addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openTyped(); }
-});
 typedBox.addEventListener("mouseenter", () => { overTyped = true; refreshInteractive(); });
 typedBox.addEventListener("mouseleave", () => { overTyped = false; refreshInteractive(); });
 typedInput.addEventListener("keydown", async (ev) => {
@@ -146,8 +164,25 @@ document.addEventListener("click", (ev) => {
   if (!typedBox.hidden && !orb.contains(target) && !typedBox.contains(target)) closeTyped();
 });
 // Outside clicks pass through the overlay: clicking another app blurs this window.
-window.addEventListener("blur", () => { overOrb = false; overConfirm = false; overClose = false; overPanel = false; overSkip = false; overNotes = false; closeTyped(); refreshInteractive(); });
+window.addEventListener("blur", () => { mover.release(); overOrb = false; overCard = false; overConfirm = false; overClose = false; overPanel = false; overSkip = false; overNotes = false; closeTyped(); refreshInteractive(); });
 window.sage.onCloseTyped(closeTyped);
+
+// the card beside the orb: the whole card takes the mouse while pointed (it scrolls), nothing around it
+const cardBox = document.getElementById("panel")!;
+cardBox.addEventListener("mouseenter", () => { overCard = true; refreshInteractive(); });
+cardBox.addEventListener("mouseleave", () => { overCard = false; refreshInteractive(); });
+document.addEventListener("mousemove", (ev) => { pointer = { x: ev.clientX, y: ev.clientY }; });
+const card = mountCard(document, {
+  stop: () => { void window.sage.typed("stop").catch(() => {}); }, // the same path as « stop » typed or said
+  closeNote: (id) => window.sage.closeNote(id),
+  inUse: () => overCard || (document.hasFocus() && cardBox.contains(document.activeElement)),
+  changed: () => {
+    if (!overCard) return;
+    const r = cardBox.getBoundingClientRect(); // it closed or shrank under the pointer: no mouseleave comes before the next move
+    const inside = !pointer || (pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom);
+    if (root.dataset.card !== "on" || !inside) { overCard = false; refreshInteractive(); }
+  },
+});
 
 window.sage.onView((view) => {
   if (isLanguage(view.lang)) {
@@ -157,18 +192,23 @@ window.sage.onView((view) => {
     document.title = t("app.name");
     if (changed) applyDom(document); // static labels (aria, placeholder, headings) follow the language
   }
+  // « stop » or Escape while the Sage was still speaking: the answer leaves the screen too (not for a video, which replays it)
+  const interrupted = last?.phase === "annonce" && view.phase === "veille" && view.output !== "silence" && (cut || root.dataset.speaking === "on");
+  last = view;
+  if (view.phase === "menu") delete root.dataset.moving; // the orb glides to the centre, then back
   render(document, view);
   scene?.update(sceneViewOf(view, reducedMotion?.matches ?? false));
   confirmId = view.confirm?.id ?? null;
   panelOpen = view.phase === "annonce" && view.celebration?.kind === "croissance";
   if (!SKIP_STEPS.has(document.getElementById("evo")?.dataset.step ?? "")) overSkip = false; // « Passer » went away under the pointer
   if (!panelOpen) { overClose = false; overPanel = false; } // the panel went away under the pointer: the mouse goes back to the apps
-  orbAvailable = view.phase !== "reflexion" && !(view.phase === "annonce" && view.outcome !== null);
-  orb.style.pointerEvents = orbAvailable && !confirmId ? "auto" : "none";
+  orbAvailable = cardMode() || view.phase !== "reflexion" && !(view.phase === "annonce" && view.outcome !== null);
+  orb.style.pointerEvents = orbAvailable && (!confirmId || cardMode()) ? "auto" : "none";
   typedInput.disabled = confirmId !== null;
   orb.setAttribute("aria-disabled", String(confirmId !== null));
-  if (confirmId || !orbAvailable) { overOrb = false; closeTyped(); }
-  refreshInteractive();
+  if (!orbAvailable || (confirmId && !cardMode())) overOrb = false;
+  if (confirmId || !orbAvailable) closeTyped();
+  drawNotes(interrupted); // gives the mouse back or keeps it
 });
 
 // the Croissance panel stays until closed: « Fermer » asks the Sage like the typed word « close » (same path as voice, no new channel)
@@ -193,10 +233,14 @@ const noteActions = {
   close: (id: string) => window.sage.closeNote(id),
   answer: (id: string, ok: boolean, all: boolean) => window.sage.click(id, ok, all), // the existing click channel
 };
-window.sage.onNotes((notes) => {
-  showNotes(document, Array.isArray(notes) ? notes : [], noteActions);
+function drawNotes(interrupted = false): void {
+  showNotes(document, last ? card.update(last, notes, interrupted) : notes, noteActions);
   if (!notesBox.querySelector("button")) overNotes = false;
   refreshInteractive();
+}
+window.sage.onNotes((list) => {
+  notes = Array.isArray(list) ? list : [];
+  drawNotes();
 });
 notesBox.addEventListener("mouseover", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) { overNotes = true; refreshInteractive(); } });
 notesBox.addEventListener("mouseout", (ev) => { if ((ev.target as HTMLElement).closest?.("button")) { overNotes = false; refreshInteractive(); } });
@@ -240,6 +284,7 @@ window.sage.onPlay(({ id, url, ms, more }) => {
   next = [];
   moreToCome = more === true;
   idle = false;
+  cut = false;
   clearTimeout(fallback);
   audio.pause();
   root.dataset.speaking = "on";
@@ -270,13 +315,17 @@ window.sage.onCoachPlay(({ id, url }) => {
 });
 
 window.sage.onCut(() => {
+  cut = true;
   current = null; // a late `ended` or timer of the cut phrase reports nothing
   clearTimeout(fallback);
   audio.pause();
   root.dataset.speaking = "off";
 });
 
-const answer = (ok: boolean, all = false) => () => {
+let pressed: string | null = null; // the question on screen when the mouse button went down
+box.addEventListener("pointerdown", () => { pressed = confirmId; });
+const answer = (ok: boolean, all = false) => (ev?: MouseEvent) => {
+  if (ev && ev.detail > 0 && pressed !== confirmId) return; // pressed on one question, released on the next: answers neither
   if (confirmId) window.sage.click(confirmId, ok, all); // the id ties the click to the question on screen
 };
 document.getElementById("yes")!.addEventListener("click", answer(true));

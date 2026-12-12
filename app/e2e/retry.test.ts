@@ -1,4 +1,4 @@
-import { fakeEnv, it } from "./resources.js";
+import { fakeEnv, it, writeAppSettings } from "./resources.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -11,6 +11,7 @@ describe.skipIf(!process.env.RUN_E2E)("automatic retry (fake mode)", () => {
   it("shows Failed, then Repeating attempt 2/3, then reports the success of the second attempt", async ({ resources }) => {
     mkdirSync(OUT, { recursive: true });
     const dir = resources.tempDir("sage-retry-e2e-");
+    writeAppSettings(dir, { affichage: "scene" }); // the big scene, now a setting
     const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_DEMO: "réessaie d'analyser le build" }) });
     const page = await app.firstWindow();
     await page.waitForSelector('#retry[data-stage="failed"]', { timeout: 20_000 });

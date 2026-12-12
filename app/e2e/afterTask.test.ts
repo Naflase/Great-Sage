@@ -29,14 +29,14 @@ async function typed(page: Page, text: string): Promise<void> {
   expect(await page.evaluate((value) => window.sage.typed(value), text)).toBe(true);
 }
 
-const offer = (page: Page) => page.locator("#notes .note", { hasText: SUITE });
+const offer = (page: Page) => page.locator('#sage[data-confirm="on"] #confirm-text', { hasText: SUITE });
 
 describe.skipIf(!process.env.RUN_E2E)("after a task: the next step offer (fake mode, hidden windows)", () => {
   it("with Anticipation, the offer is shown after the report; « non » starts nothing", async ({ resources }) => {
     const { app, page } = await launch(resources, ["anticipation"]);
     await typed(page, "combien de fichiers dans le projet");
     await expect.poll(() => offer(page).count(), { timeout: 20_000, interval: 100 }).toBe(1);
-    await offer(page).locator('button[data-key="no"]').click();
+    await page.click("#no");
     await expect.poll(() => page.getAttribute("#sage", "data-phase"), { timeout: 15_000, interval: 100 }).toBe("veille");
     await page.waitForTimeout(1_500);
     expect(await page.getAttribute("#sage", "data-phase")).toBe("veille"); // no task started
@@ -48,7 +48,7 @@ describe.skipIf(!process.env.RUN_E2E)("after a task: the next step offer (fake m
   it("without the skill, no offer", async ({ resources }) => {
     const { app, page } = await launch(resources, []);
     await typed(page, "combien de fichiers dans le projet");
-    await expect.poll(() => page.locator("#notes .note", { hasText: "42" }).count(), { timeout: 20_000, interval: 100 }).toBeGreaterThan(0);
+    await expect.poll(() => page.locator("#card-answer", { hasText: "42" }).count(), { timeout: 20_000, interval: 100 }).toBeGreaterThan(0);
     await page.waitForTimeout(2_000);
     expect(await offer(page).count()).toBe(0);
     await hidden(app);

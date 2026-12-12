@@ -1,16 +1,17 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { View } from "../../core/types.js";
 import { bodyMarkup } from "./htmlBody.js";
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
-const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null,
+const base: View = { affichage: "scene", phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null,
   warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null };
 const calls: Array<[string, unknown[]]> = [];
 let acceptTyped = true;
 let pushView: (v: View) => void = () => {};
+let orbFromMain: (p: { x: number; y: number } | null) => void = () => {};
 let closeFromMain: () => void = () => {};
 let playFromMain: (p: { id: string; url: string | null; ms: number; more?: boolean }) => void = () => {};
 let playNextFromMain: (p: { id: string; url: string | null; ms: number; more: boolean }) => void = () => {};
@@ -45,6 +46,8 @@ describe("screen bridge (review fixes)", () => {
       typed: async (...a: unknown[]) => { calls.push(["typed", a]); return acceptTyped; },
       typing: (...a: unknown[]) => calls.push(["typing", a]),
       onCloseTyped: (cb: () => void) => { closeFromMain = cb; },
+      placeOrb: (...a: unknown[]) => calls.push(["placeOrb", a]),
+      onOrb: (cb: typeof orbFromMain) => { orbFromMain = cb; },
       menuPick: (...a: unknown[]) => calls.push(["menuPick", a]),
       onAgentConfirm: (cb: typeof askFromMain) => { askFromMain = cb; },
       onAgentConfirmClose: (cb: (id: string) => void) => { closeAskFromMain = cb; },
@@ -490,6 +493,178 @@ describe("screen bridge (review fixes)", () => {
       el("cancel").click();
       expect(mouse(before)).toEqual([true, false]);
       node.remove();
+    });
+  });
+
+  describe("moving the orb", () => {
+    const orb = () => document.getElementById("mini")!;
+    const sage = () => document.getElementById("sage")!;
+    const at = () => [sage().style.getPropertyValue("--ox"), sage().style.getPropertyValue("--oy")];
+    const fire = (type: string, x: number, y: number, over: PointerEventInit = {}) =>
+      orb().dispatchEvent(new PointerEvent(type, { pointerId: 1, button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y, bubbles: true, ...over }));
+    const mouse = () => calls.filter(([n]) => n === "setInteractive").at(-1)![1][0];
+    const places = (from: number) => calls.slice(from).filter(([n]) => n === "placeOrb").map(([, a]) => a[0]);
+    const typedOpen = () => !document.getElementById("typed-box")!.hidden;
+    afterEach(() => { window.dispatchEvent(new Event("blur")); orbFromMain(null); });
+
+    it("a press that barely moves is a click; nothing is saved", () => {
+      pushView(base);
+      orbFromMain(null);
+      const before = calls.length, home = at();
+      fire("pointerdown", 900, 700);
+      fire("pointermove", 902, 702);
+      fire("pointerup", 902, 702);
+      orb().click();
+      expect(typedOpen()).toBe(true);
+      expect([at(), places(before)]).toEqual([home, []]);
+    });
+
+    it("a drag moves it, keeps the mouse until the release even when the pointer leaves it, saves once and opens nothing", () => {
+      pushView(base);
+      const before = calls.length;
+      fire("pointerdown", 900, 700);
+      fire("pointermove", 500, 400);
+      orb().dispatchEvent(new Event("mouseleave"));
+      pushView({ ...base, phase: "reflexion", command: "x" }); // the big scene hides the orb: the press still holds
+      expect(mouse()).toBe(true);
+      pushView(base);
+      fire("pointermove", 100, 100);
+      expect(at()).toEqual(["76px", "20px"]); // window 1024 × 768, default corner 876, 620
+      expect([sage().dataset.side, sage().dataset.edge]).toEqual(["left", "top"]);
+      fire("pointerup", 100, 100);
+      orb().click(); // the click the browser adds
+      expect(typedOpen()).toBe(false);
+      expect(places(before)).toHaveLength(1);
+      expect(mouse()).toBe(false);
+    });
+
+    it.each(["pointercancel", "lostpointercapture", "blur", "buttons"])("%s lets the mouse go", (how) => {
+      pushView(base);
+      fire("pointerdown", 900, 700);
+      fire("pointermove", 600, 500);
+      expect(mouse()).toBe(true);
+      if (how === "blur") window.dispatchEvent(new Event("blur"));
+      else if (how === "buttons") fire("pointermove", 590, 500, { buttons: 0 });
+      else fire(how, 600, 500);
+      expect(mouse()).toBe(false);
+      const stay = at();
+      fire("pointermove", 300, 300);
+      expect(at()).toEqual(stay);
+      orb().click(); // a later real click starts with its own press
+      fire("pointerdown", 600, 500);
+      fire("pointerup", 600, 500);
+      orb().click();
+      expect(typedOpen()).toBe(true);
+    });
+
+    it("the arrows move it, Home puts it back; saved after the last key", () => {
+      vi.useFakeTimers();
+      try {
+        pushView(base);
+        const before = calls.length;
+        const key = (k: string) => orb().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+        key("ArrowLeft"); key("ArrowUp");
+        expect(at()).toEqual(["860px", "604px"]);
+        vi.advanceTimersByTime(1000);
+        expect(places(before)).toHaveLength(1);
+        key("Home");
+        expect(at()).toEqual(["876px", "620px"]);
+        vi.advanceTimersByTime(1000);
+        expect(places(before).at(-1)).toBeNull();
+      } finally { vi.useRealTimers(); }
+    });
+  });
+
+  describe("discreet mode", () => {
+    const small: View = { ...base, affichage: "discret" };
+    const $ = (id: string) => document.getElementById(id)!;
+    const ask = (id: string, kind: "action" | "suggestion" = "action"): View =>
+      ({ ...small, phase: "confirmation", command: kind === "action" ? "corrige" : "", confirm: { id, kind, detail: "Edit a.ts", reason: "modification", auto: true } });
+    const press = (id: string) => { $(id).dispatchEvent(new Event("pointerdown", { bubbles: true })); };
+    const mouseClick = (id: string) => $(id).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    const clicks = (from: number) => calls.slice(from).filter(([n]) => n === "click").map(([, a]) => a);
+    const mouse = () => calls.filter(([n]) => n === "setInteractive").at(-1)![1][0];
+    beforeEach(() => { vi.useFakeTimers(); pushView(base); pushView(small); });
+    afterEach(() => { vi.runOnlyPendingTimers(); vi.useRealTimers(); window.dispatchEvent(new Event("blur")); pushView(base); });
+
+    it("Stop takes the typed « stop » path", () => {
+      pushView({ ...small, phase: "reflexion", command: "analyse" });
+      expect($("card-stop").hidden).toBe(false);
+      vi.advanceTimersByTime(1000);
+      const before = calls.length;
+      $("card-stop").click();
+      expect(calls.slice(before)).toEqual([["typed", ["stop"]]]);
+    });
+
+    it("a click meant for what was there before answers nothing: buttons are off when a question appears or changes", () => {
+      const before = calls.length;
+      pushView({ ...small, phase: "travail", command: "corrige" });
+      vi.advanceTimersByTime(1000);
+      pushView(ask("q1"));
+      press("yes"); mouseClick("yes");
+      expect(($("yes") as HTMLButtonElement).disabled).toBe(true);
+      expect(clicks(before)).toEqual([]);
+      vi.advanceTimersByTime(1000);
+      press("yes"); // pressed on q1…
+      pushView(ask("q2"));
+      vi.advanceTimersByTime(1000);
+      mouseClick("yes"); // …released on q2
+      expect(clicks(before)).toEqual([]);
+      press("yes"); mouseClick("yes");
+      expect(clicks(before)).toEqual([["q2", true, false]]);
+    });
+
+    it("the same question drawn again keeps its buttons; « Tout accepter » only where it exists", () => {
+      pushView(ask("q3"));
+      vi.advanceTimersByTime(1000);
+      pushView(ask("q3"));
+      expect(($("yes") as HTMLButtonElement).disabled).toBe(false);
+      expect($("all").hidden).toBe(false);
+      pushView(ask("sugg:1", "suggestion"));
+      expect($("all").hidden).toBe(true);
+    });
+
+    it("the card takes the mouse only while pointed, and gives it back when it goes away", () => {
+      pushView({ ...small, phase: "travail", command: "corrige" });
+      $("panel").dispatchEvent(new Event("mouseenter"));
+      expect(mouse()).toBe(true);
+      pushView(small);
+      expect(mouse()).toBe(false);
+    });
+
+    it("the orb stays available while thinking and can be dragged during a question, without opening the box", () => {
+      pushView(ask("q4"));
+      const before = calls.length;
+      const p = (type: string, x: number, buttons = 1) => $("mini").dispatchEvent(new PointerEvent(type, { pointerId: 2, button: 0, buttons, clientX: x, clientY: 600, bubbles: true }));
+      p("pointerdown", 900); p("pointermove", 400); p("pointerup", 400, 0);
+      $("mini").click();
+      expect(calls.slice(before).some(([n]) => n === "placeOrb")).toBe(true);
+      expect(clicks(before)).toEqual([]);
+      expect($("typed-box").hidden).toBe(true);
+      orbFromMain(null);
+    });
+
+    it("a question that comes while the orb is pointed leaves it movable at once", () => {
+      $("mini").dispatchEvent(new Event("mouseenter"));
+      pushView(ask("q5"));
+      expect(mouse()).toBe(true);
+      $("mini").dispatchEvent(new Event("mouseleave"));
+      expect(mouse()).toBe(false);
+    });
+
+    it("stopping the Sage while it speaks takes the answer away; its natural end does not", () => {
+      const said = (id: string): View => ({ ...small, phase: "annonce", command: "analyse", lineId: id, subtitle: { jp: "解。", fr: "Réponse : 42." },
+        outcome: { type: "done", mode: "analyse", estimatedCostUsd: 0, summary: { status: "success", jp: "解。", fr: "42.", chips: [] } } });
+      pushView(said("a1"));
+      playFromMain({ id: "a1", url: null, ms: 1000 });
+      vi.advanceTimersByTime(1000);
+      pushView(small);
+      expect([$("sage").dataset.card, $("card-answer").textContent]).toEqual(["on", "42."]);
+      pushView(said("a2"));
+      playFromMain({ id: "a2", url: null, ms: 1000 });
+      cutFromMain();
+      pushView(small);
+      expect($("sage").dataset.card).toBe("off");
     });
   });
 });

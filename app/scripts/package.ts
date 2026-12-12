@@ -211,7 +211,7 @@ async function main(): Promise<void> {
     out: OUT,
     name: NAME,
     appBundleId: BUNDLE_ID,
-    appVersion: "1.0.0",
+    appVersion: VERSION,
     platform: "darwin",
     arch: process.arch === "arm64" ? "arm64" : "x64",
     icon: makeIcon(),

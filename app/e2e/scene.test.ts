@@ -1,4 +1,4 @@
-import { fakeEnv, it, type Resources } from "./resources.js";
+import { fakeEnv, it, writeAppSettings, type Resources } from "./resources.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect } from "vitest";
@@ -11,6 +11,7 @@ describe.skipIf(!process.env.RUN_E2E)("work scene (fake mode)", () => {
   async function launch(resources: Resources, evolved: boolean, demo = "analyse ce projet") {
     mkdirSync(OUT, { recursive: true });
     const dir = resources.tempDir("sage-scene-");
+    writeAppSettings(dir, { affichage: "scene" }); // the big scene, now a setting
     const growth = join(dir, "croissance.json");
     writeFileSync(growth, JSON.stringify({ version: 1, points: evolved ? 100_000 : 0, evolution: evolved ? "2026-09-27T00:00:00.000Z" : null }));
     const app = await resources.launch({ args: [APP, `--user-data-dir=${resources.tempDir("sage-e2e-")}`],

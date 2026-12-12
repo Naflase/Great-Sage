@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { loadAppSettings, saveAgents, saveMuet, saveAideCode, saveTitresNavigateur, saveTestsAuto, saveProvider, saveGrant } from "../appSettings.js";
+import { loadAppSettings, saveAgents, saveMuet, saveAffichage, saveAideCode, saveOrbe, saveTitresNavigateur, saveTestsAuto, saveProvider, saveGrant } from "../appSettings.js";
 import { classifyFront, mergeRules } from "../activity.js";
 
 function settingsPath(data?: unknown): string {
@@ -191,4 +191,22 @@ it("saveGrant changes only one brain.grants switch, atomically, and keeps the re
 it("the coach section is off by default and read through readCoach", () => {
   expect(loadAppSettings(settingsPath()).coach.actif).toBe(false);
   expect(loadAppSettings(settingsPath({ coach: { actif: true, personnel: true } })).coach).toMatchObject({ actif: true, personnel: false });
+});
+
+it("app.affichage and app.orbe: discreet in the corner by default, anything corrupt falls back, saves touch only their key", () => {
+  expect(loadAppSettings(settingsPath({}))).toMatchObject({ affichage: "discret", orbe: null });
+  for (const orbe of [{ x: -0.1, y: 0 }, { x: 0 }, { x: null, y: 1 }, "0,0", 3, [0.1, 0.2]]) {
+    expect(loadAppSettings(settingsPath({ app: { affichage: "immense", orbe } }))).toMatchObject({ affichage: "discret", orbe: null });
+  }
+  const p = settingsPath({ app: { theme: "nuit" }, other: 1 });
+  saveAffichage("scene", p);
+  saveOrbe({ x: 0, y: 0.25 }, p);
+  expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ app: { theme: "nuit", affichage: "scene", orbe: { x: 0, y: 0.25 } }, other: 1 });
+  expect(loadAppSettings(p)).toMatchObject({ affichage: "scene", orbe: { x: 0, y: 0.25 } });
+  const before = readFileSync(p, "utf8");
+  expect(() => saveOrbe({ x: 4, y: 0 }, p)).toThrow(RangeError);
+  expect(() => saveAffichage("x" as never, p)).toThrow(RangeError);
+  expect(readFileSync(p, "utf8")).toBe(before);
+  saveOrbe(null, p);
+  expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ app: { theme: "nuit", affichage: "scene" }, other: 1 });
 });

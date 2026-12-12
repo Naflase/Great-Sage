@@ -1,6 +1,7 @@
 /** en messages, area « electron » (own file so parallel work never collides); spread into en.ts. */
 export const en_electron = {
   "tray.mute": "Mute mode",
+  "tray.orbReset": "Put the orb back in its corner",
   "tray.aide": "Coding help",
   "tray.aide.direct": "Direct",
   "tray.aide.apprendre": "Learn",

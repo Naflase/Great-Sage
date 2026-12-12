@@ -1,5 +1,6 @@
 import { EMPTY_SCENE, type Scene } from "../../core/scene.js";
 import type { Phase, View } from "../../core/types.js";
+import { discreet } from "../card.js";
 import { CanvasDrawer, type Drawer, type Frame, browserSurface } from "./draw.js";
 import type { Theme } from "./geometry.js";
 
@@ -29,9 +30,10 @@ const LOOPING = new Set<Phase>(["reflexion", "travail"]);
 export function sceneViewOf(view: View, prefersReduced: boolean): SceneView {
   const o = view.outcome;
   const evolving = view.celebration?.kind === "evolution" || view.confirm?.kind === "evolution";
-  const announcing = view.phase === "annonce" && !evolving;
+  const hidden = evolving || discreet(view);
+  const announcing = view.phase === "annonce" && !hidden;
   return {
-    phase: evolving ? "veille" : view.phase,
+    phase: hidden ? "veille" : view.phase,
     theme: view.growth?.evolved ? "raphael" : "sage",
     scene: view.scene ?? EMPTY_SCENE,
     reduced: prefersReduced || view.animations === "reduit",

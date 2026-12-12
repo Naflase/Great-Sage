@@ -8,7 +8,7 @@ import { isLanguageSetting, type LanguageSetting } from "./i18n.js";
 import { DEFAULT_FEEL, type VoiceFeel, validIntonation, validSpeed } from "./voiceFeel.js";
 import { isCategory, type ContextRules } from "./activity.js";
 import { cleanRuleKey } from "./untrusted.js";
-import { isAideCode, type AideCode } from "./outputMode.js";
+import { isAffichage, isAideCode, orbPlace, type Affichage, type AideCode, type OrbPlace } from "./outputMode.js";
 import { validateOrder } from "./learnProtocol.js";
 import { readCoach, isCoachFunction, COACH_DEFAULTS, type CoachFunction, type CoachPosition, type CoachSettings } from "./coach/settings.js";
 import { PROJECTS_MAX, ROADMAP_FILES_MAX, type Niveau } from "./learnTypes.js";
@@ -40,6 +40,10 @@ export interface AppSettings {
   surveillance: string[];
   muet: boolean;
   aideCode: AideCode;
+  /** settings.json app.affichage: a small card beside the orb (default) or the full-screen scene. */
+  affichage: Affichage;
+  /** settings.json app.orbe: where the user put the orb; null is the default corner. */
+  orbe: OrbPlace | null;
   contexte: Partial<ContextRules>;
   titresNavigateur: "oui" | "non" | null;
   /** settings.json rituels: the evening review (on by default) and the projects the rituals leave alone (absolute paths, at most 30). */
@@ -67,6 +71,8 @@ export const APP_DEFAULTS: AppSettings = {
   surveillance: [],
   muet: false,
   aideCode: "direct",
+  affichage: "discret",
+  orbe: null,
   contexte: {},
   titresNavigateur: null,
   rituels: { soir: true, exclus: [] },
@@ -120,6 +126,8 @@ export function loadAppSettings(path: string = SETTINGS, opts: { strict?: boolea
   }
   if (typeof a.muet === "boolean") s.muet = a.muet;
   if (isAideCode(a.aideCode)) s.aideCode = a.aideCode;
+  if (isAffichage(a.affichage)) s.affichage = a.affichage;
+  s.orbe = orbPlace(a.orbe);
   const contexte = data.contexte;
   if (contexte && typeof contexte === "object" && !Array.isArray(contexte)) {
     if (contexte.titresNavigateur === "oui" || contexte.titresNavigateur === "non") s.titresNavigateur = contexte.titresNavigateur;
@@ -229,6 +237,23 @@ export function saveThemeAuto(value: boolean, path: string = SETTINGS): void {
 /** Changes only app.muet using the atomic settings writer. */
 export function saveMuet(on: boolean, path: string = SETTINGS): void {
   update(path, (data) => { data.app = { ...plain(data.app), muet: on === true }; });
+}
+
+/** Changes only app.affichage; an unknown value throws before reading or writing the file. */
+export function saveAffichage(value: Affichage, path: string = SETTINGS): void {
+  if (!isAffichage(value)) throw new RangeError("affichage: must be discret or scene");
+  update(path, (data) => { data.app = { ...plain(data.app), affichage: value }; });
+}
+
+/** Changes only app.orbe; null forgets the place (default corner). RangeError, and nothing written, for anything else. */
+export function saveOrbe(value: OrbPlace | null, path: string = SETTINGS): void {
+  const orbe = orbPlace(value);
+  if (value !== null && !orbe) throw new RangeError("orbe: x and y must be within 0..1");
+  update(path, (data) => {
+    const app = { ...plain(data.app) };
+    delete app.orbe;
+    data.app = orbe ? { ...app, orbe } : app;
+  });
 }
 
 function coachSection(data: Record<string, any>, change: Record<string, unknown>): void {

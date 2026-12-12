@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setLanguage } from "../../core/i18n.js";
 import { applyDom } from "../i18nDom.js";
+import { FOLD_MS, menuSpots } from "../menu.js";
 import { render } from "../render.js";
 import type { View } from "../../core/types.js";
 import { bodyMarkup } from "./htmlBody.js";
@@ -32,6 +33,20 @@ describe("ring menu", () => {
     expect(nodes[0].style.left).not.toBe(nodes[3].style.left + "x");
   });
 
+  it("no two cards touch, whatever the number of options, and every card stays in the menu", () => {
+    const H = 16.5; // a card with a value, in % of the menu's height (measured by the e2e)
+    for (let n = 1; n <= 20; n++) {
+      const { cols, spots } = menuSpots(n);
+      const w = 85 / cols;
+      expect(spots).toHaveLength(n);
+      spots.forEach((a, i) => {
+        expect(a.left - w / 2).toBeGreaterThanOrEqual(0);
+        expect(a.left + w / 2).toBeLessThanOrEqual(100);
+        for (const b of spots.slice(i + 1)) expect(Math.abs(a.left - b.left) > w || Math.abs(a.top - b.top) > H, `${n} options, card ${i}`).toBe(true);
+      });
+    }
+  });
+
   it("the Confirmations page marks the current mode; nothing is shown outside the menu", () => {
     render(document, { ...base, menu: { page: "confirmations", items: [{ key: "toujours", k: "毎回", fr: "Toujours" },
       { key: "auto", k: "自動", fr: "Automatique", v: "✓", sel: true }, { key: "retour", k: "戻る", fr: "Retour" }] } });
@@ -39,7 +54,27 @@ describe("ring menu", () => {
     expect(ring().querySelector(".node.sel")!.getAttribute("data-key")).toBe("auto");
     render(document, { ...base, phase: "veille", menu: null });
     expect(ring().dataset.page).toBe("");
-    expect(ring().querySelectorAll(".node")).toHaveLength(0);
+    expect(ring().inert).toBe(true); // folding away (see the closing test)
+  });
+
+  it("closing: the cards fold away dead to every input, at once when nothing may move; reopening meanwhile gives a live menu", () => {
+    vi.useFakeTimers();
+    try {
+      const open: View = { ...base, menu: { page: "main", items: [{ key: "intro", k: "序", fr: "Intro" }, { key: "majour", k: "更新", fr: "Mettre à jour" }] } };
+      const closed: View = { ...base, phase: "veille", menu: null };
+      render(document, open);
+      render(document, closed);
+      expect([ring().inert, ring().dataset.closing, ring().querySelectorAll(".node").length]).toEqual([true, "on", 2]);
+      render(document, open);
+      vi.advanceTimersByTime(1000);
+      expect([ring().inert, ring().dataset.closing, ring().dataset.page, ring().querySelectorAll(".node").length]).toEqual([false, undefined, "main", 2]);
+      render(document, closed);
+      vi.advanceTimersByTime(FOLD_MS);
+      expect([ring().inert, ring().dataset.closing, ring().querySelectorAll(".node").length]).toEqual([false, undefined, 0]);
+      render(document, { ...open, animations: "reduit" });
+      render(document, { ...closed, animations: "reduit" });
+      expect([ring().dataset.closing, ring().querySelectorAll(".node").length]).toEqual([undefined, 0]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("a switch shows on or off with its own class, never the highlight of a choice", () => {

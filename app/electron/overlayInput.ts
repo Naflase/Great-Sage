@@ -1,3 +1,4 @@
+import { orbPlace, type OrbPlace } from "../core/outputMode.js";
 import type { Heard, Phase } from "../core/types.js";
 import { typedHeard } from "../core/typed.js";
 
@@ -16,6 +17,8 @@ interface InputOptions {
   confirmationPending(): boolean;
   onHeard(heard: Heard): void;
   setTypingOpen(on: boolean): void;
+  /** The user moved the orb; null puts it back in its default corner. */
+  onOrb(place: OrbPlace | null): void;
 }
 
 /** Overlay-only IPC, kept independent of Electron startup so the boundary is testable. */
@@ -43,6 +46,11 @@ export function installOverlayInput(ipc: InputIpc, win: OverlayWindow, opts: Inp
   ipc.on("typing", (event, on) => {
     if (!trusted(event)) return;
     opts.setTypingOpen(on === true && !opts.confirmationPending());
+  });
+  ipc.on("orb-place", (event, value) => {
+    if (!trusted(event)) return;
+    const place = orbPlace(value);
+    if (place || value === null) opts.onOrb(place); // anything else changes nothing
   });
   ipc.on("interactive", (event, on) => {
     if (trusted(event)) win.setIgnoreMouseEvents(on !== true, { forward: true });

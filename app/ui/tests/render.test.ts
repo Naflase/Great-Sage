@@ -8,7 +8,7 @@ import { bodyMarkup } from "./htmlBody.js";
 const CSS = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
 
 const HTML = readFileSync(join(import.meta.dirname, "../index.html"), "utf8");
-const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null };
+const base: View = { affichage: "scene", phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null };
 const $ = (id: string) => document.getElementById(id)!;
 const SUMMARY = { status: "success" as const, jp: "解。", fr: "Fait.", chips: ["2 fichiers", "0 modification"] };
 

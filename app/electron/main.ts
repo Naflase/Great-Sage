@@ -8,7 +8,7 @@ import { type Confirmation, ROOT, applyFactors, loadBrainSettings } from "../bra
 import { runTask } from "../brain/task.js";
 import { runCodexTask } from "../brain/codex.js";
 import { chosenProvider, loadBrainSettingsSafely, pickRunner } from "../brain/provider.js";
-import { effectiveAnimations, loadAppSettings, saveCoachActif, saveCoachFunction, saveCoachPersonnel, saveCoachPosition, saveAgents, saveTestsAuto, saveAideCode, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, saveGrant, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
+import { effectiveAnimations, loadAppSettings, saveCoachActif, saveCoachFunction, saveCoachPersonnel, saveCoachPosition, saveAgents, saveTestsAuto, saveAffichage, saveAideCode, saveOrbe, saveConfirmation, saveMuet, saveTheme, saveThemeAuto, saveTitresNavigateur, saveVoiceFeel, saveLanguage, saveProvider, saveGrant, voiceCredit, addWakeVariant, readListen, setSilenceMs } from "../core/appSettings.js";
 import { installQuietMode, isQuiet } from "./quietMode.js";
 import { getLanguage, languageOf, setLanguage, t } from "../core/i18n.js";
 import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort, type MemoryPort, Orchestrator,
@@ -21,7 +21,7 @@ import type { HeardLogEntry } from "../core/voiceLog.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { PREPARED_PHRASES } from "../core/phrases.js";
 import { WORLD_PHRASES } from "../core/evolutionSteps.js";
-import { UPDATE_FAILED } from "../core/lines.js";
+import { checkUpdate, latestRelease, makeUpdater, readStamp, sourceFingerprint } from "./updateCheck.js";
 import { FakeVoice, fakeBrainFor, fakeLookupSite, fakeNameSkill, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
@@ -74,7 +74,7 @@ import { HookRecency, watchable } from "../core/fallbackBeats.js";
 import { WorkHolder, startBeatsSafely } from "./workPort.js";
 import { MomentGate, type MomentKind } from "../core/moments.js";
 import type { ModeWord } from "../core/modeWords.js";
-import type { AideCode } from "../core/outputMode.js";
+import type { AideCode, OrbPlace } from "../core/outputMode.js";
 import { THEME_LABELS, type ThemeSetting } from "../core/themes.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
 import { appendBacklog as appendBacklogLine } from "./backlog.js";
@@ -275,15 +275,21 @@ function reload(): void {
   app.quit();
 }
 
+/** The personal build carries its project folder; the public one is downloaded from GitHub. */
+const PERSONAL = existsSync(join(here, "../..", "sage-root.json"));
+/** Read at start: a build installed meanwhile does not change what is running. */
+const RUNNING_STAMP = readStamp(join(here, "../.."));
+const isCurrent = () => RUNNING_STAMP !== null && RUNNING_STAMP === sourceFingerprint(join(ROOT, "app"));
+
+/** Menu "Mettre à jour": looks for an update first; nothing to install, or an answer to give, leaves the Sage running. */
+const updater = makeUpdater({ rebuild, log, check: () => checkUpdate({ personal: PERSONAL, version: app.getVersion(), isCurrent,
+  latest: () => latestRelease(), openPage: (url) => shell.openExternal(url) }) });
+
 /**
- * Menu "Mettre à jour": rebuilds Grand Sage.app from the project while the Sage keeps running; on success a detached
+ * Rebuilds Grand Sage.app from the project while the Sage keeps running; on success a detached
  * helper waits for this app to quit, installs the new version and reopens it. On failure nothing is replaced.
  */
-let updating = false;
-function update(onFailed: () => void, refresh: () => void): void {
-  if (updating) return;
-  updating = true;
-  refresh();
+function rebuild(onFailed: () => void): void {
   const appDir = join(ROOT, "app");
   mkdirSync(LOG_DIR, { recursive: true });
   const logFd = openSync(join(LOG_DIR, "sage.log"), "a");
@@ -291,8 +297,6 @@ function update(onFailed: () => void, refresh: () => void): void {
   const build = spawn("npm", ["run", "package", "--", "--no-install"], { cwd: appDir, stdio: ["ignore", logFd, logFd] });
   const done = (ok: boolean) => {
     if (!ok) {
-      updating = false;
-      refresh();
       log("[update] échec, version actuelle conservée\n");
       return onFailed();
     }
@@ -309,8 +313,8 @@ function update(onFailed: () => void, refresh: () => void): void {
 let backupActions: { now(): void; restore(): void } | null = null;
 
 function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, evolved: () => boolean,
-  onUpdateFailed: () => void, modes: { now(): { muet: boolean; aide: AideCode }; set(mode: ModeWord): void },
-  coachItem: () => Electron.MenuItemConstructorOptions,
+  onUpdate: (line: Line) => void, modes: { now(): { muet: boolean; aide: AideCode }; set(mode: ModeWord): void },
+  coachItem: () => Electron.MenuItemConstructorOptions, onOrbReset: () => void,
   theme: { now(): { current: ThemeSetting; choices: ThemeSetting[]; auto: boolean } | null; set(theme: ThemeSetting): void; setAuto(on: boolean): void }): Tray & { refreshMenu(): void } {
   const tray = new Tray(nativeImage.createEmpty());
   const refresh = () => {
@@ -351,6 +355,7 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
       })(),
       ...modeMenuItems(modes.now(), modes.set),
       coachItem(),
+      { label: t("tray.orbReset"), click: onOrbReset },
       { label: t("tray.memory"), click: openMemoire },
       { label: t("tray.replayIntro"), click: openOnboarding },
       { label: t("tray.export"), click: () => exportAction?.() },
@@ -362,9 +367,9 @@ function buildTray(onQuit: () => void, speaker: number, onGrowth: () => void, ev
       { label: t("tray.debug"), submenu: [{ label: t("tray.voiceLog"), click: openVoiceLog }] },
       { type: "separator" },
       { label: t("tray.reload"), click: reload },
-      ...(app.isPackaged ? [{ // rebuilds from the project folder: only meaningful for the installed app
-        label: updating ? t("tray.updating") : t("tray.update"), enabled: !updating,
-        click: () => update(onUpdateFailed, refresh),
+      ...(app.isPackaged ? [{ // the development app has nothing to update: only meaningful for the installed app
+        label: updater.running() ? t("tray.updating") : t("tray.update"), enabled: !updater.running(),
+        click: () => void updater.run(onUpdate, refresh),
       }] : []),
       { type: "separator" },
       { label: t("tray.voice", { credit: voiceCredit(speaker) }), enabled: false },
@@ -664,6 +669,17 @@ async function main(): Promise<void> {
   let onboardingActive = shouldOpenOnboarding(onboarding);
   overlayHeld = onboardingActive;
   const win = createOverlay();
+  // the orb's place: sent at each load of the page, which moves the orb by itself afterwards; the tray puts it back
+  let orbNow = settings.orbe;
+  const moveOrb = (place: OrbPlace | null) => {
+    orbNow = place;
+    try { saveOrbe(place, settingsFile); } catch { log("[app] settings.json : orb-place\n"); } // kept for the session
+  };
+  win.webContents.on("did-finish-load", () => sendTo(win, "orb", orbNow));
+  const fitOverlay = () => { if (!win.isDestroyed()) win.setBounds(screen.getPrimaryDisplay().workArea); };
+  screen.on("display-metrics-changed", fitOverlay);
+  screen.on("display-added", fitOverlay);
+  screen.on("display-removed", fitOverlay);
   const page = loadLatch(win.webContents); // at once: the page may finish loading during the awaits below
   // The question before an agent is connected or disconnected, in the overlay page. The overlay is shown without focus and
   // may be hidden: it comes to the front with the keyboard, or Escape and Tab would go to the app underneath.
@@ -768,6 +784,7 @@ async function main(): Promise<void> {
   let languageNow = settings.language;
   // the session value changes even when the save fails, as in the orchestrator: the tray shows what the Sage really does
   const muetNow = sessionSetting(settings.muet, (on) => saveMuet(on, settingsFile));
+  const affichageNow = sessionSetting(settings.affichage, (v) => saveAffichage(v, settingsFile));
   const aideNow = sessionSetting(settings.aideCode, (v) => saveAideCode(v, settingsFile));
   let codexStatus: "connecte" | "installe" | "absent" = "absent";
   const self: SelfPort = {
@@ -790,6 +807,8 @@ async function main(): Promise<void> {
     setMuet: muetNow.set, // a failed write throws: the orchestrator says it was not saved
     aideCode: aideNow.get,
     setAideCode: aideNow.set,
+    affichage: affichageNow.get,
+    setAffichage: affichageNow.set,
     provider: () => chosenProvider(() => loadBrainSettings(settingsFile)), // a broken settings.json keeps Claude: the menu still opens
     setProvider: (provider) => saveProvider(settingsFile ?? join(ROOT, "settings.json"), provider),
     // the user's trust switches, read at each menu render and each task (a broken settings.json reads as all off)
@@ -859,7 +878,8 @@ async function main(): Promise<void> {
     suggestions, self, improve: FAKE ? undefined : improve, onSuggestionsChanged: () => sendSuggestions(),
     onImprovementReady: (v) => openImprovement(v, "pret"),
     // the installed app rebuilds itself; the development app (npm run app) only needs to reload the merged code
-    onUpdateRequested: () => (app.isPackaged ? update(() => orch.announce(UPDATE_FAILED), () => tray?.refreshMenu()) : reload()),
+    onUpdateRequested: () => (app.isPackaged ? void updater.run((line) => orch.updateAnswer(line), () => tray?.refreshMenu()) : reload()),
+    updateRestarts: () => !app.isPackaged || (PERSONAL && !isCurrent()),
     onSettingsChanged: () => tray?.refreshMenu(),
     codexStatus: () => codexStatus,
     openMemoire, openImprovements: openSuggestions, openOnboarding, openExport: () => exportAction?.(),
@@ -1259,7 +1279,7 @@ async function main(): Promise<void> {
   };
   installOverlayInput(ipcMain, win, {
     phase: () => orch.phase, confirmationPending: () => confirmationPending,
-    onHeard, setTypingOpen: (on) => { typingOpen = on; },
+    onHeard, setTypingOpen: (on) => { typingOpen = on; }, onOrb: moveOrb,
   });
   fakeVoice?.onHeard(onHeard);
   realVoice?.onHeard(onHeard);
@@ -1324,9 +1344,9 @@ async function main(): Promise<void> {
     realVoice?.stop();
     void (service?.stop() ?? Promise.resolve()).finally(() => app.exit(0));
   });
-  tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, () => orch.announce(UPDATE_FAILED),
+  tray = buildTray(quit, settings.speaker, () => orch.showGrowth(), () => orch.evolved, (line) => orch.updateAnswer(line),
     { now: () => ({ muet: muetNow.get(), aide: aideNow.get() }), set: (mode) => { orch.setMode(mode); tray?.refreshMenu(); } }, // the tray shows the mode in use
-    coachTrayItem,
+    coachTrayItem, () => { moveOrb(null); sendTo(win, "orb", null); },
     { now: () => orch.trayTheme(), set: (theme) => orch.setTrayTheme(theme), setAuto: (on) => orch.setTrayThemeAuto(on) });
 
   page.whenLoaded(() => { // now if the page loaded during the start-up awaits, otherwise at its load; once either way

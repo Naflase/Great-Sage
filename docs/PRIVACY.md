@@ -110,6 +110,7 @@ When you ask the Sage to explain code, Claude receives only the project name and
 | Anthropic, web search tool | the city and the news topics (and the date), nothing else | once, in the morning, only after you said yes to weather or news |
 | Private GitHub repository you configure | an encrypted backup (`memoire.gsm`) | only if you enable it; at most once every 24 h |
 | Claude, Codex or anyone else | nothing from the League coach | never |
+| GitHub, public releases page of the project | a request for the latest version number, with no account and nothing about you (GitHub sees your IP address, as any site does); if there is a newer version, its page opens in your browser | only with the downloaded app, when you choose « Update » |
 | Hugging Face | model downloads (Whisper, base RVC) | on first use |
 | VOICEVOX | voice engine download | when the engine is installed |
 

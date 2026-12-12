@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron as electron, type ElectronApplication } from "playwright";
@@ -23,6 +23,12 @@ export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record
     SAGE_EXPLAIN_FILE: join(dir, "explications.json"),
     ...extra,
   };
+}
+
+/** Writes the run's settings.json (the repository's, with these app keys): { affichage: "scene" } picks the full-screen scene. */
+export function writeAppSettings(dir: string, app: Record<string, unknown>): void {
+  const base = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "settings.json"), "utf8"));
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...base, app: { ...base.app, ...app } }));
 }
 
 export interface Resources {

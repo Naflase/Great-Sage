@@ -2519,3 +2519,44 @@ describe("editor growth integration",()=>{
     });
   });
 });
+
+describe("« Mettre à jour » answers", () => {
+  const LINE = { jp: "告。", fr: "Déjà à jour" };
+  const pick = (restarts: boolean) => {
+    let updates = 0;
+    const t = setup({ onUpdateRequested: () => { updates++; }, updateRestarts: () => restarts });
+    t.orch.dispatch({ type: "menuOpen" });
+    t.orch.dispatch({ type: "menuPick", key: "majour" });
+    return { t, updates: () => updates };
+  };
+
+  it("nothing to restart for: no question, the answer is said", async () => {
+    const { t, updates } = pick(false);
+    expect(updates()).toBe(1);
+    t.orch.updateAnswer(LINE);
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", subtitle: { fr: expect.stringMatching(/déjà à jour/i) } });
+  });
+
+  it("a restart is asked first; its failure ends the wait", async () => {
+    const { t, updates } = pick(true);
+    expect(updates()).toBe(0);
+    t.orch.dispatch({ type: "click", id: "menu:majour", ok: true });
+    expect(updates()).toBe(1);
+    expect(t.views.at(-1)!.phase).toBe("reflexion");
+    t.orch.updateAnswer(LINE);
+    await tick();
+    expect(t.views.at(-1)!.phase).toBe("annonce");
+  });
+
+  it("during a task it waits for rest and never replaces the task", async () => {
+    const t = setup();
+    await say(t, "analyse");
+    expect(t.views.at(-1)!.phase).toBe("reflexion");
+    t.orch.updateAnswer(LINE);
+    expect(t.views.at(-1)!.phase).toBe("reflexion");
+    await finishTask(t);
+    await endSpeech(t);
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", subtitle: { fr: expect.stringMatching(/déjà à jour/i) } });
+  });
+});

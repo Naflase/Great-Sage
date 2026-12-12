@@ -1,6 +1,7 @@
 /** fr messages, area « electron » (own file so parallel work never collides); spread into fr.ts. */
 export const fr_electron = {
   "tray.mute": "Mode muet",
+  "tray.orbReset": "Remettre l'orbe dans son coin",
   "tray.aide": "Aide au code",
   "tray.aide.direct": "Direct",
   "tray.aide.apprendre": "Apprendre",

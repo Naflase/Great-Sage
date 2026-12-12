@@ -11,7 +11,7 @@ import { bodyMarkup } from "./htmlBody.js";
 
 const body = bodyMarkup(readFileSync(join(import.meta.dirname, "../index.html"), "utf8"));
 const css = readFileSync(join(import.meta.dirname, "../sage.css"), "utf8");
-const base: View = { phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
+const base: View = { affichage: "scene", phase: "veille", mode: null, command: "", tools: [], confirm: null, outcome: null, subtitle: null, warning: null,
   voiceOnline: true, micOnline: true, celebration: null, growth: null };
 const $ = (id: string) => document.getElementById(id)!;
 const section = () => css.slice(css.indexOf("/* ---- appearances ---- */"), css.indexOf("/* ---- end appearances ---- */"));
@@ -22,7 +22,7 @@ describe("appearances", () => {
   it("keeps one effective base wake rule", () => {
     const rules = [...css.matchAll(/^#wake\s*\{([^}]*)\}/gm)];
     expect(rules).toHaveLength(1);
-    expect(rules[0][1]).toMatch(/right:\s*28px/);
+    expect(rules[0][1]).toMatch(/left:\s*var\(--ox/);
     expect(rules[0][1]).toMatch(/display:\s*none/);
   });
 

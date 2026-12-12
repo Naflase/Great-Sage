@@ -25,7 +25,7 @@ const ALLOWED_FAST: Record<string, string> = {};
 const RETRY = 'retry panel choreography (not in the lot plan): sequenced delays on a dark panel, kept until a lot moves it to motion.ts';
 const ALLOWED_DELAYS: Record<string, { n: number; reason: string }> = {
   'sage.css | #sage[data-phase="ecoute"] #mini .ripple.late': { n: 1, reason: 'listening ripple offset, not in the lot plan; kept (small, dark)' },
-  'sage.css | #ring-menu .node': { n: 1, reason: 'menu stagger of 70 ms per node; kept (not a flash)' },
+  'sage.css | #ring-menu .node': { n: 1, reason: 'menu stagger of 22 ms per node once the threads of light have landed (not a flash)' },
   'sage.css | .panels[data-stage="failed"] .shut': { n: 1, reason: RETRY },
   'sage.css | .panels[data-stage="failed"] .attempt': { n: 1, reason: RETRY },
   'sage.css | .panels[data-stage="failed"] .failed': { n: 1, reason: RETRY },

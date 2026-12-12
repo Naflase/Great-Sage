@@ -40,6 +40,8 @@ export interface ReduceContext {
   aide?: AideCode;
   /** Names shown on the « projets » page, in order: a project is chosen by voice by its rank or its name. */
   projects?: readonly string[];
+  /** Whether « Mettre à jour » would restart the Sage now (absent: yes); read only when it is chosen. */
+  updateRestarts?: () => boolean;
 }
 
 const ACTIVE = new Set(["reflexion", "travail", "confirmation"]);
@@ -175,10 +177,13 @@ function menuPick(s: SageState, key: MenuKey, ctx: ReduceContext): Result {
     case "export":
     case "lecture":
     case "theme":
+    case "affichage":
     case "fournisseur":
       return { state: rest(s), effects: [{ type: "menuAction", action: key }] };
     case "recharger":
     case "majour": { // both restart the Sage: asked first
+      // nothing to install, or only a release page to look for: the answer comes without a question
+      if (key === "majour" && ctx.updateRestarts?.() === false) return { state: rest(s), effects: [{ type: "menuAction", action: key }] };
       const c = { id: `menu:${key}`, kind: "action" as const, detail: "",
         reason: key === "recharger" ? t("state.reloadReason", { name: t("app.name") }) : t("state.updateReason", { name: t("app.name") }) };
       const [state, eff] = ask({ ...rest(s), phase: "confirmation", confirms: [c] }, c);

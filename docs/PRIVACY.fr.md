@@ -110,6 +110,7 @@ Quand tu demandes au Sage d’expliquer du code, Claude reçoit seulement le nom
 | Anthropic, outil de recherche web | la ville et les sujets d'actus (et la date), rien d'autre | une fois, le matin, seulement après un « oui » à la météo ou aux actus |
 | Dépôt GitHub privé que tu configures | une sauvegarde chiffrée (`memoire.gsm`) | seulement si tu l'actives ; au plus une fois par 24 h |
 | Claude, Codex ou toute autre destination | rien du coach League | jamais |
+| GitHub, page publique des versions du projet | une demande du numéro de la dernière version, sans compte et sans rien sur toi (GitHub voit ton adresse IP, comme tout site) ; s'il y a une version plus récente, sa page s'ouvre dans ton navigateur | seulement avec l'app téléchargée, quand tu choisis « Mettre à jour » |
 | Hugging Face | téléchargement de modèles (Whisper, RVC de base) | au premier usage |
 | VOICEVOX | téléchargement du moteur de voix | à l'installation du moteur |
 

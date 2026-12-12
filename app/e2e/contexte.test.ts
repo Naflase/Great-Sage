@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Page } from "playwright";
 import { describe, expect } from "vitest";
-import { fakeEnv, it, type Resources } from "./resources.js";
+import { fakeEnv, it, writeAppSettings, type Resources } from "./resources.js";
 import { measureFlashes } from "./flash/capture.js";
 import { verdict } from "./flash/analysis.js";
 
@@ -19,8 +19,9 @@ async function hidden(app: ElectronApplication): Promise<void> {
   for (const window of windows) expect(window).toEqual({ visible: false, focused: false });
 }
 
-async function launch(resources: Resources) {
+async function launch(resources: Resources, settings: Record<string, unknown> = {}) {
   const dir = resources.tempDir("sage-contexte-e2e-");
+  if (Object.keys(settings).length) writeAppSettings(dir, settings);
   const app = await resources.launch({ args: [APP, `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_DEMO: "" }) });
   const page = await app.firstWindow();
   await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 15_000 });
@@ -104,7 +105,7 @@ describe.skipIf(!process.env.RUN_E2E)("activity context and written messages (fa
 
   it("screenshot of the note stack for the user's review", async ({ resources }) => {
     mkdirSync(OUT, { recursive: true });
-    const { app, page } = await launch(resources);
+    const { app, page } = await launch(resources, { affichage: "scene" }); // with the big scene, the answer is a note too
     await typed(page, "mode muet");
     await page.waitForSelector("#mute-mark", { state: "visible" });
     await typed(page, "quelle heure est-il");
@@ -112,7 +113,7 @@ describe.skipIf(!process.env.RUN_E2E)("activity context and written messages (fa
     await page.waitForSelector('#sage[data-phase="veille"]', { timeout: 10_000 });
     // F9 / T17: sample real hidden-window screenshots across the arrival of another
     // message. Reuse the existing flash meter, without launching its own browser.
-    const clip = await page.evaluate(() => ({ x: Math.max(0, innerWidth - 416), y: 0, width: Math.min(416, innerWidth), height: innerHeight }));
+    const clip = await page.evaluate(() => ({ x: Math.max(0, innerWidth - 536), y: 0, width: Math.min(536, innerWidth), height: innerHeight }));
     const [measure] = await Promise.all([
       measureFlashes(page, { durationMs: 8_500, clip }),
       typed(page, "analyse ce projet"),

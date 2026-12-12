@@ -224,6 +224,28 @@ describe("mode words in the orchestrator", () => {
     expect(s.muet).toBe(false);
   });
 
+  it("« Affichage »: discreet by default, the menu (voice or click) switches to the big scene and back, in both languages", async () => {
+    let affichage: "discret" | "scene" = "discret";
+    const t = setup({ self: selfPort({ affichage: () => affichage, setAffichage: (v) => { affichage = v; } }) });
+    const item = () => t.views.at(-1)!.menu!.items.find((i) => i.key === "affichage");
+    expect(setup().views.every((v) => v.affichage === "discret")).toBe(true);
+    await say(t, "menu");
+    expect(item()).toMatchObject({ fr: "Affichage", v: "discret" });
+    t.hear({ text: "affichage" });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ affichage: "scene", phase: "annonce" });
+    await say(t, "menu");
+    expect(item()!.v).toBe("grande scène");
+    t.hear({ text: "display" });
+    await tick();
+    expect(t.views.at(-1)!.affichage).toBe("discret");
+    const broken = setup({ self: selfPort({ affichage: () => "discret", setAffichage: () => { throw new Error("read-only"); } }) });
+    await say(broken, "menu");
+    broken.orch.dispatch({ type: "menuPick", key: "affichage" });
+    await tick();
+    expect(broken.views.at(-1)!.subtitle!.jp).toBe("告。設定を保存できませんでした。");
+  });
+
   it("each menu entry toggles the current state in both directions", async () => {
     for (const [muet, aide] of [[false, "direct"], [true, "apprendre"]] as const) {
       const { s, port } = modeSelf(muet, aide);
