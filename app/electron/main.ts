@@ -22,7 +22,7 @@ import { VoiceClient } from "../core/voiceClient.js";
 import { PREPARED_PHRASES } from "../core/phrases.js";
 import { WORLD_PHRASES } from "../core/evolutionSteps.js";
 import { UPDATE_FAILED } from "../core/lines.js";
-import { FakeVoice, fakeBrain, fakeLookupSite, fakeNameSkill, fakeNarrate } from "./fake.js";
+import { FakeVoice, fakeBrainFor, fakeLookupSite, fakeNameSkill, fakeNarrate } from "./fake.js";
 import { openTarget } from "./open.js";
 import { startVoiceService } from "./voiceProcess.js";
 import { rvcPaths } from "./rvcPaths.js";
@@ -679,7 +679,8 @@ async function main(): Promise<void> {
     coachPlay: (id, audioPath, ms) => sendTo(win, "coach-play", { id, url: pathToFileURL(audioPath).href, ms }), // its own channel
   };
   // Read at each task, so the menu and the first-launch screen take effect at once; a broken file keeps Claude.
-  const brain: BrainPort = FAKE ? fakeBrain : {
+  const brain: BrainPort = FAKE ? fakeBrainFor(devFakeRun(FAKE, app.isPackaged), process.env.SAGE_ROUTER_FAKE,
+    () => loadBrainSettingsSafely(() => loadBrainSettings(settingsFile))) : {
     provider: () => chosenProvider(),
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
       const s = loadBrainSettingsSafely(); // one read for the whole launch: the defaults when settings.json is broken

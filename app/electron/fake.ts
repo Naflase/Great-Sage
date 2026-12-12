@@ -1,5 +1,8 @@
 import { t } from "../core/i18n.js";
 import type { BrainEvent } from "../brain/events.js";
+import { routeGate } from "../brain/routeGate.js";
+import type { Router } from "../brain/router.js";
+import type { BrainSettings } from "../brain/settings.js";
 import type { BrainPort, VoicePort } from "../core/orchestrator.js";
 import type { Heard } from "../core/types.js";
 
@@ -39,7 +42,13 @@ export const fakeBrain: BrainPort = {
     const emit = (e: BrainEvent) => {
       if (!stopped) onEvent(e);
     };
-    void (async () => {
+    if (extra?.provider === "local") { // a request the router sent to the local AI: one short answer
+      void wait(300).then(() => {
+        emit({ type: "mode", mode: "analyse" });
+        emit({ type: "done", mode: "analyse", estimatedCostUsd: 0,
+          summary: { status: "success", jp: "解。ローカルＡＩがお答えします。", fr: t("fake.local", { intent: extra.intent ?? "" }), chips: [t("fake.local.chip")] } });
+      });
+    } else void (async () => {
       const retry = /(?:Tentative|Attempt) \d\/\d/.test(command); // a new attempt (spec réessai §3)
       if (!retry) failing = /échoue|fail/i.test(command);
       const fail = retry ? failing : failing || /réessai|retry/i.test(command);
@@ -89,6 +98,20 @@ export const fakeBrain: BrainPort = {
     return { stop: () => { stopped = true; onEvent({ type: "stopped" }); } };
   },
 };
+
+/**
+ * The brain of a fake run. SAGE_ROUTER_FAKE=1 puts the real router (with the hash embedder) in front of it, only in a
+ * development run (`dev`): the installed app attaches no route until it has a local AI. The router is loaded on demand.
+ */
+export function fakeBrainFor(dev: boolean, routerFake: string | undefined, settings: () => Pick<BrainSettings, "provider" | "localSimple">): BrainPort {
+  if (!dev || routerFake !== "1") return fakeBrain;
+  let ready: Router | null = null;
+  void (async () => {
+    const [{ createRouter }, { hashEmbedder, HASH_ROUTER_CONFIG }] = await Promise.all([import("../brain/router.js"), import("../brain/hashEmbedder.js")]);
+    ready = await createRouter(hashEmbedder(), HASH_ROUTER_CONFIG);
+  })();
+  return { ...fakeBrain, route: routeGate({ router: () => ready, settings, localReady: () => true }) };
+}
 
 /** Fake site lookup for demos: only a few well-known sites. */
 export async function fakeLookupSite(name: string): Promise<string | null> {

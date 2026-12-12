@@ -124,6 +124,8 @@ export const en_electron = {
   "fake.count": "The project contains 42 files.",
   "fake.count.chip.files": "42 files",
   "fake.count.chip.changes": "0 changes",
+  "fake.local": "Local AI (fake): simple request « {intent} ».",
+  "fake.local.chip": "Local AI",
   "fake.fact": "you are working on a TypeScript project",
   "fake.project": "Node/TypeScript project: sources in src/, tests with npm test.",
   "fake.narration": "{periode}, I lived {n} moment(s) with you.",

@@ -132,6 +132,8 @@ export const fr_electron = {
   "fake.count": "Le projet contient 42 fichiers.",
   "fake.count.chip.files": "42 fichiers",
   "fake.count.chip.changes": "0 modification",
+  "fake.local": "IA locale (factice) : demande simple « {intent} ».",
+  "fake.local.chip": "IA locale",
   "fake.fact": "tu travailles sur un projet TypeScript",
   "fake.project": "Projet Node/TypeScript : sources dans src/, tests avec npm test.",
   "fake.narration": "{periode}, j'ai vécu {n} moment(s) avec toi.",
