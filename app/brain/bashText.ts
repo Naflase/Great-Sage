@@ -27,7 +27,6 @@ const TEXT: Array<[RegExp, MessageKey]> = [
   [/\bgit\b.*\b(push|reset|rebase|clean|filter-branch|restore)\b|\b[Gg][Ii][Tt]\b.*\bbranch\s+-D\b|\bgit\b.*\bcheckout\s+(--\s|\.)|\bgit\b.*\bstash\s+(drop|clear)\b|\bgit\b.*\bcommit\s+--amend\b/, GIT],
   [/\bsudo\b|\bdoas\b|\bsu\s+-|\bchmod\b|\bchown\b|\bchgrp\b|\bcrontab\b/, SYSTEM],
   [/\bkill(all)?\b|\bpkill\b|\bshutdown\b|\breboot\b|\bhalt\b/, KILL],
-  [/\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b/, SCRIPT],
   // an interpreter at the end of a pipe, unless a script, a module or inline code follows
   [new RegExp(String.raw`\|&?[\s({]*(?:(?:env|command|nohup|nice|noglob|nocorrect|builtin|exec|time|-)\s+(?:-\S+\s+(?:\d+\s+)?)*)*(?:[\w./-]*/)?(?:${SHELL}|${INTERPRETER})\b(?!\s+(?:-m\s|-\w*[cep]\b|[\w./]))`, "i"), SCRIPT],
   [new RegExp(String.raw`\b(?:${SHELL}|${INTERPRETER})\s+(?:<\s*)?<\(`), SCRIPT],
@@ -37,8 +36,7 @@ const TEXT: Array<[RegExp, MessageKey]> = [
   [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, DISK],
   [new RegExp(String.raw`\b(eval|exec)\b|\b${SHELL}\s+(?:-\w+\s+)*-\w*c\b|\bosascript\b|\b(?:perl|ruby|php)\s+[-$]`), INDIRECT],
   [new RegExp(String.raw`\brg\b.*\s--pre[=\s]|\s${RUNS}[=\s]`), INDIRECT],
-  // a command name held by a variable, a substitution, braces or an encoded string
-  [/(?:^|[;&|\n(!])\s*[\w./-]*\{[^\s{}]*,/, INDIRECT],
+  // a command name held by a variable, a substitution or an encoded string
   [/(?:^|[;&|\n]|(?:^|[\s$])\()\s*["']?(?:\$(?!\d|\(\()|`)|\$'[^']*\\[xuUc0-7]/, INDIRECT],
 ];
 
@@ -93,10 +91,6 @@ export const spelledOut = (text: string): string => text.replace(/\\\n|\$(?=["']
 export function searchText(text: string): Reason {
   const plain = spelledOut(text);
   for (const version of [text, plain, plain.toLowerCase()]) for (const [re, reason] of TEXT) if (re.test(version)) return reason;
-  for (const [, name] of plain.matchAll(/(?:^|[;&|(\n{])\s*([\w./-]+)/g)) {
-    const reason = named(baseOf(name));
-    if (reason) return reason;
-  }
   return INLINE.test(plain) && INLINE_DANGER.test(text) ? INDIRECT : null;
 }
 

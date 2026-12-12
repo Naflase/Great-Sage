@@ -41,7 +41,6 @@ function follow(known: Map<string, string | null>, from: string, path: string): 
   let at = isAbsolute(path) ? resolve("/") : from;
   for (const part of path.split(/[\\/]/)) {
     if (!part || part === "." || /^[A-Za-z]:$/.test(part)) continue;
-    if (part === "..") { at = dirname(at); continue; }
     const next = join(at, part);
     let real = known.get(next);
     if (real === undefined) {
@@ -88,7 +87,6 @@ export const surelyInside = (place: Place, path: string): boolean => !place.hold
 export function enter(place: Place, path: string): { cwds: string[]; sure: boolean } | null {
   const cwds: string[] = [];
   let sure = true;
-  if (place.cwds.length > 8) return null;
   for (const cwd of place.cwds) {
     const real = follow(place.real, cwd, path);
     // The shell takes « .. » off the name of the folder, the system off what a link names: both must agree.

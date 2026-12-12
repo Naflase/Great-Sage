@@ -78,6 +78,7 @@ class Uncertain extends Error {}
 
 class Reader {
   private i = 0;
+  private parens = 0;
   private cmd = empty();
   private word: Word | null = null;
   private redirect: { write: boolean } | null = null;
@@ -159,7 +160,7 @@ class Reader {
     const at = (text: string) => line.startsWith(text, i);
     if (c === " " || c === "\t") { this.endWord(); this.i++; }
     else if (c === "\n") this.newline();
-    else if (c === ";") { this.i++; this.endCommand(";"); if (!this.strict) while (/[;&|]/.test(line[this.i] ?? "")) this.i++; }
+    else if (c === ";") { this.i++; this.endCommand(";"); }
     else if (at("||")) { this.i += 2; this.endCommand("||"); }
     else if (c === "|") { if (at("|&")) { this.unsure(); this.i++; } this.i++; this.endCommand("|"); }
     else if (at("&&")) { this.i += 2; this.endCommand("&&"); }
@@ -187,14 +188,14 @@ class Reader {
     } else if (c === "$" || c === "`") this.expansion(false);
     else if (c === "#" && !this.word) while (this.i < line.length && line[this.i] !== "\n") this.i++;
     else if (c === "(" || c === ")") {
-      if (c === "(" && this.cmd.words.length === 0 && this.word) { this.word = null; } // f() { … }, X=( … )
+      const pattern = c === ")" && this.parens === 0; // « a) » in a case
+      if (pattern || (c === "(" && this.cmd.words.length === 0)) this.word = null; // f() { … }, X=( … )
+      this.parens = Math.max(0, this.parens + (c === "(" ? 1 : -1));
       this.i++;
       this.endCommand(";");
     } else {
       this.add(c);
       this.i++;
-      // « { » and « ! » are words of their own
-      if (this.word && /^[{}!]$/.test(this.word.text) && this.cmd.words.length === 0 && /[\s;]|^$/.test(line[this.i] ?? "")) this.endWord();
     }
   }
 

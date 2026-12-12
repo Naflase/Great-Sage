@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Place, Reason } from "./bashPaths.js";
-import { GIT, INDIRECT, KEYS, RM, hidden, searchText } from "./bashText.js";
+import { GIT, INDIRECT, KEYS, RM, hidden } from "./bashText.js";
 import type { Word } from "./shellWords.js";
 
 // What git cannot undo, or runs.
@@ -25,15 +25,13 @@ export function judgeGit(args: Word[], place: Place): Reason {
     if (args[i].text === "-C") folders = folders.map((cwd) => resolve(cwd, args[i + 1]?.text ?? "")), i++;
     else if (args[i].text === "-c") {
       if (!GIT_CONFIG.test(args[++i]?.text ?? "")) return INDIRECT; // an alias, a pager, an editor is a command
-    } else if (!/^(-P|--no-pager)$/.test(args[i].text)) return searchText(`git ${args.map((a) => a.text).join(" ")}`);
+    } else if (/^--exec-path/.test(args[i].text)) return INDIRECT; // where git finds its commands
   }
   if (!args[i]) return null;
-  if (args[i].glob || args[i].unknown === "all") return INDIRECT;
   const sub = args[i].text.toLowerCase();
   if (sub === "rm") return RM;
-  if (/^(update-ref|filter-branch|filter-repo|prune|replace)$/.test(sub)) return GIT;
   if (sub.startsWith("credential")) return KEYS; // it prints the stored password
-  if (!GIT_DATA.has(sub)) return INDIRECT; // an alias of the user, or a command that writes to a server
+  if (!GIT_DATA.has(sub)) return INDIRECT; // update-ref, filter-branch, prune…, an alias of the user, a variable
   const rest = /^(commit|tag|merge|stash)$/.test(sub) ? withoutMessages(args.slice(i + 1)) : args.slice(i + 1);
   const has = (re: RegExp) => rest.some((a) => re.test(a.text));
   const only = (re: RegExp) => rest.every((a) => !a.text.startsWith("-") || re.test(a.text));

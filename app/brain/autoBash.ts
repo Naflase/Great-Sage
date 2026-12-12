@@ -271,7 +271,6 @@ function judgeLine(commands: Command[], ctx: Context): Reason {
       if (outside) return write && outside === OUTSIDE ? "policy.reason.writeOutside" : outside;
     }
     for (const word of words.length ? pathWords(command, feeds) : []) {
-      if (word.unknown === "all") continue;
       const outside = pathReason(word.text, place, !word.glob);
       if (word.unknown && outside === OUTSIDE && /^\/|\.\.|~/.test(word.text)) continue; // $dir/a: textPaths() has read it
       if (outside) return outside;
