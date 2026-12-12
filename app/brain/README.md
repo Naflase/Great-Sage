@@ -78,7 +78,7 @@ Une ligne est lue de deux façons (`shellWords.ts`) :
 |---|---|
 | `autoBash.ts` | la ligne, les lanceurs, npm, docker, find, les dossiers après un `cd` |
 | `bashText.ts` | les noms dangereux, ce qui ne se défait pas (bases de données, publication), les clés, la recherche dans le texte |
-| `bashCode.ts` | le code donné à python, node, sh… en ligne, par heredoc ou dans un fichier écrit ou téléchargé par la même ligne |
+| `bashCode.ts` | le code donné à python, node, sh… en ligne, par heredoc ou dans un fichier écrit ou téléchargé par la même ligne : ce qu'il détruit ou lance, et les chemins de ses textes |
 | `bashGit.ts` | git : ce qui perd du travail ou lance une commande ; une sous-commande inconnue demande |
 | `bashPaths.ts` | où mène un chemin, liens suivis, depuis le dossier de la commande |
 | `core/sensitiveFiles.ts` | la liste unique des fichiers sensibles (`.env.example` n'en est pas un) |
@@ -95,7 +95,11 @@ Limites acceptées. Ces règles lisent le texte d'une commande, elles ne sont pa
 - les réglages du système et les installations globales (`defaults write`, `launchctl`, `npm i -g`, `brew uninstall`…) ne
   sont pas reconnus.
 
-Les fichiers privés du Sage, nommés par un outil ou une commande, sont refusés à tous les niveaux. Les tâches
+Ce qu'un heredoc donne à un shell, même distant (`ssh`, `vagrant ssh`, `sftp`, `at`), est lu comme une commande ; à une commande inconnue, les mots dangereux y sont cherchés.
+
+Les fichiers privés du Sage sont refusés à tous les niveaux quand un outil ou une commande les nomme, nomme un lien vers eux ou
+utilise un motif qui les choisit (`cat data/*`), et quand une recherche Grep les ouvrirait (dossier, `glob`, `type`). Glob, qui ne
+donne que des noms, n'est refusé que s'il les nomme. Une commande qui n'atteint que leur dossier (`grep -r x data`) demande. Les tâches
 d'amélioration du Sage restent en `toujours`.
 
 ## Fournisseurs

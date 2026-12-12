@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { t } from "../core/i18n.js";
 import { judgeGit, withoutMessages } from "./bashGit.js";
-import { OUTSIDE, type Place, type Reason, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
+import { OUTSIDE, type Place, type Reason, enter, isPrivate, pathReason, placeOf, surelyInside } from "./bashPaths.js";
 import { DOWNLOAD, INTERPRETERS, type Source, fileKey, judgeInterpreter, judgeShell, writtenText } from "./bashCode.js";
 import { INDIRECT, RM, RUNS, SCRIPT, SHELL, baseOf, hidden, lost, named, searchText, spelledOut } from "./bashText.js";
 import { type Command, type Word, decode, parsePieces, parseShell } from "./shellWords.js";
@@ -329,6 +329,34 @@ export function dangerousBash(command: string, projectDir: string, cwd: string =
     return reason && t(reason);
   } catch {
     return t(INDIRECT); // a glob too long for a regular expression, for instance
+  }
+}
+
+/**
+ * Whether a command surely opens one of the app's private files without naming it, through a link or a glob: it is
+ * refused at every level, where a question could be answered « yes ».
+ */
+export function opensPrivateFile(command: string, projectDir: string, cwd: string = projectDir): boolean {
+  const start = placeOf(projectDir, cwd);
+  const reads = (text: string, depth: number): boolean => {
+    if (depth > 8 || text.length > MAX_CERTAIN) return false; // it asks
+    const certain = parseShell(text);
+    if (!certain && text.length > MAX_LENGTH) return false;
+    const { commands, inner } = certain ? { commands: certain, inner: [] } : parsePieces(text);
+    let place = start;
+    for (const { words, redirects, ...rest } of commands) {
+      const named = [...(words.length ? pathWords({ words, redirects, ...rest }, true) : []), ...redirects.map((r) => r.target)];
+      if (named.some((w) => !w.unknown && isPrivate(w.text, w.glob, place))) return true;
+      if (words[0]?.text !== "cd" || !words[1] || words[1].unknown) continue;
+      const to = place.cwds.map((from) => enter({ ...place, cwds: [from] }, words[1].text)).flatMap((folder) => (folder?.sure ? folder.cwds : []));
+      place = { ...place, cwds: [...new Set([...place.cwds, ...to])].slice(-8) };
+    }
+    return inner.some((part) => reads(part.text, depth + 1));
+  };
+  try {
+    return start.privates.length > 0 && reads(command, 0);
+  } catch {
+    return false; // dangerousBash() asks
   }
 }
 

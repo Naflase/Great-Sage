@@ -291,7 +291,6 @@ describe("automatic confirmation: an absolute path that really is inside the pro
     ["link to a sensitive file", `cat ${D}/settings.txt`],
     ["git internals", `cp a ${D}/.git/hooks/pre-commit`],
     ["key file", `cat ${D}/server.key`],
-    ["link to the app's private file", `cat ${D}/name.txt`],
     ["folder of the app's private file", `grep -r name ${D}/data`],
     ["the same folder, written otherwise", `grep -r name ${D}/data/.`],
     ["dangerous command on an inside path", `rm -rf ${D}/app`],
@@ -303,6 +302,7 @@ describe("automatic confirmation: an absolute path that really is inside the pro
 
   it("the app's private file stays refused by its absolute path", () => {
     expect(bash(`cat ${D}/data/onboarding.json`)).toBe("deny");
+    expect(bash(`cat ${D}/name.txt`)).toBe("deny");
   });
 
   it("a project that holds the home folder opens no absolute path", () => {

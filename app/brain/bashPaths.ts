@@ -125,6 +125,18 @@ function globReason(glob: string, place: Place, quoted: boolean): Reason {
   }) ? PRIVATE : null;
 }
 
+/** Whether a word of a command surely opens one of the app's private files: a link to it, or a glob the shell makes of it. */
+export function isPrivate(word: string, glob: boolean, place: Place): boolean {
+  return place.cwds.some((cwd) => {
+    if (place.privates.some((f) => follow(place.real, cwd, word)?.toLowerCase() === f.toLowerCase())) return true;
+    if (!glob || word.includes("[")) return false;
+    const folder = /^[^*?]*\//.exec(word)?.[0] ?? "";
+    const from = follow(place.real, cwd, folder);
+    const selects = globToRegExp(word.slice(folder.length).replace(/\*{2,}(?!\/)/g, "*")); // « ** » alone is « * »
+    return from !== null && place.privates.some((f) => selects.test(relative(from, f).split(sep).join("/")));
+  });
+}
+
 /** Every way to write the home or the previous folder, « ${PWD%/*} » (the parent) and file:/ addresses. */
 const HOME = /\bHOME\b|\bXDG_[A-Z]+_(?:HOME|DIRS?)\b|\bZDOTDIR\b|\b(?:CLAUDE_CONFIG_DIR|CODEX_HOME)\b|\bOLDPWD\b|\bhomedir\b|\bexpanduser\b|\bPath\.home\b|\$\{(?:PWD|SHELL)(?!##\*\/\})[^}]|\b[Ff][Ii][Ll][Ee]:\//;
 /** Addresses that are not files. With « .. » it may be a folder called « https: »: kept as it is. */

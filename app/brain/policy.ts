@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { siteOf } from "../core/autonomy.js";
 import { mentionsPrivateFile, privateAccessReason } from "../core/privateFiles.js";
 import { type MessageKey, t } from "../core/i18n.js";
-import { MAX_LENGTH, dangerousBash } from "./autoBash.js";
+import { MAX_LENGTH, dangerousBash, opensPrivateFile } from "./autoBash.js";
 import { isInside, isSensitive, realish } from "./projectPaths.js";
 import type { Confirmation } from "./settings.js";
 
@@ -137,6 +137,7 @@ export function decide(tool: string, input: Record<string, unknown>, mode: Mode,
   if (priv) return { action: "deny", reason: priv };
   const files = [input.file_path, input.path, input.notebook_path].filter((v): v is string => typeof v === "string" && v !== "");
   if (tool !== "Bash" && files.some((f) => mentionsPrivateFile(realish(at(f))))) return { action: "deny", reason: t("privateFiles.refuse") }; // through a link
+  if (tool === "Bash" && opensPrivateFile(String(input.command ?? ""), projectDir, cwd)) return { action: "deny", reason: t("privateFiles.refuse") };
   if (READ_ONLY.has(tool)) {
     if (readTargets(tool, input).some((t) => !isInside(projectDir, at(t)))) {
       return { action: "ask", reason: t("policy.reason.readOutside") };

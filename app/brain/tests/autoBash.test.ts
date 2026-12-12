@@ -112,8 +112,8 @@ describe("auto: paths that were not seen", () => {
     // a link of the project that leads out
     "cat link/key", "cp a link/", "ls link", "cat ./link/key", "cat src/../link/key", "echo x > link/a", "tee link/a",
     // the app's private file
-    "cat data/onb*", "cat data/*", "cat data/*.json", "cat ./data/o*", "cat d*/o*", "cat */*", "cat DATA/onb*", "cat **/*.json", "cat data/onboardin[g].json", "cat data/[[:alpha:]]*", "cat data/onboarding?json", "cat data/{onboarding,x}.json", "cat data/onb{oarding.json,x}",
-    "grep -r x data", "grep -r x data/", "grep -r x ./data", "grep -r x d*", "cd data && cat *", "cd ./data", "cd d*", "cat onb*", "find . -name 'onb*' -exec cat {} +", "rg x -g 'onb*'", "cat notes/*", "grep -r x notes", "cat < data/onb*", "tar cf a.tar data", 'cat data/*"$X"',
+    "cat DATA/onb*", "cat data/onboardin[g].json", "cat data/[[:alpha:]]*", 
+    "grep -r x data", "grep -r x data/", "grep -r x ./data", "grep -r x d*", "cd ./data", "cd d*", "cat onb*", "find . -name 'onb*' -exec cat {} +", "rg x -g 'onb*'", "grep -r x notes", "tar cf a.tar data", 'cat data/*"$X"',
   ])("asks: %s", (command) => {
     expect(auto(command), command).toBe("ask");
   });
@@ -179,6 +179,36 @@ describe("auto: paths that were not seen", () => {
   });
 });
 
+describe("a command that surely opens the app's private file is refused at every level, named or not", () => {
+  symlinkSync("data/onboarding.json", join(D, "store.txt"));
+  symlinkSync("../notes", join(D, "app/far"));
+  const levels = (command: string, dir = D, cwd = dir) => (["toujours", "risque", "auto"] as const).map((level) => decide("Bash", { command }, "execution", level, dir, undefined, cwd).action);
+
+  it.each([
+    "cat data/onb*", "cat data/*", "cat data/*.json", "cat ./data/o*", "cat d*/o*", "cat */*", "cat **/*.json", "cat data/onboarding?json", "cat data/{onboarding,x}.json", "cat data/onb{oarding.json,x}", "cd data && cat *", "cat notes/*", "cat < data/onb*",
+    // a link
+    "cat store.txt", "cat ./store.txt", "cat STORE.TXT", "cat app/../store.txt", `cat ${D}/store.txt`, "cat < store.txt", "cp store.txt a", "echo x > store.txt", "git push; cat store.txt", "cat app/far/*", "cd app && cat ../store.txt", "cd app; cat far/o*", "head -5 'store.txt'",
+    // in a line that is not read with certainty
+    'echo "$X"; cat store.txt', 'echo "$(cat store.txt)"', "(cat store.txt)", "cat $X store.txt", "if true; then cat data/o*; fi", "cat <(cat store.txt)", "X=store.txt; cat $X", "for f in data/*; do cat $f; done; cat data/*",
+  ])("refuses: %s", (command) => {
+    expect(levels(command), command).toEqual(["deny", "deny", "deny"]);
+  });
+
+  it("from another folder", () => {
+    for (const [cwd, command] of [["app", "cat ../data/*"], ["data", "cat *.json"], ["data", "cat on*"], ["app", "cat far/on*"]]) expect(levels(command, D, join(D, cwd)), command).toEqual(["deny", "deny", "deny"]);
+  });
+
+  it("is not refused when nothing says that it opens it", () => {
+    for (const command of ["cat data/x*", "cat *", "cat src/*", "cat **", "echo store.txt", "git commit -m store.txt", "grep -rn 'data/*' src", "grep -r x data", "cat 'data/*'", "cat data/[a-n]*", "cat *.json", "cd data", "cat $X", "ls app"]) expect(levels(command), command).not.toContain("deny");
+  });
+
+  it("without the file, the same commands are judged as before", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "auto-bash-")));
+    mkdirSync(join(dir, "data"));
+    for (const command of ["cat data/onb*", "cat data/*.json", "cat */*", "cat data/*"]) expect(levels(command, dir), command).toEqual(["ask", "allow", "allow"]);
+  });
+});
+
 describe("auto: a path is read from the folder the command runs in", () => {
   mkdirSync(join(D, "app/deep"));
   symlinkSync("../../other", join(D, "app/applink"));
@@ -194,7 +224,7 @@ describe("auto: a path is read from the folder the command runs in", () => {
 
   it.each([
     ["", "cat ../other/key"], ["app", "cat ../../other/key"], ["app", "cd ../.."], ["", "cd app && cat ../../other/key"], ["", "cd app && cat applink/key"], ["app", "cat applink/key"], ["app", "cp b.ts applink/a"],
-    ["app", "echo x > applink/key"], ["", "cat app/applink/../key"], ["", "cd app/applink/.. && ls"], ["app", "cat ../.env"], ["app", "cat ../data/*"], ["data", "cat *.json"], ["data", "cat on*"], ["app", "cd ../data"],
+    ["app", "echo x > applink/key"], ["", "cat app/applink/../key"], ["", "cd app/applink/.. && ls"], ["app", "cat ../.env"], ["app", "cd ../data"],
     ["src", "git checkout a.ts"], ["", "cd src && git checkout a.ts"], ["", "git -C src checkout a.ts"], ["", "git -C app -C ../src checkout a.ts"],
     // the cd may not have run: both folders count
     ["", "ls x && cd app; cat ../README.md"], ["", "cd nowhere; cat ../README.md"], ["", "ls || cd app; cat ../README.md"], ["", "cd app | ls; cat ../README.md"], ["app", "cd .. ; cat ../README.md"],
