@@ -2532,6 +2532,7 @@ export class Orchestrator {
   private askRoute(command: string, start: (decision: RouteDecision | null) => void): void {
     this.task = null;
     this.attempt = null;
+    this.dropQuestions();
     this.growth.endTask();
     const routing = { start, timer: setTimeout(() => settle(null), ROUTE_WAIT_MS) };
     const settle = (decision: RouteDecision | null) => { if (this.routing === routing) this.settleRoute(decision); }; // a late answer is dropped
@@ -2597,7 +2598,6 @@ export class Orchestrator {
       case "stopTask":
         if (this.routing) { // Escape / « stop » before any task: nothing ran, the request ends here
           this.dropRoute();
-          this.held = []; // as for a started task: an older task's held question would wait forever
           this.dispatch({ type: "brain", event: { type: "stopped" } });
           return;
         }

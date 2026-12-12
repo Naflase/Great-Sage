@@ -402,7 +402,7 @@ describe("an older task still running while the router decides", () => {
       t.orch.dispatch({ type: "click", id: "c1", ok: true });
       t.hear({ text: "oui", confirm: "yes" });
       await tick();
-      expect(answers).toEqual([]);
+      expect(answers).toEqual([false]);
       expect(t.orch.phase).toBe("reflexion");
     }],
     ["its answer is never shown as the new request's", async (t, old) => {
@@ -417,7 +417,7 @@ describe("an older task still running while the router decides", () => {
       await tick();
       expect(t.orch.phase).toBe("veille");
     }],
-    ["after Escape, its question stays hidden", async (t, old) => { await stop(t); const answers = asks(old); await tick(); expect(answers).toEqual([]); }],
+    ["after Escape, its question stays hidden", async (t, old) => { await stop(t); const answers = asks(old); await tick(); expect(answers).toEqual([false]); }],
     ["after Escape, a question held by a video blocks nothing", async (t, old) => {
       await stop(t);
       t.orch.dispatch({ type: "menuOpen" });
@@ -428,6 +428,23 @@ describe("an older task still running while the router decides", () => {
     }],
   ])("%s, as without a route", async (_name, act) => {
     expect(await play(true, act)).toEqual(await play(false, act));
+  });
+
+  it("a question already held by a video is refused as soon as the new request is routed", async () => {
+    const r = pendingRoute();
+    const t = setup({ now: () => 0, provider: () => "claude", route: r.route });
+    ask(t, "corrige le build");
+    await r.answer(null);
+    const old = { emit: t.task.emit, confirmer: t.task.confirmer };
+    t.orch.dispatch({ type: "menuOpen" });
+    t.orch.setCategory("video");
+    const answers = asks(old);
+    ask(t);
+    await tick();
+    expect(answers).toEqual([false]);
+    t.orch.setCategory("autre");
+    await tick();
+    expect(t.views.some((v) => v.confirm)).toBe(false);
   });
 
   it("a question already held by a video is dropped with the request when it is stopped, as without a route", async () => {
