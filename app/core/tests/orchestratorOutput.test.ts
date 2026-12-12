@@ -8,6 +8,7 @@ import { confirmLine } from "../lines.js";
 import { heraldMs } from "../ranks.js";
 import { askConfirm, endSpeech, finishTask, growthPort, improvePort, journalPort, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
 
+const FAILED_SUMMARY = { status: "failure" as const, jp: "告。", fr: "Un test échoue encore.", chips: [] as string[] };
 const muted = () => selfPort({ muet: () => true, setMuet: () => {} });
 const lastNotes = (t: T): Note[] => t.notes.at(-1) ?? [];
 const allNoteTexts = (t: T): string[] => t.notes.flat().map((n) => n.fr);
@@ -760,6 +761,53 @@ describe("output channel: voice, written notes, silence during a video", () => {
     expect(t.views.some((v) => v.phase === "confirmation")).toBe(false);
     expect(t.views.at(-1)).toMatchObject({ phase: "travail", retry: { attempt: 2 } });
     expect(late).toBe(false);
+  });
+
+  it.each([
+    ["a failure", false, { type: "failed", reason: "le disque est plein", retryable: true }],
+    ["a result behind a question", true, { type: "done", mode: "execution", summary: FAILED_SUMMARY, estimatedCostUsd: 0 }],
+    ["a stop behind a question", true, { type: "stopped" }],
+  ] as const)("stop during a video after %s was held: the task ends once, without a retry", async (_name, asked, end) => {
+    const journal = journalPort();
+    const t = setup({ growth: growthPort(), journal });
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.orch.setCategory("video");
+    if (asked) void askConfirm(t, "c1", { kind: "continue" });
+    if (asked) t.task.emit({ type: "tool", tool: "Edit", detail: "Edit a.ts" });
+    t.task.emit(end); // the runner is over: its stop() brings nothing more
+    t.hear({ wake: true, command: "stop", stop: true });
+    await tick();
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", outcome: { type: "stopped" } });
+    expect(allNoteTexts(t).at(-1)).toContain(asked ? "1 action" : "Aucune action"); // what it did behind the question counts
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.some((v) => v.phase === "confirmation" || v.retry)).toBe(false);
+    expect(journal.data.entries.filter((x) => x.type === "tache")).toHaveLength(1);
+    await say(t, "liste les fichiers");
+    expect(t.task).toMatchObject({ runs: 2, command: "liste les fichiers" });
+  });
+
+  it("stop during a video, then a last question and an end: nothing waits for the end of the video", async () => {
+    const journal = journalPort();
+    const t = setup({ growth: growthPort(), journal });
+    await say(t, "corrige les tests");
+    t.task.emit({ type: "session", apiKeySource: "none", sessionId: "s1" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    t.orch.setCategory("video");
+    t.hear({ wake: true, command: "stop", stop: true });
+    let late: unknown = null;
+    void askConfirm(t, "c1").then((a) => { late = a; }); // asked while it stops: refused at once
+    t.task.emit({ type: "failed", reason: "coupé", retryable: true });
+    t.task.emit({ type: "stopped" });
+    await tick();
+    expect(late).toBe(false);
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", outcome: { type: "stopped" } });
+    t.orch.setCategory("code");
+    await tick();
+    expect(t.views.some((v) => v.phase === "confirmation" || v.retry)).toBe(false);
+    expect(journal.data.entries.filter((x) => x.type === "tache")).toHaveLength(1);
   });
 
   it("order is kept: the question, then what the task did after it", async () => {

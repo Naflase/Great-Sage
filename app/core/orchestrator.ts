@@ -409,6 +409,8 @@ export class Orchestrator {
   private attempt: { e: Extract<Effect, { type: "startTask" }>; n: number; mode: Mode | null; sessionId: string | null;
     refused: boolean; acceptAll: boolean; reason: string; max: number; netRetries: number; coupure: boolean;
     longue: boolean; testsFailed: boolean; firstFailure: string | null; longTaskAnchorAt: number;
+    /** The user stopped it: no question any more, and whatever end comes is a stop. */
+    stopped?: boolean;
     /** How the Sage helped when the task started: its retries keep it, and only « apprendre » records notions. */
     aide: AideCode;
     /** Who runs this task (read when it started): its retries go to the same one. */
@@ -2386,7 +2388,7 @@ export class Orchestrator {
     this.dropQuestions(); // an older task the menu left behind may still have some, numbered like the new ones
     let ended = false; // this attempt already ended (finished or waiting for its retry): its handle is not kept
     const confirmer: Confirmer = (req) => {
-      if (this.attempt !== a || ended) return Promise.resolve(false); // never in place of the current attempt's question
+      if (this.attempt !== a || ended || a.stopped) return Promise.resolve(false); // never in place of the current attempt's question
       if (!this.ui.canConfirm && !this.voice.online) return Promise.resolve(false);
       return new Promise<Answer>((resolve) => this.pending.set(req.id, resolve));
     };
@@ -2401,8 +2403,9 @@ export class Orchestrator {
     let saved: Grants | undefined;
     safely(() => { saved = this.opts.self?.grants?.(); });
     const grants = e.workdir === undefined ? taskGrants(saved, abilities(this.ownedNow)) : undefined;
-    const handle = (raw: BrainEvent): void => {
-      if (this.attempt !== a || ended) return; // a stopped task's late events
+    const handle = (came: BrainEvent): void => {
+      if (this.attempt !== a || ended || (a.stopped && came.type === "confirm")) return; // a stopped task's late events
+      const raw: BrainEvent = a.stopped && isEnd(came) ? { type: "stopped" } : came;
       const can = abilities(this.ownedNow);
       const event: BrainEvent = raw.type === "done" ? { ...raw, summary: withReview(raw.summary, can) } : raw;
       const step = event.type === "tool" ? stepText(can, event.step) : null;
@@ -2456,7 +2459,7 @@ export class Orchestrator {
       if (this.attempt !== a) return;
       if (isEnd(event)) this.held = this.held.filter((x) => x.type !== "confirm"); // its questions end with it
       // during a video, from the first question or failure on, everything waits in order for its end
-      if (this.held.length || (this.silent && (event.type === "confirm" || event.type === "failed"))) {
+      if (!a.stopped && (this.held.length || (this.silent && (event.type === "confirm" || event.type === "failed")))) {
         this.held.push(event);
         this.drainHeld(); // a menu kept them waiting for a question that an end has just taken away
         this.notifyGate();
@@ -2530,8 +2533,11 @@ export class Orchestrator {
           return;
         }
         if (this.task) {
-          this.held = []; // a stopped task's held questions are never shown; its « stopped » still comes
-          this.task.stop();
+          if (this.attempt) this.attempt.stopped = true;
+          const held = this.held;
+          this.held = [];
+          for (const event of held) this.handleEvent?.(event); // never its questions; an end held is its end, no « stopped » will come
+          this.task?.stop();
         } else if (this.narration) { // Escape / "stop" while narrating
           this.cancelNarration();
           this.reply(NARRATION_CANCELLED);
