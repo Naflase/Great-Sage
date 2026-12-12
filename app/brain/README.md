@@ -36,7 +36,8 @@ doit renvoyer `false` immédiatement (spec §5).
 ## Réglages (`settings.json` → `brain`)
 
 `projectDir` (relatif à la racine du dépôt), `confirmation` (`toujours` | `risque` | `auto`),
-`model` (optionnel), `maxTurns`, `confirmTimeoutMs`, `longTaskMs`.
+`model` (optionnel), `maxTurns`, `confirmTimeoutMs`, `longTaskMs`, `localSimple` (activé par défaut ; seul
+`false` l'éteint : l'IA locale répond aux demandes simples, voir « Routeur »).
 
 ### Où les appels de Claude sont jugés
 
@@ -131,6 +132,63 @@ Les étapes 3 et 4 tournent juste avant `codex exec` : la fenêtre restante est 
 Au moindre doute, Codex n'est pas lancé (`brain.provider.codexUnsafe`, ou `codexMissing` si `codex` est introuvable). Le Sage n'utilise pas de `sandbox-exec` externe : macOS refuse un second bac à sable dans le premier.
 
 Les fichiers du projet que Codex lit et la demande sont envoyés à OpenAI. Seules les données privées du Sage sont cachées : les secrets du projet ne le sont pas, et `protectedRoots` ne s'applique pas à Codex. Codex lit lui-même `~/.codex` (session, réglages, `AGENTS.md` global, compétences) et envoie les consignes `AGENTS.md` à OpenAI. Les couches de config (utilisateur, ou projet de confiance) peuvent encore changer le fournisseur ou l'URL (`model_provider`, `model_providers`), activer la télémétrie (`otel`) ou désigner un `model_instructions_file` lu par Codex hors du bac à sable. Ces réglages ne sont pas figés, pour ne pas casser les installations qui utilisent un autre fournisseur. Codex est lancé avec un environnement en liste blanche (`codexEnv` : PATH, HOME, USER, LOGNAME, SHELL, LANG, LC_*, TERM, TMPDIR, CODEX_HOME) : aucune clé d'API, aucun jeton ni identifiant du Sage ne lui est transmis ; il retrouve la session ChatGPT de `codex login` dans `$CODEX_HOME` (par défaut `~/.codex`). Un proxy défini par variable d'environnement n'est donc pas transmis. Il ne fait que de l'analyse ; les tâches d'amélioration du Sage (workdir) restent confiées à Claude. Le mode apprentissage n'enregistre pas de notions pour ses réponses, ses tâches n'ont pas de délai maximal (seul « Stop » les arrête) et ses sessions ne sont pas reprises. Si Codex est absent ou déconnecté, la tâche échoue avec une proposition de repasser à Claude.
+
+## Routeur
+
+Le routeur dit si une demande est assez simple pour l'IA locale ou si elle part au fournisseur principal (Claude ou
+Codex). **L'application installée ne route rien pour l'instant** : elle n'a ni modèle d'embeddings ni IA locale
+(étape 3), `main.ts` ne branche pas `BrainPort.route`, et chaque demande part comme avant. Le routeur n'écrit aucun journal.
+
+Cinq intentions sont simples (proposition à confirmer par le propriétaire) : `heure` (heure et date d'ici), `meteo`,
+`wifi`, `fichiers` (compter ou lister) et `terminal` (état en lecture seule : branche, derniers commits, taille,
+version d'un outil, place sur le disque).
+
+### Les contrôles, dans l'ordre (`router.ts`)
+
+Au premier échec, la demande part au fournisseur principal.
+
+1. **Longueur** : 160 caractères au plus.
+2. **Garde** (`routeGuard.ts`) : une liste de mots et de formes qui annoncent un changement, du code, un problème, du
+   design ou un raisonnement. Le texte brut ne peut contenir que des lettres, des chiffres, des espaces et `. , ? ! … ' -`.
+3. **Phrases connues** (`routeForms.ts`) : la phrase entière doit être une des formes écrites à l'avance, en français ou
+   en anglais. Seules des formules de politesse peuvent s'ajouter au début et à la fin.
+4. **Modèle** (`Embedder`) : la phrase est comparée aux exemples (`routeExamples.ts`). Il faut un score au-dessus du seuil
+   et une marge sur toutes les autres classes.
+
+La garantie « aucune demande de code ou de modification jugée simple » repose sur les contrôles 2 et 3, pas sur le
+modèle : il ne peut que refuser une phrase déjà acceptée. Le test bloquant le vérifie avec des embedders qui donnent
+toujours raison à une intention simple. La garde arrête seule tout le jeu d'acceptation, les phrases connues aussi.
+
+Une décision prend au plus 200 ms, dont 160 ms pour le modèle ; une réponse en retard est ignorée. L'orchestrateur ajoute
+un filet : sans réponse après 1 s (`ROUTE_WAIT_MS`), la demande part au fournisseur principal. Un modèle qui bloque le
+fil d'exécution ne peut pas être interrompu : l'étape 3 doit le lancer ailleurs que dans le fil principal.
+
+### Limites
+
+- Les phrases sont une liste fermée. Une tournure absente, même banale, part au fournisseur principal. Sur 60 demandes
+  ordinaires écrites à l'aveugle par un relecteur, 38 étaient acceptées (63 %) ; des formes ont été ajoutées depuis.
+- Les dossiers qu'on peut nommer sont une liste de noms courants dans un projet (`src`, `docs`, `tests`…). Les outils :
+  `node`, `git`, `python`, `cargo`, `uv`, `go`. Le seul mot qu'on peut chercher : « todo ».
+- Les villes sont une liste connue. Celles qui portent aussi le nom d'un logiciel (Phoenix, Monaco, Jakarta…) demandent
+  une question complète : « quel temps fait-il à Monaco », pas « météo à Monaco ».
+- Vont toujours au fournisseur principal : deux demandes enchaînées, un émoji ou un nom de fichier, une demande qui suit
+  une conversation (15 minutes), une suggestion acceptée, une routine.
+- Le Sage répond déjà lui-même à « quelle heure est-il » et à quelques phrases voisines : elles n'atteignent pas le
+  routeur, pas plus que les raccourcis, les mots de mode, les rituels et les phrases d'apprentissage.
+- En mode « IA locale seule », avec `localSimple: false` ou sans IA locale prête, le routeur n'est pas consulté (`routeGate.ts`).
+
+### Modifier et vérifier
+
+Pour apprendre une tournure, ajouter une phrase à `routeForms.ts` et une demande à `tests/routerAccepted.ts`. En cas de
+doute, ne pas l'ajouter. Quand un exemple contredit le jeu d'acceptation (`tests/routerAcceptance.ts`) ou une attaque
+(`tests/routerAttacks.ts`), l'exemple perd.
+
+    cd app
+    npx vitest run brain/tests/routerAcceptance.test.ts    # test bloquant
+    npm run build && RUN_E2E=1 npx vitest run e2e/routeur.test.ts   # de bout en bout, fenêtres cachées
+
+`SAGE_ROUTER_FAKE=1` branche le vrai routeur devant le faux cerveau, avec un embedder de test (`hashEmbedder.ts`) qui
+compare l'orthographe et non le sens. La variable n'a d'effet qu'avec `SAGE_FAKE=1` et dans une application non empaquetée.
 
 ## Lancer
 
