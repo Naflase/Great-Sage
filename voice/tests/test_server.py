@@ -261,9 +261,9 @@ async def test_speech_cache_is_pruned(tmp_path):
 class CountingSpeaker(FakeSpeaker):
     """Counts syntheses per text; its signature stands for the voice settings + RVC model."""
 
-    def __init__(self, sig="v1", warnings=None):
+    def __init__(self, sig="v1", warnings=None, degraded=False):
         super().__init__()
-        self.sig, self.warn, self.texts = sig, warnings or [], []
+        self.sig, self.warn, self.degraded, self.texts = sig, warnings or [], degraded, []
 
     def signature(self):
         return self.sig
@@ -271,7 +271,8 @@ class CountingSpeaker(FakeSpeaker):
     def speak(self, text, out):
         self.texts.append(text)
         r = super().speak(text, out)
-        return SpeakResult(path=r.path, duration=r.duration, voice="voicevox+rvc", warnings=list(self.warn))
+        return SpeakResult(path=r.path, duration=r.duration, voice="voicevox+rvc", warnings=list(self.warn),
+                           degraded=self.degraded)
 
 
 async def prepare(ws, texts):
@@ -338,7 +339,7 @@ async def test_a_new_voice_prepares_the_phrases_again(tmp_path):
 
 
 async def test_a_degraded_voice_is_never_kept_as_a_prepared_phrase(tmp_path):
-    speaker = CountingSpeaker(warnings=["rvc: échec"])
+    speaker = CountingSpeaker(warnings=["rvc: échec"], degraded=True)
     _, ws_server, url = await started(tmp_path, speaker=speaker)
     async with connect(url) as ws:
         await recv(ws)
@@ -499,3 +500,166 @@ async def test_settings_language_applies_live_without_changing_voice_or_cache(tm
     await server._settings(ws, {"type": "settings", "language": "fr", "speed": 1.1})
     assert ws.sent[-1] == {"type": "settings", "language": "fr", "speed": 1.1}
     assert listener.transcriber.language == "fr" and sage.speed == 1.1
+
+
+# --- latency: preparation never delays speech, and is done once ---
+
+class GatedSpeaker(CountingSpeaker):
+    """Each synthesis waits for a permit: the order of the work is decided by the test, not by timing."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.gate = threading.Semaphore(0)
+
+    def speak(self, text, out):
+        self.texts.append(text)
+        assert self.gate.acquire(timeout=5)
+        return SpeakResult(path=make_wav(out, 0.1), duration=0.1, voice="voicevox", warnings=list(self.warn))
+
+
+async def until(condition):
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition jamais remplie")
+
+
+async def test_many_prepare_requests_leave_one_list_in_progress(tmp_path):
+    speaker = GatedSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    texts = [f"{i}。" for i in range(4)]
+    async with connect(url) as ws:
+        await recv(ws)
+        for _ in range(5):  # the app answers every status change with a whole list
+            await ws.send(json.dumps({"type": "prepare", "texts": texts}))
+        for _ in range(50):
+            speaker.gate.release()
+        assert (await recv(ws)) == {"type": "prepared", "count": 4}
+        await ws.send('{"type":"ping"}')
+        assert (await recv(ws)) == {"type": "pong"}  # the four replaced requests are gone, not waiting their turn
+    assert sorted(speaker.texts) == sorted(texts)
+    ws_server.close()
+
+
+async def test_a_real_phrase_goes_before_every_pending_preparation(tmp_path):
+    speaker = GatedSpeaker(warnings=["rvc: aucun modèle"])
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        for _ in range(3):
+            await ws.send(json.dumps({"type": "prepare", "texts": ["一。", "二。", "三。"]}))
+        await until(lambda: speaker.texts == ["一。"])
+        await ws.send(json.dumps({"type": "speak", "id": "a", "text": "本。"}))
+        await ws.send(json.dumps({"type": "speak", "id": "b", "text": "番。"}))
+        await ws.send('{"type":"ping"}')
+        assert (await recv(ws)) == {"type": "pong"}  # both requests are known to the service
+        for _ in range(50):
+            speaker.gate.release()
+        assert [(await recv(ws))["id"], (await recv(ws))["id"]] == ["a", "b"]
+        assert speaker.texts[:3] == ["一。", "本。", "番。"]
+        assert (await recv(ws))["type"] == "prepared"
+    ws_server.close()
+
+
+async def test_a_phrase_asked_while_it_is_being_prepared_is_not_made_twice(tmp_path):
+    speaker = GatedSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        await ws.send(json.dumps({"type": "prepare", "texts": ["一。"]}))
+        await until(lambda: speaker.texts == ["一。"])
+        await ws.send(json.dumps({"type": "speak", "id": "a", "text": "一。"}))
+        for _ in range(5):
+            speaker.gate.release()
+        got = [await recv(ws), await recv(ws)]
+        assert "/phrases/" in next(m for m in got if m["type"] == "spoken")["path"]
+    assert speaker.texts == ["一。"]
+    ws_server.close()
+
+
+async def test_a_failed_speak_lets_the_preparation_go_on(tmp_path):
+    speaker = CountingSpeaker()
+    _, ws_server, url = await started(tmp_path, speaker=speaker)
+    async with connect(url) as ws:
+        await recv(ws)
+        assert (await speak(ws, "a", " "))["type"] == "error"
+        await prepare(ws, ["一。"])
+    ws_server.close()
+
+
+async def test_without_an_rvc_model_the_phrases_are_kept_until_a_model_appears(tmp_path):
+    """The public build has no model: a warning that will not go away by itself must not empty the cache."""
+    from voice.config import VoiceSettings
+    from voice.speak import Speaker
+    from voice.tests.test_speak import FakeClient
+    models = tmp_path / "models"
+    models.mkdir()
+    client = FakeClient(tmp_path)
+    rvc = RvcConverter(models)
+    _, ws_server, url = await started(tmp_path / "cache", speaker=Speaker(VoiceSettings(), client, rvc=rvc))
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+        msg = await speak(ws, "a", "一。")
+        assert client.texts == ["一。"] and "/phrases/" in msg["path"]
+        assert any("aucun modèle" in w for w in msg["warnings"])  # a cached phrase still says what it lacks
+        (models / "sage.pth").write_bytes(b"model")
+        rvc.convert = lambda src, dst: dst.write_bytes(src.read_bytes())
+        await prepare(ws, ["一。"])
+        msg = await speak(ws, "b", "一。")
+        assert client.texts == ["一。", "一。"] and msg["voice"] == "voicevox+rvc" and msg["warnings"] == []
+    ws_server.close()
+
+
+async def test_a_phrase_made_while_the_voice_changed_is_not_kept(tmp_path):
+    """Its name would say the old voice, its sound may be the new one (or a plain voice under the model's name)."""
+    class Changing(CountingSpeaker):
+        def speak(self, text, out):
+            result = super().speak(text, out)
+            self.sig = "v2"
+            return result
+
+    server, ws_server, url = await started(tmp_path, speaker=Changing(sig="v1"))
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+        server.speaker.sig = "v1"
+        assert server._prepared("一。") is None
+    ws_server.close()
+
+
+async def test_a_folder_left_by_a_killed_service_does_not_stop_the_preparation(tmp_path):
+    (tmp_path / "phrases" / "tmp-dead.parts").mkdir(parents=True)
+    (tmp_path / "phrases" / "tmp-dead.parts" / "base.wav").write_bytes(b"x")
+    _, ws_server, url = await started(tmp_path, speaker=CountingSpeaker())
+    async with connect(url) as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+    assert [p.suffix for p in sorted((tmp_path / "phrases").iterdir())] == [".json", ".wav"]
+    ws_server.close()
+
+
+async def test_the_service_prepares_again_by_itself_only_for_a_new_model_or_a_voice_back(tmp_path):
+    speaker = CountingSpeaker(sig="v1")
+    state = {"voicevox": True, "rvc": True, "listening": True}
+    server = VoiceServer(speaker, tmp_path, status=lambda: dict(state), model_signature=lambda: speaker.sig)
+    ws_server = await server.start("127.0.0.1", 0)
+    watcher = asyncio.create_task(server.watch_model_changes(interval=0.01))
+    async with connect(f"ws://127.0.0.1:{ws_server.sockets[0].getsockname()[1]}") as ws:
+        await recv(ws)
+        await prepare(ws, ["一。"])
+        state["listening"] = False  # the Sage speaks: told to the app, nothing to prepare
+        assert (await recv(ws))["listening"] is False
+        state["voicevox"] = False
+        assert (await recv(ws))["voicevox"] is False
+        await ws.send('{"type":"ping"}')
+        assert (await recv(ws)) == {"type": "pong"}
+        state["voicevox"] = True  # phrases that failed while it was down are tried again
+        assert [(await recv(ws))["type"], (await recv(ws))["type"]] == ["ready", "prepared"]
+        assert speaker.texts == ["一。"]
+        speaker.sig = "v2"
+        assert [(await recv(ws))["type"], (await recv(ws))["type"]] == ["ready", "prepared"]
+        assert speaker.texts == ["一。", "一。"]
+    watcher.cancel()
+    ws_server.close()

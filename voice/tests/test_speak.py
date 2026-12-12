@@ -88,11 +88,12 @@ def test_rvc_missing_model_warns(tmp_path):
     res = Speaker(VoiceSettings(), FakeClient(tmp_path), rvc=FakeRvc(available=False)).speak("告。", tmp_path / "o.wav")
     assert res.voice == "voicevox"
     assert any("aucun modèle" in w for w in res.warnings)
+    assert res.degraded is False  # a stable setup: the same phrase would sound the same next time
 
 
 def test_rvc_failure_falls_back_to_voicevox(tmp_path):
     res = Speaker(VoiceSettings(), FakeClient(tmp_path), rvc=FakeRvc(fail=True)).speak("告。", tmp_path / "o.wav")
-    assert res.voice == "voicevox"
+    assert res.voice == "voicevox" and res.degraded is True
     assert any(w.startswith("rvc:") for w in res.warnings)
 
 
@@ -109,7 +110,7 @@ def test_voicevox_unrecoverable_falls_back_to_kyoko(tmp_path):
     rvc = FakeRvc()
     res = Speaker(VoiceSettings(), client, engine=engine, rvc=rvc, kyoko=fake_kyoko(tmp_path)).speak(
         "告。", tmp_path / "o.wav")
-    assert res.voice == "kyoko" and rvc.calls == 0
+    assert res.voice == "kyoko" and rvc.calls == 0 and res.degraded is True
     assert any(w.startswith("voicevox:") for w in res.warnings)
 
 

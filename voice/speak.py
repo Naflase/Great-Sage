@@ -24,6 +24,7 @@ class SpeakResult:
     duration: float
     voice: str
     warnings: list[str] = field(default_factory=list)
+    degraded: bool = False  # a step failed this time: the same phrase may sound better at the next try
 
 
 def split_sentences(text: str, max_len: int = 120) -> list[str]:
@@ -87,6 +88,7 @@ class Speaker:
         work = out.parent / f"{out.stem}.parts"
         work.mkdir(parents=True, exist_ok=True)
         warnings: list[str] = []
+        degraded = False
         try:
             base = work / "base.wav"
             voice = "voicevox"
@@ -100,7 +102,7 @@ class Speaker:
             except (VoicevoxError, AudioError) as e:
                 warnings.append(f"voicevox: {e}")
                 self.kyoko(text, base)
-                voice = "kyoko"
+                voice, degraded = "kyoko", True
 
             stage = base
             if voice == "voicevox" and self.voice.use_rvc and self.rvc is not None:
@@ -112,11 +114,12 @@ class Speaker:
                         stage, voice = work / "rvc.wav", "voicevox+rvc"
                     except RvcError as e:
                         warnings.append(f"rvc: {e}")
+                        degraded = True
 
             try:
                 apply_effect(stage, out, self.voice.effect)
             except AudioError as e:
                 raise SpeakError(f"effet audio impossible: {e}") from e
-            return SpeakResult(path=out, duration=wav_duration(out), voice=voice, warnings=warnings)
+            return SpeakResult(path=out, duration=wav_duration(out), voice=voice, warnings=warnings, degraded=degraded)
         finally:
             shutil.rmtree(work, ignore_errors=True)
