@@ -123,6 +123,7 @@ function judge(words: Word[], ctx: Context): Reason {
   if (name === "alias") return args.map((a) => run(a.text.slice(a.text.indexOf("=") + 1))).find((r) => r !== null) ?? null;
   if (/^(setopt|shopt|set)$/.test(name) && args.some((a) => /^(glob_?dots|dotglob)$/i.test(a.text))) return INDIRECT; // « *env » would select .env
   if (/^[gmn]?awk$/.test(name) && args.some((a) => /\bsystem\s*\(/.test(a.text))) return INDIRECT;
+  if (/^(vitest|jest|mocha|playwright|pytest|ava)$/.test(name)) return hidden(withoutMessages(args, /^(-t|-k|-g|--grep|--testNamePattern)$/));
   if (name === "gh") return hidden(withoutMessages(args, /^(-t|-b|-n|--title|--body|--notes|--subject)$/));
   if ((name === "rg" || name === "sort") && args.some((a) => /^--(pre(=|$)|hostname-bin|comp)/.test(a.text))) return INDIRECT;
   if (DATA.has(name)) return null;
@@ -204,6 +205,20 @@ function textPaths(command: string, place: Place): Reason {
   return pathReason(rest, place) ?? pathReason(spelledOut(rest), place);
 }
 
+/** sed '/x/d' and awk '/x/ {print}': a script starts with a pattern, not with a path. The rest of it is still read. */
+function withoutPattern(name: string, words: Word[]): Word[] {
+  if (words.some((w) => /^(-[a-zA-Z]*f|--file)/.test(w.text))) return words;
+  const given = name === "sed" && words.some((w) => w.text === "-e");
+  let done = given;
+  return words.map((w, i) => {
+    const before = words[i - 1]?.text ?? "";
+    const script = given ? before === "-e" : !done && i > 0 && w.text !== "" && !w.text.startsWith("-") && !(name !== "sed" && /^-[Fv]$/.test(before));
+    if (!script) return w;
+    done = true;
+    return { ...w, text: w.text.replace(/^\/(?:[^/\\\n]|\\.)*\/(?=[\s,!{}a-zA-Z]|$)/, "") };
+  });
+}
+
 /** The words of a command that can name a file: not a search pattern, a commit message or a text only printed. */
 function pathWords({ words, pipes }: Command, feeds: boolean): Word[] {
   const name = words[0].text;
@@ -212,6 +227,7 @@ function pathWords({ words, pipes }: Command, feeds: boolean): Word[] {
     const i = words.findIndex((w, j) => j > 0 && !/^-[a-zA-Z]+$/.test(w.text));
     if (i > 0 && !words[i].text.startsWith("-") && !words.slice(1, i).some((w) => /[ef]/.test(w.text))) return words.filter((_, j) => j !== i);
   }
+  if (/^(sed|[gmn]?awk)$/.test(name)) return withoutPattern(name, words);
   if (name === "find" && (feeds || words.some((w) => /^-(exec|ok)/.test(w.text)))) {
     return words.filter((_, j) => words[j - 2]?.text !== "-not" && words[j + 1]?.text !== "-prune"); // what it leaves out
   }

@@ -297,6 +297,7 @@ describe("auto: other ways to lose work, print a key or run a download", () => {
     "npm publish", "npm unpublish x --force", "pnpm publish", "cargo publish", "gh repo delete x --yes", "gh release delete v1", "gh pr merge 1 --merge", "gh api -X DELETE repos/x/y", "terraform destroy -auto-approve", "kubectl delete ns x", "aws s3 rb s3://x --force", "xcrun simctl erase all", "docker push x",
     // paths and code in disguise
     'ls "$(dirname "$(pwd)")"', "cat $XDG_CONFIG_HOME/gh/hosts.yml", "cat $CLAUDE_CONFIG_DIR/x", "cat $ZDOTDIR/.zshrc", "A=$(printf '\\057'); cat ${A}etc${A}passwd", "cat ${SHELL%bin*}etc/hosts", "printf '\\057etc\\057passwd' | xargs cat", "setopt globdots; cat *env", "shopt -s dotglob; cat *env",
+    "sed -n '/a/p' /etc/passwd", "sed -e '/a/p' /etc/passwd", "sed -n '/a/w /etc/x' a", "sed -f /etc/passwd a", "awk '/a/' /etc/passwd", "awk '/a/ {getline l < \"/etc/passwd\"}' a", "awk -f /etc/passwd", "npx jest 'rm a'",
     "sed -n 'w.env' a", "sed -n 'w.git/config' a", "sed 's/a/b/w.env' a", "sed -n 'r.env' a", "awk 'BEGIN{c=\"r\" \"m a\"; system(c)}'", "zmodload zsh/files; zf_rm a",
   ])("asks: %s", (command) => {
     expect(auto(command), command).toBe("ask");
@@ -306,7 +307,7 @@ describe("auto: other ways to lose work, print a key or run a download", () => {
     "git config user.name x", "git config --get remote.origin.url", "git config user.email", "git config --list", "git config pull.rebase true", "git remote add up https://x.io/a.git", "git remote -v", "git fetch --prune origin", "git fetch origin main:main", "git pull --rebase", "git submodule update --init", "git worktree add ../x".replace("../x", "wt"),
     "git cat-file -p HEAD:a", "git ls-remote origin", "git bisect run npm test", "git clone https://x.io/a.git", "git stash pop", "git apply a.patch", "gh pr view 12", "gh pr create --title 'rm the old panel' --body 'kill it'", "gh auth status", "gh run list", "security find-identity -v -p codesigning", "ssh-add -l",
     "curl -fsSL https://x/a.json -o a.json && node b.js", "curl https://x | jq .", "deno run a.ts", "npx @scope/tool", "docker build -t x .", "kubectl get pods", "terraform plan", "aws s3 ls", "npm pack", "printf '\\033[32mok\\033[0m\\n'", 'echo "${PWD##*/}"', "sed -n 's/foo/word/p' a", "sed 's/a/w/' a", "awk '{print $1}' a",
-    "npm run publish:docs",
+    "npm run publish:docs", "npx jest -t 'should kill the timer'", "pytest -k 'exec or rm'", "sed -n '/foo/p' a.ts", "sed -i '' -e 's/a/b/' -e '/^$/d' src/a.ts", "awk '/push/ {print $1}' a", "awk -F, '/x/' a.csv",
   ])("does not ask: %s", (command) => {
     expect(auto(command), command).toBe("allow");
   });
