@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TEXT_WAIT_MS } from "../orchestrator.js";
 import { withTimeout } from "../../brain/confirm.js";
 import { EMPTY_SUGGESTIONS, type SuggestionsData } from "../suggestions.js";
 import type { Moment } from "../moments.js";
 import type { Note } from "../notes.js";
 import { confirmLine } from "../lines.js";
+import { heraldMs } from "../ranks.js";
 import { askConfirm, endSpeech, finishTask, growthPort, improvePort, journalPort, say, selfPort, setup, tick, type T } from "./orchestratorHarness.js";
 
 const muted = () => selfPort({ muet: () => true, setMuet: () => {} });
@@ -713,5 +715,129 @@ describe("output channel: voice, written notes, silence during a video", () => {
     expect(await answer).toBe(true);
     await tick();
     expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", confirm: { id: "c2" } });
+  });
+});
+
+describe("the text and its voice start together", () => {
+  const LINE = { jp: "告。三件です。", fr: "Trois fichiers." };
+  /** A voice answered by hand; `order` is what the screen receives, in order. */
+  function slow(opts: Parameters<typeof setup>[0] = {}) {
+    const t = setup(opts);
+    const order: string[] = [];
+    const answers: Array<(r: { path: string; duration: number } | null) => void> = [];
+    t.voice.speak = (id, text) => { t.spoken.push(text); return new Promise((r) => { answers.push(r); }); };
+    const push = t.views.push.bind(t.views);
+    t.views.push = (...v) => { order.push(...v.map((x) => `${x.phase}:${x.subtitle?.fr ?? "-"}`)); return push(...v); };
+    const playPush = t.plays.push.bind(t.plays);
+    t.plays.push = (...p) => { order.push(...p.map((x) => `play:${x.path ? "son" : "texte"}`)); return playPush(...p); };
+    const answer = async (r: { path: string; duration: number } | null = { path: "/tmp/a.wav", duration: 1 }) => { answers.shift()!(r); await vi.advanceTimersByTimeAsync(0); };
+    return { ...t, order, answer };
+  }
+  beforeEach(() => { vi.useFakeTimers(); });
+
+  it("an announcement appears as a whole when its sound is ready", async () => {
+    const t = slow();
+    t.orch.announce(LINE);
+    await vi.advanceTimersByTimeAsync(TEXT_WAIT_MS - 1);
+    expect(t.order.filter((x) => x.startsWith("annonce"))).toEqual([]); // no title, no card, no text before the voice
+    await t.answer();
+    expect(t.order.slice(-2)).toEqual(["annonce:Notice : Trois fichiers.", "play:son"]);
+  });
+
+  it("a slow voice: the text is shown alone at the limit, and the sound changes nothing on screen", async () => {
+    const t = slow();
+    t.orch.announce(LINE);
+    await vi.advanceTimersByTimeAsync(TEXT_WAIT_MS);
+    expect(t.order.at(-1)).toBe("annonce:Notice : Trois fichiers.");
+    const shown = t.views.at(-1);
+    await vi.advanceTimersByTimeAsync(3000);
+    await t.answer();
+    expect(t.order.at(-1)).toBe("play:son");
+    expect(t.views.at(-1)).toEqual(shown);
+    expect(t.order.filter((x) => x === "annonce:-")).toEqual([]);
+  });
+
+  it("a question is on screen at once, only its subtitle waits", async () => {
+    const t = slow();
+    t.hear({ wake: true, command: "corrige" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    void askConfirm(t);
+    expect(t.views.at(-1)).toMatchObject({ phase: "confirmation", subtitle: null });
+    expect(t.views.at(-1)!.confirm).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(TEXT_WAIT_MS);
+    expect(t.views.at(-1)!.subtitle?.fr).toContain("Edit c1.ts");
+  });
+
+  it("an answered question or menu leaves the screen at once, the reply comes with its voice", async () => {
+    const t = slow();
+    t.orch.dispatch({ type: "menuOpen" });
+    expect(t.views.at(-1)!.phase).toBe("menu");
+    t.orch.dispatch({ type: "menuPick", key: "majour" });
+    expect(t.views.at(-1)!.phase).toBe("confirmation");
+    t.orch.dispatch({ type: "click", id: "menu:majour", ok: true });
+    expect(t.views.at(-1)).toMatchObject({ phase: "annonce", subtitle: null });
+    await t.answer(); // the two questions before, replaced
+    await t.answer();
+    expect(t.views.at(-1)!.subtitle).toBeNull();
+    await t.answer();
+    expect(t.order.at(-1)).toBe("play:son");
+    expect(t.views.at(-1)!.subtitle).not.toBeNull();
+  });
+
+  it("no voice service, or a voice that fails at once: the text does not wait", async () => {
+    const off = slow({ online: false });
+    off.orch.announce(LINE);
+    expect(off.order.at(-1)).toBe("annonce:Notice : Trois fichiers.");
+    const t = slow();
+    t.orch.announce(LINE);
+    await t.answer(null);
+    expect(t.order.slice(-2)).toEqual(["annonce:Notice : Trois fichiers.", "play:texte"]);
+  });
+
+  it("muted while the voice is being made: the text is shown at once and the late sound is dropped", async () => {
+    const t = slow();
+    t.orch.announce(LINE);
+    t.orch.setMode("mute");
+    expect(t.order).toContain("annonce:Notice : Trois fichiers.");
+    expect(t.plays.map((p) => p.path)).toEqual([null]);
+    await t.answer();
+    expect(t.plays.map((p) => p.path)).not.toContain("/tmp/a.wav");
+  });
+
+  it("a video in front while the voice is being made: the text never appears, and no timer brings it back", async () => {
+    const t = slow();
+    t.orch.announce(LINE);
+    t.orch.setCategory("video");
+    await vi.advanceTimersByTimeAsync(TEXT_WAIT_MS * 2);
+    expect(t.order.filter((x) => x.includes("Trois"))).toEqual([]);
+    expect(t.views.at(-1)!.phase).toBe("veille");
+  });
+
+  it("a newer phrase has its own wait, and the older one never shows", async () => {
+    const t = slow();
+    t.orch.announce(LINE);
+    await vi.advanceTimersByTimeAsync(TEXT_WAIT_MS - 100);
+    t.hear({ wake: true, command: "corrige" });
+    t.task.emit({ type: "mode", mode: "execution" });
+    void askConfirm(t);
+    await vi.advanceTimersByTimeAsync(200); // the older limit passes
+    expect(t.views.at(-1)!.subtitle).toBeNull();
+    expect(t.order.filter((x) => x.includes("Trois"))).toEqual([]);
+  });
+
+  it("a skill card stays its full time from the moment it appears", async () => {
+    let clock = 0;
+    const t = slow({ heraldScale: 1, now: () => clock });
+    const advance = async (ms: number) => { clock += ms; await vi.advanceTimersByTimeAsync(ms); };
+    t.orch.announce(LINE, { kind: "skill", nom: "解析者", rang: "courante", motif: "acquisition" });
+    await advance(1000);
+    expect(t.order.filter((x) => x.startsWith("annonce"))).toEqual([]);
+    await t.answer();
+    const full = heraldMs("courante", 1);
+    t.orch.speechDone(t.plays.at(-1)!.id);
+    await advance(full - 1);
+    expect(t.orch.phase).toBe("annonce");
+    await advance(1);
+    expect(t.orch.phase).toBe("veille");
   });
 });

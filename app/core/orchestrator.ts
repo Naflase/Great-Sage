@@ -252,6 +252,8 @@ export const CONVERSATION_MS = 15 * 60_000;
 
 /** A coach phrase synthesised later than this is stale: it is not played. */
 export const COACH_VOICE_LATE_MS = 2500;
+/** The text waits for its voice so that both start together; a voice slower than this joins a text already shown. */
+export const TEXT_WAIT_MS = 1200;
 /** The microphone reopens this long after a coach phrase's duration when the screen never says it ended. */
 export const COACH_SPEECH_GRACE_MS = 1000;
 
@@ -348,6 +350,9 @@ const PRIVATE_RITUALS: ReadonlySet<string> = new Set(["ajouteTache", "tacheFaite
 
 /** Phases where the reducer shows a task's question (state.ts ACTIVE). */
 const TASK_PHASES: ReadonlySet<Phase> = new Set<Phase>(["reflexion", "travail", "confirmation"]);
+
+/** Phases the user has just answered: they leave the screen at once, even when the reply still waits for its voice. */
+const ANSWERED: ReadonlySet<Phase> = new Set<Phase>(["confirmation", "menu", "ecoute"]);
 
 /** Executes the effects of the pure state machine against the voice service, the screen and the brain. */
 export class Orchestrator {
@@ -456,6 +461,10 @@ export class Orchestrator {
   /** The phrase being spoken aloud (synthesis or playback): cut when a video comes in front. */
   private speaking: string | null = null;
   private speakingLine: Line | null = null;
+  /** The subtitle that waits for its voice (TEXT_WAIT_MS at most); another subtitle put meanwhile does not wait. */
+  private waiting: { text: Line; since: number } | null = null;
+  private textTimer: ReturnType<typeof setTimeout> | undefined;
+  private shownPhase: Phase = "veille";
   /** The coach phrase being synthesised or played (its own channel, never the state machine). */
   private coachSaying: string | null = null;
   private coachSeq = 0;
@@ -781,8 +790,10 @@ export class Orchestrator {
     }
     safely(() => this.ui.cut?.());
     if (this.hold?.id === id) this.hold = null; // the herald card leaves with its phrase
+    this.dropWait();
     if (keepCaption && !evolving && this.speakingLine && s.phase !== "veille") {
       if (id === this.lastSayId) this.voice.setListening(true);
+      this.refresh(); // its text may still have been waiting for the voice
       this.ui.play(id, null, captionMs(this.speakingLine.fr, this.bonus.sousTitres));
       return;
     }
@@ -885,7 +896,7 @@ export class Orchestrator {
    * runs detached and would outlive the app), otherwise stopped (Claude).
    */
   dispose(): void {
-    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.themeTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer, this.coachTimer]) clearTimeout(timer);
+    for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.themeTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer, this.coachTimer, this.textTimer]) clearTimeout(timer);
     this.coachSaying = null;
     this.noteTimer = undefined;
     this.noteDue = null;
@@ -1732,7 +1743,14 @@ export class Orchestrator {
   }
 
   refresh(): void {
-    this.ui.render({ ...toView(this.state, this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
+    const waits = this.waiting !== null && this.subtitle === this.waiting.text;
+    const shown = this.state.celebration?.kind;
+    // an announcement comes on screen as a whole with its voice (title, card, text); a question, the panel and the evolution
+    // are shown at once, without their subtitle
+    const held = waits && this.state.phase === "annonce" && (shown === undefined || shown === "skill");
+    if (held && !ANSWERED.has(this.shownPhase)) return;
+    this.shownPhase = this.state.phase;
+    this.ui.render({ ...toView(held ? { ...this.state, celebration: null } : this.state, waits || this.state.phase === "veille" ? null : this.subtitle, this.voice.online,
       this.voice.micOnline, this.growthViewNow), continued: this.continued, mood: this.mood, menu: this.menuView(),
       skin: this.skin, lang: getLanguage(), output: outputOf(this.output), manualMute: this.output.manual, aide: this.aide,
       ...(this.bonus.annonce !== 1 ? { heraldFactor: this.bonus.annonce } : {}) });
@@ -2725,6 +2743,26 @@ export class Orchestrator {
     this.ui.play(id, null, captionMs(line.fr, this.bonus.sousTitres));
   }
 
+  /** The text just set waits for its voice, but never longer than TEXT_WAIT_MS: after that it is shown alone. */
+  private holdText(): void {
+    this.dropWait();
+    if (!this.voice.online || !this.subtitle) return;
+    this.waiting = { text: this.subtitle, since: this.now() };
+    this.textTimer = setTimeout(() => this.showText(), TEXT_WAIT_MS);
+  }
+
+  private dropWait(): void {
+    clearTimeout(this.textTimer);
+    this.waiting = null;
+  }
+
+  /** Shows the waiting text; when it is already on screen, nothing changes there. */
+  private showText(): void {
+    if (this.waiting && this.hold) this.hold.until += this.now() - this.waiting.since; // the herald only starts now
+    this.dropWait();
+    this.refresh();
+  }
+
   private async say(id: string, line: Line, voice?: "world"): Promise<void> {
     this.subtitle = labelled(line);
     this.lastSayId = id;
@@ -2734,6 +2772,7 @@ export class Orchestrator {
     this.voice.setListening(false); // the Sage must not hear itself
     this.speaking = id;
     this.speakingLine = line;
+    this.holdText();
     const onPart = this.ui.playNext && ((p: SpokenPart) => {
       if (this.speaking === id) this.ui.playNext!(id, p.path, Math.round(p.duration * 1000), p.more); // not once cut or replaced
     });
@@ -2745,7 +2784,7 @@ export class Orchestrator {
     }
     if (this.speaking !== id) return; // cut by a video while it was being synthesized: already ended
     const ms = spoken ? Math.round(spoken.duration * 1000) : captionMs(line.fr, this.bonus.sousTitres);
-    this.refresh();
+    this.showText();
     this.ui.play(id, spoken?.path ?? null, ms, spoken?.more);
   }
 }

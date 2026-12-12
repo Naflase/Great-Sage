@@ -612,7 +612,7 @@ describe("learned memory", () => {
     expect(t.growthStore.data.preferences.map((p) => p.texte)).toEqual(["tu aimes Rust"]);
   });
 
-  it("« Tout oublier » over a locked memory or journal says it in French instead of pretending", () => {
+  it("« Tout oublier » over a locked memory or journal says it in French instead of pretending", async () => {
     const t = withMemory({ lecons: [{ texte: "L", projet: null, date: "d" }] });
     expect(t.orch.forgetAllMemory()).toBeNull(); // unlocked: nothing to warn about
     const journal = journalPort({}, { save: () => false });
@@ -623,6 +623,7 @@ describe("learned memory", () => {
     expect(warning).toMatch(/rien n'a été effacé/);
     expect(warning).toContain("mémoire");
     expect(warning).toContain("journal");
+    await tick(); // shown with its voice
     expect(u.views.at(-1)?.subtitle?.fr).toContain(warning!);
   });
 

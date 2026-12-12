@@ -64,6 +64,7 @@ describe("Guide suprême: shortcut proposals", () => {
     expect(t.growth.data.raccourcis).toEqual({ Mozilla: "https://developer.mozilla.org" });
     expect(t.growth.data.compteurs.raccourcisAjoutes).toBe(1);
     expect(t.orch.suggestionsSnapshot().find((x) => x.id === s.id)?.etat).toBe("faite");
+    await tick(); // shown with its voice
     expect(t.views.at(-1)?.subtitle?.fr).toContain("Mozilla");
   });
 

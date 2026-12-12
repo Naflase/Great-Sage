@@ -79,6 +79,7 @@ describe("the coach page of the ring menu", () => {
     const s = switches();
     const t = setup({ coach: s.port });
     openPage(t);
+    await tick(); // the question of the page is shown with its voice
     const before = new Set(subtitles(t)).size;
     t.orch.dispatch({ type: "menuPick", key: "coachActif" });
     await tick();
@@ -94,6 +95,7 @@ describe("the coach page of the ring menu", () => {
     const s = switches({ start: { actif: true } });
     const t = setup({ coach: s.port });
     openPage(t);
+    await tick(); // the question of the page is shown with its voice
     const before = new Set(subtitles(t)).size;
     t.orch.dispatch({ type: "menuPick", key: "coachActif" });
     await tick();
@@ -144,6 +146,7 @@ describe("the coach page of the ring menu", () => {
     const s = switches({ start, ...(listed ? { listed } : {}) });
     const t = setup({ coach: s.port });
     openPage(t);
+    await tick(); // the question of the page is shown with its voice
     const before = new Set(subtitles(t)).size;
     t.orch.dispatch({ type: "menuPick", key: "coach:pourcentage" });
     t.hear({ text: "désactive le pourcentage" });
