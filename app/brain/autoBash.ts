@@ -1,79 +1,12 @@
-import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { type MessageKey, t } from "../core/i18n.js";
-import { OUTSIDE, PRIVATE, type Place, type Reason, URLS, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
+import { t } from "../core/i18n.js";
+import { judgeGit, withoutMessages } from "./bashGit.js";
+import { OUTSIDE, type Place, type Reason, enter, pathReason, placeOf, surelyInside } from "./bashPaths.js";
+import { INDIRECT, INLINE_DANGER, INTERPRETER, RM, RUNS, SCRIPT, SHELL, baseOf, hidden, named, searchText, spelledOut } from "./bashText.js";
 import { type Command, type Word, parseShell } from "./shellWords.js";
 
 // What a shell command must still ask at the "auto" level (and after « oui pour tout »). A line read with certainty
 // (shellWords.ts) is judged command by command; any other line keeps the text search. In doubt, the answer is a question.
 // This reads text: it is not a sandbox, and a script of the project can do anything once started.
-
-const RM = "policy.reason.rm", GIT = "policy.reason.gitIrreversible", KILL = "policy.reason.kill", SYSTEM = "policy.reason.system",
-  SCRIPT = "policy.reason.script", DISK = "policy.reason.diskWipe", INDIRECT = "policy.reason.indirect";
-
-/** Commands that always ask, also with a suffix (kill-port). Lowercase: « RM » is /bin/rm on a Mac disk. */
-const NAMES: Array<[RegExp, MessageKey]> = [
-  [/^(rm|rmdir|unlink|srm|rimraf)(-[\w-]+)?$/, RM], [/^(sudo|su|doas|chmod|chown|chgrp|crontab)(-[\w-]+)?$/, SYSTEM],
-  [/^(kill|killall|pkill|shutdown|reboot|halt)(-[\w-]+)?$/, KILL], [/^(dd|diskutil|shred|mkfs(\..+)?|newfs_\w+)$/, DISK], [/^(eval|exec|osascript|trap)$/, INDIRECT],
-];
-const baseOf = (path: string) => (path.split("/").pop() ?? "").toLowerCase();
-const named = (name: string): Reason => NAMES.find(([re]) => re.test(name))?.[1] ?? null;
-
-// ---- Text search: lines that are not read with certainty, and arguments that may be a command.
-
-const SHELL = "(?:ba|z|da|k|fi)?sh";
-const INTERPRETER = String.raw`(?:python[\d.]*|node|deno|bun|perl|ruby|php)`;
-/** Options that name a program to run, whatever the command. */
-const RUNS = String.raw`--?(?:script-shell|node-options|exec|toolexec|vettool|ext-diff|upload-pack|receive-pack|pdbcls|use-compress-program|hostname-bin)`;
-const TEXT: Array<[RegExp, MessageKey]> = [
-  [/\brm\b|\brmdir\b|\bunlink\b|\bsrm\b|\brimraf\b|\bfind\b.*\s-(delete|exec)\b/, RM],
-  [/\bgit\b.*\b(push|reset|rebase|clean|filter-branch|restore)\b|\b[Gg][Ii][Tt]\b.*\bbranch\s+-D\b|\bgit\b.*\bcheckout\s+(--\s|\.)|\bgit\b.*\bstash\s+(drop|clear)\b|\bgit\b.*\bcommit\s+--amend\b/, GIT],
-  [/\bsudo\b|\bdoas\b|\bsu\s+-|\bchmod\b|\bchown\b|\bchgrp\b|\bcrontab\b/, SYSTEM],
-  [/\bkill(all)?\b|\bpkill\b|\bshutdown\b|\breboot\b|\bhalt\b/, KILL],
-  [/\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b/, SCRIPT],
-  // an interpreter at the end of a pipe, unless a script, a module or inline code follows
-  [new RegExp(String.raw`\|&?[\s({]*(?:(?:env|command|nohup|nice|noglob|nocorrect|builtin|exec|time|-)\s+(?:-\S+\s+(?:\d+\s+)?)*)*(?:[\w./-]*/)?(?:${SHELL}|${INTERPRETER})\b(?!\s+(?:-m\s|-\w*[cep]\b|[\w./]))`, "i"), SCRIPT],
-  [new RegExp(String.raw`\b(?:${SHELL}|${INTERPRETER})\s+(?:<\s*)?<\(`), SCRIPT],
-  // xargs gives all its arguments to a command that can run anything
-  [new RegExp(String.raw`\bxargs\b[^|;&\n]*\s(?:${SHELL}|${INTERPRETER}|git|env|find|npx|docker)\s*(?:$|[|;&)#\n])`), INDIRECT],
-  [/>{1,2}\|?\s*(\/(?!dev\/null(?![^\s;&|)]))|~|"?\$HOME|\.\.)|\btee\b/, "policy.reason.writeOutside"],
-  [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, DISK],
-  [new RegExp(String.raw`\b(eval|exec)\b|\b${SHELL}\s+(?:-\w+\s+)*-\w*c\b|\bosascript\b|\b(?:perl|ruby|php)\s+[-$]`), INDIRECT],
-  [new RegExp(String.raw`\brg\b.*\s--pre[=\s]|\s${RUNS}[=\s]`), INDIRECT],
-  // a command name held by a variable, a substitution, braces or an encoded string
-  [/(?:^|[;&|\n(!])\s*[\w./-]*\{[^\s{}]*,/, INDIRECT],
-  [/(?:^|[;&|\n]|(?:^|[\s$])\()\s*["']?(?:\$(?!\d|\(\()|`)|\$'[^']*\\[xuUc0-7]/, INDIRECT],
-];
-
-/** Code given on the command line that deletes, stops or starts something, or hides what it names. */
-const INLINE_DANGER = /\b(rm\w*|unlink\w*|rmdir\w*|rmtree|remove(dirs)?|kill(pg)?|exec\w*|spawn\w*|popen\w*|system|subprocess|child_process|eval|Function|chmod\w*|chown\w*|getattr|__import__|ctypes|fromCharCode|atob|b64decode|base64)\b|\\[xu0-7]/;
-const INLINE = new RegExp(String.raw`\b${INTERPRETER}\s(?:.*\s)?(?:-\w*[cep]|--eval|--print)\b`);
-
-/** Roughly what the shell would make of a text: r\m, r''m, $'rm', {rm,} and $(echo rm) are rm. Only ever used to find more. */
-const spelledOut = (text: string): string => text.replace(/\\\n|\$(?=["'])|["'\\]/g, "")
-  .replace(/(?:\$\(|`)(?:echo|printf)\s+(?:-\w+\s+)*([^()`]*)[)`]/g, "$1")
-  .replace(/\{([^{}\s]*,[^{}\s]*)\}/g, (_, list: string) => list.replace(/,/g, " "));
-
-function searchText(text: string): Reason {
-  const plain = spelledOut(text);
-  for (const version of [text, plain, plain.toLowerCase()]) for (const [re, reason] of TEXT) if (re.test(version)) return reason;
-  for (const [, name] of plain.matchAll(/(?:^|[;&|(\n{])\s*([\w./-]+)/g)) {
-    const reason = named(baseOf(name));
-    if (reason) return reason;
-  }
-  return INLINE.test(plain) && INLINE_DANGER.test(text) ? INDIRECT : null;
-}
-
-/** Arguments of a command this file does not know: one of them may be a command too (watch rm a, ssh host 'rm a'). */
-function hidden(words: Word[]): Reason {
-  const text = words.map((w) => w.text.replace(URLS, "url").replace(/["'\\]/g, "")).join(" ");
-  const tokens = text.split(/[^\w./-]+/).map(baseOf);
-  for (const token of tokens) {
-    const reason = named(token);
-    if (reason) return reason;
-  }
-  return tokens.some((x) => /^(git|find|curl|wget|docker|npx|(ba|z|da|k|fi)?sh)$/.test(x)) ? searchText(text) : null;
-}
 
 // ---- One simple command, its words known.
 
@@ -219,61 +152,6 @@ function judgeFind(args: Word[], ctx: Context): Reason {
     i = end;
   }
   return null;
-}
-
-const GIT_CONFIG = /^(color\.\w+|user\.(name|email)|commit\.gpgsign|core\.quotepath|advice\.\w+)=/i;
-/** Sub-commands whose other words are only names, messages and patterns. */
-const GIT_DATA = new Set(["status", "diff", "log", "show", "blame", "add", "commit", "branch", "checkout", "switch", "restore", "stash", "grep", "rev-parse", "ls-files",
-  "ls-tree", "describe", "shortlog", "tag", "merge-base", "rev-list", "merge", "cherry-pick", "revert", "worktree", "reflog", "push", "clean", "rebase", "gc"]);
-
-function judgeGit(args: Word[], place: Place): Reason {
-  if (args.some((a) => /^--(ext-|upl|rece)/.test(a.text))) return INDIRECT; // git also reads abbreviated options
-  let i = 0;
-  let folders = place.cwds;
-  for (; args[i]?.text.startsWith("-"); i++) {
-    if (args[i].text === "-C") folders = folders.map((cwd) => resolve(cwd, args[i + 1]?.text ?? "")), i++;
-    else if (args[i].text === "-c") {
-      if (!GIT_CONFIG.test(args[++i]?.text ?? "")) return INDIRECT; // an alias, a pager, an editor is a command
-    } else if (!/^(-P|--no-pager)$/.test(args[i].text)) return searchText(`git ${args.map((a) => a.text).join(" ")}`);
-  }
-  if (!args[i]) return null;
-  if (args[i].glob) return INDIRECT;
-  const sub = args[i].text.toLowerCase();
-  if (sub === "rm") return RM;
-  if (/^(update-ref|filter-branch|filter-repo|prune|replace)$/.test(sub)) return GIT;
-  if (!GIT_DATA.has(sub)) return searchText(`git ${args.map((a) => a.text).join(" ")}`);
-  const rest = /^(commit|tag|merge|stash)$/.test(sub) ? withoutMessages(args.slice(i + 1)) : args.slice(i + 1);
-  const has = (re: RegExp) => rest.some((a) => re.test(a.text));
-  const only = (re: RegExp) => rest.every((a) => !a.text.startsWith("-") || re.test(a.text));
-  const names = rest.filter((a) => !a.text.startsWith("-"));
-  // A file called « -f » or « . » would become an option or a path.
-  const unsure = rest.some((a) => a.glob && !/^[\w.]+[\w/]/.test(a.text));
-  const asks = {
-    push: () => !has(/^(-n|--dry-run)$/) || !only(/^(-n|--dry-run|-u|-f|-v|--force|--tags|--all|--set-upstream|--force-with-lease)$/) || has(/::/),
-    clean: () => !has(/^(-[dxXfq]*n[dxXfq]*|--dry-run)$/) || !only(/^(-[dxXfqn]+|--dry-run)$/),
-    restore: () => !has(/^(--staged|-S)$/) || !only(/^(--staged|-S)$/),
-    rebase: () => rest.length !== 1 || rest[0].text !== "--abort",
-    checkout: () => !only(/^(-q|-b|-t|--track|--detach)$/) || (!has(/^-b$/) && (names.length !== 1 || !/^\w[\w./~@+-]*$/.test(names[0].text) || folders.some((cwd) => existsSync(join(cwd, names[0].text))))),
-    switch: () => has(/^-[a-zA-Z]*[Cf]|^--(di|forc)/),
-    branch: () => has(/^-[a-zA-Z]*[DMCf]|^--forc/),
-    tag: () => has(/^-[a-zA-Z]*[df]|^--(d|forc)/),
-    stash: () => /^(drop|clear)$/.test(rest[0]?.text ?? ""),
-    commit: () => has(/^--am/),
-    worktree: () => /^(remove|prune)$/.test(rest[0]?.text ?? ""),
-    reflog: () => /^(expire|delete)$/.test(rest[0]?.text ?? ""),
-    gc: () => has(/^--pr/),
-  } as Record<string, (() => boolean) | undefined>;
-  if (asks[sub]) return unsure || asks[sub]() ? GIT : null;
-  return sub === "grep" && has(/^(-O|--op)/) ? INDIRECT : null; // a pager is a command
-}
-/** Without the values of -m, for the git commands where it takes a message. */
-function withoutMessages(words: Word[]): Word[] {
-  const kept: Word[] = [];
-  for (let i = 0; i < words.length; i++) {
-    kept.push(words[i]);
-    if (/^(-[aqsvn]*m|--message)$/.test(words[i].text)) i++;
-  }
-  return kept;
 }
 
 // ---- Paths.
