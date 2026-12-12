@@ -34,7 +34,7 @@ export const NO_GRANTS: Grants = Object.freeze({ webSearch: false, webFetch: fal
  * The Agent input keys a grant may let through (SDK AgentInput). Any other one is asked: `isolation` (a git worktree
  * writes to .git, a remote environment is out of this policy's reach), `mode`, `name`, `team_name` and any future key.
  */
-const AGENT_KEYS = new Set(["description", "prompt", "subagent_type", "model", "run_in_background"]);
+const AGENT_KEYS = new Set(["description", "prompt", "subagent_type", "model", "effort", "run_in_background"]);
 
 const plainSubagent = (tool: string, input: Record<string, unknown>): boolean =>
   SUBAGENT_TOOLS.has(tool) && Object.keys(input).every((k) => AGENT_KEYS.has(k));

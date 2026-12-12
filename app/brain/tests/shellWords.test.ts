@@ -30,8 +30,8 @@ describe("parseShell", () => {
   it.each([
     "a $X", "a `b`", "a $(b)", 'a "$X"', 'a "`b`"', "a $'x'", "r\\m a", "a \\\n b", 'a "b\\\nc"', "a 'b", 'a "b', "a # b", "#a", "(a)", "a() { b; }", "{ a; }",
     "a {b,c}", "a ~", "a ~/b", "a x=~/b", "a x:~/b", "=ls", "a =ls", "a <<E\nb\nE", "a <<< b", "a <(b)", "a >(b)", "a <> b", "a & b", "a &", "a |& b", "a ;; b", "a &| b",
-    "; a", "a && && b", "a | | b", "a >", "a > ; b", "> f", "a >&f", "a >& 2", "a >&2x", "a 12>f", "a! b", "a ^b", "a\u00a0b", "a \u2003b", "a é", "a\rb", "a\fb", "a\0b",
-    "if a; then b; fi", "time a", "for x in a; do b; done", "function f", "- a", "noglob a", "a >! b", "a 2&>f", "a; ! b", "a *(x)",
+    "; a", "a && && b", "a | | b", "a >", "a > ; b", "> f", ">&2", "a && >&2", "a >&f", "a >& 2", "a >&2x", "a 12>f", "a! b", "a ^b", "a\u00a0b", "a \u2003b", "a é", "a\rb", "a\fb", "a\0b",
+    "if a; then b; fi", "x=1 - rm a", "a ''=ls", "time a", "for x in a; do b; done", "function f", "- a", "noglob a", "a >! b", "a 2&>f", "a; ! b", "a *(x)",
   ])("is not sure of %j", (line) => {
     expect(parseShell(line)).toBeNull();
   });

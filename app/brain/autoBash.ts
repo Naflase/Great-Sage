@@ -1,10 +1,10 @@
 import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import { isSensitivePath } from "../core/beatRules.js";
 import { type MessageKey, t } from "../core/i18n.js";
-import { privateFilePaths } from "../core/privateFiles.js";
-import { isInside, realish } from "./projectPaths.js";
+import { mentionsPrivateFile, privateFilePaths } from "../core/privateFiles.js";
+import { SENSITIVE, isInside, realish } from "./projectPaths.js";
 import { type Command, type Word, parseShell } from "./shellWords.js";
 
 // What a shell command must still ask at the "auto" level (and after « oui pour tout »). A line read with certainty
@@ -18,7 +18,7 @@ const RM = "policy.reason.rm", GIT = "policy.reason.gitIrreversible", KILL = "po
 /** Commands that always ask, also with a suffix (kill-port). Lowercase: « RM » is /bin/rm on a Mac disk. */
 const NAMES: Array<[RegExp, MessageKey]> = [
   [/^(rm|rmdir|unlink|srm|rimraf)(-[\w-]+)?$/, RM], [/^(sudo|su|doas|chmod|chown|chgrp|crontab)(-[\w-]+)?$/, SYSTEM],
-  [/^(kill|killall|pkill|shutdown|reboot|halt)(-[\w-]+)?$/, KILL], [/^(dd|diskutil|shred|mkfs(\..+)?|newfs_\w+)$/, DISK], [/^(eval|exec|osascript)$/, INDIRECT],
+  [/^(kill|killall|pkill|shutdown|reboot|halt)(-[\w-]+)?$/, KILL], [/^(dd|diskutil|shred|mkfs(\..+)?|newfs_\w+)$/, DISK], [/^(eval|exec|osascript|trap)$/, INDIRECT],
 ];
 const baseOf = (path: string) => (path.split("/").pop() ?? "").toLowerCase();
 const named = (name: string): Reason => NAMES.find(([re]) => re.test(name))?.[1] ?? null;
@@ -28,17 +28,21 @@ const named = (name: string): Reason => NAMES.find(([re]) => re.test(name))?.[1]
 const SHELL = "(?:ba|z|da|k|fi)?sh";
 const INTERPRETER = String.raw`(?:python[\d.]*|node|deno|bun|perl|ruby|php)`;
 const TEXT: Array<[RegExp, MessageKey]> = [
-  [/\brm\b|\brmdir\b|\bunlink\b|\bfind\b.*\s-(delete|exec)\b/, RM],
-  [/\bgit\b.*\b(push|reset|rebase|clean|filter-branch|restore)\b|\bgit\b.*\bbranch\s+-D\b|\bgit\b.*\bcheckout\s+(--\s|\.)|\bgit\b.*\bstash\s+(drop|clear)\b|\bgit\b.*\bcommit\s+--amend\b/, GIT],
-  [/\bsudo\b|\bchmod\b|\bchown\b|\bcrontab\b/, SYSTEM],
-  [/\bkill(all)?\b|\bpkill\b|\bshutdown\b|\breboot\b/, KILL],
+  [/\brm\b|\brmdir\b|\bunlink\b|\bsrm\b|\brimraf\b|\bfind\b.*\s-(delete|exec)\b/, RM],
+  [/\bgit\b.*\b(push|reset|rebase|clean|filter-branch|restore)\b|\b[Gg][Ii][Tt]\b.*\bbranch\s+-D\b|\bgit\b.*\bcheckout\s+(--\s|\.)|\bgit\b.*\bstash\s+(drop|clear)\b|\bgit\b.*\bcommit\s+--amend\b/, GIT],
+  [/\bsudo\b|\bdoas\b|\bsu\s+-|\bchmod\b|\bchown\b|\bchgrp\b|\bcrontab\b/, SYSTEM],
+  [/\bkill(all)?\b|\bpkill\b|\bshutdown\b|\breboot\b|\bhalt\b/, KILL],
   [/\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b/, SCRIPT],
   // an interpreter at the end of a pipe, unless a script, a module or inline code follows
-  [new RegExp(String.raw`\|&?\s*(?:(?:env|command|nohup|nice)\s+)*(?:[\w./-]*/)?(?:${SHELL}|${INTERPRETER})\b(?!\s+(?:-m\s|-\w*[cep]\b|[\w./]))`), SCRIPT],
+  [new RegExp(String.raw`\|&?[\s({]*(?:(?:env|command|nohup|nice|noglob|nocorrect|builtin|exec|time|-)\s+(?:-\S+\s+(?:\d+\s+)?)*)*(?:[\w./-]*/)?(?:${SHELL}|${INTERPRETER})\b(?!\s+(?:-m\s|-\w*[cep]\b|[\w./]))`, "i"), SCRIPT],
+  [new RegExp(String.raw`\b(?:${SHELL}|${INTERPRETER})\s+(?:<\s*)?<\(`), SCRIPT],
+  // xargs gives all its arguments to a command that can run anything
+  [new RegExp(String.raw`\bxargs\b[^|;&\n]*\s(?:${SHELL}|${INTERPRETER}|git|env|find|npx|docker)\s*(?:$|[|;&)#\n])`), INDIRECT],
   [/>{1,2}\|?\s*(\/(?!dev\/null(?![^\s;&|)]))|~|"?\$HOME|\.\.)|\btee\b/, "policy.reason.writeOutside"],
   [/\bdd\b|\bmkfs\b|\bdiskutil\b|\bshred\b/, DISK],
-  [new RegExp(String.raw`\b(eval|exec)\b|\b${SHELL}\s+(?:-\w+\s+)*-\w*c\b|\bosascript\b`), INDIRECT],
-  // a command name held by a variable, a substitution or an encoded string
+  [new RegExp(String.raw`\b(eval|exec)\b|\b${SHELL}\s+(?:-\w+\s+)*-\w*c\b|\bosascript\b|\b(?:perl|ruby|php)\s+[-$]`), INDIRECT],
+  // a command name held by a variable, a substitution, braces or an encoded string
+  [/(?:^|[;&|\n(!])\s*[\w./-]*\{[^\s{}]*,/, INDIRECT],
   [/(?:^|[;&|\n]|(?:^|[\s$])\()\s*["']?(?:\$(?!\d|\(\()|`)|\$'[^']*\\[xuUc0-7]/, INDIRECT],
 ];
 
@@ -46,22 +50,28 @@ const TEXT: Array<[RegExp, MessageKey]> = [
 const INLINE_DANGER = /\b(rm\w*|unlink\w*|rmdir\w*|rmtree|remove(dirs)?|kill(pg)?|exec\w*|spawn\w*|popen\w*|system|subprocess|child_process|eval|Function|chmod\w*|chown\w*|getattr|__import__|ctypes|fromCharCode|atob|b64decode|base64)\b|\\[xu0-7]/;
 const INLINE = new RegExp(String.raw`\b${INTERPRETER}\s(?:.*\s)?(?:-\w*[cep]|--eval|--print)\b`);
 
+/** Roughly what the shell would make of a text: r\m, r''m, $'rm', {rm,} and $(echo rm) are rm. Only ever used to find more. */
+const spelledOut = (text: string): string => text.replace(/\\\n|\$(?=["'])|["'\\]/g, "")
+  .replace(/(?:\$\(|`)(?:echo|printf)\s+(?:-\w+\s+)*([^()`]*)[)`]/g, "$1")
+  .replace(/\{([^{}\s]*,[^{}\s]*)\}/g, (_, list: string) => list.replace(/,/g, " "));
+
 function searchText(text: string): Reason {
-  const unquoted = text.replace(/\\\n|["'\\]/g, ""); // r\m, r''m
-  for (const version of [text, unquoted]) for (const [re, reason] of TEXT) if (re.test(version)) return reason;
-  for (const [, name] of unquoted.matchAll(/(?:^|[;&|(\n{])\s*([\w./-]+)/g)) {
+  const plain = spelledOut(text);
+  for (const version of [text, plain, plain.toLowerCase()]) for (const [re, reason] of TEXT) if (re.test(version)) return reason;
+  for (const [, name] of plain.matchAll(/(?:^|[;&|(\n{])\s*([\w./-]+)/g)) {
     const reason = named(baseOf(name));
     if (reason) return reason;
   }
-  return INLINE.test(text) && INLINE_DANGER.test(text) ? INDIRECT : null;
+  return INLINE.test(plain) && INLINE_DANGER.test(text) ? INDIRECT : null;
 }
 
-const URLS = /\b(?!file:)[a-z][a-z0-9+.-]*:\/\/[^\s"'<>;|,]*/gi;
+/** Addresses that are not files. With « .. » it may be a folder called « https: »: kept as it is. */
+const URLS = /\b(?:https?|wss?|ssh|git|ftp|postgres(?:ql)?|mysql|redis|mongodb|s3):\/\/(?!\S*\/\.\.)[^\s"'<>;|,]*/gi;
 
 /** Arguments of a command this file does not know: one of them may be a command too (watch rm a, ssh host 'rm a'). */
 function hidden(words: Word[]): Reason {
   const text = words.map((w) => w.text.replace(URLS, "url").replace(/["'\\]/g, "")).join(" ");
-  const tokens = text.split(/[\s;&|()`{}=,<>:]+/).map(baseOf);
+  const tokens = text.split(/[^\w./-]+/).map(baseOf);
   for (const token of tokens) {
     const reason = named(token);
     if (reason) return reason;
@@ -111,6 +121,8 @@ function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolea
   const reason = named(name);
   if (reason) return reason;
 
+  // the home folder, or the previous one
+  if (name === "cd" && (!args.length || args.some((a) => a.glob || a.text.startsWith("-")))) return OUTSIDE;
   if (name === "command" && /^-[vV]$/.test(args[0]?.text ?? "")) return null;
   if (Object.hasOwn(LAUNCHERS, name)) {
     const [flag, valued, skip] = LAUNCHERS[name];
@@ -147,7 +159,7 @@ function judge(words: Word[], ctx: { root: string; piped: boolean; feeds: boolea
       if (INLINE_DANGER.test(code)) return INDIRECT;
       if (script > 0 || args.length > 1) return null; // the code is there: standard input is only its data
     }
-    if (ctx.piped && (script < 0 || args[script].text === "-" || (options.length && options[0] !== "-m"))) return SCRIPT;
+    if (ctx.piped && (script < 0 || args.some((a) => a.text === "-") || (options.length && options[0] !== "-m"))) return SCRIPT;
     return hidden(args.slice(1));
   }
   if (/^(echo|printf)$/.test(name)) return ctx.feeds ? hidden(args) : null; // it may write a script
@@ -258,10 +270,76 @@ function withoutMessages(words: Word[]): Word[] {
 
 // ---- Paths.
 
-/** A path leaving the project in a command: absolute, home or parent (except /dev/null). */
-function outsidePath(command: string): boolean {
-  return command.split(/[\s=;&|<>()'"`]+/).some((t) => (t.startsWith("/") && t !== "/dev/null") || t.startsWith("~") || t.includes("$HOME")
-    || t.split("/").includes(".."));
+/** Every way to write the home or the previous folder, « ${PWD%/*} » (the parent) and file:/ addresses. */
+const HOME = /\bHOME\b|\bOLDPWD\b|\bhomedir\b|\bexpanduser\b|\bPath\.home\b|\$\{PWD[^}]|\b[Ff][Ii][Ll][Ee]:\//;
+const SENSITIVE_HERE = new RegExp(SENSITIVE.source, "i"); // « .ENV » is « .env » on a Mac disk
+const PRIVATE: MessageKey = "policy.reason.sensitive";
+
+/** Why a path may not be used without asking, once links are followed: it leaves the project, or it is sensitive or private. */
+function placeReason(root: string, path: string, sensitive: (rel: string) => boolean): Reason {
+  try {
+    // « .. » after a link means something else for the shell than for resolve()
+    if (path.split("/").includes("..") || !isInside(root, path)) return OUTSIDE;
+    for (let p = path; p !== dirname(p); p = dirname(p)) {
+      if (!existsSync(p) && lstatSync(p, { throwIfNoEntry: false })) return OUTSIDE; // a link to nowhere yet
+    }
+    const names = [relative(resolve(root), path), relative(realish(resolve(root)), realish(path))];
+    if (names.some((rel) => sensitive(rel) || mentionsPrivateFile(rel))) return PRIVATE;
+    return privateFilePaths(dirname(path)).some((p) => existsSync(join(path, basename(p)))) ? PRIVATE : null; // the folder of the app's private files
+  } catch {
+    return OUTSIDE;
+  }
+}
+
+/** A plain absolute path that really stays inside the project. A project that holds the home folder proves nothing. */
+const surelyInside = (root: string, path: string): boolean => !isInside(root, homedir()) && placeReason(root, path, isSensitivePath) === null;
+
+/** A shell glob as a regular expression that selects at least as much. */
+const globToRegExp = (glob: string): RegExp => new RegExp(`^${glob.replace(/\[[^/]*\]/g, "?").replace(/[.+^$|\\()[\]{}]/g, "\\$&")
+  .replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\0/g, ".*")}$`, "i");
+const SENSITIVE_NAMES = [".git", ".claude", ".husky", ".mcp.json", ".env", ".env.local", ".htpasswd", "id_rsa", "id_ed25519"];
+
+/** Whether a glob can select a sensitive name, or one of the app's private files or its folder. A bare « * » is as wide as « . ». */
+function globReason(glob: string, root: string, quoted: boolean): Reason {
+  let plain = posix.normalize(glob.replace(/\{[^{}]*\}/g, "*")).replace(/(.)\/$/, "$1");
+  if (!/[*?[]/.test(plain)) return null;
+  const aims = (selects: RegExp, name: string) => selects.test(name) && !selects.test("package.json") && !selects.test("index.ts");
+  // A leading * or ? never selects a hidden file. Between quotes it is most often a regular expression.
+  if (!quoted && plain.split("/").some((s) => /^[^*?[].*[*?[]/.test(s) && SENSITIVE_NAMES.some((name) => aims(globToRegExp(s), name)))) return PRIVATE;
+  const files = privateFilePaths(root).filter((f) => existsSync(f)).map((f) => relative(resolve(root), f).split(sep).join("/"));
+  const folder = /^(?!\/)[^*?[]*(?=\/)/.exec(plain)?.[0];
+  if (folder) plain = relative(realish(resolve(root)), realish(join(root, folder))).split(sep).join("/") + plain.slice(folder.length); // through a link
+  const selects = globToRegExp(plain);
+  return files.some((f) => selects.test(f) || aims(selects, basename(f)) || (!/^\*+$/.test(plain) && selects.test(dirname(f)))) ? PRIVATE : null;
+}
+
+/**
+ * Why a text of a command may name something out of reach. `exact`: the text is one word as the shell passes it on, so
+ * a plain absolute path can be checked on the disk; otherwise every absolute path asks.
+ */
+function pathReason(text: string, root: string, exact = false): Reason {
+  const clean = text.replace(URLS, "url");
+  if (HOME.test(clean)) return OUTSIDE;
+  const inside = (p: string) => exact && /^\/[\p{L}\p{N}_@%+./ ()[\]-]+$/u.test(p) && surelyInside(root, p);
+  if (inside(clean.replace(/^[\w-]+=/, ""))) return null; // --flag=/project/a
+  for (const word of new Set(clean.split(/[\s=;&|<>()'"`]+/))) {
+    const glob = globReason(word, root, exact);
+    if (glob) return glob;
+    for (const raw of word.split(/[:,@{}]+/)) {
+      const part = globReason(raw, root, exact); // {.e*,a}
+      if (part) return part;
+      const piece = raw.replace(/^-[A-Za-z]+\\*(?=[/.~])|^\\+/, ""); // -f/etc/passwd, \/etc
+      if (!piece || piece === "/dev/null") continue;
+      if (piece.startsWith("~") || piece.split("/").includes("..")) return OUTSIDE;
+      if (piece.startsWith("/")) {
+        if (!inside(word.replace(/^-[A-Za-z]+(?=\/)/, ""))) return OUTSIDE; // the whole word: « /project@ » is another folder
+      } else if (piece.split("/").every((s) => s.length < 256)) { // longer: not a file name
+        const reason = placeReason(root, join(root, piece), (rel) => SENSITIVE_HERE.test(rel)) ?? (SENSITIVE_HERE.test(piece) ? PRIVATE : null);
+        if (reason) return reason;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -270,27 +348,17 @@ function outsidePath(command: string): boolean {
  */
 const PLAIN_PATH = /(?<=^|(?<!\\)[ \t\n=;&|<>(])(?:(["'])(\/[\p{L}\p{N}_@%+./ -]+)\1|\/[\p{L}\p{N}_@%+./-]+)(?=$|[ \t\n;&|<>)])/gu;
 
-/** Whether a plain absolute path really stays inside the project and is neither sensitive nor private. In doubt: false. */
-function surelyInside(projectDir: string, path: string): boolean {
-  try {
-    // « .. » after a link means something else for the shell than for resolve(); a project that holds the home folder proves nothing.
-    if (path.split("/").includes("..") || !isInside(projectDir, path) || isInside(projectDir, homedir())) return false;
-    // Quotes may be misread (a comment, nested quotes): what follows a space is also judged as words of its own.
-    if (outsidePath(path.split(" ").slice(1).join(" "))) return false;
-    for (let p = path; p !== dirname(p); p = dirname(p)) {
-      if (!existsSync(p) && lstatSync(p, { throwIfNoEntry: false })) return false; // a link to nowhere yet
-    }
-    const root = resolve(projectDir);
-    if ([relative(root, path), relative(realish(root), realish(path))].some(isSensitivePath)) return false;
-    return !privateFilePaths(dirname(path)).some((p) => existsSync(join(path, basename(p)))); // the folder of the app's private files
-  } catch {
-    return false;
-  }
+/** The paths of a line that is not read with certainty. */
+function textPaths(command: string, root: string): Reason {
+  // Folders a search leaves out are not read.
+  const text = command.replace(/--exclude[\w-]*[= ]\S+|(?:-not|!)\s+-\w+\s+\S+/g, " ").replace(/-path\s+\S+(?=\s+-prune\b)/g, " ");
+  if (/(?:^|[\s;&|({`])cd(?=\s*(?:$|[;&|)\n#`]|-))/.test(spelledOut(text))) return OUTSIDE; // the home or the previous folder
+  // Quotes may be misread (a comment, nested quotes): what follows a space in a path is also judged as words of its own.
+  const plain = (path: string) => surelyInside(root, path) && !pathReason(path.split(" ").slice(1).join(" "), root);
+  // A variable or a substitution could complete an accepted path: then no absolute path is accepted (« $? » is a number).
+  const rest = /`|\$(?!\?)/.test(text) ? text : text.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (plain(quoted ?? word) ? "." : word));
+  return pathReason(rest, root) ?? pathReason(spelledOut(rest), root);
 }
-
-/** A word whose parts around « = » stay in the project. */
-const pathReason = (word: Word, root: string): Reason => word.text.split("=").every((part) =>
-  !outsidePath(part) || (!word.glob && /^\/[\p{L}\p{N}_@%+./ ()[\]-]+$/u.test(part) && surelyInside(root, part))) ? null : OUTSIDE;
 
 /** The words of a command that can name a file: not a search pattern, a commit message or a text only printed. */
 function pathWords({ words }: Command, feeds: boolean): Word[] {
@@ -300,7 +368,11 @@ function pathWords({ words }: Command, feeds: boolean): Word[] {
     const i = words.findIndex((w, j) => j > 0 && !/^-[a-zA-Z]+$/.test(w.text));
     if (i > 0 && !words[i].text.startsWith("-") && !words.slice(1, i).some((w) => /[ef]/.test(w.text))) return words.filter((_, j) => j !== i);
   }
-  return name === "git" && words[1]?.text === "commit" ? withoutMessages(words) : words;
+  if (name === "find" && (feeds || words.some((w) => /^-(exec|ok)/.test(w.text)))) {
+    return words.filter((_, j) => words[j - 2]?.text !== "-not" && words[j + 1]?.text !== "-prune"); // what it leaves out
+  }
+  if (name === "find") return words.filter((_, j) => !/^-i?(name|path|wholename|regex)$/.test(words[j - 1]?.text ?? "")); // it prints names
+  return name === "git" && words[1]?.text === "commit" ? withoutMessages(words) : words.filter((w) => !w.text.startsWith("--exclude"));
 }
 
 function judgeLine(commands: Command[], root: string): Reason {
@@ -310,26 +382,29 @@ function judgeLine(commands: Command[], root: string): Reason {
     const feeds = pipes || files.some((r) => r.write);
     const reason = judge(words, { root, piped, feeds });
     if (reason) return reason;
-    for (const { target, write } of files) if (target.glob || pathReason(target, root)) return write ? "policy.reason.writeOutside" : OUTSIDE;
+    for (const { target, write } of files) {
+      const outside = target.glob ? OUTSIDE : pathReason(target.text, root, true);
+      if (outside) return write && outside === OUTSIDE ? "policy.reason.writeOutside" : outside;
+    }
     for (const word of pathWords(command, feeds)) {
-      const outside = pathReason(word, root);
-      if (outside) return outside;
+      const outside = pathReason(word.text, root, !word.glob);
+      if (outside && (outside === OUTSIDE || pipes || !/^(echo|printf)$/.test(words[0].text))) return outside; // echo .env >> .gitignore
     }
   }
   return null;
 }
 
+/** Longer than any ordinary command: not worth blocking the app to read it. */
+const MAX_LENGTH = 20_000;
+
 /** Why a command asks at the "auto" level, or null. */
 export function dangerousBash(command: string, projectDir: string): string | null {
+  if (command.length > MAX_LENGTH) return t(INDIRECT);
   const commands = parseShell(command);
   if (commands) {
     const reason = judgeLine(commands, projectDir);
     return reason && t(reason);
   }
-  const reason = searchText(command);
-  if (reason) return t(reason);
-  // A variable or a substitution could complete an accepted path: then no absolute path is accepted (« $? » is a number).
-  const rest = /`|\$(?!\?)/.test(command) ? command
-    : command.replace(PLAIN_PATH, (word, _quote, quoted?: string) => (surelyInside(projectDir, quoted ?? word) ? "." : word));
-  return outsidePath(rest) ? t(OUTSIDE) : null;
+  const reason = searchText(command) ?? textPaths(command, projectDir);
+  return reason && t(reason);
 }

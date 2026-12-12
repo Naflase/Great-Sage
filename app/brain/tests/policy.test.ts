@@ -279,7 +279,7 @@ describe("automatic confirmation: tools", () => {
   it("stopping a background task of this task, and a plain subagent call, do not ask", () => {
     expect(auto("TaskStop", { task_id: "b1" })).toEqual({ action: "allow" });
     for (const tool of ["Agent", "Task"]) {
-      expect(auto(tool, { description: "d", prompt: "p", subagent_type: "general-purpose" })).toEqual({ action: "allow" });
+      expect(auto(tool, { description: "d", prompt: "p", subagent_type: "general-purpose", effort: "high" })).toEqual({ action: "allow" });
       for (const extra of [{ isolation: "worktree" }, { mode: "bypassPermissions" }, { name: "n" }, { cwd: "/" }]) {
         expect(auto(tool, { description: "d", prompt: "p", ...extra })).toEqual({ action: "ask", reason: t("policy.reason.tool", { tool }) });
       }

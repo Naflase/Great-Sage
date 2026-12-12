@@ -35,7 +35,7 @@ export function parseShell(line: string): Command[] | null {
   /** False when there is no command to end, or it is not a simple one. */
   const endCommand = (pipes = false): boolean => {
     endWord();
-    const first = cmd.words[0];
+    const first = cmd.words.find((w) => !/^[A-Za-z_]\w*\+?=/.test(w.text)) ?? cmd.words[0];
     if (redirect || !first || (!first.quoted && KEYWORDS.has(first.text))) return false;
     commands.push({ ...cmd, pipes });
     cmd = { words: [], redirects: [], piped: pipes, pipes: false };
@@ -68,6 +68,7 @@ export function parseShell(line: string): Command[] | null {
       const dup = /^>&[\d-](?=[ \t\n;|]|$)/.exec(line.slice(i, i + 5))?.[0];
       if (!op && !dup) return null;
       if (op) redirect = { write: c !== "<" };
+      else if (!cmd.words.length) return null; // zsh runs « cat » for a redirection alone
       i += (op ?? dup)!.length - 1;
     } else if (c === "'") {
       const end = line.indexOf("'", i + 1);
@@ -90,7 +91,7 @@ export function parseShell(line: string): Command[] | null {
       add("{}");
       i++;
     } else if (/[*?[\]]/.test(c)) add(c, { glob: true });
-    else if (/[A-Za-z0-9_@%+.,:/-]/.test(c) || (current && (c === "=" || c === "#")) || (c === "~" && /[A-Za-z0-9]$/.test(current?.text ?? ""))) add(c);
+    else if (/[A-Za-z0-9_@%+.,:/-]/.test(c) || (current?.text && (c === "=" || c === "#")) || (c === "~" && /[A-Za-z0-9]$/.test(current?.text ?? ""))) add(c);
     else return null;
   }
   const open = word || redirect || cmd.words.length || cmd.redirects.length;
