@@ -22,7 +22,7 @@ export function judgeGit(args: Word[], place: Place): Reason {
     } else if (!/^(-P|--no-pager)$/.test(args[i].text)) return searchText(`git ${args.map((a) => a.text).join(" ")}`);
   }
   if (!args[i]) return null;
-  if (args[i].glob) return INDIRECT;
+  if (args[i].glob || args[i].unknown === "all") return INDIRECT;
   const sub = args[i].text.toLowerCase();
   if (sub === "rm") return RM;
   if (/^(update-ref|filter-branch|filter-repo|prune|replace)$/.test(sub)) return GIT;
@@ -33,12 +33,15 @@ export function judgeGit(args: Word[], place: Place): Reason {
   const names = rest.filter((a) => !a.text.startsWith("-"));
   // A file called « -f » or « . » would become an option or a path.
   const unsure = rest.some((a) => a.glob && !/^[\w.]+[\w/]/.test(a.text));
+  // One name that is not a file here: « git checkout a.ts » loses the changes of a.ts. A variable most often holds a branch.
+  const branch = names.length === 1 && (names[0].unknown !== undefined
+    || (/^\w[\w./~@+-]*$/.test(names[0].text) && !folders.some((cwd) => existsSync(join(cwd, names[0].text)))));
   const asks = {
     push: () => !has(/^(-n|--dry-run)$/) || !only(/^(-n|--dry-run|-u|-f|-v|--force|--tags|--all|--set-upstream|--force-with-lease)$/) || has(/::/),
     clean: () => !has(/^(-[dxXfq]*n[dxXfq]*|--dry-run)$/) || !only(/^(-[dxXfqn]+|--dry-run)$/),
     restore: () => !has(/^(--staged|-S)$/) || !only(/^(--staged|-S)$/),
     rebase: () => rest.length !== 1 || rest[0].text !== "--abort",
-    checkout: () => !only(/^(-q|-b|-t|--track|--detach)$/) || (!has(/^-b$/) && (names.length !== 1 || !/^\w[\w./~@+-]*$/.test(names[0].text) || folders.some((cwd) => existsSync(join(cwd, names[0].text))))),
+    checkout: () => !only(/^(-q|-b|-t|--track|--detach)$/) || !(has(/^-b$/) || branch),
     switch: () => has(/^-[a-zA-Z]*[Cf]|^--(di|forc)/),
     branch: () => has(/^-[a-zA-Z]*[DMCf]|^--forc/),
     tag: () => has(/^-[a-zA-Z]*[df]|^--(d|forc)/),
