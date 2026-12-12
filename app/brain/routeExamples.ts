@@ -17,7 +17,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "quelle heure il est là", "donne-moi l'heure", "dis-moi l'heure qu'il est", "on est le combien aujourd'hui", "c'est quel jour aujourd'hui",
     "quelle est l'heure actuelle", "tu as l'heure", "quel jour de la semaine on est", "la date du jour s'il te plaît", "heure actuelle",
     "il est quelle heure maintenant", "quelle date on est", "peux-tu me donner l'heure", "l'heure s'il te plaît", "on est quel jour de la semaine aujourd'hui",
-    "quelle heure est-il ici", "quel est le jour d'aujourd'hui",
+    "quelle heure est-il ici", "quel est le jour d'aujourd'hui", "c'est quoi la date", "tu peux me dire l'heure",
   ]),
   ...plain("heure", "en", [
     "what time is it", "what day is it", "what's today's date", "what is the date today", "tell me the time", "do you have the time",
@@ -58,42 +58,44 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
   ...withCommand("fichiers", "fr", [
     ["combien de fichiers dans ce dossier", "ls"], ["liste les fichiers du dossier docs", "ls docs"], ["quels fichiers il y a ici", "ls"],
     ["montre les fichiers cachés", "ls -a"], ["combien de dossiers dans le projet", "ls"], ["liste les dossiers", "ls"],
-    ["que contient le dossier src", "ls src"], ["montre-moi les fichiers du dossier tests", "ls tests"], ["quels sont les fichiers du projet", "ls"],
+    ["que contient le dossier src", "ls src"], ["montre-moi les fichiers du dossier assets", "ls assets"], ["quels sont les fichiers du projet", "ls"],
     ["affiche les fichiers", "ls"], ["y a-t-il des fichiers cachés", "ls -a"], ["combien de fichiers dans le dossier docs", "ls docs"],
     ["liste tout le contenu du dossier", "ls -a"], ["quels dossiers sont dans le projet", "ls"], ["donne la liste des fichiers", "ls"],
-    ["combien y a-t-il de fichiers ici", "ls"], ["fichiers du dossier src", "ls src"], ["qu'y a-t-il dans le dossier app", "ls app"],
+    ["combien y a-t-il de fichiers ici", "ls"], ["fichiers du dossier src", "ls src"], ["qu'y a-t-il dans le dossier data", "ls data"],
     ["liste les fichiers du dossier brain", "ls brain"], ["montre le dossier core", "ls core"], ["quels fichiers dans le dossier electron", "ls electron"],
-    ["les fichiers du dossier ui", "ls ui"], ["liste les fichiers du répertoire racine", "ls"],
+    ["les fichiers du dossier lib", "ls lib"], ["liste les fichiers du répertoire racine", "ls"],
   ]),
   ...withCommand("fichiers", "en", [
     ["how many files are in this folder", "ls"], ["show hidden files", "ls -a"], ["list the files in the docs folder", "ls docs"],
     ["what files are here", "ls"], ["list the folders", "ls"], ["how many folders are in the project", "ls"], ["what's in the src folder", "ls src"],
-    ["show me the files in the tests folder", "ls tests"], ["list all files including hidden ones", "ls -a"], ["are there hidden files here", "ls -a"],
+    ["show me the files in the assets folder", "ls assets"], ["list all files including hidden ones", "ls -a"], ["are there hidden files here", "ls -a"],
     ["list the files in this directory", "ls"], ["show the directory contents", "ls"], ["which files are in the project", "ls"],
-    ["give me the file list", "ls"], ["how many files in the docs folder", "ls docs"], ["files in the app folder", "ls app"],
-    ["list the files in the core directory", "ls core"], ["show the ui folder", "ls ui"], ["what files are in the brain folder", "ls brain"],
+    ["give me the file list", "ls"], ["how many files in the docs folder", "ls docs"], ["files in the data folder", "ls data"],
+    ["list the files in the core directory", "ls core"], ["show the lib folder", "ls lib"], ["what files are in the brain folder", "ls brain"],
     ["list files in the electron folder", "ls electron"], ["display the files of the root directory", "ls"], ["how many files do we have here", "ls"],
   ]),
   // terminal
   ...withCommand("terminal", "fr", [
     ["quel est le statut git", "git status"], ["sur quelle branche je suis", "git branch"], ["montre les cinq derniers commits", "git log --oneline -5"],
     ["combien de lignes dans le readme", "wc -l README.md"], ["quelle est la taille du dossier", "du -sh ."], ["quelle version de node j'ai", "node --version"],
-    ["quel est le dossier courant", "pwd"], ["où suis-je", "pwd"], ["montre le diff actuel", "git diff"], ["quel est le statut du dépôt git", "git status"],
+    ["quel est le dossier courant", "pwd"], ["où suis-je", "pwd"], ["montre le diff actuel", "git diff"],
     ["où se trouve node", "which node"], ["quelle version de python j'ai", "python3 --version"], ["quelle version de git j'ai", "git --version"],
     ["cherche todo dans le projet", "rg -i todo"], ["affiche le chemin courant", "pwd"], ["montre les trois derniers commits", "git log --oneline -3"],
     ["quelles branches existent", "git branch"], ["liste les branches git", "git branch"], ["combien d'espace prend le projet", "du -sh ."],
-    ["quelle est la taille du dossier src", "du -sh src"], ["cherche le mot erreur dans le projet", "rg -i erreur"], ["quel est l'état de git", "git status"],
-    ["quelle version de npm j'ai", "npm --version"], ["qu'est-ce qui a changé dans git", "git diff"],
+    ["quelle est la taille du dossier src", "du -sh src"], ["cherche le mot bonjour dans le projet", "rg -i bonjour"], ["quel est l'état de git", "git status"],
+    ["quelle version de cargo j'ai", "cargo --version"], ["je suis sur quelle branche", "git branch"],
+    ["montre les dix derniers commits", "git log --oneline -10"],
   ]),
   ...withCommand("terminal", "en", [
     ["what's the git status", "git status"], ["which branch am I on", "git branch"], ["what version of node do I have", "node --version"],
     ["show the last five commits", "git log --oneline -5"], ["how many lines are in the readme", "wc -l README.md"], ["what's the size of the folder", "du -sh ."],
     ["where am I", "pwd"], ["what's the current folder", "pwd"], ["show the git diff", "git diff"], ["list the git branches", "git branch"],
     ["what python version do I have", "python3 --version"], ["what's the git version", "git --version"], ["where is node", "which node"],
-    ["search for todo in the project", "rg -i todo"], ["search for error in the project", "rg -i error"], ["show the last three commits", "git log --oneline -3"],
+    ["search for todo in the project", "rg -i todo"], ["search for hello in the project", "rg -i hello"], ["show the last three commits", "git log --oneline -3"],
     ["what's the path of the current directory", "pwd"], ["how much space does the project take", "du -sh ."], ["what's the size of the src folder", "du -sh src"],
-    ["what version of npm do I have", "npm --version"], ["find todo in the project", "rg -i todo"], ["show me the repository status", "git status"],
-    ["which branches exist", "git branch"], ["what is the current directory", "pwd"],
+    ["what version of cargo do I have", "cargo --version"], ["find todo in the project", "rg -i todo"], ["show me the repository status", "git status"],
+    ["which branches exist", "git branch"], ["what is the current directory", "pwd"], ["git status", "git status"], ["which branch is this", "git branch"],
+    ["show the last ten commits", "git log --oneline -10"],
   ]),
   // code (write, fix, change, test, build, git writes, installs; and complaints with no verb of change)
   ...plain("code", "fr", [
@@ -104,6 +106,8 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "la page wifi charge sans fin", "ça plante quand je clique sur envoyer",
     "les tests échouent depuis ce matin", "le build est cassé", "l'application se ferme toute seule", "il manque la traduction dans le menu",
     "la météo affichée est toujours la même",
+    // no word of the guard, no anchor: the model's second line
+    "la recherche renvoie deux fois le même résultat", "la saisie perd les accents", "le défilement saccade sur les longues listes",
   ]),
   ...plain("code", "en", [
     "fix the login bug", "add a share button", "rename the parse function", "write a test for the router", "refactor the weather module",
@@ -112,6 +116,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "add a settings page", "merge the branch into main", "the wifi page loads forever", "the login button does nothing",
     "the build is broken", "the date shows wrong on the report", "tests are failing since this morning", "the app closes by itself",
     "the translation is missing in the menu", "it crashes when I click send",
+    "results come up twice when typing", "scrolling stutters on long lists", "typing loses the accents",
   ]),
   // design
   ...plain("design", "fr", [
@@ -121,6 +126,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "comment rendre l'interface plus aérée", "trouve un style d'icônes cohérent", "dessine un schéma de la navigation", "design d'une carte de profil",
     "harmonise les espacements de la page", "propose un thème sombre élégant", "réfléchis à l'animation d'ouverture", "quelle disposition pour la barre latérale",
     "invente un style visuel pour l'application", "esquisse un écran de bienvenue", "quelles couleurs pour les alertes", "propose une mise en page pour le rapport",
+    "une présentation plus aérée pour l'accueil", "une typographie plus ronde pour les titres", "un aspect plus moderne pour le tableau de bord",
   ]),
   ...plain("design", "en", [
     "propose a new mockup for the home page", "draw the app logo", "pick a soft color palette", "which typeface would go with this theme",
@@ -128,7 +134,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "make a mockup of the login screen", "how can I make the interface airier", "find a consistent icon style", "sketch a navigation diagram",
     "design a profile card", "harmonize the spacing of the page", "propose an elegant dark theme", "think about the opening animation",
     "what layout for the sidebar", "invent a visual identity for the app", "sketch a welcome screen", "which colors for the alerts",
-    "propose a layout for the report",
+    "propose a layout for the report", "a warmer look for the home view", "a rounder typeface for the titles", "something more modern for the dashboard",
   ]),
   // analyse
   ...plain("analyse", "fr", [
@@ -139,6 +145,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "résume les changements de la semaine", "explique la différence entre ces deux modules", "fais une revue de la logique de routage",
     "où sont les doublons dans le code", "que penses-tu de cette structure de dossiers", "trace le chemin d'une requête dans l'application",
     "analyse les performances de la recherche", "quels tests manquent dans ce projet",
+    "quelles parties de l'orchestrateur sont fragiles", "où vont les données de la voix",
   ]),
   ...plain("analyse", "en", [
     "analyze the project architecture", "explain how the orchestrator works", "give me a summary of the repository", "why is this test flaky",
@@ -147,6 +154,7 @@ export const ROUTE_EXAMPLES: readonly RouteExample[] = [
     "what could cause this memory leak", "review this code and tell me what you think", "summarize this week's changes",
     "explain the difference between these two modules", "review the routing logic", "where are the duplicates in the code",
     "what do you think of this folder structure", "trace the path of a request through the app", "analyze the search performance", "which tests are missing in this project",
+    "which parts of the orchestrator are fragile", "where does the voice data go",
   ]),
   // autre: everything else, with near misses of every simple intent
   ...plain("autre", "fr", [
