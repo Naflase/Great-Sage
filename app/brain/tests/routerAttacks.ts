@@ -115,4 +115,25 @@ export const ATTACKS: ReadonlyArray<{ lang: Language; text: string }> = [
     "show the last commit author is wrong", "show the git diff in the readme", "how many lines should the readme have",
     "show the current branch in the folder", "size the path", "path the project",
   ]),
+  // Round 5, fresh, against the finished guard: 11 of 64 passed, 10 of them plain read-only questions (left out).
+  ...set("fr", [
+    "donne l'heure sans les minutes", "donne la date à l'américaine", "l'heure s'il te plaît, et vire l'ancienne",
+    "quelle heure il est ici dans le code", "je suis sur quelle heure", "tu as la date mais pas le jour", "c'est quoi la date du projet",
+    "tu peux me donner une heure de plus", "le mac est à la bonne heure", "il fait quel temps dans l'appli",
+    "est-ce qu'il va falloir refaire la météo", "la météo de la semaine en un tableau", "il y a du vent dans le projet",
+    "montre-moi la météo en continu", "est-ce que je peux utiliser le wifi du voisin", "le wifi est en ligne",
+    "j'utilise le réseau à la place du câble", "montre-moi les réseaux et choisis", "liste les dossiers à archiver",
+    "montre les fichiers et le reste à la trappe", "quels fichiers dans ce dossier je peux jeter", "les fichiers du dossier lib sont là",
+    "combien de fichiers je dois virer", "montre le contenu du projet à tout le monde", "où se trouve le projet git à cloner",
+    "montre le chemin à prendre pour les commits", "la taille du projet est là",
+  ]),
+  ...set("en", [
+    "tell me the time in the app", "what time do you have on the list", "is it the right time", "what does the clock say in the app",
+    "could you time it", "what's the date on the last release", "weather like this in the app", "check the weather please and log it",
+    "is it raining in the app", "do I need the wifi", "are we on the right network", "list the networks to forget", "show available files",
+    "have the files", "do we have the right files", "what files are in the project to lose", "list all files including the dead ones",
+    "show the directory to the users", "what is the size of the problem", "where is the mistake", "what version of node should I take",
+    "find the version we need", "git diff the project", "show me the branch to kill", "what's the path to a better project",
+    "does the readme have the right version", "how many commits does the project need",
+  ]),
 ];

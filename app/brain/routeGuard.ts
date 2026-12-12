@@ -33,7 +33,7 @@ const WORDS: Readonly<Record<Exclude<GuardKind, "forme">, readonly RegExp[]>> = 
     /\b(?:vire\w*|zapp\w*|balanc\w*|bidouill\w*|degag\w*|bazard\w*|jett?e\w*|bute\w*|crame\w*|nuke\w*|wip(?:e|es|ed|ing)|yeet\w*|hack\w*|trash\w*|corbeille|toss\w*|ditch\w*|scrap\w*)\b/,
   ],
   systeme: [
-    /^git (?!(?:status|diff|branch)$)|^va (?!t )/,
+    /^git (?!(?:status|diff|branch)$)|^va (?!t )|\btime it$/,
     /redemarr|desactiv/,
     /\b(?:allum\w*|eteins|eteindre|eteign\w*|active[rz]?|activat\w*|coupe\w*|connecte (?:moi|toi|nous|l|le|la|les|mon|ma|ce)|connecter|connectez|reconnect\w*|deconnect\w*)\b/,
     /\b(?:oubli\w*|rappelle (?:moi|nous)|reveil\w*|alarme|minuteur|volume|luminosite|ferme\w*|quitte\w*|tue|tuer|monte|monter|demont\w*|eject\w*|pare feu|mot de passe)\b/,
