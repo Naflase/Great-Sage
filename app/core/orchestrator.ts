@@ -15,6 +15,8 @@ import type { Mode } from "../brain/policy.js";
 import type { MemoryContext } from "../brain/prompt.js";
 import type { BrainEvent, TaskOutcome } from "../brain/events.js";
 import type { ProviderId } from "../brain/provider.js";
+import type { SimpleIntent } from "../brain/routeIntents.js";
+import type { RouteDecision } from "../brain/router.js";
 import { type GrowthData, addShortcut, evolutionOffered, evolve, forget, growthView, learn, postponeEvolution, record,
   grantBirthSkills, settleNow } from "./growth.js";
 import { EVOLUTION_POSTPONED, EVOLUTION_STEPS, NOTICE_STEP, REDUCED_STEPS } from "./evolutionSteps.js";
@@ -119,6 +121,8 @@ export interface RunExtra {
   aide?: AideCode;
   /** Who runs the task, read when it started (BrainPort.provider): every attempt keeps it. */
   provider?: ProviderId;
+  /** The simple intent of a request the router sent to the local AI; every attempt keeps it. */
+  intent?: SimpleIntent;
   /** Time since the last « continuer ? » answer, carried over when this task is retried. */
   longTaskElapsedMs?: number;
   /** Lot B skills owned when the task started (core/afterTask.ts): every attempt keeps them. */
@@ -133,6 +137,11 @@ export interface BrainPort {
    * retried only with the provider that opened its session: a Claude session never goes to Codex. Absent: one provider.
    */
   provider?(): ProviderId;
+  /**
+   * Whether the local AI may answer a request just heard (brain/routeGate.ts); null: the main provider. Absent: every
+   * request goes to the main provider, at once.
+   */
+  route?(command: string): Promise<RouteDecision | null>;
   run(command: string, confirmer: Confirmer, onEvent: (e: BrainEvent) => void, preferences?: string[],
     context?: ConversationContext, memory?: MemoryContext, workdir?: string,
     /** A retry keeps the first attempt's mode and « tout accepter » (spec réessai §3). */
@@ -249,6 +258,8 @@ export const FORGET_WINDOW_MS = 120_000;
 
 /** A request made within this delay after the last task continues its conversation. */
 export const CONVERSATION_MS = 15 * 60_000;
+/** Safety net above the router's own 200 ms budget: past it, the request goes to the main provider. */
+export const ROUTE_WAIT_MS = 1000;
 
 /** A coach phrase synthesised later than this is stale: it is not played. */
 export const COACH_VOICE_LATE_MS = 2500;
@@ -415,10 +426,14 @@ export class Orchestrator {
     aide: AideCode;
     /** Who runs this task (read when it started): its retries go to the same one. */
     provider?: ProviderId;
+    /** Set when the router sent it to the local AI: its retries keep it. */
+    intent?: SimpleIntent;
     /** Lot B aptitudes asked when it started (none for an improvement): its retries keep them. */
     aptitudes?: Aptitudes;
     /** Lien de confiance: « tout accepter cette fois ? » is due before the first ordinary question, asked, or answered. */
     usual?: "due" | "asked" | "answered" } | null = null;
+  /** The request waiting for the router: no task yet. Always ended by settleRoute (its task starts) or dropRoute (stopped). */
+  private routing: { start: (decision: RouteDecision | null) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   /** Recent task starts (bounded to the rhythm window, core/afterTask.ts): Empathie's rhythm. */
   private taskStarts: number[] = [];
   /** The suggestion of the next step a report offered: asked once, when the Sage is next at rest. */
@@ -901,6 +916,7 @@ export class Orchestrator {
    * runs detached and would outlive the app), otherwise stopped (Claude).
    */
   dispose(): void {
+    this.dropRoute();
     for (const timer of [this.noteTimer, this.menuTimer, this.moodTimer, this.themeTimer, this.suggestTimer, this.evolutionTimer, this.listenTimer, this.habitTimer, this.coachTimer, this.textTimer]) clearTimeout(timer);
     this.coachSaying = null;
     this.noteTimer = undefined;
@@ -1151,7 +1167,7 @@ export class Orchestrator {
   private startRun(r: RunRequest): void {
     const s = this.state;
     // same rule as the reducer: at rest, or right after a « oui » that left the Sage thinking with nothing to do
-    const free = !this.evolving && (s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode && !this.task));
+    const free = !this.evolving && (s.phase === "veille" || s.phase === "annonce" || (s.phase === "reflexion" && !s.confirms.length && !s.mode && !this.task && !this.routing));
     if (free && !(r.routine && this.silent)) this.dispatch({ type: "run", ...r });
     else this.pendingRuns.push({ ...r, since: this.now() });
   }
@@ -2119,6 +2135,7 @@ export class Orchestrator {
   }
 
   dispatch(input: Input): void {
+    if (this.routing && this.overtakes(input)) this.settleRoute(null);
     if (input.type === "heard" && this.coachWordHeard(input.heard)) { this.refresh(); return; }
     if (input.type === "heard" && this.coachYesHeard(input.heard)) { this.refresh(); return; }
     if (input.type === "heard" && input.heard.wake && !input.heard.stop) {
@@ -2471,8 +2488,68 @@ export class Orchestrator {
       ? { ...memoryContext(this.memoryData, this.opts.memory.projectDir, new Date(this.now())), ton: toneLine(this.stage), ...skills }
       : { ton: toneLine(this.stage), ...skills }, e.workdir,
     { ...extra, aide: a.aide, pause: this.gate, ...(a.provider !== undefined ? { provider: a.provider } : {}),
-      ...(a.aptitudes ? { aptitudes: a.aptitudes } : {}), ...(grants ? { grants } : {}) });
+      ...(a.intent !== undefined ? { intent: a.intent } : {}), ...(a.aptitudes ? { aptitudes: a.aptitudes } : {}), ...(grants ? { grants } : {}) });
     if (!ended) this.task = task; // a runner that ended before returning (synchronous) leaves no stale task
+  }
+
+  /** Starts a request with the router's decision; null or « main »: the provider read when it was asked. */
+  private startTask(e: Extract<Effect, { type: "startTask" }>, heard: boolean, provider: ProviderId | undefined,
+    context: ConversationContext | undefined, decision: RouteDecision | null): void {
+    const local = decision?.target === "local" ? decision : null;
+    // a routine was dictated once, not asked now: no habit, no site, never a heard phrase
+    const habit = e.workdir || e.routine ? null : habitOfCommand(e.command);
+    if (habit) this.observe(habit);
+    if (!e.workdir && !e.routine) this.observeSites(sitesIn(e.command));
+    this.taskFiles = [];
+    this.growth.startTask(!e.workdir, heard, context !== undefined);
+    const startedAt = this.now();
+    this.taskStartedAt = startedAt;
+    this.taskStarts = recentStarts(this.taskStarts, startedAt);
+    this.offerId = null; // a new request: an earlier offer is stale
+    const aptitudes = e.workdir ? undefined
+      : taskAptitudes(abilities(this.ownedNow), this.taskStarts, this.suggestionsData?.observations.coupures ?? [], new Date(this.now()));
+    this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
+      max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
+      longue: false, testsFailed: false, firstFailure: null, longTaskAnchorAt: startedAt, aide: e.workdir ? "direct" : this.aide,
+      ...(local ? { provider: "local" as const, intent: local.intent } : provider !== undefined ? { provider } : {}), ...(aptitudes ? { aptitudes } : {}),
+      ...(!e.workdir && offersUsualTask(this.journalData, e.command, new Date(this.now()), abilities(this.ownedNow)) ? { usual: "due" as const } : {}) };
+    this.launch(e.prompt ?? e.command, context, e.mode ? { ...this.factors(e), mode: e.mode } : this.factors(e)); // a routine's mode
+  }
+
+  /**
+   * An input that takes the screen from a request still being routed, or an order to the Sage himself: the request starts
+   * first, with the main provider, and everything goes on as without a router. A stop is not one (see `stopTask`).
+   */
+  private overtakes(input: Input): boolean {
+    if (input.type === "heard" && (input.heard.wake || input.heard.mode)) return !input.heard.stop;
+    return reduce(this.state, input).state !== this.state;
+  }
+
+  /** Asks the router, then starts the request once: with its answer, or without one after ROUTE_WAIT_MS. */
+  private askRoute(command: string, start: (decision: RouteDecision | null) => void): void {
+    const routing = { start, timer: setTimeout(() => settle(null), ROUTE_WAIT_MS) };
+    const settle = (decision: RouteDecision | null) => { if (this.routing === routing) this.settleRoute(decision); }; // a late answer is dropped
+    this.routing = routing;
+    let answer: Promise<RouteDecision | null>;
+    try {
+      answer = this.brain.route!(command);
+    } catch {
+      settle(null);
+      return;
+    }
+    void answer.catch(() => null).then(settle);
+  }
+
+  private settleRoute(decision: RouteDecision | null): void {
+    const routing = this.routing;
+    if (!routing) return;
+    this.dropRoute();
+    routing.start(decision);
+  }
+
+  private dropRoute(): void {
+    clearTimeout(this.routing?.timer);
+    this.routing = null;
   }
 
   private run(e: Effect): void {
@@ -2488,24 +2565,12 @@ export class Orchestrator {
         const context = c && c.provider === provider // a session of another provider is never resumed (Claude ≠ Codex)
           && this.now() - c.at <= CONVERSATION_MS * this.bonus.conversation ? { sessionId: c.sessionId, previous: c.previous } : undefined;
         this.continued = context !== undefined;
-        // a routine was dictated once, not asked now: no habit, no site, never a heard phrase
-        const habit = e.workdir || e.routine ? null : habitOfCommand(e.command);
-        if (habit) this.observe(habit);
-        if (!e.workdir && !e.routine) this.observeSites(sitesIn(e.command));
-        this.taskFiles = [];
-        this.growth.startTask(!e.workdir, this.inputType === "heard" && !e.routine, context !== undefined);
-        const startedAt = this.now();
-        this.taskStartedAt = startedAt;
-        this.taskStarts = recentStarts(this.taskStarts, startedAt);
-        this.offerId = null; // a new request: an earlier offer is stale
-        const aptitudes = e.workdir ? undefined
-          : taskAptitudes(abilities(this.ownedNow), this.taskStarts, this.suggestionsData?.observations.coupures ?? [], new Date(this.now()));
-        this.attempt = { e, n: 1, mode: null, sessionId: context?.sessionId ?? null, refused: false, acceptAll: false, reason: "",
-          max: e.workdir ? MAX_ATTEMPTS : this.bonus.tentatives, netRetries: 0, coupure: false,
-          longue: false, testsFailed: false, firstFailure: null, longTaskAnchorAt: startedAt, aide: e.workdir ? "direct" : this.aide,
-          ...(provider !== undefined ? { provider } : {}), ...(aptitudes ? { aptitudes } : {}),
-          ...(!e.workdir && offersUsualTask(this.journalData, e.command, new Date(this.now()), abilities(this.ownedNow)) ? { usual: "due" as const } : {}) };
-        this.launch(e.prompt ?? e.command, context, e.mode ? { ...this.factors(e), mode: e.mode } : this.factors(e)); // a routine's mode
+        const heard = this.inputType === "heard" && !e.routine;
+        const start = (decision: RouteDecision | null) => this.startTask(e, heard, provider, context, decision);
+        // a fresh request the user just said or typed; one that continues a conversation needs its context
+        if (this.brain.route && heard && e.workdir === undefined && e.prompt === undefined && e.mode === undefined && context === undefined) {
+          this.askRoute(e.command, start);
+        } else start(null);
         return;
       }
       case "retryTask": {
@@ -2523,6 +2588,11 @@ export class Orchestrator {
         return;
       }
       case "stopTask":
+        if (this.routing) { // Escape / « stop » before any task: nothing ran, the request ends here
+          this.dropRoute();
+          this.dispatch({ type: "brain", event: { type: "stopped" } });
+          return;
+        }
         if (!this.task && this.state.confirms[0]?.id === "evolution") { // Escape / « stop » on the offer: postponed
           this.dispatch({ type: "click", id: "evolution", ok: false });
           return;
@@ -2656,7 +2726,7 @@ export class Orchestrator {
         }
         const command = this.state.command;
         const toClaude = () => {
-          if (!this.task && this.state.phase === "reflexion" && this.state.command === command) this.run({ type: "startTask", command });
+          if (!this.task && !this.routing && this.state.phase === "reflexion" && this.state.command === command) this.run({ type: "startTask", command });
         };
         if (!this.rituals) return toClaude();
         // a failure never leaves the Sage thinking: still in « reflexion » on this phrase, it goes to Claude (otherwise it was answered)

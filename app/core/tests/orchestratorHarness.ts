@@ -60,7 +60,9 @@ export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; c
   /** The brain's chosen provider, read at each task (settings brain.provider); absent: one provider only. */
   provider?: () => ProviderId;
   /** The handle has stop() only, like the Claude runner (no synchronous shutdown). */
-  stopOnly?: boolean } = {}) {
+  stopOnly?: boolean;
+  /** The semantic router in front of heard requests; absent: none, as in the installed app. */
+  route?: BrainPort["route"] } = {}) {
   const spoken: string[] = [];
   const listening: boolean[] = [];
   const voice: VoicePort = {
@@ -87,6 +89,7 @@ export function setup(opts: Partial<OrchestratorOptions> & { online?: boolean; c
     extra: undefined as RunExtra | undefined, runs: 0 };
   const brain: BrainPort = {
     ...(opts.provider ? { provider: opts.provider } : {}),
+    ...(opts.route ? { route: opts.route } : {}),
     run: (command, confirmer, onEvent, preferences, context, memory, workdir, extra) => {
       Object.assign(task, { command, confirmer, emit: onEvent, preferences, context, memory, workdir, extra, stopped: false, shutdown: false,
         runs: task.runs + 1 });
