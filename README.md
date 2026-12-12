@@ -107,7 +107,7 @@ The [wiki](https://github.com/Naflase/Great-Sage/wiki) holds the details:
 
 ## Privacy
 
-Memory, growth, journal and work time stay on your Mac, in `data/`. There is no server and no telemetry. What leaves your Mac is your requests to the provider you chose (Anthropic through Claude Code, or OpenAI through Codex) and one-off model downloads. Summary: [Privacy and security](https://github.com/Naflase/Great-Sage/wiki/Privacy-and-security). Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
+Memory, growth, journal and work time stay on your Mac, in `data/`. There is no server and no telemetry. What leaves your Mac is your requests to the provider you chose (Anthropic through Claude Code, or OpenAI through Codex) and one-off model downloads. The Sage checks each action of Claude before it runs and asks for the dangerous ones, but this is not a sandbox: scripts of your project may do anything, and a search in the project may read its `.env`. Summary: [Privacy and security](https://github.com/Naflase/Great-Sage/wiki/Privacy-and-security). Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Contributing and security
 

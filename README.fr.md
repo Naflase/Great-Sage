@@ -103,7 +103,7 @@ Le [wiki](https://github.com/Naflase/Great-Sage/wiki/Accueil-fr) contient le dé
 
 ## Confidentialité
 
-Mémoire, croissance, journal et temps de travail restent sur ton Mac, dans `data/`. Il n'y a ni serveur ni télémétrie. Ce qui quitte ton Mac : tes demandes vers le fournisseur choisi (Anthropic via Claude Code, ou OpenAI via Codex) et des téléchargements ponctuels de modèles. Résumé : [Confidentialité et sécurité](https://github.com/Naflase/Great-Sage/wiki/Privacy-and-security-fr). Détail complet : [docs/PRIVACY.fr.md](docs/PRIVACY.fr.md).
+Mémoire, croissance, journal et temps de travail restent sur ton Mac, dans `data/`. Il n'y a ni serveur ni télémétrie. Ce qui quitte ton Mac : tes demandes vers le fournisseur choisi (Anthropic via Claude Code, ou OpenAI via Codex) et des téléchargements ponctuels de modèles. Le Sage vérifie chaque action de Claude avant de la lancer et demande pour celles qui sont dangereuses, mais ce n'est pas un bac à sable : les scripts de ton projet peuvent tout faire, et une recherche dans le projet peut lire son `.env`. Résumé : [Confidentialité et sécurité](https://github.com/Naflase/Great-Sage/wiki/Privacy-and-security-fr). Détail complet : [docs/PRIVACY.fr.md](docs/PRIVACY.fr.md).
 
 ## Contribuer et sécurité
 
