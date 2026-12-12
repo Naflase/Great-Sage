@@ -1,11 +1,12 @@
 import { addOurHooks, commandLine, MARK, type HookFileKind } from "../core/agentHooks.js";
 import { agentLabel, type AgentMenuKey, type AgentState, type AgentsPort, type AgentsStatus } from "../core/agents.js";
 import { t } from "../core/i18n.js";
+import type { AgentQuestion } from "./agentConfirm.js";
 import { agentStatus, applyPlan, backupPath, backupWillBeMade, planConnect, planDisconnect, type AgentFiles, type AgentStatus, type PlanError } from "./agentInstaller.js";
 
 export interface AgentsMenuDeps {
   files: AgentFiles; runtime: string; script: string;
-  confirm(o: { title: string; message: string; detail: string; ok: string }): Promise<boolean>;
+  confirm(o: AgentQuestion): Promise<boolean>;
   inform(message: string, detail: string): void;
   settings(): { agentsPause: boolean; surveillance: string[] };
   saveAgents(v: { pause?: boolean; surveillance?: string[] }): void;
@@ -64,7 +65,7 @@ export function makeAgentsPort(d: AgentsMenuDeps): AgentsPort {
           ? t("agents.dialog.connectMessage", { name, file: plan.file, backup: backupPath(d.files, kind) })
           : t("agents.dialog.connectMessageNoCopy", { name, file: plan.file }),
       kind === "codex" ? t("ui.agents.codexTrust") : ""].filter(Boolean).join("\n\n");
-    const ok = await d.confirm({ title: t(connected ? "agents.dialog.disconnectTitle" : "agents.dialog.connectTitle", { agent }),
+    const ok = await d.confirm({ agent, title: t(connected ? "agents.dialog.disconnectTitle" : "agents.dialog.connectTitle", { agent }),
       message, detail: plan.diff, ok: t("agents.dialog.ok") });
     if (!ok) return;
     try {

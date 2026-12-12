@@ -16,6 +16,7 @@ import { type BrainPort, type GrowthPort, type ImprovementView, type JournalPort
 import { wantsEscape } from "../core/state.js";
 import type { Heard, Phase } from "../core/types.js";
 import { installOverlayInput } from "./overlayInput.js";
+import { makeAgentConfirm } from "./agentConfirm.js";
 import type { HeardLogEntry } from "../core/voiceLog.js";
 import { VoiceClient } from "../core/voiceClient.js";
 import { PREPARED_PHRASES } from "../core/phrases.js";
@@ -644,6 +645,10 @@ async function main(): Promise<void> {
   overlayHeld = onboardingActive;
   const win = createOverlay();
   const page = loadLatch(win.webContents); // at once: the page may finish loading during the awaits below
+  // The question before an agent is connected or disconnected, in the overlay page. The overlay is shown without focus and
+  // may be hidden: it comes to the front with the keyboard, or Escape and Tab would go to the app underneath.
+  const agentConfirm = makeAgentConfirm({ ipc: ipcMain, win, cancelLabel: () => t("agents.dialog.cancel"),
+    front: () => { app.focus({ steal: true }); win.show(); win.focus(); } });
   if (FAKE && process.env.SAGE_VOICELOG === "1") openVoiceLog(); // end-to-end test of Debug ▸ Log voix
 
   const service = FAKE ? null : startVoiceService({
@@ -689,6 +694,7 @@ async function main(): Promise<void> {
   const onPhase = (phase: Phase) => {
     const want = wantsEscape(phase); // never steal Escape from other apps during a long task
     if (want && !escapeOn) escapeOn = globalShortcut.register("Escape", () => {
+      if (agentConfirm.refuse()) return; // this shortcut takes the key before the dialog sees it (the menu is still open behind)
       if (typingOpen) sendTo(win, "close-typed");
       else orch.dispatch({ type: "escape" });
     });
@@ -789,9 +795,11 @@ async function main(): Promise<void> {
   const agents = makeAgentsPort({
     files: agentFiles,
     runtime: process.execPath, script: join(app.getAppPath(), "dist", "bin", "grand-sage-beat.cjs"),
-    confirm: async (o) => (await dialog.showMessageBox({ type: "question", title: o.title, message: o.message, detail: o.detail,
-      buttons: [o.ok, t("agents.dialog.cancel")], defaultId: 1, cancelId: 1, noLink: true })).response === 0,
-    inform: (message, detail) => { void dialog.showMessageBox({ type: "info", title: t("app.name"), message, detail, buttons: ["OK"], noLink: true }); },
+    confirm: (q) => agentConfirm.confirm(q),
+    inform: (message, detail) => {
+      app.focus({ steal: true });
+      void dialog.showMessageBox(win, { type: "info", title: t("app.name"), message, detail, buttons: ["OK"], noLink: true });
+    },
     settings: () => agentsNow,
     onSurveillance: (list) => watcher.set(watchable(list, work.data())),
     saveAgents: (v) => { saveAgents(v, settingsFile); agentsNow = { agentsPause: v.pause ?? agentsNow.agentsPause, surveillance: v.surveillance ?? agentsNow.surveillance }; },

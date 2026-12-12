@@ -65,7 +65,7 @@ describe("overlay input boundary", () => {
     expect(s.send("typed", "mémoire")).toBe(true);
     expect(s.heard[0]).toMatchObject({ text: "mémoire", wake: false });
   });
-  it.each(["render-process-gone", "did-fail-load"])("restores click-through and clears typing on %s", (event) => {
+  it.each(["render-process-gone", "did-fail-load", "did-navigate"])("restores click-through and clears typing on %s", (event) => {
     const s = setup(); s.send("typing", true); s.send("interactive", true);
     s.lifecycle.get(event)!();
     expect(s.typing()).toBe(false);

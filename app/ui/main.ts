@@ -1,6 +1,7 @@
 import type { View } from "../core/types.js";
 import { getLanguage, isLanguage, setLanguage, t } from "../core/i18n.js";
 import { applyDom } from "./i18nDom.js";
+import { mountAgentConfirm, type AgentConfirmQuestion } from "./agentConfirm.js";
 import { render } from "./render.js";
 import { mountGrowthPanel } from "./growthPanel.js";
 import { showNotes } from "./notes.js";
@@ -20,6 +21,11 @@ export interface SageBridge {
   coachEnded(id: string): void;
   click(id: string, ok: boolean, all?: boolean): void;
   menuPick(key: string): void;
+  onAgentConfirm(cb: (question: AgentConfirmQuestion) => void): void;
+  /** The question ended without this page's answer (refused by the main process). */
+  onAgentConfirmClose(cb: (id: string) => void): void;
+  agentConfirmShown(id: string): void;
+  agentConfirmResult(id: string, accepted: boolean): void;
   setInteractive(on: boolean): void;
   typed(text: string): Promise<boolean>;
   typing(on: boolean): void;
@@ -58,8 +64,9 @@ let overNotes = false;
 const SKIP_STEPS = new Set(["ok", "prog", "attempt", "tiles", "veins", "ring"]);
 let orbAvailable = true;
 
-/** Only the currently pointed controls take the mouse from the apps underneath. */
-function setInteractive(on: boolean): void {
+/** Only the currently pointed controls take the mouse from the apps underneath; the agent question takes it until answered. */
+function setInteractive(wanted: boolean): void {
+  const on = wanted || agentConfirm.isOpen();
   if (on === interactive) return;
   interactive = on;
   window.sage.setInteractive(on);
@@ -68,6 +75,14 @@ function setInteractive(on: boolean): void {
 function refreshInteractive(): void {
   setInteractive((overOrb && orbAvailable && !confirmId) || (overTyped && !typedBox.hidden) || (overConfirm && confirmId !== null) || ((overClose || overPanel) && panelOpen) || overSkip || overNotes);
 }
+
+const agentConfirm = mountAgentConfirm(document, {
+  shown: (id) => window.sage.agentConfirmShown(id),
+  answer: (id, accepted) => window.sage.agentConfirmResult(id, accepted),
+  changed: refreshInteractive,
+});
+window.sage.onAgentConfirm(agentConfirm.open);
+window.sage.onAgentConfirmClose(agentConfirm.close);
 
 function closeTyped(): void {
   const wasOpen = !typedBox.hidden;

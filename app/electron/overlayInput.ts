@@ -29,6 +29,9 @@ export function installOverlayInput(ipc: InputIpc, win: OverlayWindow, opts: Inp
   // Electron 44 reports crashes through render-process-gone (the old crashed event is deprecated).
   win.webContents.on("render-process-gone", releaseMouse);
   win.webContents.on("did-fail-load", releaseMouse);
+  // A reload: the new page starts with nothing pointed and never sends « off ». Not did-start-loading: the old page still
+  // runs then, and can take the mouse again before it is replaced.
+  win.webContents.on("did-navigate", releaseMouse);
   ipc.handle("typed", (event, payload) => {
     if (!trusted(event) || opts.confirmationPending() || opts.phase() === "confirmation") return false;
     const phase = opts.phase();

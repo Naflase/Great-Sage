@@ -16,4 +16,8 @@ contextBridge.exposeInMainWorld("sage", {
   typing: (on: boolean) => ipcRenderer.send("typing", on),
   onCloseTyped: (cb: () => void) => ipcRenderer.on("close-typed", () => cb()),
   menuPick: (key: string) => ipcRenderer.send("menu-pick", String(key)),
+  onAgentConfirm: (cb: (question: { id: string; agent: string; title: string; message: string; detail: string; ok: string; cancel: string }) => void) => ipcRenderer.on("agent-confirm", (_e, value) => cb(value)),
+  onAgentConfirmClose: (cb: (id: string) => void) => ipcRenderer.on("agent-confirm-close", (_e, id) => cb(id)),
+  agentConfirmShown: (id: string) => ipcRenderer.send("agent-confirm-shown", String(id)),
+  agentConfirmResult: (id: string, accepted: boolean) => ipcRenderer.send("agent-confirm-result", String(id), accepted === true),
 });

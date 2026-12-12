@@ -58,6 +58,16 @@ describe("agents menu", () => {
     await tick();
     expect(x.asked[0][0]).toContain("Codex mémorise");
   });
+  it("the question names the agent it is about (the dialog shows it as a badge)", async () => {
+    for (const [key, dir, agent] of [["agentClaude", ".claude", "Claude Code"], ["agentCodex", ".codex", "Codex"]] as const) {
+      const asked: unknown[] = [];
+      const x = deps(false, { confirm: async (o) => { asked.push(o.agent); return false; } });
+      mkdirSync(join(x.home, dir), { recursive: true });
+      makeAgentsPort(x.d).act(key);
+      await tick();
+      expect(asked).toEqual([agent]);
+    }
+  });
   it("refuses a non-ASCII app path: no dialog to confirm, nothing written, entries to paste by hand", async () => {
     const x = deps(true, { runtime: "/Applications/Grand Sagé.app/Contents/MacOS/Grand Sage" });
     makeAgentsPort(x.d).act("agentClaude");

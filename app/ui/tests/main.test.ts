@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { View } from "../../core/types.js";
 import { bodyMarkup } from "./htmlBody.js";
 
@@ -14,6 +14,8 @@ let pushView: (v: View) => void = () => {};
 let closeFromMain: () => void = () => {};
 let playFromMain: (p: { id: string; url: string | null; ms: number }) => void = () => {};
 let cutFromMain: () => void = () => {};
+let askFromMain: (q: { id: string; agent: string; title: string; message: string; detail: string; ok: string; cancel: string }) => void = () => {};
+let closeAskFromMain: (id: string) => void = () => {};
 let coachFromMain: (p: { id: string; url: string; ms: number }) => void = () => {};
 
 describe("screen bridge (review fixes)", () => {
@@ -42,6 +44,10 @@ describe("screen bridge (review fixes)", () => {
       typing: (...a: unknown[]) => calls.push(["typing", a]),
       onCloseTyped: (cb: () => void) => { closeFromMain = cb; },
       menuPick: (...a: unknown[]) => calls.push(["menuPick", a]),
+      onAgentConfirm: (cb: typeof askFromMain) => { askFromMain = cb; },
+      onAgentConfirmClose: (cb: (id: string) => void) => { closeAskFromMain = cb; },
+      agentConfirmShown: (...a: unknown[]) => calls.push(["agentConfirmShown", a]),
+      agentConfirmResult: (...a: unknown[]) => calls.push(["agentConfirmResult", a]),
     };
     await import("../main.js");
   });
@@ -283,6 +289,136 @@ describe("screen bridge (review fixes)", () => {
       pushView(growthView());
       expect(sets().at(-1)).toEqual(["setInteractive", [false]]); // no stale hover on the next panel
       pushView(base);
+    });
+  });
+
+  describe("agent confirmation dialog", () => {
+    const box = () => document.getElementById("agent-confirm")!;
+    const el = (id: string) => document.getElementById(`agent-confirm-${id}`)!;
+    const ask = (id: string, over = {}) => askFromMain({ id, agent: "Claude Code", title: "Connecter Claude Code", message: "Le Sage va modifier /x.",
+      detail: "+ /bin/x --agent claude-code", ok: "Appliquer", cancel: "Annuler", ...over });
+    const key = (k: string, target: Element = document.activeElement!, shiftKey = false) => {
+      const ev = new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true });
+      target.dispatchEvent(ev);
+      return ev;
+    };
+    const mouse = (from = 0) => calls.slice(from).filter(([n]) => n === "setInteractive").map(([, a]) => a[0]);
+    const results = (from: number) => calls.slice(from).filter(([n]) => n === "agentConfirmResult").map(([, a]) => a);
+    afterEach(() => { if (!box().hidden) el("cancel").click(); });
+
+    it("shows the question as plain text, says it is shown, names the agent, takes the mouse", () => {
+      pushView(base);
+      const before = calls.length;
+      const evil = '<img src=x onerror="alert(1)"><b>x</b>';
+      ask("q1", { agent: evil, title: evil, message: evil, detail: evil, ok: evil, cancel: evil });
+      expect(box().hidden).toBe(false);
+      for (const id of ["agent", "title", "message", "detail", "ok", "cancel"]) {
+        expect(el(id).textContent, id).toBe(evil);
+        expect(el(id).children, id).toHaveLength(0);
+      }
+      expect(calls.slice(before)).toContainEqual(["agentConfirmShown", ["q1"]]);
+      expect(calls.slice(before)).toContainEqual(["setInteractive", [true]]);
+      expect(box().getAttribute("aria-describedby")).toBe("agent-confirm-message");
+    });
+
+    it("Cancel has the focus: a stray Enter never accepts", () => {
+      ask("q2");
+      expect(document.activeElement).toBe(el("cancel"));
+    });
+
+    it("each button answers once, for its own question; the mouse goes back to the apps", () => {
+      const before = calls.length;
+      ask("q3");
+      el("ok").click();
+      el("ok").click();
+      expect(box().hidden).toBe(true);
+      expect(mouse(before)).toEqual([true, false]);
+      ask("q4");
+      el("cancel").click();
+      expect(results(before)).toEqual([["q3", true], ["q4", false]]);
+    });
+
+    it("the second click of a double-click on the menu does not accept", () => {
+      const before = calls.length;
+      ask("q5");
+      el("ok").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+      expect(box().hidden).toBe(false);
+      expect(results(before)).toEqual([]);
+      el("ok").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      expect(results(before)).toEqual([["q5", true]]);
+    });
+
+    it("a second question refuses the first one and is answered alone", () => {
+      const before = calls.length;
+      ask("q6");
+      ask("q7", { title: "Connecter Codex" });
+      expect(results(before)).toEqual([["q6", false]]);
+      expect(el("title").textContent).toBe("Connecter Codex");
+      el("ok").click();
+      expect(results(before)).toEqual([["q6", false], ["q7", true]]);
+    });
+
+    it("the main process closes its own question only, without an answer", () => {
+      const before = calls.length;
+      ask("q8");
+      closeAskFromMain("q7");
+      expect(box().hidden).toBe(false);
+      closeAskFromMain("q8");
+      expect(box().hidden).toBe(true);
+      expect(results(before)).toEqual([]);
+    });
+
+    it("Escape refuses wherever the focus is, and reaches nothing behind the dialog", () => {
+      for (const target of [() => el("ok"), () => document.body]) {
+        const before = calls.length;
+        let behind = 0;
+        const spy = () => { behind++; };
+        document.addEventListener("keydown", spy);
+        ask("q9");
+        expect(key("Escape", target()).defaultPrevented).toBe(true);
+        document.removeEventListener("keydown", spy);
+        expect(box().hidden).toBe(true);
+        expect(results(before)).toEqual([["q9", false]]);
+        expect(behind).toBe(0);
+      }
+    });
+
+    it("Tab and Shift+Tab stay in the dialog, even after a click on the veil took the focus away", () => {
+      ask("q10");
+      const tab = (shift = false) => { key("Tab", document.activeElement ?? document.body, shift); return document.activeElement!.id; };
+      expect([tab(), tab(), tab(), tab()]).toEqual(["agent-confirm-ok", "agent-confirm-detail", "agent-confirm-cancel", "agent-confirm-ok"]);
+      expect([tab(true), tab(true), tab(true)]).toEqual(["agent-confirm-cancel", "agent-confirm-detail", "agent-confirm-ok"]);
+      (document.activeElement as HTMLElement).blur();
+      tab();
+      expect(box().contains(document.activeElement)).toBe(true);
+    });
+
+    it("a script behind the dialog cannot take the focus; the previous focus comes back when it closes", () => {
+      const orb = document.getElementById("mini")!;
+      orb.focus();
+      ask("q11");
+      orb.focus();
+      expect(document.activeElement).toBe(el("cancel"));
+      ask("q12"); // a replacement keeps the first focus to restore
+      el("cancel").click();
+      expect(document.activeElement).toBe(orb);
+      orb.focus(); // free again
+      expect(document.activeElement).toBe(orb);
+      orb.blur();
+    });
+
+    it("the mouse stays taken when the pointer leaves the ring node that opened the dialog", () => {
+      const ring = document.getElementById("ring-menu")!;
+      ring.insertAdjacentHTML("beforeend", '<button class="node" id="t-node"></button>');
+      const node = document.getElementById("t-node")!;
+      const before = calls.length;
+      node.dispatchEvent(new Event("mouseover", { bubbles: true }));
+      ask("q13");
+      node.dispatchEvent(new Event("mouseout", { bubbles: true })); // the dialog now covers the node
+      expect(mouse(before)).toEqual([true]);
+      el("cancel").click();
+      expect(mouse(before)).toEqual([true, false]);
+      node.remove();
     });
   });
 });
