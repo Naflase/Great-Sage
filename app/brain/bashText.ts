@@ -49,7 +49,7 @@ export const INLINE_DANGER = new RegExp([
   String.raw`\btruncate(Sync)?\s*\(|\brequire\(\s*['"]del['"]|\bdelete(-file|-directory|\s*\()|\.kill\b|\bkillpg\b|\bch(mod|own)\w*`,
   String.raw`\bsubprocess\b|\bchild_process\b|\bspawn\w*|\bposix_spawn|\bcreate_subprocess|\bpopen\w*|(?<!platform\.)\bsystem\s*\(|\bos\.exec\w*|\bimport\b[^\n;]{0,200}\bexec[lv]`,
   String.raw`(?<!\.)\b(eval|exec)\s*\(|\bFunction\s*\(|\bgetattr\b|__import__|\bctypes\b|\bfromCharCode\b|\batob\b|\bb64decode\b|['"](base64|hex)['"]|\\[xu0-7]`,
-  String.raw`\.parent\b|\bdirname\(\s*process\.cwd`,
+  String.raw`\.parent\b|\bdirname\(\s*process\.cwd|\b(?:chdir|listdir|scandir|walk|readdir\w*|Path|resolve)\(\s*['"]/+['"]|\bjoin\(\s*['"]/+['"]\s*,`,
 ].join("|"));
 
 const INLINE = new RegExp(String.raw`\b${INTERPRETER}\s(?:.*\s)?(?:-\w*[cep]|--eval|--print)\b`);

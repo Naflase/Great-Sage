@@ -44,7 +44,6 @@ const STDIN: Word = { text: "*", glob: true, quoted: false };
 const RUNS_WORD = new RegExp(`^${RUNS}(?:=|$)`);
 
 interface Context extends Source {
-  place: Place;
   /** Its output goes to another command or to a file. */
   feeds: boolean;
   depth: number;
@@ -52,6 +51,20 @@ interface Context extends Source {
   fromProcess: boolean;
   /** Started once for many files (find -exec, xargs). */
   mass: boolean;
+}
+
+/** What they run comes from their standard input, like a shell: on another machine, later, or one line at a time. */
+const REMOTE = new RegExp(`^(?:${SHELL}|ssh|sftp|ftp|at|batch|ed|ex|parallel)$`);
+/** Their standard input is a text they search, print, send or apply. */
+const READS_TEXT = /^([gmn]?awk|sed|patch|curl|gh|echo|printf|pbcopy|base64|shasum|column|prettier|eslint)$/;
+const SQL = /^(psql|mysql|mariadb|sqlite3|duckdb)$/;
+
+/** Why what a heredoc gives to a command may not run without asking. */
+function judgeInput(name: string, args: Word[], input: string, run: (text: string) => Reason): Reason {
+  if (DATA.has(name) || (name === "kubectl" && !args.some((a) => a.text === "exec"))) return null;
+  if (READS_TEXT.test(name)) return args.some((a, i) => /^-[fK]-$/.test(a.text) || (a.text === "-" && /^(-[fK]|--config)$/.test(args[i - 1]?.text ?? ""))) ? run(input) : null; // awk -f -, curl -K -
+  if (SQL.test(name)) return /^\s*(\\!|\.(shell|system)\b|system\b)|\bprogram\b/im.test(input) ? INDIRECT : null; // the rest: lost()
+  return [name, ...args.map((a) => a.text)].some((word) => REMOTE.test(word)) ? (input === DOWNLOAD ? SCRIPT : run(input)) : searchText(input);
 }
 
 /** They start the command after « run ». */
@@ -112,13 +125,14 @@ function judge(words: Word[], ctx: Context): Reason {
     if (!inner) return hidden(args);
     return judge(inner[0]?.text === "-" ? [{ ...inner[0], text: "python" }, ...inner] : inner, ctx); // uv run -
   }
+  const typed = ctx.input === null ? null : judgeInput(name, args, ctx.input, run);
+  if (typed) return typed;
   if (/^(n?vim?|ex|emacs)$/.test(name)) return args.some((a) => /!|\bdelete\b|\bdelete-|\bsystem\(/.test(a.text)) ? INDIRECT : hidden(args);
   // sed writes and reads the files named after w and r
   if (name === "sed" && args.some((a) => [...a.text.matchAll(/(?:^|[;{}]|\/[gIp\d]*|[\d$,!])\s*[wrWR]\s*([^;}\n]+)/g)].some(([, file]) => pathReason(file, ctx.place) === "policy.reason.sensitive"))) return "policy.reason.sensitive";
   if (name === "sed" && ctx.mass && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a.text)) && !args.some((a) => /^(-e)?([\d,$]*)s(\W).*\3.*\3[gIp\d]*$/.test(a.text))) return RM; // empties many files
   if (/^(echo|printf)$/.test(name) && args.some((a) => /[ -~]/.test((a.text.match(/\\(?:x[0-9a-fA-F]{1,2}|0?[0-7]{2,3})/g) ?? []).map(decode).join("")))) return INDIRECT; // letters written as numbers
   if (/^(echo|printf)$/.test(name)) return null; // what runs its text asks: a shell after a pipe, or the file it wrote
-  if (name === "ssh" && ctx.input !== null) return run(ctx.input);
   if (ctx.piped && (/^(at|batch)$/.test(name) || (name === "ssh" && args.some((a) => new RegExp(`^${SHELL}$`).test(a.text))) || (name === "make" && args.some((a) => a.text === "-")))) return SCRIPT;
   if (name === "alias") return args.map((a) => run(a.text.slice(a.text.indexOf("=") + 1))).find((r) => r !== null) ?? null;
   if (/^(setopt|shopt|set)$/.test(name) && args.some((a) => /^(glob_?dots|dotglob)$/i.test(a.text))) return INDIRECT; // « *env » would select .env

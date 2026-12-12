@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import type { MessageKey } from "../core/i18n.js";
@@ -157,6 +157,26 @@ export function pathReason(text: string, place: Place, exact = false): Reason {
         }
       }
     }
+  }
+  return null;
+}
+
+/**
+ * Why a code may open something out of reach: its strings that look like a path. What lies between two quotes is read
+ * whichever opens the string (an apostrophe in a comment shifts them). An absolute path counts when its first folder
+ * exists: « /api/users » is an address.
+ */
+export function codeReason(code: string, place: Place): Reason {
+  if (HOME.test(code)) return OUTSIDE;
+  const roots = new Set(readdirSync("/").map((name) => name.toLowerCase()));
+  for (const piece of new Set(code.split(/['"`\n]/))) {
+    const text = piece.trim().replace(/\$?\{[^{}]*\}/g, "{}");
+    if (/\{\}\/(?:\S*\/)?\.\.(?:\/|$)/.test(text)) return OUTSIDE; // f"{x}/../a"
+    const path = text.replaceAll("{}", "x");
+    const root = /^\/+([^/\s]+)/.exec(path)?.[1].toLowerCase();
+    const reason = root !== undefined ? (roots.has(root) ? pathReason(path.replace(/\/[^/]*[*?[].*$/, ""), place, true) : null)
+      : /^(?:~[\w/]|\.\.?\/)/.test(path) || (/[./]/.test(path) && /^[\w@%+.-][\w@%+./-]*$/.test(path)) ? pathReason(path, place, true) : null;
+    if (reason) return reason;
   }
   return null;
 }

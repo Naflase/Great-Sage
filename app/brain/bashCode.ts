@@ -1,11 +1,12 @@
 import { posix } from "node:path";
-import type { Reason } from "./bashPaths.js";
+import { type Place, type Reason, codeReason } from "./bashPaths.js";
 import { INDIRECT, INLINE_DANGER, SCRIPT, hidden } from "./bashText.js";
 import type { Word } from "./shellWords.js";
 
 // Interpreters: code given on the command line, on standard input or in a file this line has just written.
 
 export interface Source {
+  place: Place;
   /** Standard input comes from the command before. */
   piped: boolean;
   /** Standard input written in the line itself (heredoc). */
@@ -25,7 +26,7 @@ const codeOption = (name: string): RegExp => (/^(python|pypy|ipython)/.test(name
 const writtenText = (source: Source, file: string): string | null => source.written.get(posix.normalize(file)) ?? null;
 
 export function judgeInterpreter(name: string, args: Word[], source: Source): Reason {
-  const code = (text: string): Reason => (ALWAYS.test(name) || text === DOWNLOAD || INLINE_DANGER.test(text) ? (text === DOWNLOAD ? SCRIPT : INDIRECT) : null);
+  const code = (text: string): Reason => (ALWAYS.test(name) || text === DOWNLOAD || INLINE_DANGER.test(text) ? (text === DOWNLOAD ? SCRIPT : INDIRECT) : codeReason(text, source.place));
   if (name === "deno" && /^(run|eval|test)$/.test(args[0]?.text ?? "")) {
     const rest = args.slice(1).filter((a) => !a.text.startsWith("-") || a.text === "-");
     if (args[0].text === "eval") return code(rest.map((a) => a.text).join(" "));
