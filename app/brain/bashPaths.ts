@@ -143,10 +143,17 @@ const HOME = /\bHOME\b|\bXDG_[A-Z]+_(?:HOME|DIRS?)\b|\bZDOTDIR\b|\b(?:CLAUDE_CON
 export const URLS = /\b(?:https?|wss?|ssh|git|ftp|postgres(?:ql)?|mysql|redis|mongodb|s3):\/\/(?!\S*\/\.\.)[^\s"'<>;|,]*/gi;
 
 /**
+ * Links that only show a page of Steam or start a game, like « open -a » does. A closed list: steam://uninstall, install,
+ * validate, connect or a game started with options still ask.
+ */
+const STEAM = /^steam:\/\/(?:store\/\d+|(?:run|rungameid)\/\d+|url\/[A-Za-z]+(?:\/\d+)*|(?:nav|open)\/[a-z]+(?:\/(?:[a-z]+|\d+))*|openurl\/https:\/\/(?:[a-z]+\.)?(?:steampowered|steamcommunity)\.com(?:\/(?!\S*\/\.\.)[^\s"'<>;|,]*)?)\/?$/;
+
+/**
  * Why a text of a command may name something out of reach. `exact`: the text is one word as the shell passes it on, so
  * a plain absolute path can be checked on the disk; otherwise every absolute path asks.
  */
 export function pathReason(text: string, place: Place, exact = false): Reason {
+  if (exact && STEAM.test(text)) return null;
   const clean = text.replace(URLS, "url");
   if (HOME.test(clean)) return OUTSIDE;
   const inside = (p: string) => exact && /^\/[\p{L}\p{N}_@%+./ ()[\]-]+$/u.test(p) && surelyInside(place, p);
