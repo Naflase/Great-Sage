@@ -1,3 +1,4 @@
+import { type Affichage, spokenStyle } from "./outputMode.js";
 import { type SystemAsk, systemAsk } from "./systemInfo.js";
 import { asksWatching } from "./watching.js";
 import type { Period } from "./journal.js";
@@ -21,6 +22,7 @@ export type GrowthCommand =
   | { kind: "recharge" }
   | { kind: "heure" }
   | { kind: "video" }
+  | { kind: "style"; style: Affichage }
   | { kind: "systeme"; quoi: SystemAsk }
   | { kind: "oublieCa" }
   | { kind: "projetSais" }
@@ -82,6 +84,8 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
     return /site|page/i.test(m[1] ?? "") ? { kind: "ajouteSite", name } : { kind: "ajouteApp", name };
   }
   const n = norm(command);
+  const style = spokenStyle(n);
+  if (style) return { kind: "style", style };
   if (asksWatching(n)) return { kind: "video" };
   const system = systemAsk(n);
   if (system) return { kind: "systeme", quoi: system };

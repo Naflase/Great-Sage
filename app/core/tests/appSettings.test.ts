@@ -1,3 +1,4 @@
+import { AFFICHAGES } from "../outputMode.js";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -206,6 +207,7 @@ it("app.affichage and app.orbe: discreet in the corner by default, anything corr
   const before = readFileSync(p, "utf8");
   expect(() => saveOrbe({ x: 4, y: 0 }, p)).toThrow(RangeError);
   expect(() => saveAffichage("x" as never, p)).toThrow(RangeError);
+  for (const style of AFFICHAGES) { const q = settingsPath({}); saveAffichage(style, q); expect(loadAppSettings(q).affichage).toBe(style); }
   expect(readFileSync(p, "utf8")).toBe(before);
   saveOrbe(null, p);
   expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({ app: { theme: "nuit", affichage: "scene" }, other: 1 });

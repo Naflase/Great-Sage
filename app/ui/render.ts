@@ -26,6 +26,7 @@ export function render(doc: Document, v: View): void {
   if (!root) return;
   const small = discreet(v); // the card beside the orb (ui/card.ts) instead of the full-screen scene
   root.dataset.discret = small ? "on" : "off";
+  root.dataset.style = v.affichage === "plaque" || v.affichage === "cinema" ? v.affichage : "classique"; // of the big scene
   root.dataset.phase = v.phase;
   root.dataset.mode = v.mode ?? "";
   root.dataset.voice = v.voiceOnline ? "on" : "off";

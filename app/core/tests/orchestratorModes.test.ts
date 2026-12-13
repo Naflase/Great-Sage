@@ -1,3 +1,4 @@
+import type { Affichage } from "../outputMode.js";
 import { describe, expect, it, vi } from "vitest";
 import type { AideCode } from "../outputMode.js";
 import { askConfirm, endSpeech, finishTask, say, selfPort, setup, tick } from "./orchestratorHarness.js";
@@ -224,8 +225,8 @@ describe("mode words in the orchestrator", () => {
     expect(s.muet).toBe(false);
   });
 
-  it("« Affichage »: discreet by default, the menu (voice or click) switches to the big scene and back, in both languages", async () => {
-    let affichage: "discret" | "scene" = "discret";
+  it("« Affichage »: discreet by default, the menu goes through the styles of the big scene and back, a spoken name picks one", async () => {
+    let affichage: Affichage = "discret";
     const t = setup({ self: selfPort({ affichage: () => affichage, setAffichage: (v) => { affichage = v; } }) });
     const item = () => t.views.at(-1)!.menu!.items.find((i) => i.key === "affichage");
     expect(setup().views.every((v) => v.affichage === "discret")).toBe(true);
@@ -235,10 +236,21 @@ describe("mode words in the orchestrator", () => {
     await tick();
     expect(t.views.at(-1)).toMatchObject({ affichage: "scene", phase: "annonce" });
     await say(t, "menu");
-    expect(item()!.v).toBe("grande scène");
+    expect(item()!.v).toBe("scène classique");
     t.hear({ text: "display" });
     await tick();
+    expect(t.views.at(-1)!.affichage).toBe("plaque");
+    await say(t, "style cinéma");
+    expect(affichage).toBe("cinema");
+    expect(t.task.command).toBe("");
+    await say(t, "menu");
+    t.hear({ text: "affichage" });
+    await tick();
     expect(t.views.at(-1)!.affichage).toBe("discret");
+    await say(t, "menu");
+    t.hear({ text: "affichage plaque" }); // named in the menu: that one, not the next
+    await tick();
+    expect(affichage).toBe("plaque");
     const broken = setup({ self: selfPort({ affichage: () => "discret", setAffichage: () => { throw new Error("read-only"); } }) });
     await say(broken, "menu");
     broken.orch.dispatch({ type: "menuPick", key: "affichage" });

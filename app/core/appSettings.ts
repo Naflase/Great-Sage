@@ -40,7 +40,7 @@ export interface AppSettings {
   surveillance: string[];
   muet: boolean;
   aideCode: AideCode;
-  /** settings.json app.affichage: a small card beside the orb (default) or the full-screen scene. */
+  /** settings.json app.affichage: a small card beside the orb (default) or a style of the full-screen scene. */
   affichage: Affichage;
   /** settings.json app.orbe: where the user put the orb; null is the default corner. */
   orbe: OrbPlace | null;
@@ -241,7 +241,7 @@ export function saveMuet(on: boolean, path: string = SETTINGS): void {
 
 /** Changes only app.affichage; an unknown value throws before reading or writing the file. */
 export function saveAffichage(value: Affichage, path: string = SETTINGS): void {
-  if (!isAffichage(value)) throw new RangeError("affichage: must be discret or scene");
+  if (!isAffichage(value)) throw new RangeError("affichage: unknown value");
   update(path, (data) => { data.app = { ...plain(data.app), affichage: value }; });
 }
 

@@ -154,7 +154,7 @@ export interface View {
   manualMute?: boolean;
   /** settings.json app.aideCode: answer directly or teach (menu « Aide au code »). */
   aide?: AideCode;
-  /** settings.json app.affichage: the card beside the orb unless it is "scene" (menu « Affichage »). */
+  /** settings.json app.affichage: the card beside the orb or a style of the big scene (menu « Affichage »). */
   affichage?: Affichage;
   /** Id of the last phrase said or written: a note with this id is the phrase of this very screen. */
   lineId?: string | null;

@@ -2,11 +2,12 @@ import type { TaskOutcome } from "../brain/events.js";
 import { formatCount, t } from "../core/i18n.js";
 import { NOTE_MS, type Note } from "../core/notes.js";
 import type { View } from "../core/types.js";
+import { isScene } from "../core/outputMode.js";
 import { setRich } from "./rich.js";
 
 /** This view is shown by the card beside the orb. The menu, the celebrations and the evolution keep their own screens. */
 export const discreet = (v: View): boolean =>
-  v.affichage !== "scene" && v.phase !== "menu" && !v.celebration && v.confirm?.kind !== "evolution";
+  !isScene(v.affichage) && v.phase !== "menu" && !v.celebration && v.confirm?.kind !== "evolution";
 
 /** New buttons under the pointer answer nothing for this long: a click meant for what was there before is lost, never misread. */
 export const ARM_MS = 600;

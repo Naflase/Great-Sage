@@ -5,8 +5,21 @@ export type Channel = "voix" | "ecrit" | "attente";
 export type AideCode = "direct" | "apprendre";
 
 /** How a request is shown: a small card beside the orb, or the full-screen scene. */
-export type Affichage = "discret" | "scene";
-export const isAffichage = (v: unknown): v is Affichage => v === "discret" || v === "scene";
+/** The card beside the orb, or the full-screen scene in one of its styles (« scene » is the first one, the classic). In the menu's order. */
+export const AFFICHAGES = ["discret", "scene", "plaque", "cinema"] as const;
+export type Affichage = (typeof AFFICHAGES)[number];
+export const isAffichage = (v: unknown): v is Affichage => (AFFICHAGES as readonly unknown[]).includes(v);
+export const nextAffichage = (v: Affichage): Affichage => AFFICHAGES[(AFFICHAGES.indexOf(v) + 1) % AFFICHAGES.length]!;
+/** The full-screen scene, whatever its style; absent or « discret »: the card. */
+export const isScene = (v: Affichage | undefined): boolean => v !== undefined && v !== "discret";
+
+const STYLES: [Affichage, RegExp][] = [["scene", /^(?:classique|classic|scene|grande scene|big scene|full scene)$/], ["plaque", /^(?:plaque|plate)$/], ["cinema", /^(?:cinema|film|movie)$/], ["discret", /^(?:discret|discreet|carte|card)$/]];
+/** « style cinéma », « affichage plaque », "classic style" (a normalized phrase): the whole phrase only. */
+export function spokenStyle(n: string): Affichage | null {
+  const m = /^(?:(?:mets?|passe|active|choisis|use|set)(?: (?:le|en|the))? )?(?:(?:style|affichage|display) (.+)|(.+) (?:style|display))$/.exec(n);
+  const name = (m?.[1] ?? m?.[2])?.replace(/^(?:en|to) /, "");
+  return name ? STYLES.find(([, re]) => re.test(name))?.[0] ?? null : null;
+}
 
 /** Where the orb sits, as fractions of the room it can move in: still on screen when the screen changes size. */
 export interface OrbPlace { x: number; y: number }

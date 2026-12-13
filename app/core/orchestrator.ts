@@ -5,7 +5,7 @@ import { timeSummary } from "./workTime.js";
 import { languageMemory, codeReminders } from "./languageSkills.js";
 import { UNKNOWN_SKILL, findSkill, howToObtain, reachableLine } from "./skillKnowledge.js";
 import type { Answer, Confirmer, PauseGate } from "../brain/confirm.js";
-import { type Affichage, type AideCode, type OutputState, autoMuted, channelFor, isAideCode, keepNewest, outputOf } from "./outputMode.js";
+import { type Affichage, type AideCode, type OutputState, autoMuted, nextAffichage, spokenStyle, channelFor, isAideCode, keepNewest, outputOf } from "./outputMode.js";
 import type { Category } from "./activity.js";
 import type { Moment } from "./moments.js";
 import { EMPTY_NOTES, type Note, type NoteStack, closeNote as dropNote, expireNotes, keepConfirms, nextExpiry, pushNote } from "./notes.js";
@@ -1654,11 +1654,22 @@ export class Orchestrator {
     return this.state.phase === "annonce" && c?.kind === "evolution" && c.step !== "notice" && c.step !== "emb";
   }
 
+  /** The menu's « Affichage » or « style cinéma »: the answer is already drawn in the new style. */
+  private setDisplay(next: Affichage): void {
+    let line: Line = { jp: "了。表示を変更しました。", fr: t("orchestrator.displayChanged", { mode: t(`menu.display.${next}`) }) };
+    try { this.opts.self!.setAffichage!(next); } catch { line = { jp: "告。設定を保存できませんでした。", fr: t("orchestrator.mode.saveFailed") }; }
+    this.reply(line);
+  }
+
   private growthCommand(cmd: GrowthCommand): void {
     const g = this.opts.growth;
     if (cmd.kind === "heure") {
       this.growth.bump("heure");
       return this.reply(timeLine(new Date(this.now())));
+    }
+    if (cmd.kind === "style") {
+      if (this.opts.self?.setAffichage) return this.setDisplay(cmd.style);
+      return this.run({ type: "startTask", command: this.state.command });
     }
     if (cmd.kind === "video" || cmd.kind === "systeme") {
       const command = this.state.command;
@@ -1954,7 +1965,7 @@ export class Orchestrator {
       ...(activeThemes(this.ownedNow).length && this.opts.self?.setTheme
         ? [{ key: "theme" as const, k: "色", fr: t("menu.theme"), v: THEME_LABELS[checkTheme(this.opts.self.theme?.().theme, this.ownedNow) ?? DEFAULT_THEME] }] : []),
       ...(this.opts.self?.setAffichage ? [{ key: "affichage" as const, k: "画面", fr: t("menu.display"),
-        v: t(this.opts.self.affichage?.() === "scene" ? "menu.display.scene" : "menu.display.discret") }] : []),
+        v: t(`menu.display.${this.opts.self.affichage?.() ?? "discret"}`) }] : []),
       ...(this.voiceFeelOwned ? [{ key: "voix" as const, k: "声", fr: t("menu.voice"), v: feelLabel(SPEED_CHOICES, feel.speed) }] : []),
       ...(this.opts.self?.setGrant && allowed("confiance", abilities(this.ownedNow)) ? [{ key: "confiance" as const, k: "信頼", fr: t("menu.trust") }] : []),
       ...(this.opts.coach?.switches ? [{ key: "coach" as const, k: "指南", fr: t("tray.coach"), v: t(this.coachSettings()?.actif ? "menu.on" : "menu.off") }] : []),
@@ -2192,6 +2203,8 @@ export class Orchestrator {
       if (said) { this.coachSwitch(said.key, said.on); this.refresh(); return; }
     }
     if (input.type === "heard" && !input.heard.wake && this.state.phase === "menu" && this.state.menu?.page === "main") {
+      const style = this.opts.self?.setAffichage ? spokenStyle(norm(input.heard.text)) : null; // « affichage cinéma » names one, « affichage » goes to the next
+      if (style) { this.setDisplay(style); this.refresh(); return; }
       const spokenProvider = SPOKEN_PROVIDER.exec(norm(input.heard.text));
       if (spokenProvider) { this.switchProvider(spokenProvider[1]!.toLowerCase() as "claude" | "codex"); this.refresh(); return; }
     }
@@ -2816,10 +2829,7 @@ export class Orchestrator {
           this.opts.onSettingsChanged?.();
           this.reply({ jp: "了。テーマを変更しました。", fr: t("orchestrator.themeChanged", { theme: THEME_LABELS[next] }) });
         } else if (e.action === "affichage" && this.opts.self?.setAffichage) {
-          const next: Affichage = this.opts.self.affichage?.() === "scene" ? "discret" : "scene";
-          let line: Line = { jp: "了。表示を変更しました。", fr: t("orchestrator.displayChanged", { mode: t(`menu.display.${next}`) }) };
-          try { this.opts.self.setAffichage(next); } catch { line = { jp: "告。設定を保存できませんでした。", fr: t("orchestrator.mode.saveFailed") }; }
-          this.reply(line);
+          this.setDisplay(nextAffichage(this.opts.self.affichage?.() ?? "discret"));
         } else if ((e.action === "vitesse" || e.action === "intonation") && this.voiceFeelOwned) {
           const self = this.opts.self!;
           const feel = self.voiceFeel?.() ?? DEFAULT_FEEL;

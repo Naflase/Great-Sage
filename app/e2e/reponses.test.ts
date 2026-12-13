@@ -15,15 +15,15 @@ const VIEWS: [string, object][] = [...[10, 130, 420, 421, 1200, 2400].map((n): [
 
 // The big scene, hidden window: the title, the diamond and the text never meet, and no text is cut. `npm run build` first.
 describe.skipIf(!process.env.RUN_E2E)("answers in the big scene", () => {
-  for (const [width, height] of [[1728, 1084], [1280, 720], [2560, 1440]] as const) it(`${width} × ${height}: nothing overlaps`, async ({ resources }) => {
+  for (const affichage of ["scene", "plaque", "cinema"]) for (const [width, height] of [[1728, 1084], [1280, 720], [2560, 1440]] as const) it(`${affichage}, ${width} × ${height}: nothing overlaps`, async ({ resources }) => {
     const dir = resources.tempDir("sage-reponses-");
     const app = await resources.launch({ args: [join(import.meta.dirname, ".."), `--user-data-dir=${join(dir, "ud")}`], env: fakeEnv(dir, { SAGE_DEMO: "" }) });
     const page = await app.firstWindow();
     await page.waitForSelector('#sage[data-phase="veille"]', { state: "attached", timeout: 20_000 });
     await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]!.setBounds({ x: 0, y: 0, ...s }), { width, height });
-    const base = { tools: [], confirm: null, affichage: "scene", warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null, animations: "reduit" };
+    const base = { tools: [], confirm: null, affichage, warning: null, voiceOnline: true, micOnline: true, celebration: null, growth: null, animations: "reduit" };
     for (const [name, view] of VIEWS) {
-      await app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0]!.webContents.send("view", v), { ...base, lineId: name, ...view });
+      await app.evaluate(({ BrowserWindow }, v) => BrowserWindow.getAllWindows()[0]!.webContents.send("view", v), { ...base, lineId: name + affichage, ...view });
       await page.waitForTimeout(250);
       const found = await page.evaluate(() => {
         const shown = ["result", "report", "panel", "subtitle"].map((id) => ({ id, el: document.getElementById(id)! })).filter(({ el }) => el.getBoundingClientRect().height > 0);
@@ -33,6 +33,7 @@ describe.skipIf(!process.env.RUN_E2E)("answers in the big scene", () => {
         return { meet: floors.slice(1).filter((f, i) => f.top < floors[i]!.bottom).map((f) => f.id), outside: floors.filter((f) => f.bottom > innerHeight).map((f) => f.id),
           cut: plate.scrollHeight > plate.clientHeight + 1, buttonOut: yes.height > 0 && yes.bottom > panel.bottom };
       });
+      if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${affichage}-${width}-${name}.png`), scale: "css" });
       expect(found, name).toEqual({ meet: [], outside: [], cut: false, buttonOut: false });
     }
     await resources.close(app);

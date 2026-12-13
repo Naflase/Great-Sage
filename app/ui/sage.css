@@ -664,23 +664,15 @@ button { pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { #ring-menu *, #mini { animation: none !important; transition: none !important; } }
 /* ---- end ring menu ---- */
 
-/* ==== big scene: three floors that never meet. The title (0 to 26vh), the diamond (27 to 58vh), then what is said, on a
-   plate of its own (60vh to the bottom). A long answer takes the place of the diamond. ==== */
-#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"]) #subtitle { --edge: var(--cyan); left: 50%; right: auto; bottom: 4vh; translate: -50% 0;
-  box-sizing: border-box; width: max-content; min-width: min(420px, 88vw); max-width: min(1080px, 88vw); max-height: 32vh; overflow-y: auto; padding: 1.8vh 34px 2vh; border-radius: 2px; text-shadow: none;
-  --h: linear-gradient(var(--edge), var(--edge)); background: var(--h) 0 0 / 26px 2px, var(--h) 0 0 / 2px 26px, var(--h) 100% 0 / 26px 2px, var(--h) 100% 0 / 2px 26px,
-    var(--h) 0 100% / 26px 2px, var(--h) 0 100% / 2px 26px, var(--h) 100% 100% / 26px 2px, var(--h) 100% 100% / 2px 26px,
-    linear-gradient(160deg, color-mix(in srgb, var(--edge) 14%, transparent), transparent 55%), rgba(4,10,22,.93); background-repeat: no-repeat;
-  outline: 1px solid color-mix(in srgb, var(--edge) 32%, transparent); outline-offset: -1px; box-shadow: 0 10px 40px rgba(0,0,0,.55), 0 0 34px color-mix(in srgb, var(--edge) 22%, transparent); }
+/* ==== big scene: three floors that never meet. The title (0 to 26vh), the diamond (27 to 58vh), then what is said, from
+   60vh. A long answer takes the place of the diamond. The style (menu « Affichage », root data-style) only dresses them:
+   classique = free text over the light, plaque = a plate with bright corners, cinema = black bands and film subtitles. ==== */
+#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"]) #subtitle { --edge: var(--cyan); left: 50%; right: auto; bottom: 4vh; translate: -50% 0; box-sizing: border-box; width: max-content; max-width: 88vw; max-height: 32vh; overflow-y: auto; }
 #sage[data-discret="off"][data-celebration=""] #subtitle:not(:has(> :not(:empty))) { display: none; }
 #sage[data-discret="off"][data-theme="raphael"] #subtitle { --edge: #ffd27a !important; }
 #sage[data-discret="off"][data-confirm="on"] #subtitle { --edge: #ffb45f !important; }
 #sage[data-discret="off"][data-result="failure"] #subtitle { --edge: #ff5a6e !important; }
-#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"]) #sub-jp { font-size: clamp(15px, 2.3vh, 24px); line-height: 1.45; letter-spacing: .02em; }
-#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"]) #sub-fr { margin-top: .9vh; font: 500 clamp(16px, 2.6vh, 27px)/1.5 system-ui, sans-serif; color: #eef6f7; text-wrap: pretty; overflow-wrap: anywhere; white-space: pre-line; }
-#sage[data-discret="off"][data-celebration=""]:not([data-texte="court"], [data-phase="menu"]) #subtitle { text-align: left; }
-#sage[data-discret="off"][data-celebration=""]:not([data-texte="court"], [data-phase="menu"]) #sub-jp:not(:empty) + #sub-fr { padding-top: .9vh; border-top: 1px solid color-mix(in srgb, var(--edge) 30%, transparent); }
-/* the answer: title, diamond, plate */
+#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"]) #sub-fr { text-wrap: pretty; overflow-wrap: anywhere; white-space: pre-line; }
 #sage[data-discret="off"][data-celebration=""] #result { top: 4vh; left: 4vw; right: 4vw; width: auto; margin: 0; }
 #sage[data-discret="off"][data-celebration=""] #result-title { font-size: min(92px, 8.8vh, 8vw); line-height: 1.15; }
 #sage[data-discret="off"][data-celebration=""] #result-sub { margin-top: .4vh; font-size: min(30px, 3vh); }
@@ -689,11 +681,59 @@ button { pointer-events: auto; }
 #sage[data-discret="off"][data-celebration=""] #report { top: 29vh; bottom: auto; width: min(24vw, 26vh); }
 #sage[data-discret="off"][data-celebration=""] #report .kanji { font-size: min(9vw, 11.5vh); }
 #sage[data-discret="off"][data-celebration=""] #report .bottom { font-size: clamp(16px, 2.8vh, 32px); }
-#sage[data-discret="off"][data-celebration=""][data-phase="annonce"]:not([data-report=""]) #subtitle { top: 60vh; bottom: auto; max-height: 37vh; animation: plate-open .5s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { top: 60vh; bottom: auto; max-height: 37vh; }
 #sage[data-discret="off"][data-celebration=""][data-phase="annonce"]:is([data-texte="long"], [data-texte="immense"]) #report { display: none; }
-#sage[data-discret="off"][data-celebration=""][data-phase="annonce"]:is([data-texte="long"], [data-texte="immense"]):not([data-report=""]) #subtitle { top: 28vh; max-height: 69vh; }
-#sage[data-discret="off"][data-celebration=""][data-texte="immense"]:not([data-phase="menu"]) #sub-fr { font-size: clamp(13px, 1.8vh, 18px); }
+#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]):is([data-texte="long"], [data-texte="immense"]) #subtitle { top: 28vh; max-height: 69vh; }
+
+#sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"]) #sub-jp { text-wrap: balance; }
+
+/* classique: the first look, large and free */
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]) #subtitle { padding: 0 10px; text-shadow: 0 0 5px #000, 0 0 12px #000, 0 2px 26px #000; }
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]) #sub-jp { font-size: clamp(18px, 3.6vh, 40px); line-height: 1.35; }
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]) #sub-fr { margin-top: .8vh; font-size: clamp(16px, 2.4vh, 26px); line-height: 1.45; }
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]):not([data-texte="court"]) #sub-jp { font-size: clamp(16px, 2.7vh, 30px); }
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { top: 62vh; max-height: 36vh; animation: style-rise .5s ease-out both; }
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]):is([data-texte="long"], [data-texte="immense"]) #subtitle { top: 28vh; max-height: 70vh; max-width: min(1300px, 88vw); background: radial-gradient(closest-side, rgba(2,6,14,.72) 55%, transparent); }
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"])[data-texte="immense"] #sub-fr { font-size: clamp(13px, 1.9vh, 19px); }
+
+/* plaque */
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]) #subtitle { min-width: min(420px, 88vw); max-width: min(1080px, 88vw); padding: 1.8vh 34px 2vh; border-radius: 2px; text-shadow: none;
+  --h: linear-gradient(var(--edge), var(--edge)); background: var(--h) 0 0 / 26px 2px, var(--h) 0 0 / 2px 26px, var(--h) 100% 0 / 26px 2px, var(--h) 100% 0 / 2px 26px,
+    var(--h) 0 100% / 26px 2px, var(--h) 0 100% / 2px 26px, var(--h) 100% 100% / 26px 2px, var(--h) 100% 100% / 2px 26px,
+    linear-gradient(160deg, color-mix(in srgb, var(--edge) 14%, transparent), transparent 55%), rgba(4,10,22,.93); background-repeat: no-repeat;
+  outline: 1px solid color-mix(in srgb, var(--edge) 32%, transparent); outline-offset: -1px; box-shadow: 0 10px 40px rgba(0,0,0,.55), 0 0 34px color-mix(in srgb, var(--edge) 22%, transparent); }
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]) #sub-jp { font-size: clamp(15px, 2.3vh, 24px); line-height: 1.45; letter-spacing: .02em; }
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]) #sub-fr { margin-top: .9vh; font: 500 clamp(16px, 2.6vh, 27px)/1.5 system-ui, sans-serif; color: #eef6f7; }
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]):not([data-texte="court"]) #subtitle { text-align: left; }
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]):not([data-texte="court"]) #sub-jp:not(:empty) + #sub-fr { padding-top: .9vh; border-top: 1px solid color-mix(in srgb, var(--edge) 30%, transparent); }
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { animation: plate-open .5s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"])[data-texte="immense"] #sub-fr { font-size: clamp(13px, 1.8vh, 18px); }
+
+/* cinema: the title in the top band, no diamond, the words first and large in the bottom band */
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #result { top: 0; left: 0; right: 0; box-sizing: border-box; height: 11vh; padding: 0 48px; background: #000; border-bottom: 1px solid color-mix(in srgb, var(--cyan) 35%, transparent); animation: band-down .5s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-outcome="none"]) #result { display: flex; align-items: center; justify-content: center; gap: 22px; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-outcome="none"] #result { display: none; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #result-title { font-size: min(44px, 4.4vh); white-space: nowrap; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #result-sub { margin: 0; font-size: min(24px, 2.4vh); white-space: nowrap; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #chips { margin: 0; flex: 0 1 auto; justify-content: flex-start; gap: 24px; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #chips span { background: none; border: 0; padding: 4px 0; color: var(--cyan); opacity: .85; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #stage .speaker { display: none; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #report { display: none; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #subtitle, #sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle, #sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]):is([data-texte="long"], [data-texte="immense"]) #subtitle { top: auto; left: 0; right: 0; bottom: 0; translate: none; display: flex; flex-direction: column-reverse; justify-content: center; align-items: center; width: auto; max-width: none;
+  min-height: 17vh; max-height: 87vh; padding: 2.4vh 8vw 2.8vh; background: #000; border-top: 1px solid color-mix(in srgb, var(--edge) 45%, transparent); box-shadow: 0 -18px 60px color-mix(in srgb, var(--edge) 12%, transparent); text-shadow: none; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]):is([data-phase="travail"], [data-phase="confirmation"]) #subtitle { max-height: 36vh; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #subtitle:not(:has(> :not(:empty))) { display: none; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #sub-fr { margin: 0; max-width: 1240px; font: 600 clamp(17px, 3vh, 32px)/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #fff; text-wrap: balance; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #sub-jp { margin-top: 1.2vh; max-width: 1240px; font-size: clamp(13px, 1.9vh, 20px); font-weight: 600; line-height: 1.4; color: color-mix(in srgb, var(--edge) 70%, #fff); }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]) #sub-jp:empty { display: none; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"]):is([data-texte="long"], [data-texte="immense"]) #sub-fr { font-size: clamp(16px, 2.4vh, 25px); text-wrap: pretty; }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-texte="immense"] #sub-fr { font-size: clamp(13px, 1.9vh, 19px); }
+#sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { animation: band-up .5s cubic-bezier(.2,.8,.3,1) both; }
+
+@keyframes style-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 @keyframes plate-open { from { clip-path: inset(50% 48% 50% 48%); opacity: 0; } 45% { clip-path: inset(49% 0 49% 0); opacity: 1; } to { clip-path: inset(-60px); opacity: 1; } }
+@keyframes band-down { from { transform: translateY(-100%); } to { transform: none; } }
+@keyframes band-up { from { transform: translateY(100%); } to { transform: none; } }
 /* the work and the question: the panel stops above the plate; the oldest steps leave first, never the buttons */
 #sage[data-discret="off"]:is([data-phase="travail"], [data-phase="confirmation"]) #panel { display: flex; flex-direction: column; box-sizing: border-box; width: min(620px, 46vw); max-height: calc(62vh - 40px); overflow: hidden; }
 #sage[data-discret="off"] #panel > * { flex: none; }
@@ -702,8 +742,8 @@ button { pointer-events: auto; }
 #sage[data-discret="off"] #panel #tools li { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sage[data-discret="off"] #panel #command { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sage[data-discret="off"] #panel #confirm-text { max-height: 17vh; overflow-y: auto; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { #sage[data-discret="off"] #subtitle { animation: none !important; } }
-#sage[data-still="on"][data-discret="off"] #subtitle { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { #sage[data-discret="off"] :is(#subtitle, #result) { animation: none !important; } }
+#sage[data-still="on"][data-discret="off"] :is(#subtitle, #result) { animation: none !important; }
 /* ==== end big scene ==== */
 
 /* ==== discreet mode (settings.json app.affichage, default): no veil, no scene; the execution panel becomes a small card
