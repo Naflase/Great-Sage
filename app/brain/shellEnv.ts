@@ -24,5 +24,7 @@ export function plainShell(): { env: NodeJS.ProcessEnv; remove: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "sage-shell-"));
   const file = join(dir, "env.sh");
   writeFileSync(file, SCRIPT, { mode: 0o600 });
-  return { env: { ...process.env, CLAUDE_ENV_FILE: file }, remove: () => rmSync(dir, { recursive: true, force: true }) };
+  // An API key exported by the profile would bill the API: without it, Claude Code uses the claude.ai subscription login.
+  const { ANTHROPIC_API_KEY: _billed, ...env } = process.env;
+  return { env: { ...env, CLAUDE_ENV_FILE: file }, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
