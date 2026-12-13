@@ -171,6 +171,22 @@ describe("Orchestrator", () => {
     expect(t.task.command).toBe("");
   });
 
+  it("« je regarde quoi sur youtube ? » reads the open video, without Claude", async () => {
+    const t = setup({ watching: async () => ({ kind: "video", titre: "Rust en 100 s", site: "YouTube" }) });
+    await say(t, "je regarde quoi sur youtube ?");
+    expect(t.spoken.at(-1)).toBe("解。ご覧の動画を表示しました。"); // the title is shown, never read aloud
+    expect(t.task.command).toBe("");
+    const broken = setup({ watching: async () => { throw new Error("x"); } });
+    await say(broken, "je regarde quoi");
+    expect(broken.spoken.at(-1)).toContain("見つかりません");
+  });
+
+  it("without a way to read the video, the question is an ordinary request", async () => {
+    const t = setup();
+    await say(t, "je regarde quoi ?");
+    expect(t.task.command).toBe("je regarde quoi ?");
+  });
+
   it("reports every heard phrase with what was understood and what the Sage did; other inputs are not logged", () => {
     const log: HeardLogEntry[] = [];
     const t = setup({ now: () => Date.UTC(2026, 8, 26, 16, 42, 5), onHeardLog: (e) => log.push(e) });

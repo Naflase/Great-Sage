@@ -1,3 +1,4 @@
+import { asksWatching } from "./watching.js";
 import type { Period } from "./journal.js";
 import { phraseBefore, phraseToEnd } from "./phrasePattern.js";
 import { norm } from "./quick.js";
@@ -18,6 +19,7 @@ export type GrowthCommand =
   | { kind: "nouvelle" }
   | { kind: "recharge" }
   | { kind: "heure" }
+  | { kind: "video" }
   | { kind: "oublieCa" }
   | { kind: "projetSais" }
   | { kind: "vecu"; periode: Period };
@@ -78,6 +80,7 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
     return /site|page/i.test(m[1] ?? "") ? { kind: "ajouteSite", name } : { kind: "ajouteApp", name };
   }
   const n = norm(command);
+  if (asksWatching(n)) return { kind: "video" };
   const english = matchEnglish(n);
   if (english) return english;
   const vecu = /^(?:qu est ce que tu as vecu|qu as tu vecu|raconte(?: moi)? ta (journee|semaine))(?: (aujourd hui|hier|cette semaine))?$/.exec(n);

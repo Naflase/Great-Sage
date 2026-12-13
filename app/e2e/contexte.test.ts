@@ -90,7 +90,7 @@ describe.skipIf(!process.env.RUN_E2E)("activity context and written messages (fa
   }, 30_000);
 
   it("the ring menu toggles mute and coding help", async ({ resources }) => {
-    const { app, page, settings } = await launch(resources);
+    const { app, page, settings } = await launch(resources, { aideCode: "direct" });
     for (const [key, expected] of [["muet", true], ["aide", "apprendre"], ["muet", false], ["aide", "direct"]] as const) {
       await typed(page, "menu");
       await page.waitForSelector('#ring-menu[data-page="main"] .node[data-key="muet"]', { timeout: 5_000 });

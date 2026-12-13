@@ -49,6 +49,7 @@ import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./aut
 import type { Grants } from "../brain/policy.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { plainWords } from "./richText.js";
+import { type Watching, watchingLine } from "./watching.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
 import { DEFAULT_THEME, NIGHT_END, NIGHT_START, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
@@ -292,6 +293,8 @@ export interface OrchestratorOptions {
   /** Quick commands ("lance YouTube") and how to open their target. */
   shortcuts?: Record<string, string>;
   open?: (target: string) => void;
+  /** « je regarde quoi ? »: the video open in a browser; absent (Windows): an ordinary request. */
+  watching?: () => Promise<Watching>;
   growth?: GrowthPort;
   work?: WorkPort;
   onEvolved?: () => void;
@@ -1653,6 +1656,14 @@ export class Orchestrator {
     if (cmd.kind === "heure") {
       this.growth.bump("heure");
       return this.reply(timeLine(new Date(this.now())));
+    }
+    if (cmd.kind === "video") {
+      const command = this.state.command;
+      const waiting = () => !this.task && !this.routing && this.state.phase === "reflexion" && this.state.command === command;
+      if (!this.opts.watching) return this.run({ type: "startTask", command });
+      const answer = (w: Watching) => { if (waiting()) this.reply(watchingLine(w)); }; // a newer request took over: nothing to say
+      void this.opts.watching().then(answer, () => answer({ kind: "rien" }));
+      return;
     }
     if (cmd.kind === "ameliore") return this.improveNext();
     if (cmd.kind === "menu") return this.dispatch({ type: "menuOpen" });

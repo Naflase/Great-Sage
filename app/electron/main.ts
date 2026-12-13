@@ -77,6 +77,7 @@ import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode, OrbPlace } from "../core/outputMode.js";
 import { THEME_LABELS, type ThemeSetting } from "../core/themes.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
+import { readWatching } from "./watching.js";
 import { appendBacklog as appendBacklogLine } from "./backlog.js";
 import type { Category } from "../core/activity.js";
 import { createLiveClient, type LiveClient } from "./coach/liveClient.js";
@@ -786,6 +787,17 @@ async function main(): Promise<void> {
   const muetNow = sessionSetting(settings.muet, (on) => saveMuet(on, settingsFile));
   const affichageNow = sessionSetting(settings.affichage, (v) => saveAffichage(v, settingsFile));
   const aideNow = sessionSetting(settings.aideCode, (v) => saveAideCode(v, settingsFile));
+  // one permission for the activity context and for « je regarde quoi ? »
+  const titleAccess = makeTitleAccess({
+    initial: settings.titresNavigateur,
+    show: async () => {
+      app.focus({ steal: true }); // menu-bar app: the question must not open behind the browser
+      return (await dialog.showMessageBox({ type: "question", title: t("app.name"), message: t("dialog.titles.message"),
+        detail: t("dialog.titles.detail", { name: t("app.name") }), buttons: [t("dialog.titles.allow"), t("dialog.titles.deny")],
+        defaultId: 1, cancelId: 1, noLink: true })).response; // « Pas maintenant » by default: never accepted by a stray Enter
+    },
+    save: (v) => saveTitresNavigateur(v, settingsFile),
+  });
   let codexStatus: "connecte" | "installe" | "absent" = "absent";
   const self: SelfPort = {
     language: () => languageNow,
@@ -869,6 +881,7 @@ async function main(): Promise<void> {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
+    ...(FAKE || process.platform !== "darwin" ? {} : { watching: () => readWatching(execRunner, titleAccess) }),
     growth, work, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, progression, onMemoryChanged: () => sendMemory(),
     journal, narrate: FAKE ? fakeNarrate : (j, p, t, signal) => narrate(j, p, t, undefined, undefined, undefined, signal),
@@ -1076,16 +1089,7 @@ async function main(): Promise<void> {
     // settings.json contexte, read again whenever the file changed on disk (by hand too)
     rules: makeRulesSource(() => statSync(settingsFile ?? join(ROOT, "settings.json")).mtimeMs,
       () => readContextRules(settingsFile)), // damaged or unreadable: the last good rules stay
-    titles: makeTitleAccess({
-      initial: settings.titresNavigateur,
-      show: async () => {
-        app.focus({ steal: true }); // menu-bar app: the question must not open behind the browser
-        return (await dialog.showMessageBox({ type: "question", title: t("app.name"), message: t("dialog.titles.message"),
-          detail: t("dialog.titles.detail", { name: t("app.name") }), buttons: [t("dialog.titles.allow"), t("dialog.titles.deny")],
-          defaultId: 1, cancelId: 1, noLink: true })).response; // « Pas maintenant » by default: never accepted by a stray Enter
-      },
-      save: (v) => saveTitresNavigateur(v, settingsFile),
-    }),
+    titles: titleAccess,
     onCategory,
     selfNames: [app.getName(), "Grand Sage", "Great Sage", "Electron"], // the Sage in front keeps the category (D4)
     mayAsk: () => !onboardingActive, // never before the intro is over
