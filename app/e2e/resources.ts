@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron as electron, type ElectronApplication } from "playwright";
@@ -10,8 +11,12 @@ export const TEST_DATA_KEY_HEX = "5a".repeat(32);
 /** A protected data file (memoire, journal, travail, suggestions, identite, progression) as the app wrote it, decrypted with the test key. */
 export const readDataFile = (path: string): string => readData(path, { codec: makeCodec(Buffer.from(TEST_DATA_KEY_HEX, "hex")) });
 
+/** The committed settings.json: the user's own choices (display, learn mode, orb) never change what a test sees. */
+const committed = (): string => execFileSync("git", ["show", "HEAD:settings.json"], { cwd: join(import.meta.dirname, "..", ".."), encoding: "utf8" });
+
 /** Fake-mode environment where every state file lives in the test's own temp dir (main.ts would otherwise share $TMPDIR/sage-fake-*.json between tests). */
 export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record<string, string> {
+  if (!existsSync(join(dir, "settings.json"))) writeFileSync(join(dir, "settings.json"), committed()); // main.ts copies the repository's otherwise
   const inherited = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
   return {
     ...inherited, SAGE_FAKE: "1", SAGE_E2E_QUIET: "1", SAGE_DATA_KEY_HEX: TEST_DATA_KEY_HEX,
@@ -25,9 +30,9 @@ export function fakeEnv(dir: string, extra: Record<string, string> = {}): Record
   };
 }
 
-/** Writes the run's settings.json (the repository's, with these app keys): { affichage: "scene" } picks the full-screen scene. */
+/** Writes the run's settings.json (the committed one, with these app keys): { affichage: "scene" } picks the full-screen scene. */
 export function writeAppSettings(dir: string, app: Record<string, unknown>): void {
-  const base = JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "settings.json"), "utf8"));
+  const base = JSON.parse(committed());
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...base, app: { ...base.app, ...app } }));
 }
 

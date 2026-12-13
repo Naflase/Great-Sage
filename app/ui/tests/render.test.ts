@@ -31,6 +31,13 @@ describe("render", () => {
     expect(($("mute-mark") as HTMLElement).hidden).toBe(false);
   });
 
+  it("says how much there is to read, for the plate of the big scene", () => {
+    for (const [n, size] of [[10, "court"], [131, "moyen"], [421, "long"], [1201, "immense"]] as const) {
+      render(document, { ...base, phase: "annonce", subtitle: { jp: "解。", fr: "a".repeat(n) } });
+      expect($("sage").dataset.texte).toBe(size);
+    }
+  });
+
   it("shows the inner state on the root, at rest by default", () => {
     render(document, base);
     expect($("sage").dataset.mood).toBe("repos");

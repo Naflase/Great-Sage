@@ -115,6 +115,9 @@ export function render(doc: Document, v: View): void {
     const e = doc.getElementById(id);
     if (e) setRich(e, text ?? "", v.confirm !== null); // a question shows its command exactly as it is
   }
+  // how much there is to read: the plate of the big scene makes room for it (ui/sage.css)
+  const size = (v.subtitle?.fr ?? "").length;
+  root.dataset.texte = size > 1200 ? "immense" : size > 420 ? "long" : size > 130 ? "moyen" : "court";
   setText(doc, "warning", v.warning ?? "");
 
   const g = v.growth;

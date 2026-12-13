@@ -120,7 +120,7 @@ export class CanvasDrawer implements Drawer {
     else { ctx.fillStyle = P.veil; ctx.fillRect(0, 0, w, h); }
     // behind the announcement the core moves to the centre of the screen, a little lower and smaller
     const k = f.scale * (1 - 0.25 * a);
-    ctx.translate(cx + (w / 2 - cx) * a, cy + h * 0.1 * a);
+    ctx.translate(cx + (w / 2 - cx) * a, cy - h * 0.085 * a);
     ctx.scale(k, k);
     ctx.translate(-cx, -cy);
     this.drawRays(ctx, f.t, P);
