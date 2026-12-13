@@ -180,6 +180,26 @@ describe("CanvasDrawer", () => {
     expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(15 * layout(1440, 900).s); // at least one line of text
   });
 
+  it("no name is written over another, however many files are lit together", () => {
+    const log: string[][] = [];
+    const d = new CanvasDrawer(fakeSurface(log), () => null);
+    d.resize(1440, 900, 1);
+    let scene = EMPTY_SCENE;
+    for (let i = 0; i < 24; i++) scene = sceneAdd(scene, { tool: "Read", detail: `Read src/f${i}.ts`, target: `src/f${i}.ts` });
+    d.draw(frame({ scene }));
+    const s = layout(1440, 900).s;
+    let align = "left";
+    const boxes: number[][] = [];
+    for (const l of log) {
+      if (l[0] === "textAlign") align = l[1]!;
+      if (l[0] !== "fillText" || !/f\d+\.ts$/.test(l[1]!)) continue;
+      const x = Number(l[2]), y = Number(l[3]), w = l[1]!.length * 10; // the fake canvas: 10 px a letter
+      boxes.push([align === "right" ? x - w : x, y - 13 * s, align === "right" ? x : x + w, y + 4 * s]);
+    }
+    expect(boxes.length).toBeGreaterThan(3);
+    boxes.forEach((a, k) => boxes.slice(k + 1).forEach((b) => expect(a[0]! < b[2]! && a[2]! > b[0]! && a[1]! < b[3]! && a[3]! > b[1]!).toBe(false)));
+  });
+
   it("with reduced motion only the latest file shows its name", () => {
     const log: string[][] = [];
     const d = new CanvasDrawer(fakeSurface(log), () => null);

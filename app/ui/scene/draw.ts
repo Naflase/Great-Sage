@@ -18,6 +18,8 @@ export interface Frame {
   labelBottom?: number;
   /** 0 = work view … 1 = settled behind the announcement (files gone, core lower and centred). */
   announce?: number;
+  /** No diamond over the core (cinema style): it stays larger behind the announcement. */
+  roomy?: boolean;
   /** The announcement of a failure: everything turns red. */
   failure?: boolean;
 }
@@ -119,7 +121,7 @@ export class CanvasDrawer implements Drawer {
     if (sp.veil) ctx.drawImage(sp.veil.canvas as CanvasImageSource, 0, 0, w, h);
     else { ctx.fillStyle = P.veil; ctx.fillRect(0, 0, w, h); }
     // behind the announcement the core moves to the centre of the screen, a little lower and smaller
-    const k = f.scale * (1 - 0.25 * a);
+    const k = f.scale * (1 - (f.roomy ? 0.25 : 0.5) * a); // its rings then fit inside the diamond
     ctx.translate(cx + (w / 2 - cx) * a, cy - h * 0.085 * a);
     ctx.scale(k, k);
     ctx.translate(-cx, -cy);
@@ -394,24 +396,49 @@ export class CanvasDrawer implements Drawer {
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
       ctx.setLineDash([]);
       this.drawNode(ctx, item, x, y, color, f.theme, s);
-      const labelled = f.reduced ? i === f.scene.items.length - 1 : f.t - this.lit.get(key)! < LABEL_SECONDS;
-      if (labelled) {
-        // files of one folder sit together: names go on the outer side, each on its own line
-        ctx.font = `${15 * s}px Menlo, monospace`;
-        // …and never under the panel: a right-hand name that would reach it goes left of its node
-        const left = x < cx || x + 16 * s + ctx.measureText(item.label).width > this.L.w - PANEL_SPACE;
-        const lx = x + (left ? -16 : 16) * s;
-        // Clamp the shared baseline with room for all three offsets, then stagger the names.
-        const baseline = Math.max(35 * s, Math.min(y + 5 * s, Math.min(f.labelBottom ?? this.L.h, this.L.h) - 35 * s));
-        const ly = baseline + ((item.id % 3) - 1) * 20 * s;
+      ctx.restore();
+    });
+    this.drawLabels(ctx, f, P);
+    for (const key of this.lit.keys()) if (!seen.has(key)) this.lit.delete(key); // no growth over a long session
+  }
+
+  /** The names, over every node: the newest is placed first, and a name that finds no free line near its node is left out. */
+  private drawLabels(ctx: CanvasRenderingContext2D, f: Frame, P: Palette): void {
+    const { cx, s } = this.L;
+    const items = f.scene.items;
+    const taken = items.map((item): [number, number, number, number] => { // the cards first: no name is written over one
+      const { x, y } = itemPosition(item, this.L, f.theme);
+      return [x - 24 * s, y - 15 * s, x + 24 * s, y + 15 * s];
+    });
+    const floor = Math.min(f.labelBottom ?? this.L.h, this.L.h);
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]!;
+      const lit = this.lit.get(`${item.id}:${item.revision ?? 0}:${item.status}`) ?? f.t;
+      if (f.reduced ? i !== items.length - 1 : f.t - lit >= LABEL_SECONDS) continue;
+      const { x, y } = itemPosition(item, this.L, f.theme);
+      ctx.save();
+      ctx.globalAlpha *= fadeOf(i, items.length) * 0.9;
+      ctx.font = `${15 * s}px Menlo, monospace`;
+      const width = ctx.measureText(item.label).width;
+      // names go on the outer side, and never under the panel: a right-hand name that would reach it goes left of its node
+      const left = x < cx || x + 30 * s + width > this.L.w - PANEL_SPACE;
+      const lx = x + (left ? -30 : 30) * s;
+      const [x0, x1] = left ? [lx - width, lx] : [lx, lx + width];
+      const baseline = Math.max(35 * s, Math.min(y + 5 * s, floor - 35 * s));
+      for (const step of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+        const ly = baseline + step * 20 * s;
+        const box: [number, number, number, number] = [x0 - 4 * s, ly - 14 * s, x1 + 4 * s, ly + 5 * s];
+        if (Math.abs(step) > 1 && (ly < 15 * s || ly > floor - 15 * s)) continue;
+        if (taken.some(([a, b, c, d]) => box[0] < c && box[2] > a && box[1] < d && box[3] > b)) continue;
+        taken.push(box);
         ctx.textAlign = left ? "right" : "left";
         ctx.lineWidth = 4 * s; ctx.strokeStyle = P.labelStroke; ctx.fillStyle = P.label;
         ctx.strokeText(item.label, lx, ly);
         ctx.fillText(item.label, lx, ly); // canvas text: never interpreted as HTML
+        break;
       }
       ctx.restore();
-    });
-    for (const key of this.lit.keys()) if (!seen.has(key)) this.lit.delete(key); // no growth over a long session
+    }
   }
 
   private drawNode(ctx: CanvasRenderingContext2D, item: SceneItem, x: number, y: number, color: string, theme: Theme, s: number): void {

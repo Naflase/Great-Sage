@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EMPTY_SCENE, sceneAdd } from "../../core/scene.js";
 import type { View } from "../../core/types.js";
 import type { Frame } from "../scene/draw.js";
-import { CONFIRM_ALPHA, FADE_MS, SceneEngine, mountScene, sceneViewOf } from "../scene/engine.js";
+import { CONFIRM_ALPHA, FADE_MS, INTRO_MS, SceneEngine, mountScene, sceneViewOf } from "../scene/engine.js";
 
 function setup(labelBottom?: () => number) {
   const frames: Frame[] = [];
@@ -23,6 +23,20 @@ function setup(labelBottom?: () => number) {
 const v = (phase: View["phase"], extra: object = {}) => ({ phase, theme: "sage" as const, scene: EMPTY_SCENE, reduced: false, ...extra });
 
 describe("SceneEngine", () => {
+  it("grows out of the orb when the Sage appears, once, and never with reduced motion", () => {
+    const t = setup();
+    t.engine.update(v("veille"));
+    t.engine.update(v("reflexion")); t.step(1);
+    expect(t.frames.at(-1)!.scale).toBeLessThan(0.3);
+    t.step(INTRO_MS);
+    expect(t.frames.at(-1)!.scale).toBe(1);
+    t.engine.update(v("travail")); t.step(1);
+    expect(t.frames.at(-1)!.scale).toBe(1);
+    const still = setup();
+    still.engine.update(v("reflexion", { reduced: true }));
+    expect(still.frames.at(-1)!.scale).toBe(1);
+  });
+
   it("resumes the frozen clock without consuming effects received during confirmation", () => {
     const t = setup();
     t.engine.update(v("travail")); t.step(100);
@@ -195,7 +209,8 @@ describe("sceneViewOf", () => {
     voiceOnline: true, micOnline: true, celebration: null, growth: null } as View;
   it("uses Raphael once evolved, and reduces motion by setting or by macOS", () => {
     expect(sceneViewOf(base, false)).toEqual({ phase: "travail", theme: "sage", scene: EMPTY_SCENE, reduced: false,
-      announce: false, failure: false });
+      announce: false, failure: false, roomy: false });
+    expect(sceneViewOf({ ...base, affichage: "cinema" }, false).roomy).toBe(true);
     expect(sceneViewOf({ ...base, growth: { evolved: true } as View["growth"] }, false).theme).toBe("raphael");
     expect(sceneViewOf({ ...base, animations: "reduit" }, false).reduced).toBe(true);
     expect(sceneViewOf(base, true).reduced).toBe(true);

@@ -12,6 +12,8 @@ export interface SceneView {
   /** The announcement of a task or a celebration: the scene settles behind it (not for quick commands). */
   announce?: boolean;
   failure?: boolean;
+  /** No diamond over the core (cinema style). */
+  roomy?: boolean;
 }
 
 export interface EngineDeps {
@@ -24,6 +26,8 @@ export interface EngineDeps {
 }
 
 export const FADE_MS = 600;
+/** The Sage appears: the core grows out of the orb (the veil opens with it, ui/sage.css scene-open). */
+export const INTRO_MS = 800;
 export const CONFIRM_ALPHA = 0.35;
 const LOOPING = new Set<Phase>(["reflexion", "travail"]);
 
@@ -37,6 +41,7 @@ export function sceneViewOf(view: View, prefersReduced: boolean): SceneView {
     theme: view.growth?.evolved ? "raphael" : "sage",
     scene: view.scene ?? EMPTY_SCENE,
     reduced: prefersReduced || view.animations === "reduit",
+    roomy: view.affichage === "cinema",
     announce: announcing && (o !== null || view.celebration !== null),
     failure: announcing && (o?.type === "failed" || (o?.type === "done" && o.summary.status === "failure")),
   };
@@ -51,6 +56,7 @@ export class SceneEngine {
   private pausedAt: number | null = null;
   private pausedMs = 0;
   private fadeFrom: number | null = null;
+  private introFrom: number | null = null;
   private avg = 0;
   private labelBottom: number | undefined;
   private readonly effectStart = new Map<number, number>();
@@ -84,6 +90,7 @@ export class SceneEngine {
       this.pausedMs += this.now() - this.pausedAt;
       this.pausedAt = null;
     }
+    if (LOOPING.has(v.phase) && (!before || before === "veille" || before === "ecoute")) this.introFrom = this.now();
     this.view = v;
     const t = this.clock();
     const ids = new Set(v.scene.effects.map((e) => e.id));
@@ -105,6 +112,14 @@ export class SceneEngine {
   private settled(): number {
     if (this.view?.reduced || this.fadeFrom === null) return 1;
     return Math.min(1, (this.now() - this.fadeFrom) / FADE_MS);
+  }
+
+  /** 0.2 → 1, a little past it on the way. */
+  private intro(): number {
+    if (this.view?.reduced || this.introFrom === null) return 1;
+    const p = (this.now() - this.introFrom) / INTRO_MS - 1;
+    if (p >= 0) { this.introFrom = null; return 1; }
+    return 0.2 + 0.8 * (1 + 2.4 * p ** 3 + 1.4 * p ** 2);
   }
 
   private shouldLoop(): boolean {
@@ -141,8 +156,8 @@ export class SceneEngine {
     else if (v.phase === "confirmation") alpha = CONFIRM_ALPHA;
     else if (v.phase === "annonce" && v.announce) { alpha = 1; announce = this.settled(); }
     const t = v.reduced ? 0 : this.clock();
-    const frame: Frame = { t, theme: v.theme, scene: v.scene, alpha, scale: 1, effectStart: this.effectStart, reduced: v.reduced,
-      labelBottom: this.labelBottom, announce, failure: v.failure === true };
+    const frame: Frame = { t, theme: v.theme, scene: v.scene, alpha, scale: this.intro(), effectStart: this.effectStart, reduced: v.reduced,
+      labelBottom: this.labelBottom, announce, failure: v.failure === true, roomy: v.roomy === true };
     this.deps.drawer.draw(frame);
   }
 }

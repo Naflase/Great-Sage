@@ -687,12 +687,34 @@ button { pointer-events: auto; }
 
 #sage[data-discret="off"][data-celebration=""]:not([data-phase="menu"]) #sub-jp { text-wrap: balance; }
 
+/* the Sage appears: the scene opens from the orb, wherever the user put it */
+#sage[data-discret="off"]:is([data-phase="reflexion"], [data-phase="travail"], [data-phase="confirmation"]) #scene {
+  clip-path: circle(var(--open) at calc(var(--ox, calc(100vw - 148px)) + 60px) calc(var(--oy, calc(100vh - 148px)) + 60px)); animation: scene-open .9s cubic-bezier(.35,.15,.25,1) backwards; }
+/* the radius is animated, not the clip-path: Chromium drew an animated circle away from its centre */
+@property --open { syntax: "<length>"; inherits: false; initial-value: 99999px; }
+@keyframes scene-open { from { --open: 0px; } to { --open: 142vmax; } }
+/* « Execution started » stands above the core, left of the panel (its 680px: ui/scene/geometry.ts), never on either */
+#sage[data-discret="off"] #notice { left: 0; right: 680px; top: 3vh; box-sizing: border-box; width: min(640px, calc(100vw - 740px)); height: 20vh; margin: 0 auto; gap: 1vh; }
+#sage[data-discret="off"] #notice > div:nth-child(2) { font-size: min(64px, 7vh, 4.6vw); line-height: 1.2; white-space: nowrap; }
+#sage[data-discret="off"] #notice-en { font-size: min(26px, 3vh); }
+#sage[data-discret="off"] #panel-flash { display: none; } /* it printed the same kanji over the first lines of the panel */
+/* the answer waits for the core to reach its place: the diamond and the words come when it is there */
+#sage[data-discret="off"][data-phase="annonce"]:not([data-report=""]) #report .diamond { animation: answer-diamond 1s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-discret="off"][data-phase="annonce"]:not([data-report=""]) #report .kanji { animation: answer-kanji 1.2s cubic-bezier(.2,.9,.3,1.1) both; }
+#sage[data-discret="off"][data-phase="annonce"]:not([data-report=""]) #report :is(.top, .bottom, .glow) { animation: answer-fade 1.2s ease-out both; }
+@keyframes answer-diamond { 0%, 48% { clip-path: inset(50% 50% 50% 50%); opacity: 0; } 100% { clip-path: inset(0); opacity: 1; } }
+@keyframes answer-kanji { 0%, 50% { scale: 1.6; opacity: 0; filter: blur(6px); } 80% { scale: .96; opacity: 1; filter: none; } 100% { scale: 1; opacity: 1; } }
+@keyframes answer-fade { 0%, 55% { opacity: 0; } 100% { opacity: 1; } }
+#sage[data-discret="off"][data-celebration=""] #report .bottom { bottom: -16%; }
+/* a long answer takes the place of the diamond: the core steps back behind the words */
+#sage[data-discret="off"][data-celebration=""][data-phase="annonce"]:is([data-texte="long"], [data-texte="immense"]):not([data-style="cinema"]) #scene { opacity: .4; transition: opacity .5s; }
+
 /* classique: the first look, large and free */
 #sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]) #subtitle { padding: 0 10px; text-shadow: 0 0 5px #000, 0 0 12px #000, 0 2px 26px #000; }
 #sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]) #sub-jp { font-size: clamp(18px, 3.6vh, 40px); line-height: 1.35; }
 #sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]) #sub-fr { margin-top: .8vh; font-size: clamp(16px, 2.4vh, 26px); line-height: 1.45; }
 #sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"]):not([data-texte="court"]) #sub-jp { font-size: clamp(16px, 2.7vh, 30px); }
-#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { top: 62vh; max-height: 36vh; animation: style-rise .5s ease-out both; }
+#sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { top: 62vh; max-height: 36vh; animation: style-rise .95s ease-out both; }
 #sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]):is([data-texte="long"], [data-texte="immense"]) #subtitle { top: 28vh; max-height: 70vh; max-width: min(1300px, 88vw); background: radial-gradient(closest-side, rgba(2,6,14,.72) 55%, transparent); }
 #sage[data-discret="off"][data-celebration=""][data-style="classique"]:not([data-phase="menu"])[data-texte="immense"] #sub-fr { font-size: clamp(13px, 1.9vh, 19px); }
 
@@ -706,7 +728,7 @@ button { pointer-events: auto; }
 #sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]) #sub-fr { margin-top: .9vh; font: 500 clamp(16px, 2.6vh, 27px)/1.5 system-ui, sans-serif; color: #eef6f7; }
 #sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]):not([data-texte="court"]) #subtitle { text-align: left; }
 #sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"]):not([data-texte="court"]) #sub-jp:not(:empty) + #sub-fr { padding-top: .9vh; border-top: 1px solid color-mix(in srgb, var(--edge) 30%, transparent); }
-#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { animation: plate-open .5s cubic-bezier(.2,.8,.3,1) both; }
+#sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { animation: plate-open .95s cubic-bezier(.2,.8,.3,1) both; }
 #sage[data-discret="off"][data-celebration=""][data-style="plaque"]:not([data-phase="menu"])[data-texte="immense"] #sub-fr { font-size: clamp(13px, 1.8vh, 18px); }
 
 /* cinema: the title in the top band, no diamond, the words first and large in the bottom band */
@@ -730,8 +752,8 @@ button { pointer-events: auto; }
 #sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-texte="immense"] #sub-fr { font-size: clamp(13px, 1.9vh, 19px); }
 #sage[data-discret="off"][data-celebration=""][data-style="cinema"]:not([data-phase="menu"])[data-phase="annonce"]:not([data-report=""]) #subtitle { animation: band-up .5s cubic-bezier(.2,.8,.3,1) both; }
 
-@keyframes style-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
-@keyframes plate-open { from { clip-path: inset(50% 48% 50% 48%); opacity: 0; } 45% { clip-path: inset(49% 0 49% 0); opacity: 1; } to { clip-path: inset(-60px); opacity: 1; } }
+@keyframes style-rise { 0%, 50% { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes plate-open { 0%, 48% { clip-path: inset(50% 48% 50% 48%); opacity: 0; } 72% { clip-path: inset(49% 0 49% 0); opacity: 1; } to { clip-path: inset(-60px); opacity: 1; } }
 @keyframes band-down { from { transform: translateY(-100%); } to { transform: none; } }
 @keyframes band-up { from { transform: translateY(100%); } to { transform: none; } }
 /* the work and the question: the panel stops above the plate; the oldest steps leave first, never the buttons */
@@ -742,8 +764,8 @@ button { pointer-events: auto; }
 #sage[data-discret="off"] #panel #tools li { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sage[data-discret="off"] #panel #command { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sage[data-discret="off"] #panel #confirm-text { max-height: 17vh; overflow-y: auto; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { #sage[data-discret="off"] :is(#subtitle, #result) { animation: none !important; } }
-#sage[data-still="on"][data-discret="off"] :is(#subtitle, #result) { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { #sage[data-discret="off"] :is(#subtitle, #result, #scene, #report, #report *) { animation: none !important; } }
+#sage[data-still="on"][data-discret="off"] :is(#subtitle, #result, #scene, #report, #report *) { animation: none !important; }
 /* ==== end big scene ==== */
 
 /* ==== discreet mode (settings.json app.affichage, default): no veil, no scene; the execution panel becomes a small card
