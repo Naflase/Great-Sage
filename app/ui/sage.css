@@ -164,6 +164,10 @@ button { pointer-events: auto; }
 #subtitle { position: absolute; z-index: 40; left: 0; right: 0; bottom: 70px; text-align: center; text-shadow: 0 0 12px #000, 0 0 3px #000; }
 #sub-jp { font-size: 40px; font-weight: 800; }
 #sub-fr { margin-top: 6px; font: italic 24px Georgia, serif; color: #cffaf5; }
+/* bold, italic and code of an answer (ui/rich.ts) */
+:is(#sub-fr, #card-answer, #card-line, #notes .fr) strong { font-weight: 800; color: var(--white); text-shadow: 0 0 10px color-mix(in srgb, var(--cyan) 55%, transparent); }
+:is(#sub-fr, #notes .fr) em { font-style: normal; } /* already italic around it */
+:is(#sub-jp, #sub-fr, #card-answer, #card-line, #notes .note) code { padding: 0 .3em; border-radius: 4px; background: color-mix(in srgb, var(--cyan) 16%, transparent); font: 600 .88em ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
 #sage[data-phase="veille"] #subtitle { display: none; }
 /* ---- written messages (mute mode) and the mute mark: opacity-only fade, nothing moves ---- */
 #notes { position: relative; z-index: 40; flex: none; margin: 0; padding: 0; list-style: none;

@@ -5,6 +5,7 @@ import type { View } from "../core/types.js";
 import { discreet } from "./card.js";
 import { miniMarkup } from "./mini.js";
 import { showRetry } from "./panels.js";
+import { setRich } from "./rich.js";
 import { showEvolution } from "./evolution.js";
 import { showMenu } from "./menu.js";
 import { renderGrowth } from "./growthPanel.js";
@@ -110,8 +111,10 @@ export function render(doc: Document, v: View): void {
     }
   }
 
-  setText(doc, "sub-jp", v.subtitle?.jp ?? "");
-  setText(doc, "sub-fr", v.subtitle?.fr ?? "");
+  for (const [id, text] of [["sub-jp", v.subtitle?.jp], ["sub-fr", v.subtitle?.fr]] as const) {
+    const e = doc.getElementById(id);
+    if (e) setRich(e, text ?? "", v.confirm !== null); // a question shows its command exactly as it is
+  }
   setText(doc, "warning", v.warning ?? "");
 
   const g = v.growth;

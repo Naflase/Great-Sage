@@ -2,6 +2,7 @@ import type { TaskOutcome } from "../brain/events.js";
 import { formatCount, t } from "../core/i18n.js";
 import { NOTE_MS, type Note } from "../core/notes.js";
 import type { View } from "../core/types.js";
+import { setRich } from "./rich.js";
 
 /** This view is shown by the card beside the orb. The menu, the celebrations and the evolution keep their own screens. */
 export const discreet = (v: View): boolean =>
@@ -135,9 +136,9 @@ export function mountCard(doc: Document, deps: CardDeps): { update(v: View, note
     set("panel-title", `${kanji} · ${title}`);
     set("command", command ? `« ${command} »` : "");
     set("card-step", busy ? stepOf(v, line()) : "");
-    set("card-answer", answer?.text ?? "");
+    setRich(el("card-answer"), answer?.text ?? "");
     set("card-chips", answer?.chips.join(" · ") ?? "");
-    set("card-line", phrase?.text ?? heard);
+    setRich(el("card-line"), phrase?.text ?? heard, !phrase);
     el("panel").dataset.status = answer && !busy ? answer.status : "";
     stop.hidden = !busy;
     close.hidden = busy || asked || !(answer || phrase);

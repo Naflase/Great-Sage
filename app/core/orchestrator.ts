@@ -48,6 +48,7 @@ import { asksUsualTask, detectTrust, offersUsualTask, proposedLevel, taskGrants 
 import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./autonomy.js";
 import type { Grants } from "../brain/policy.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
+import { plainWords } from "./richText.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
 import { DEFAULT_THEME, NIGHT_END, NIGHT_START, THEME_LABELS, type ThemeSetting, abilities, activeThemes, captionMs, checkTheme, nextTheme, themeFor } from "./themes.js";
@@ -2890,7 +2891,7 @@ export class Orchestrator {
     const onPart = this.ui.playNext && ((p: SpokenPart) => {
       if (this.speaking === id) this.ui.playNext!(id, p.path, Math.round(p.duration * 1000), p.more); // not once cut or replaced
     });
-    const spoken = await this.voice.speak(id, line.jp, voice, onPart).catch(() => null);
+    const spoken = await this.voice.speak(id, plainWords(line.jp), voice, onPart).catch(() => null);
     if (this.lastSayId !== id) { // a newer phrase is already on screen: this one is over, it never replaces it
       if (this.speaking === id) this.speaking = null;
       this.dispatch({ type: "speechEnded", id });

@@ -147,3 +147,27 @@ describe("muted", () => {
     expect(show({ ...base, ...muted, phase: "travail", command: "x", lineId: "s1" }, [note("menu-video", "…")])).toHaveLength(1);
   });
 });
+
+describe("bold and code of an answer", () => {
+  it("are drawn on the card and the subtitle, as text and never as HTML", () => {
+    show(done("**Analyste** puis `npm test` <img src=x onerror=1>"));
+    for (const id of ["card-answer", "sub-fr"]) {
+      expect($(id).querySelector("strong")!.textContent).toBe("Analyste");
+      expect($(id).querySelector("code")!.textContent).toBe("npm test");
+      expect($(id).querySelector("img")).toBeNull();
+      expect(text(id)).toContain("Analyste puis npm test <img src=x onerror=1>");
+    }
+  });
+  it("a refresh keeps the same nodes (selection)", () => {
+    show(done("**Analyste**"));
+    const node = $("card-answer").firstChild;
+    show(done("**Analyste**"));
+    expect($("card-answer").firstChild).toBe(node);
+  });
+  it("a question shows its command exactly as it is", () => {
+    const command = "rm **a** `b`";
+    show({ ...base, phase: "confirmation", command: "x", confirm: { id: "c1", kind: "action", detail: command, reason: "" }, subtitle: { jp: "問。", fr: command } });
+    expect(text("confirm-text")).toBe(command);
+    expect(text("sub-fr")).toBe(command);
+  });
+});

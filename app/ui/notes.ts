@@ -1,5 +1,6 @@
 import { t, type MessageKey } from "../core/i18n.js";
 import type { Note } from "../core/notes.js";
+import { setRich } from "./rich.js";
 
 export interface NoteActions {
   close(id: string): void;
@@ -54,8 +55,9 @@ export function showNotes(doc: Document, notes: readonly Note[], act: NoteAction
       el.dataset.shape = shape;
     }
     el.dataset.important = String(n.important || n.confirm !== undefined);
-    el.querySelector(".jp")!.textContent = n.jp;
-    el.querySelector(".fr")!.textContent = n.fr;
+    // a question shows its command exactly as it is
+    setRich(el.querySelector(".jp")!, n.jp, n.confirm !== undefined);
+    setRich(el.querySelector(".fr")!, n.fr, n.confirm !== undefined);
     for (const b of Array.from(el.querySelectorAll("button"))) {
       const label = t(`ui.notes.${b.dataset.key}` as MessageKey); // follows the language on each refresh
       if (b.textContent !== label) b.textContent = label;
