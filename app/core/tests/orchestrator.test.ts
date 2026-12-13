@@ -181,6 +181,18 @@ describe("Orchestrator", () => {
     expect(broken.spoken.at(-1)).toContain("見つかりません");
   });
 
+  it("the storage left is answered without an AI; unreadable, the question goes to it", async () => {
+    const t = setup({ system: async () => ({ kind: "stockage", libre: 120e9, total: 494e9 }) });
+    await say(t, "dis moi de stockage qui me reste");
+    expect(t.spoken.at(-1)).toContain("120ギガバイト");
+    expect(t.task.command).toBe("");
+    for (const system of [undefined, async () => null, async () => { throw new Error("x"); }]) {
+      const none = setup({ system });
+      await say(none, "dis moi de stockage qui me reste");
+      expect(none.task.command).toBe("dis moi de stockage qui me reste");
+    }
+  });
+
   it("without a way to read the video, the question is an ordinary request", async () => {
     const t = setup();
     await say(t, "je regarde quoi ?");

@@ -49,6 +49,7 @@ import { backlogLines, detectSites, nextInChain, sitesIn, toolSite } from "./aut
 import type { Grants } from "../brain/policy.js";
 import { plural, formatCount, getLanguage, translate, t, type LanguageSetting } from "./i18n.js";
 import { plainWords } from "./richText.js";
+import { type SystemAsk, type SystemInfo, systemLine } from "./systemInfo.js";
 import { type Watching, watchingLine } from "./watching.js";
 import { heraldMs } from "./ranks.js";
 import { DEFAULT_FEEL, INTONATION_CHOICES, SPEED_CHOICES, feelLabel, nextFeel, type VoiceFeel } from "./voiceFeel.js";
@@ -295,6 +296,8 @@ export interface OrchestratorOptions {
   open?: (target: string) => void;
   /** « je regarde quoi ? »: the video open in a browser; absent (Windows): an ordinary request. */
   watching?: () => Promise<Watching>;
+  /** Storage, battery, memory of this computer; absent or null: an ordinary request. */
+  system?: (ask: SystemAsk) => Promise<SystemInfo | null>;
   growth?: GrowthPort;
   work?: WorkPort;
   onEvolved?: () => void;
@@ -1657,9 +1660,15 @@ export class Orchestrator {
       this.growth.bump("heure");
       return this.reply(timeLine(new Date(this.now())));
     }
-    if (cmd.kind === "video") {
+    if (cmd.kind === "video" || cmd.kind === "systeme") {
       const command = this.state.command;
       const waiting = () => !this.task && !this.routing && this.state.phase === "reflexion" && this.state.command === command;
+      if (cmd.kind === "systeme") {
+        const toAi = () => { if (waiting()) this.run({ type: "startTask", command }); };
+        if (!this.opts.system) return toAi();
+        void this.opts.system(cmd.quoi).then((i) => { if (!i) toAi(); else if (waiting()) this.reply(systemLine(i)); }, toAi);
+        return;
+      }
       if (!this.opts.watching) return this.run({ type: "startTask", command });
       const answer = (w: Watching) => { if (waiting()) this.reply(watchingLine(w)); }; // a newer request took over: nothing to say
       void this.opts.watching().then(answer, () => answer({ kind: "rien" }));

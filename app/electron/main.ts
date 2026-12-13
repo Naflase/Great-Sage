@@ -77,6 +77,7 @@ import type { ModeWord } from "../core/modeWords.js";
 import type { AideCode, OrbPlace } from "../core/outputMode.js";
 import { THEME_LABELS, type ThemeSetting } from "../core/themes.js";
 import { ContextWatcher, execRunner } from "./frontApp.js";
+import { readSystem } from "./systemInfo.js";
 import { readWatching } from "./watching.js";
 import { appendBacklog as appendBacklogLine } from "./backlog.js";
 import type { Category } from "../core/activity.js";
@@ -881,7 +882,7 @@ async function main(): Promise<void> {
     listenTimeoutMs: settings.listenTimeoutMs, onPhase, shortcuts: settings.shortcuts,
     animations: effectiveAnimations(settings.animations, systemPreferences.getAnimationSettings().prefersReducedMotion),
     open: (target) => void openTarget(target, openDeps),
-    ...(FAKE || process.platform !== "darwin" ? {} : { watching: () => readWatching(execRunner, titleAccess) }),
+    ...(FAKE || process.platform !== "darwin" ? {} : { watching: () => readWatching(execRunner, titleAccess), system: (ask) => readSystem(ask) }),
     growth, work, onEvolved: () => tray?.refreshMenu(), onHeardLog: logHeard, onReload: reload,
     memory, progression, onMemoryChanged: () => sendMemory(),
     journal, narrate: FAKE ? fakeNarrate : (j, p, t, signal) => narrate(j, p, t, undefined, undefined, undefined, signal),

@@ -1,3 +1,4 @@
+import { type SystemAsk, systemAsk } from "./systemInfo.js";
 import { asksWatching } from "./watching.js";
 import type { Period } from "./journal.js";
 import { phraseBefore, phraseToEnd } from "./phrasePattern.js";
@@ -20,6 +21,7 @@ export type GrowthCommand =
   | { kind: "recharge" }
   | { kind: "heure" }
   | { kind: "video" }
+  | { kind: "systeme"; quoi: SystemAsk }
   | { kind: "oublieCa" }
   | { kind: "projetSais" }
   | { kind: "vecu"; periode: Period };
@@ -81,6 +83,8 @@ export function matchGrowthCommand(command: string): GrowthCommand | null {
   }
   const n = norm(command);
   if (asksWatching(n)) return { kind: "video" };
+  const system = systemAsk(n);
+  if (system) return { kind: "systeme", quoi: system };
   const english = matchEnglish(n);
   if (english) return english;
   const vecu = /^(?:qu est ce que tu as vecu|qu as tu vecu|raconte(?: moi)? ta (journee|semaine))(?: (aujourd hui|hier|cette semaine))?$/.exec(n);

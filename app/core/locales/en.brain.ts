@@ -61,7 +61,7 @@ export const en_brain: Record<keyof typeof fr_brain, string> = {
   "brain.memory.habit": "{habit} ({n} times in 14 days)",
 
   "brain.classify.intro": "You classify a spoken request addressed to a coding assistant.",
-  "brain.classify.execution": "Answer \"execution\" only if the request requires editing, creating or deleting files, or running commands (fix, create, add, delete, install, run, rename, refactor…).",
+  "brain.classify.execution": "Answer \"execution\" only if the request requires editing, creating or deleting files, or running commands (fix, create, add, delete, install, run, rename, refactor…), or reading the state of the computer, which takes a command (running processes, network, open ports, version of a program).",
   "brain.classify.analyse": "Answer \"analyse\" if it asks to examine, explain, summarize, check, search or count without changing anything.",
   "brain.classify.doubt": "When in doubt, answer \"analyse\".",
   "brain.classify.previous": "This request continues the conversation; previous request: \"\"\"{previous}\"\"\"",

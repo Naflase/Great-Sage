@@ -64,7 +64,7 @@ export const fr_brain = {
 
   // brain/classify.ts
   "brain.classify.intro": "Tu classes une demande vocale adressée à un assistant de code.",
-  "brain.classify.execution": "Réponds \"execution\" seulement si la demande exige de modifier, créer ou supprimer des fichiers, ou d'exécuter des commandes (corriger, créer, ajouter, supprimer, installer, lancer, renommer, refactorer…).",
+  "brain.classify.execution": "Réponds \"execution\" seulement si la demande exige de modifier, créer ou supprimer des fichiers, ou d'exécuter des commandes (corriger, créer, ajouter, supprimer, installer, lancer, renommer, refactorer…), ou de lire l'état de l'ordinateur, ce qui demande une commande (processus en cours, réseau, ports ouverts, version d'un logiciel).",
   "brain.classify.analyse": "Réponds \"analyse\" si elle demande d'examiner, expliquer, résumer, vérifier, chercher ou compter sans rien modifier.",
   "brain.classify.doubt": "En cas de doute, réponds \"analyse\".",
   "brain.classify.previous": "Cette demande poursuit la conversation ; demande précédente : \"\"\"{previous}\"\"\"",
